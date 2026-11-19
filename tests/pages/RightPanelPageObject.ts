@@ -768,6 +768,28 @@ export class RightPanelPageObject {
     };
   }
 
+  /** The TMTV mode's PET SUV panel, where the patient data the SUV is computed from is edited. */
+  get petSUVPanel() {
+    const page = this.page;
+    const menuButton = page.getByTestId('petSUV-btn');
+    const reloadDataButton = page.getByTestId('pet-suv-reload-data');
+
+    return {
+      menuButton,
+      select: async () => {
+        await menuButton.click();
+      },
+      weightInput: page.getByTestId('pet-suv-weight-input'),
+      totalDoseInput: page.getByTestId('pet-suv-total-dose-input'),
+      injectionTimeInput: page.getByTestId('pet-suv-injection-time-input'),
+      reloadDataButton,
+      /** Applies the edited patient data, which recomputes the SUV of the PT series. */
+      reloadData: async () => {
+        await reloadDataButton.click();
+      },
+    };
+  }
+
   get microscopyPanel() {
     const page = this.page;
     const getMeasurementByIdx = (index: number) => this.getPanelRowByIdx(index);
