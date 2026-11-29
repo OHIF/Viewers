@@ -68,6 +68,7 @@ const NotificationProvider = ({
       allowDuplicates = false,
       deduplicationInterval: optionsDeduplicationInterval,
       action,
+      closeButton,
     } = newNotification;
 
     // Use the provider's deduplicationInterval by default, but allow it to be overridden per notification
@@ -121,6 +122,7 @@ const NotificationProvider = ({
               position,
               description: message,
               id: cachedNotification.id,
+              closeButton,
               action: { label: action.label, onClick: action.onClick },
             });
           }
@@ -129,11 +131,16 @@ const NotificationProvider = ({
         }
 
         // If it's been shown before but outside the deduplication interval,
-        // dismiss the old notification first and allow showing a new one
+        // allow showing it again
         console.debug(
           `Showing notification again after interval: "${title}" (${timeSinceLastShown}ms >= ${notificationDeduplicationInterval}ms)`
         );
-        toast.dismiss(cachedNotification.id);
+        // Dismiss the old toast only when the new one gets a different id. A same-id call updates
+        // the live toast in place, whereas dismissing first leaves sonner's delete flag set on it,
+        // so the refreshed toast would be removed right after it appears.
+        if (options.id !== cachedNotification.id) {
+          toast.dismiss(cachedNotification.id);
+        }
       }
     }
 
@@ -143,6 +150,7 @@ const NotificationProvider = ({
       position,
       description: message,
       id: options.id, // Use provided ID if available
+      closeButton,
     };
 
     // Add action button if provided
