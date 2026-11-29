@@ -180,6 +180,8 @@ const DefaultFallback = ({
       type: 'error',
       // sonner treats 0 as "use the default" (4 s); Infinity keeps the toast until dismissed.
       duration: Infinity,
+      // A persistent toast needs a keyboard-operable dismiss control even when Show Details is hidden.
+      closeButton: true,
       id: errorId,
       action: isShowDetailsButtonVisible
         ? {
