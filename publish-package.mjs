@@ -1,111 +1,259 @@
-import { execa } from 'execa';
-import fs from 'fs/promises';
-import glob from 'glob';
-import path from 'path';
-import semver from 'semver';
+/**
+ * Uploads the packed packages of a release to npm.
+ *
+ *   node publish-package.mjs --tarballs <folder> --tag <beta|latest> [--dry-run]
+ *
+ * The folder comes from scripts/pack-packages.mjs: one tarball per published
+ * package, and the list that names them. `pnpm pack` made the tarballs, so each
+ * already holds the manifest that npm should get: exact versions in place of
+ * workspace:* references, and the publishConfig overrides applied. This script
+ * uploads them as they are. It neither installs nor builds.
+ *
+ * For each package, in the order of PUBLISH_DIRS:
+ * - npm holds this version already: skip it. So a release that stopped halfway
+ *   can run again, and it uploads only what is missing.
+ * - Otherwise upload the tarball with `pnpm publish`.
+ *
+ * Every package is tried, also after one fails, so one broken package does not
+ * hide the state of the others. The script then names every failure and exits
+ * with an error.
+ *
+ * --dry-run goes through the same steps, and uploads nothing.
+ *
+ * It uses only what Node ships with.
+ */
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
-import { PUBLISH_DIRS } from './scripts/workspace-packages.mjs';
+import { readPackedPackages, runPnpm } from './scripts/pack-packages.mjs';
+import { compareVersions, isPrerelease } from './scripts/version-utils.mjs';
+import {
+  getDistTags,
+  isPublished,
+  readPublishablePackages,
+} from './scripts/workspace-packages.mjs';
 
-const MAX_RETRIES = 3;
-const RETRY_DELAY = 10000; // 10 seconds
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 10_000;
 
-// Until create-ohif has a stable release, move its `latest` dist-tag to each
-// new master beta, so plain `pnpm create ohif` scaffolds the current beta
-// rather than the first version ever published (a registry gives a new
-// package's first version `latest` even when it is published with --tag
-// beta, and later --tag beta publishes leave it there). Only moves `latest`
-// forward, and only while it is a prerelease: once a release/* branch
-// publishes a stable version this does nothing, and can be removed.
-// Never throws, so a tagging problem can't trigger a publish retry.
-async function promoteLatestUntilStable(name, version) {
-  try {
-    const { stdout } = await execa('npm', ['view', name, 'dist-tags.latest']);
-    const latest = stdout.trim();
-    if (latest && !(semver.prerelease(latest) && semver.gt(version, latest))) {
-      console.log(`Leaving ${name}@latest at ${latest}`);
-      return;
-    }
-    await execa('npm', ['dist-tag', 'add', `${name}@${version}`, 'latest']);
-    console.log(`Moved ${name}@latest to ${version}`);
-  } catch (error) {
-    console.error(`Could not update ${name}@latest: ${error}`);
+/**
+ * Packages whose `latest` dist-tag follows the betas until they have a stable
+ * release. create-ohif has had no stable release yet, so plain
+ * `pnpm create ohif` would otherwise scaffold the first version ever published:
+ * a registry gives a new package's first version `latest`, and later
+ * `--tag beta` publishes leave it there.
+ */
+const LATEST_FOLLOWS_BETA = ['create-ohif'];
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// A workflow run shows these as annotations. Elsewhere they are plain lines.
+function annotate(kind, message) {
+  console.error(process.env.GITHUB_ACTIONS ? `::${kind}::${message}` : `${kind}: ${message}`);
+}
+
+/**
+ * The dist-tags a release may use. npm accepts any word as a tag, so a mistyped
+ * one would publish every package under a new tag, and leave `beta` or `latest`
+ * on the version before.
+ */
+const RELEASE_TAGS = ['beta', 'latest'];
+
+/**
+ * Stops a release that would give a version the wrong dist-tag.
+ *
+ * The tag must be one of RELEASE_TAGS, and it must fit the version:
+ * - `latest` is what a plain `npm install` takes, so it holds stable versions
+ *   only, such as 3.13.17.
+ * - `beta` holds prereleases only, such as 3.14.0-beta.119. A stable version
+ *   under `beta` would leave `latest` on the version before it.
+ */
+export function checkTag(tag, version) {
+  if (!RELEASE_TAGS.includes(tag)) {
+    throw new Error(
+      `"${tag}" is not a dist-tag of a release. Pass --tag ${RELEASE_TAGS.join(' or --tag ')}.`
+    );
+  }
+  if (tag === 'latest' && isPrerelease(version)) {
+    throw new Error(`${version} is a prerelease, and must not take the "latest" dist-tag.`);
+  }
+  if (tag !== 'latest' && !isPrerelease(version)) {
+    throw new Error(
+      `${version} is a stable version, and takes the "latest" dist-tag, not "${tag}".`
+    );
   }
 }
 
-async function run() {
-  const { stdout: branchName } = await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
+/**
+ * True when `latest` should move to `version`: only forward, and only while
+ * `latest` is a prerelease. Once a stable version holds `latest`, it stays.
+ */
+export function shouldPromoteLatest(currentLatest, version) {
+  if (!currentLatest) {
+    return true;
+  }
+  return isPrerelease(currentLatest) && compareVersions(version, currentLatest) > 0;
+}
 
-  // The published packages. The list, and the reasons for what is on it, live
-  // in scripts/workspace-packages.mjs.
-  const packages = PUBLISH_DIRS;
+function pnpmPublish(tarballPath, { tag, dryRun, rootDir }) {
+  // --no-git-checks: pnpm would otherwise refuse any branch but master or main.
+  const args = ['publish', tarballPath, '--tag', tag, '--access', 'public', '--no-git-checks'];
+  if (dryRun) {
+    args.push('--dry-run');
+  }
+  runPnpm(args, { cwd: rootDir, capture: false });
+}
 
-  const rootDir = process.cwd();
+async function promoteLatest(name, version, { dryRun, rootDir }) {
+  const { latest } = await getDistTags(name);
+  if (!shouldPromoteLatest(latest, version)) {
+    console.log(`Leaving ${name}@latest at ${latest}.`);
+    return;
+  }
+  if (dryRun) {
+    console.log(`Dry run: would move ${name}@latest from ${latest} to ${version}.`);
+    return;
+  }
+  runPnpm(['dist-tag', 'add', `${name}@${version}`, 'latest'], { cwd: rootDir, capture: false });
+  console.log(`Moved ${name}@latest to ${version}.`);
+}
 
-  for (const packagePathPattern of packages) {
-    const matchingDirectories = glob.sync(packagePathPattern, { cwd: rootDir });
+/**
+ * Uploads the tarballs of `tarballsDir` that npm does not hold yet.
+ *
+ * @param {object} options
+ * @param {string} options.tarballsDir The folder pack-packages.mjs wrote.
+ * @param {string} options.tag The dist-tag for this release.
+ * @param {boolean} [options.dryRun]
+ * @param {string} [options.rootDir] The repository root.
+ * @param {object} [options.deps] The steps that reach npm. Tests replace them.
+ * @returns {Promise<{ published: string[], skipped: string[], failed: string[] }>}
+ *   `name@version` of each package, by what happened to it.
+ */
+export async function publishPackages({
+  tarballsDir,
+  tag,
+  dryRun = false,
+  rootDir = process.cwd(),
+  deps = {},
+}) {
+  const {
+    publish = pnpmPublish,
+    published = isPublished,
+    promote = promoteLatest,
+    sleep = wait,
+  } = deps;
 
-    for (const packageDirectory of matchingDirectories) {
-      try {
-        // change back to the root directory
-        process.chdir(rootDir);
+  // Reads the list, and checks each tarball against its checksum.
+  const list = readPackedPackages(tarballsDir);
+  checkTag(tag, list.version);
 
-        const packageJsonPath = path.join(packageDirectory, 'package.json');
+  // The workspace says what a release holds. Each of its published packages
+  // needs a tarball, of the version the workspace carries.
+  const tarballByName = new Map(list.packages.map(tarball => [tarball.name, tarball]));
+  const queue = readPublishablePackages(rootDir).map(pkg => {
+    const tarball = tarballByName.get(pkg.name);
+    if (!tarball) {
+      throw new Error(`${pkg.name} has no tarball in ${path.resolve(tarballsDir)}.`);
+    }
+    if (tarball.version !== pkg.version) {
+      throw new Error(
+        `The tarball of ${pkg.name} is ${tarball.version}, but the workspace carries ${pkg.version}.`
+      );
+    }
+    return tarball;
+  });
 
-        const packageJsonContent = JSON.parse(await fs.readFile(packageJsonPath, 'utf8'));
+  const result = { published: [], skipped: [], failed: [] };
 
-        if (packageJsonContent.private) {
-          console.log(`Skipping private package at ${packageDirectory}`);
-          continue;
-        }
+  for (const { name, version, path: tarballPath } of queue) {
+    const id = `${name}@${version}`;
+    try {
+      if (await published(name, version)) {
+        console.log(`Skipping ${id}: npm holds it already.`);
+        result.skipped.push(id);
+        continue;
+      }
 
-        // move to package directory
-        process.chdir(packageDirectory);
-
-        let retries = 0;
-        while (retries < MAX_RETRIES) {
-          try {
-            console.log(`Tying to publishing package at ${packageDirectory}`);
-            // Use `pnpm publish` (not npm) so the workspace:* specifiers on our
-            // internal @ohif/* deps are rewritten to the exact version in the
-            // published tarball. npm would publish the literal "workspace:*",
-            // which npm/yarn consumers cannot resolve. --no-git-checks because
-            // the bump commit/tag is created in CI on a possibly-detached ref.
-            // pnpm is also required because publishConfig field overrides
-            // (main/module/types/exports) are a pnpm-only feature; npm publish
-            // would ship the src-pointing dev manifest.
-            const publishArgs = ['publish', '--no-git-checks'];
-
-            if (branchName === 'master') {
-              publishArgs.push('--tag', 'beta');
-            }
-
-            await execa('pnpm', publishArgs);
-            console.log(`Successfully published package at ${packageDirectory}`);
-
-            if (branchName === 'master' && packageJsonContent.name === 'create-ohif') {
-              await promoteLatestUntilStable(packageJsonContent.name, packageJsonContent.version);
-            }
+      console.log(
+        `${dryRun ? 'Dry run: publishing' : 'Publishing'} ${id} with the "${tag}" tag...`
+      );
+      for (let attempt = 1; ; attempt++) {
+        try {
+          publish(tarballPath, { tag, dryRun, rootDir });
+          break;
+        } catch (error) {
+          // An upload can reach npm and its answer get lost. Ask npm before the
+          // next attempt, which would otherwise fail on a version that exists.
+          if (!dryRun && (await published(name, version))) {
             break;
-          } catch (error) {
-            retries++;
-            console.error(
-              `Failed to publish package at ${packageDirectory} with error ${error}, retrying... (${retries}/${MAX_RETRIES})`
-            );
-            await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
           }
+          if (attempt === MAX_ATTEMPTS) {
+            throw error;
+          }
+          console.error(`Attempt ${attempt} of ${MAX_ATTEMPTS} failed for ${id}: ${error.message}`);
+          await sleep(RETRY_DELAY_MS);
         }
-      } catch (error) {
-        console.error(`An error occurred while processing ${packageDirectory}: ${error}`);
-      } finally {
-        process.chdir(rootDir); // Ensure we always move back to the root directory
+      }
+      result.published.push(id);
+    } catch (error) {
+      annotate('error', `Failed to publish ${id}: ${error.message}`);
+      result.failed.push(id);
+    }
+  }
+
+  // A dist-tag that did not move is a warning, and not a failed release: the
+  // packages are on npm, and the next beta moves the tag.
+  if (tag !== 'latest') {
+    for (const { name, version } of queue) {
+      if (LATEST_FOLLOWS_BETA.includes(name) && !result.failed.includes(`${name}@${version}`)) {
+        try {
+          await promote(name, version, { dryRun, rootDir });
+        } catch (error) {
+          annotate('warning', `Could not move ${name}@latest to ${version}: ${error.message}`);
+        }
       }
     }
   }
 
-  console.log('Finished');
+  return result;
 }
 
-run().catch(err => {
-  console.error('Error encountered during package publish:', err);
-  process.exit(1);
-});
+// Runs only when this file is the script, not when a test imports it.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const { values } = parseArgs({
+      options: {
+        tarballs: { type: 'string' },
+        tag: { type: 'string' },
+        'dry-run': { type: 'boolean', default: false },
+      },
+    });
+    if (!values.tarballs) {
+      throw new Error('Name the folder of tarballs: --tarballs <folder>');
+    }
+
+    const { published, skipped, failed } = await publishPackages({
+      tarballsDir: values.tarballs,
+      tag: values.tag,
+      dryRun: values['dry-run'],
+    });
+
+    const label = values['dry-run'] ? 'Would publish' : 'Published';
+    console.log(`${label}: ${published.length ? published.join(', ') : 'none'}`);
+    console.log(`Skipped: ${skipped.length ? skipped.join(', ') : 'none'}`);
+    if (failed.length) {
+      annotate(
+        'error',
+        `${failed.length} package(s) did not reach npm: ${failed.join(', ')}. ` +
+          'Run the release again: it publishes what is missing.'
+      );
+      process.exit(1);
+    }
+    console.log('Finished');
+  } catch (error) {
+    annotate('error', `Error encountered during package publish: ${error.message}`);
+    process.exit(1);
+  }
+}

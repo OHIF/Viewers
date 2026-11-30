@@ -45,25 +45,44 @@ export function fileIntegrity(filePath) {
   return `sha512-${hash}`;
 }
 
-// Runs `pnpm pack` for one package and returns pnpm's report of it.
-// `pnpm pack` applies the same changes to the manifest as `pnpm publish` does:
-// the publishConfig overrides, and exact versions for workspace:* references.
-function pnpmPack(packageDir, outDir) {
-  const args = ['pack', '--pack-destination', outDir, '--json'];
+/**
+ * Runs pnpm, and throws when it fails.
+ *
+ * @param {string[]} args
+ * @param {object} [options]
+ * @param {string} [options.cwd]
+ * @param {boolean} [options.capture] True returns what pnpm printed. False
+ *   lets pnpm print to the terminal, or to the log of a workflow run.
+ * @returns {string} What pnpm printed, when `capture` is true.
+ */
+export function runPnpm(args, { cwd, capture = true } = {}) {
+  const options = { cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' };
   // On Windows pnpm is a .cmd file, which only a shell can start.
   const result =
     process.platform === 'win32'
       ? spawnSync(['pnpm', ...args.map(arg => (/\s/.test(arg) ? `"${arg}"` : arg))].join(' '), {
-          cwd: packageDir,
-          encoding: 'utf8',
+          ...options,
           shell: true,
         })
-      : spawnSync('pnpm', args, { cwd: packageDir, encoding: 'utf8' });
+      : spawnSync('pnpm', args, options);
   if (result.status !== 0) {
     const detail = (result.stderr || result.stdout || String(result.error || '')).trim();
-    throw new Error(`pnpm pack failed in ${packageDir}: ${detail}`);
+    throw new Error(`pnpm ${args[0]} failed${detail ? `: ${detail}` : ` (exit ${result.status})`}`);
   }
-  return JSON.parse(result.stdout);
+  return result.stdout;
+}
+
+// Runs `pnpm pack` for one package and returns pnpm's report of it.
+// `pnpm pack` applies the same changes to the manifest as `pnpm publish` does:
+// the publishConfig overrides, and exact versions for workspace:* references.
+function pnpmPack(packageDir, outDir) {
+  try {
+    return JSON.parse(
+      runPnpm(['pack', '--pack-destination', outDir, '--json'], { cwd: packageDir })
+    );
+  } catch (error) {
+    throw new Error(`In ${packageDir}: ${error.message}`);
+  }
 }
 
 /**

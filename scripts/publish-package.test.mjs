@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { checkTag, publishPackages, shouldPromoteLatest } from '../publish-package.mjs';
+import { TARBALL_LIST, packPackages } from './pack-packages.mjs';
+import { readPublishablePackages } from './workspace-packages.mjs';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const workspace = readPublishablePackages(repoRoot);
+const ids = workspace.map(pkg => `${pkg.name}@${pkg.version}`);
+const idOf = name => ids.find(id => id.startsWith(`${name}@`));
+
+// Stands in for `pnpm pack`, as in pack-packages.test.mjs.
+function fakePack(packageDir, outDir) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
+  const filename = path.join(
+    outDir,
+    `${manifest.name.replace('@', '').replace('/', '-')}-${manifest.version}.tgz`
+  );
+  fs.writeFileSync(filename, `packed ${manifest.name}@${manifest.version}`);
+  return { name: manifest.name, version: manifest.version, filename };
+}
+
+// A folder of tarballs for the versions this checkout carries.
+function makeTarballs(t) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ohif-publish-')), 'tarballs');
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
+  packPackages(dir, { rootDir: repoRoot, pack: fakePack });
+  return dir;
+}
+
+// Stand-ins for the steps that reach npm. Nothing here does.
+// - `onNpm`: the packages npm holds, by name. An upload adds to it.
+// - `failing`: uploads of these names throw, this many times each.
+function fakeNpm({ onNpm = [], failing = {} } = {}) {
+  const held = new Set(onNpm);
+  const left = { ...failing };
+  const calls = { publish: [], promote: [], sleep: 0 };
+  const deps = {
+    published: async name => held.has(name),
+    publish: (tarballPath, options) => {
+      // fakePack wrote the package's name into the file.
+      const [, name] = /^packed (.+)@/.exec(fs.readFileSync(tarballPath, 'utf8'));
+      calls.publish.push({ name, tarballPath, ...options });
+      if (left[name] > 0) {
+        left[name] -= 1;
+        throw new Error(`upload of ${name} failed`);
+      }
+      if (!options.dryRun) {
+        held.add(name);
+      }
+    },
+    promote: async (name, version, options) => {
+      calls.promote.push({ name, version, ...options });
+    },
+    sleep: async () => {
+      calls.sleep += 1;
+    },
+  };
+  return { deps, calls, held };
+}
+
+const run = (t, npm, options = {}) =>
+  publishPackages({
+    tarballsDir: makeTarballs(t),
+    tag: 'beta',
+    rootDir: repoRoot,
+    deps: npm.deps,
+    ...options,
+  });
+
+test('uploads every package npm lacks, in publish order, with the tag', async t => {
+  const npm = fakeNpm();
+  const result = await run(t, npm);
+
+  assert.deepEqual(result, { published: ids, skipped: [], failed: [] });
+  assert.equal(npm.calls.publish.length, workspace.length);
+  for (const call of npm.calls.publish) {
+    assert.equal(call.tag, 'beta');
+    assert.equal(call.dryRun, false);
+    assert.ok(path.isAbsolute(call.tarballPath), 'the tarball is named by its full path');
+    assert.ok(fs.existsSync(call.tarballPath));
+  }
+});
+
+test('skips a version npm holds already, so a release can run again', async t => {
+  const npm = fakeNpm({ onNpm: ['@ohif/core', '@ohif/i18n'] });
+  const result = await run(t, npm);
+
+  assert.deepEqual(result.skipped, [idOf('@ohif/core'), idOf('@ohif/i18n')]);
+  assert.equal(result.published.length, workspace.length - 2);
+  assert.equal(npm.calls.publish.length, workspace.length - 2);
+});
+
+test('tries every package after one fails, and reports the failure', async t => {
+  const npm = fakeNpm({ failing: { '@ohif/ui-next': 99 } });
+  const result = await run(t, npm);
+
+  assert.deepEqual(result.failed, [idOf('@ohif/ui-next')]);
+  assert.equal(result.published.length, workspace.length - 1);
+  assert.ok(result.published.includes(idOf('create-ohif')), 'packages after the failure are tried');
+});
+
+test('tries an upload three times before it gives up', async t => {
+  const npm = fakeNpm({ failing: { '@ohif/core': 99 } });
+  await run(t, npm);
+  const attempts = npm.calls.publish.filter(call => call.name === '@ohif/core');
+  assert.equal(attempts.length, 3);
+  assert.equal(npm.calls.sleep, 2);
+});
+
+test('an upload that fails once and then works is published', async t => {
+  const npm = fakeNpm({ failing: { '@ohif/core': 1 } });
+  const result = await run(t, npm);
+  assert.deepEqual(result.failed, []);
+  assert.ok(result.published.includes(idOf('@ohif/core')));
+});
+
+test('an upload that reached npm, though its answer was lost, is not sent again', async t => {
+  const npm = fakeNpm();
+  let asked = 0;
+  // npm lacks the version before the upload, and holds it after.
+  npm.deps.published = async name => name === '@ohif/core' && ++asked > 1;
+  let uploads = 0;
+  const publish = npm.deps.publish;
+  npm.deps.publish = (tarballPath, options) => {
+    if (tarballPath.includes('ohif-core-')) {
+      uploads += 1;
+      throw new Error('socket hang up');
+    }
+    publish(tarballPath, options);
+  };
+
+  const result = await run(t, npm);
+  assert.equal(uploads, 1);
+  assert.ok(result.published.includes(idOf('@ohif/core')));
+  assert.deepEqual(result.failed, []);
+});
+
+test('a dry run goes through every step, and says so to each one', async t => {
+  const npm = fakeNpm();
+  const result = await run(t, npm, { dryRun: true });
+
+  assert.equal(result.published.length, workspace.length);
+  assert.ok(npm.calls.publish.every(call => call.dryRun === true));
+  assert.ok(npm.calls.promote.every(call => call.dryRun === true));
+  assert.equal(npm.held.size, 0, 'nothing reached npm');
+});
+
+test('a beta moves the latest tag of create-ohif, and of nothing else', async t => {
+  const npm = fakeNpm();
+  await run(t, npm);
+  assert.deepEqual(
+    npm.calls.promote.map(call => call.name),
+    ['create-ohif']
+  );
+});
+
+test('the latest tag is left alone when create-ohif did not reach npm', async t => {
+  const npm = fakeNpm({ failing: { 'create-ohif': 99 } });
+  const result = await run(t, npm);
+  assert.deepEqual(result.failed, [idOf('create-ohif')]);
+  assert.deepEqual(npm.calls.promote, []);
+});
+
+test('a failure to move the latest tag does not fail the release', async t => {
+  const npm = fakeNpm();
+  npm.deps.promote = async () => {
+    throw new Error('403 Forbidden');
+  };
+  const result = await run(t, npm);
+  assert.deepEqual(result.failed, []);
+  assert.equal(result.published.length, workspace.length);
+});
+
+test('a published package without a tarball stops the release before any upload', async t => {
+  const tarballsDir = makeTarballs(t);
+  const listPath = path.join(tarballsDir, TARBALL_LIST);
+  const list = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+  list.packages = list.packages.filter(pkg => pkg.name !== '@ohif/i18n');
+  fs.writeFileSync(listPath, JSON.stringify(list));
+
+  const npm = fakeNpm();
+  await assert.rejects(
+    publishPackages({ tarballsDir, tag: 'beta', rootDir: repoRoot, deps: npm.deps }),
+    /@ohif\/i18n has no tarball/
+  );
+  assert.equal(npm.calls.publish.length, 0);
+});
+
+test('tarballs of another version stop the release before any upload', async t => {
+  const tarballsDir = makeTarballs(t);
+  const listPath = path.join(tarballsDir, TARBALL_LIST);
+  const list = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+  list.version = '3.14.0-beta.1';
+  for (const pkg of list.packages) {
+    pkg.version = '3.14.0-beta.1';
+  }
+  fs.writeFileSync(listPath, JSON.stringify(list));
+
+  const npm = fakeNpm();
+  await assert.rejects(
+    publishPackages({ tarballsDir, tag: 'beta', rootDir: repoRoot, deps: npm.deps }),
+    /but the workspace carries/
+  );
+  assert.equal(npm.calls.publish.length, 0);
+});
+
+test('checkTag keeps prereleases off latest, and stable versions on it', () => {
+  checkTag('beta', '3.14.0-beta.119');
+  checkTag('latest', '3.13.17');
+  assert.throws(() => checkTag('latest', '3.14.0-beta.119'), /must not take the "latest" dist-tag/);
+  assert.throws(() => checkTag('beta', '3.13.17'), /takes the "latest" dist-tag/);
+  assert.throws(() => checkTag(undefined, '3.13.17'), /is not a dist-tag/);
+  assert.throws(() => checkTag('--tag', '3.13.17'), /is not a dist-tag/);
+});
+
+test('checkTag takes beta and latest, and no other word', () => {
+  // npm would accept each of these as a tag.
+  assert.throws(() => checkTag('barf', '3.14.0-beta.119'), /"barf" is not a dist-tag of a release/);
+  assert.throws(() => checkTag('betas', '3.14.0-beta.119'), /is not a dist-tag of a release/);
+  assert.throws(() => checkTag('Beta', '3.14.0-beta.119'), /is not a dist-tag of a release/);
+  assert.throws(() => checkTag('next', '3.14.0-beta.119'), /Pass --tag beta or --tag latest/);
+});
+
+test('shouldPromoteLatest moves latest forward only while it is a prerelease', () => {
+  assert.equal(shouldPromoteLatest('3.14.0-beta.118', '3.14.0-beta.119'), true);
+  assert.equal(shouldPromoteLatest(undefined, '3.14.0-beta.119'), true, 'no latest yet');
+  assert.equal(shouldPromoteLatest('3.14.0-beta.119', '3.14.0-beta.119'), false, 'already there');
+  assert.equal(shouldPromoteLatest('3.14.0-beta.120', '3.14.0-beta.119'), false, 'never backward');
+  assert.equal(shouldPromoteLatest('3.14.0', '3.15.0-beta.0'), false, 'a stable latest stays');
+});

@@ -162,6 +162,39 @@ export async function isPublished(name, version, options = {}) {
 }
 
 /**
+ * The dist-tags of a package on npm: an object with one entry per tag. The key
+ * is the tag, and the value is the one version that tag points at.
+ *
+ * What npm answered for two packages, after 3.14.0-beta.119 was published:
+ *
+ *   @ohif/core:   { canary: '0.11.1-alpha.9', latest: '3.13.16', beta: '3.14.0-beta.119' }
+ *   create-ohif:  { latest: '3.14.0-beta.119', beta: '3.14.0-beta.119' }
+ *
+ * - `latest` is what a plain `npm install` takes. npm gives it to the first
+ *   version of a package, so a package on npm has it.
+ * - Every other tag is there only when a version was published with it
+ *   (`--tag beta`), or it was added by hand. A caller must expect any of them
+ *   to be missing, and tags it does not know, such as `canary` above.
+ * - Two tags can point at the same version, as with create-ohif above.
+ *
+ * Any answer but 200 is thrown. For a name npm does not hold, it answers 401
+ * when the name has a scope (`@ohif/...`), and 404 when it has none.
+ *
+ * @param {string} name
+ * @param {{ fetch?: typeof fetch }} [options]
+ * @returns {Promise<Record<string, string>>} Each tag and its version.
+ */
+export async function getDistTags(name, options = {}) {
+  const { fetch: fetchImpl = fetch } = options;
+  const url = `${REGISTRY}/-/package/${name.replace('/', '%2F')}/dist-tags`;
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+  if (response.status !== 200) {
+    throw new Error(`Cannot read the dist-tags of ${name}: npm answered ${response.status}.`);
+  }
+  return response.json();
+}
+
+/**
  * The packages of the given set that npm does not hold at their version, as
  * `name@version` strings.
  */
