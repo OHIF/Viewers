@@ -69,7 +69,11 @@ OHIF code that already passes the function:
   `undefined` converts as LINEAR.
 - `voiLUTSequenceApplied`: `true` when a VOI LUT Sequence maps the display.
   A native viewport reports the value when the display set changes. A legacy
-  viewport reports the value only in the `VOI_MODIFIED` event.
+  viewport also reports the value when the display set changes, through
+  `StackViewport.getVOILUTState` and `BaseVolumeViewport.getVOILUTState` of
+  Cornerstone3D (cornerstonejs/cornerstone3D#3190). With an older
+  Cornerstone3D, a legacy viewport reports the value only in the
+  `VOI_MODIFIED` event.
 
 The `voi` property that the overlay items get also has the two values. A custom
 overlay item that inherits from `ohif.overlayItem.windowLevel` keeps its

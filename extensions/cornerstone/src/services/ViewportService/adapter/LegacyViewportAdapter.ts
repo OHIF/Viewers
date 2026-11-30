@@ -28,6 +28,10 @@ type LegacyViewport = {
   getCamera?: () => Record<string, unknown> | undefined;
   setCamera?: (patch: Record<string, unknown>) => void;
   getAllVolumeIds?: () => string[];
+  getVOILUTState?: (volumeId?: string) => {
+    VOILUTFunction: string;
+    voiLUTSequenceApplied: boolean;
+  };
   getImageData?: (volumeId?: string) => {
     imageData?: { get: (key: string) => { voxelManager?: unknown } | undefined };
   };
@@ -123,9 +127,18 @@ export class LegacyViewportAdapter implements IViewportAdapter {
     return undefined;
   }
 
-  getVOILUTState(dataId?: string): { VOILUTFunction?: string } {
+  getVOILUTState(dataId?: string): { VOILUTFunction?: string; voiLUTSequenceApplied?: boolean } {
+    // Cornerstone3D #3190 gives the state before the first VOI_MODIFIED event. The volume
+    // getter takes a volume id; a display set UID falls back to the default volume.
+    const volumeId =
+      dataId && this.viewport.getAllVolumeIds?.()?.includes(dataId) ? dataId : undefined;
+    const state = this.viewport.getVOILUTState?.(volumeId);
+    if (state) {
+      return state;
+    }
     const VOILUTFunction =
-      this.getPresentation(dataId).VOILUTFunction ?? this.viewport.getProperties?.()?.VOILUTFunction;
+      this.getPresentation(dataId).VOILUTFunction ??
+      this.viewport.getProperties?.()?.VOILUTFunction;
     return { VOILUTFunction: VOILUTFunction as string | undefined };
   }
 

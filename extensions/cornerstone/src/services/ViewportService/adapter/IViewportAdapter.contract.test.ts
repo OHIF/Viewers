@@ -302,6 +302,13 @@ describe('per-display-set appearance', () => {
     expect(getViewportAdapter(legacy).getVOILUTState()).toEqual({ VOILUTFunction: 'LINEAR_EXACT' });
 
     const state = { VOILUTFunction: 'LINEAR_EXACT', voiLUTSequenceApplied: true };
+    // Cornerstone3D with a legacy getVOILUTState: the sequence state comes before any event.
+    const legacyWithGetter = makeLegacyStackViewport({
+      getVOILUTState: jest.fn().mockReturnValue(state),
+    });
+    expect(getViewportAdapter(legacyWithGetter).getVOILUTState('ds-uid')).toEqual(state);
+    expect(legacyWithGetter.getVOILUTState).toHaveBeenCalledWith(undefined);
+
     const next = makeNextViewport({ getVOILUTState: jest.fn().mockReturnValue(state) });
     expect(getViewportAdapter(next).getVOILUTState()).toEqual(state);
     expect(next.getVOILUTState).toHaveBeenCalledWith('source-uid');
