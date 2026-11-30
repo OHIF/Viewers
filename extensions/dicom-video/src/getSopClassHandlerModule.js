@@ -2,7 +2,7 @@ import { SOPClassHandlerId } from './id';
 import { utils } from '@ohif/core';
 import i18n from '@ohif/i18n';
 import { utilities as csUtils, Enums as csEnums } from '@cornerstonejs/core';
-import { asArray } from '@cornerstonejs/utils';
+import { asMultiValueArray } from '@cornerstonejs/utils';
 
 const SOP_CLASS_UIDS = {
   VIDEO_MICROSCOPIC_IMAGE_STORAGE: '1.2.840.10008.5.1.4.1.1.77.1.2.1',
@@ -33,11 +33,13 @@ const supportedTransferSyntaxUIDs = Object.values(SupportedTransferSyntaxes);
 
 /** The recognizer: is the instance a video that this handler can play? */
 const isSupportedVideo = metadata => {
-  const tsuid =
-    metadata.AvailableTransferSyntaxUID || metadata.TransferSyntaxUID || metadata['00083002'];
-
-  // AvailableTransferSyntaxUID is UI 1-n: dcmjs 1.0 keeps one value as a list
-  if (asArray(tsuid).some(uid => supportedTransferSyntaxUIDs.includes(uid))) {
+  // AvailableTransferSyntaxUID is UI 1-n: dcmjs 1.x gives a list, and [] when empty
+  const tsuids = [
+    metadata.AvailableTransferSyntaxUID,
+    metadata.TransferSyntaxUID,
+    metadata['00083002'],
+  ].flatMap(asMultiValueArray);
+  if (tsuids.some(uid => supportedTransferSyntaxUIDs.includes(uid))) {
     return true;
   }
 
