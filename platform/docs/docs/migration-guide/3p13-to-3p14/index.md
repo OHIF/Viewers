@@ -135,4 +135,10 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   `regex: /hospital\.com/` has its `configUrl` refused after the upgrade, and the
   viewer starts with its built-in configuration.
 
+- **[3D viewport orientation menu](./volume3d-orientation.md)** — a volume3d viewport
+  shows a compass in the orientation menu. The Axial, Sagittal, and Coronal items are not
+  in the menu of a volume3d viewport, so the menu does not change a 3D viewport to a 2D
+  viewport. An orientation cube shows in the 3D viewport of the basic and longitudinal
+  modes.
+
 <DocCardList />
