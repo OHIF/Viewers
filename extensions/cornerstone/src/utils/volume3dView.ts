@@ -11,7 +11,7 @@ export const SPIN_DEGREES_PER_SECOND = 18;
 // focal point to the camera, so 'A' puts the camera anterior, looking posterior.
 const VIEW_DIRECTIONS: Record<ViewDirection, { offset: vec3; viewUp: Types.Point3 }> = {
   S: { offset: [0, 0, 1], viewUp: [0, 1, 0] },
-  I: { offset: [0, 0, -1], viewUp: [0, 1, 0] },
+  I: { offset: [0, 0, -1], viewUp: [0, -1, 0] }, // anterior up, as the CS3D orientation cube
   R: { offset: [-1, 0, 0], viewUp: [0, 0, 1] },
   L: { offset: [1, 0, 0], viewUp: [0, 0, 1] },
   A: { offset: [0, -1, 0], viewUp: [0, 0, 1] },

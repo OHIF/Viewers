@@ -24,6 +24,13 @@ describe('volume3dView', () => {
     expect(viewport.render).toHaveBeenCalled();
   });
 
+  it('looks from inferior: camera at -z, anterior up as the orientation cube', () => {
+    const viewport = makeViewport();
+    setVolume3DViewDirection(viewport as never, 'I');
+    expect(rounded(viewport.getCamera().position)).toEqual([0, 0, -10]);
+    expect(viewport.getCamera().viewUp).toEqual([0, -1, 0]);
+  });
+
   it('orbits about the superior axis: 90 degrees takes anterior to left', () => {
     const viewport = makeViewport();
     setVolume3DViewDirection(viewport as never, 'A');
