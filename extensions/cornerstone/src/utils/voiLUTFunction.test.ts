@@ -1,7 +1,25 @@
 import { Enums } from '@cornerstonejs/core';
 import { legacyViewportOperations } from '../services/ViewportService/backends/LegacyViewportOperations';
 import { nextViewportOperations } from '../services/ViewportService/backends/NextViewportOperations';
-import { getVOILUTFunction, getVOILUTLabel, getWindowLevelReadout } from './voiLUTFunction';
+import {
+  formatWindowLevel,
+  getVOILUTFunction,
+  getVOILUTLabel,
+  getWindowLevelReadout,
+} from './voiLUTFunction';
+
+describe('formatWindowLevel', () => {
+  it.each([
+    // [W, L, step, expected W, expected L]
+    [401, 40.5, 1, '401', '40.5'], // CT: one input step moves L by 0.5
+    [523.457, 61.228, 1, '523', '61'], // a drag gives fractions; integer data cannot show them
+    [10.25, 3.125, 0.25, '10.25', '3.125'], // slope 0.25: L in steps of 0.125
+    [5.0123, 2.50456, 0.00369, '5.012', '2.504'], // PT SUV: step rounds to 0.004, half to 0.002
+    [0.12345, 0.0678, undefined, '0.1235', '0.0678'], // float data with no slope
+  ])('W %s L %s with step %s reads W %s L %s', (w, l, step, width, center) => {
+    expect(formatWindowLevel(w, l, step)).toEqual({ width, center });
+  });
+});
 
 describe('getVOILUTLabel', () => {
   it.each([

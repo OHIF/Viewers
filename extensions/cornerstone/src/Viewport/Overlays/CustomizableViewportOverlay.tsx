@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { vec3 } from 'gl-matrix';
-import { metaData, Enums, eventTarget, utilities as csUtils } from '@cornerstonejs/core';
+import { metaData, Enums, eventTarget } from '@cornerstonejs/core';
 import { Enums as csToolsEnums, UltrasoundPleuraBLineTool } from '@cornerstonejs/tools';
 import type { ImageSliceData } from '@cornerstonejs/core/types';
 import { ViewportOverlay, formatDICOMDate } from '@ohif/ui-next';
@@ -16,7 +16,7 @@ import { utils } from '@ohif/core';
 import { StackViewportData, VolumeViewportData } from '../../types/CornerstoneCacheService';
 import { getViewportAdapter } from '../../services/ViewportService/adapter';
 import { getViewportDataShapeType } from '../../utils/viewportDataShape';
-import { getVOILUTLabel } from '../../utils/voiLUTFunction';
+import { formatWindowLevel, getVOILUTLabel, getVOIStep } from '../../utils/voiLUTFunction';
 
 import './CustomizableViewportOverlay.css';
 import { useViewportRendering } from '../../hooks';
@@ -406,13 +406,17 @@ function OverlayItem(props) {
  * Window Level / Center Overlay item
  * //
  */
-function VOIOverlayItem({ voi, customization }: OverlayItemProps) {
+function VOIOverlayItem({ voi, customization, viewportData }: OverlayItemProps) {
   const { windowWidth, windowCenter, VOILUTFunction, voiLUTSequenceApplied } = voi;
   const { title } = customization;
   if (typeof windowCenter !== 'number' || typeof windowWidth !== 'number') {
     return null;
   }
   const label = getVOILUTLabel(VOILUTFunction, voiLUTSequenceApplied);
+  const step = voiLUTSequenceApplied
+    ? undefined
+    : getVOIStep(viewportData?.data?.[0]?.imageIds?.[0]);
+  const { width, center } = formatWindowLevel(windowWidth, windowCenter, step);
 
   return (
     <div
@@ -422,9 +426,9 @@ function VOIOverlayItem({ voi, customization }: OverlayItemProps) {
     >
       {label ? <span className="mr-1 shrink-0 opacity-[0.70]">{label}</span> : null}
       <span className="mr-0.5 shrink-0 opacity-[0.70]">W:</span>
-      <span className="mr-2.5 shrink-0">{csUtils.roundNumberTrim(windowWidth, 5)}</span>
+      <span className="mr-2.5 shrink-0">{width}</span>
       <span className="mr-0.5 shrink-0 opacity-[0.70]">L:</span>
-      <span className="shrink-0">{csUtils.roundNumberTrim(windowCenter, 5)}</span>
+      <span className="shrink-0">{center}</span>
     </div>
   );
 }
@@ -474,8 +478,6 @@ function InstanceNumberOverlayItem({
     </div>
   );
 }
-
-
 
 export default CustomizableViewportOverlay;
 
