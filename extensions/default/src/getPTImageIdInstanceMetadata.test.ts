@@ -159,6 +159,29 @@ describe('getPTImageIdInstanceMetadata', () => {
     expect(withGE / withoutGE).toBeCloseTo(Math.pow(2, -1800 / 6586.2), 10);
   });
 
+  it('trims the DT padding space of the GE post-injection date time', () => {
+    const inst = baseInstance();
+    inst['00090010'] = 'GEMS_PETD_01';
+    inst['0009100D'] = ['20130606113000.00 '];
+    mockGet.mockReturnValue(inst);
+    expect(getPTImageIdInstanceMetadata('img:1').GEPrivatePostInjectionDateTime).toBe(
+      '20130606113000.00'
+    );
+  });
+
+  it.each([[[new ArrayBuffer(18)]], [{ BulkDataURI: 'http://x/bulk/0009100D' }]])(
+    'drops an opaque GE post-injection date time %#, so SUV uses the acquisition time',
+    value => {
+      const inst = { ...baseInstance(), Units: 'BQML', SeriesTime: '130000' };
+      inst['00090010'] = 'GEMS_PETD_01';
+      inst['0009100D'] = value;
+      mockGet.mockReturnValue(inst);
+      const result = getPTImageIdInstanceMetadata('img:1');
+      expect(result.GEPrivatePostInjectionDateTime).toBeUndefined();
+      expect(calculateSUVScalingFactors([result])[0].suvbw).toBeGreaterThan(0);
+    }
+  );
+
   it('coerces a numeric DS string private tag to a number', () => {
     const inst = baseInstance();
     inst['70530010'] = ['Philips PET Private Group'];
