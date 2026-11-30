@@ -23,7 +23,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { VERSION_COMMIT_SUBJECT, isVersion } from './scripts/release-mode.mjs';
+import { VERSION_COMMIT_SUBJECT } from './scripts/release-mode.mjs';
+import { isVersion } from './scripts/version-utils.mjs';
 import { readWorkspacePackages } from './scripts/workspace-packages.mjs';
 
 /** The message of the version commit. release-mode.mjs recognizes it by its start. */

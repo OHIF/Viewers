@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { VERSION_COMMIT_SUBJECT, chooseReleaseMode, compareVersions } from './release-mode.mjs';
+import { VERSION_COMMIT_SUBJECT, chooseReleaseMode } from './release-mode.mjs';
 
 const versionCommit = version => `${VERSION_COMMIT_SUBJECT} to ${version} [skip ci]`;
 
@@ -89,24 +89,4 @@ test('any other branch is an error', () => {
     () => chooseReleaseMode(master({ branch: 'feat/some-branch' })),
     /master and release\/\* only/
   );
-});
-
-test('compareVersions follows the semver order', () => {
-  const ascending = [
-    '3.13.9',
-    '3.13.16',
-    '3.14.0-beta.9',
-    '3.14.0-beta.10',
-    '3.14.0-beta.10.1',
-    '3.14.0-rc.1',
-    '3.14.0',
-    '3.14.1',
-    '4.0.0',
-  ];
-  for (let i = 0; i < ascending.length - 1; i++) {
-    assert.ok(compareVersions(ascending[i], ascending[i + 1]) < 0, `${ascending[i]} is lower`);
-    assert.ok(compareVersions(ascending[i + 1], ascending[i]) > 0, `${ascending[i + 1]} is higher`);
-  }
-  assert.equal(compareVersions('3.14.0-beta.1', '3.14.0-beta.1'), 0);
-  assert.throws(() => compareVersions('3.14', '3.14.0'), /Cannot compare/);
 });
