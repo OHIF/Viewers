@@ -28,8 +28,8 @@
     "start": "pnpm run dev"
   },
   "peerDependencies": {
-    "@cornerstonejs/core": "5.23.0",
-    "@cornerstonejs/tools": "5.23.0",
+    "@cornerstonejs/core": "5.24.0",
+    "@cornerstonejs/tools": "5.24.0",
     "@ohif/core": "workspace:*",
     "@ohif/extension-cornerstone-dicom-sr": "workspace:*",
     "@ohif/extension-default": "workspace:*",
