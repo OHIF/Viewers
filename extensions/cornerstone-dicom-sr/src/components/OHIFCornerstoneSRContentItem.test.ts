@@ -2,6 +2,12 @@ import { createElement } from 'react';
 import { render } from '@testing-library/react';
 import { OHIFCornerstoneSRContentItem } from './OHIFCornerstoneSRContentItem';
 
+jest.mock('@ohif/core/src/contextProviders/SystemProvider', () => ({
+  useSystem: () => ({
+    servicesManager: { services: { displaySetService: { getActiveDisplaySets: () => [] } } },
+  }),
+}));
+
 it('renders a content item without a Concept Name', () => {
   const { container } = render(
     createElement(OHIFCornerstoneSRContentItem, {
@@ -11,6 +17,6 @@ it('renders a content item without a Concept Name', () => {
     })
   );
 
-  expect(container.textContent).toContain('[IMAGE is not supported]');
+  expect(container.textContent).toContain('[referenced image not loaded]');
   expect(container.querySelector('.font-bold')).toBeNull();
 });
