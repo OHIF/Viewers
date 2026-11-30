@@ -55,6 +55,11 @@ function parseVersion(version) {
   };
 }
 
+/** True for text that is a version, such as '3.14.0' or '3.14.0-beta.118'. */
+export function isVersion(text) {
+  return parseVersion(text) !== undefined;
+}
+
 /**
  * Compares two versions by the semver rules: negative when `a` is lower,
  * positive when it is higher, 0 when they are equal.
