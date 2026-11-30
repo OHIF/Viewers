@@ -56,6 +56,19 @@ extension that reads instance metadata must read these shapes:
   (`0009100D`) needs the creator `GEMS_PETD_01`. If a metadata source drops
   the creator element, OHIF ignores these values and computes the SUV with
   the standard attributes.
+- Cornerstone3D registers the GE PET private tag `0009100D` as `DT`, so dcmjs
+  reads it as a string in an Implicit VR file. dcmjs reads another private
+  element in an Implicit VR file as bytes (`[ArrayBuffer]`), unless a plugin
+  registers the tag with `registerTag`. See
+  [dcmjs issue 693](https://github.com/dcmjs-org/dcmjs/issues/693).
+- An empty VM `1-n` element is `[]` (before: `null`). `[]` is truthy, so a
+  `value || fallback` expression does not use the fallback. Check for an
+  empty value first, for example with `value?.length`, and then use `??`.
+- The overlay groups (`60xx`) are items of `OverlaySequence`. dcmjs also
+  defines the `60xx` hex keys of each group as non-enumerable aliases. A
+  spread copy (`{ ...instance }`) loses these aliases, so read the overlays
+  from `OverlaySequence`. The Tag Browser shows the overlays in a later
+  change (#6321).
 
 The dcmjs migration guide gives all API changes:
 [`docs/MIGRATION.md`](https://github.com/dcmjs-org/dcmjs/blob/main/docs/MIGRATION.md).
