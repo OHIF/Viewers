@@ -2,18 +2,31 @@
 //
 // Tarball verification harness for the published OHIF SDK packages.
 //
-// Two jobs:
+// Three jobs:
 //   1. Tier check: exactly the SDK set below is publishable. Every other
 //      package under extensions/, modes/, platform/ must carry private:true
 //      (platform/app excepted -- see note on SKIP_DIRS).
-//   2. Pack check: for each SDK package, run `pnpm pack` (which applies the
-//      same manifest transforms as `pnpm publish`) and assert the tarball
-//      honors the plugin/package contract: dist UMD present, entry-point
-//      fields resolve to packed files, workspace: specifiers rewritten,
-//      publishConfig overrides consumed, no react/react-dom bundled.
+//   2. Published-package check: for every published package, assert the
+//      tarball is of this release and names this repository (npm needs that to
+//      accept its provenance). With --tarballs, also assert that @ohif/app
+//      holds a built viewer.
+//   3. Pack check: for each SDK package, assert the tarball honors the
+//      plugin/package contract: dist UMD present, entry-point fields resolve to
+//      packed files, workspace: specifiers rewritten, publishConfig overrides
+//      consumed, no react/react-dom bundled.
 //
-// Dependency-free by design: node:fs, node:path, node:child_process, node:os
-// only. Run via `pnpm run verify:tarballs` after building the package dists.
+// The tarballs come from scripts/pack-packages.mjs, which runs `pnpm pack`
+// (the same manifest transforms as `pnpm publish`) once per package:
+//
+//   node scripts/verify-tarballs.mjs                      Pack, then check.
+//   node scripts/verify-tarballs.mjs --tarballs <folder>  Check the tarballs of
+//                                                         that folder.
+//
+// The release packs once and passes the folder, so the tarballs checked here
+// are the ones that go to npm.
+//
+// Dependency-free by design: Node built-ins only. Run via
+// `pnpm run verify:tarballs` after building the package dists.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +35,9 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
+import { packPackages, readPackedPackages } from './pack-packages.mjs';
 import { PUBLISH_DIRS } from './workspace-packages.mjs';
 
 const require = createRequire(import.meta.url);
@@ -170,13 +185,6 @@ function run(cmd, args, options = {}) {
   return result.stdout;
 }
 
-function packPackage(pkg, outDir) {
-  const unscoped = pkg.manifest.name.split('/').pop();
-  const tgzPath = path.join(outDir, `${unscoped}.tgz`);
-  run('pnpm', ['pack', '--out', tgzPath], { cwd: pkg.dir });
-  return tgzPath;
-}
-
 function listTarball(tgzPath) {
   // Entries come back as package/<path>; normalize to <path>.
   return run('tar', ['-tzf', tgzPath])
@@ -215,6 +223,69 @@ function targetSatisfied(target, entrySet, entries) {
     return entries.some(entry => entry.startsWith(prefix));
   }
   return entrySet.has(normalized);
+}
+
+// ---------------------------------------------------------------------------
+// Per-tarball assertions, for every published package.
+// ---------------------------------------------------------------------------
+
+// The repository every published package must name. With provenance, npm
+// compares repository.url of the packed manifest with the repository that
+// published, and rejects the package when they differ.
+const REPOSITORY_URL = 'https://github.com/OHIF/Viewers';
+
+function verifyPublishedTarball(pkg, tarball, { requireBuiltViewer }) {
+  const name = pkg.manifest.name;
+  const entries = listTarball(tarball.path);
+  const packed = JSON.parse(readTarballFile(tarball.path, 'package.json'));
+
+  // (a) The tarball is of this package, at the version the workspace holds. A
+  // folder of tarballs from another release would fail here.
+  if (packed.name !== name || packed.version !== pkg.manifest.version) {
+    fail(
+      name,
+      `tarball holds ${packed.name}@${packed.version}, but the workspace holds ` +
+        `${name}@${pkg.manifest.version}`
+    );
+  }
+
+  // (b) repository names this repository, in the full form. pnpm sends the
+  // field as written, so the shorthand "OHIF/Viewers" would reach npm as is.
+  const repository = packed.repository;
+  const url = typeof repository === 'object' && repository ? repository.url : undefined;
+  const normalizedUrl = String(url || '')
+    .replace(/^git\+/, '')
+    .replace(/\.git$/, '');
+  if (normalizedUrl !== REPOSITORY_URL) {
+    fail(
+      name,
+      `packed repository.url is ${JSON.stringify(url ?? repository ?? null)}; it must be ` +
+        `'git+${REPOSITORY_URL}.git' for npm to accept the provenance`
+    );
+  } else if (repository.directory !== pkg.relDir) {
+    fail(
+      name,
+      `packed repository.directory is ${JSON.stringify(repository.directory ?? null)}; ` +
+        `it must be '${pkg.relDir}'`
+    );
+  }
+
+  // (c) @ohif/app is the prebuilt viewer, so its tarball holds the built dist.
+  // The package has no build of its own in the pack step: it packs whatever
+  // platform/app/dist holds, and an app build that did not run leaves it empty.
+  // Checked for a folder of tarballs, which is a release. The pull request
+  // check packs without building the viewer, so it has no dist to look for.
+  if (pkg.relDir === 'platform/app' && !requireBuiltViewer) {
+    console.log(`   ${name}: built viewer not checked (it is checked with --tarballs)`);
+  }
+  if (pkg.relDir === 'platform/app' && requireBuiltViewer) {
+    if (!entries.includes('dist/index.html')) {
+      fail(name, "tarball has no dist/index.html: the viewer was not built (run 'pnpm run build')");
+    }
+    if (!entries.some(entry => /^dist\/[^/]+\.js$/.test(entry))) {
+      fail(name, 'tarball has no JavaScript bundle in dist: the viewer was not built');
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -414,45 +485,75 @@ function verifyTarball(pkg, tgzPath) {
 // ---------------------------------------------------------------------------
 // Main.
 // ---------------------------------------------------------------------------
+// The tarballs to check: those of the given folder, or, without one, a fresh
+// pack of every published package. Returns [] when there are none to check; the
+// reason is then one of the failures.
+function loadTarballs(tarballsDir) {
+  try {
+    if (tarballsDir) {
+      return readPackedPackages(tarballsDir).packages;
+    }
+    const outDir = path.join(os.tmpdir(), 'ohif-verify');
+    fs.rmSync(outDir, { recursive: true, force: true });
+    packPackages(outDir, { rootDir: repoRoot });
+    return readPackedPackages(outDir).packages;
+  } catch (error) {
+    if (String(error.message).includes('CANNOT_RESOLVE_WORKSPACE_PROTOCOL')) {
+      fail(
+        'pnpm pack',
+        'could not resolve a workspace: dependency because it is not ' +
+          "linked in the package's node_modules. The local install is stale " +
+          "relative to the manifest; run 'pnpm install --no-frozen-lockfile' " +
+          'and retry.'
+      );
+    } else {
+      fail('tarballs', error.message);
+    }
+    return [];
+  }
+}
+
 function main() {
+  const { values } = parseArgs({ options: { tarballs: { type: 'string' } } });
+
   const packages = enumeratePackages();
   checkPublishTier(packages);
   checkPublishListParity(packages);
 
+  const byDir = new Map(packages.map(pkg => [pkg.relDir, pkg]));
+  const tarballs = loadTarballs(values.tarballs);
   const sdkPackages = packages.filter(pkg => SDK_PUBLISHED.includes(pkg.manifest.name));
-  const outDir = path.join(os.tmpdir(), 'ohif-verify');
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
+
+  // Every published package has a tarball in the folder.
+  if (tarballs.length > 0) {
+    const packedDirs = new Set(tarballs.map(tarball => tarball.dir));
+    for (const dir of PUBLISH_DIRS) {
+      if (!packedDirs.has(dir)) {
+        fail(dir, 'is in PUBLISH_DIRS but has no tarball in the folder');
+      }
+    }
+  }
 
   let packedCount = 0;
   let mainMissingCount = 0;
-  for (const pkg of sdkPackages) {
-    const name = pkg.manifest.name;
-    let tgzPath;
-    try {
-      tgzPath = packPackage(pkg, outDir);
-    } catch (error) {
-      if (String(error.message).includes('CANNOT_RESOLVE_WORKSPACE_PROTOCOL')) {
-        fail(
-          name,
-          'pnpm pack could not resolve a workspace: dependency because it is not ' +
-            "linked in the package's node_modules. The local install is stale " +
-            "relative to the manifest; run 'pnpm install --no-frozen-lockfile' " +
-            'and retry.'
-        );
-      } else {
-        fail(name, `pnpm pack failed: ${error.message}`);
-      }
+  for (const tarball of tarballs) {
+    const pkg = byDir.get(tarball.dir);
+    if (!pkg) {
+      fail(tarball.name, `tarball is for ${tarball.dir}, which is not a workspace package`);
       continue;
     }
-    packedCount += 1;
+    const name = pkg.manifest.name;
     const failuresBefore = failures.length;
-    const { mainMissing } = verifyTarball(pkg, tgzPath);
-    if (mainMissing) {
-      mainMissingCount += 1;
+    verifyPublishedTarball(pkg, tarball, { requireBuiltViewer: Boolean(values.tarballs) });
+    if (SDK_PUBLISHED.includes(name)) {
+      packedCount += 1;
+      const { mainMissing } = verifyTarball(pkg, tarball.path);
+      if (mainMissing) {
+        mainMissingCount += 1;
+      }
     }
     if (failures.length === failuresBefore) {
-      console.log(`OK ${name} (${path.basename(tgzPath)})`);
+      console.log(`OK ${name} (${tarball.file})`);
     }
   }
 
@@ -471,8 +572,9 @@ function main() {
   }
 
   console.log(
-    `\nAll checks passed: ${sdkPackages.length} published SDK package(s) verified, ` +
-      `${packages.length - sdkPackages.length} workspace package(s) confirmed private or skipped.`
+    `\nAll checks passed: ${tarballs.length} published tarball(s) verified, ` +
+      `${sdkPackages.length} of them against the SDK contract; ` +
+      `${packages.length - tarballs.length} workspace package(s) confirmed private.`
   );
 }
 
