@@ -21,6 +21,11 @@ version of the shared `dcmjs` changes from 0 to 1.
   1.x release for the plugin build and tests.
 - The plugin build keeps `dcmjs` external. The host gives its copy on
   `window['dcmjs']`.
+- The host shares only the bare `dcmjs` import. Import dcmjs only as
+  `dcmjs`. Do not import a dcmjs subpath (for example `dcmjs/media`) or an
+  `@dcmjs-org/*` package: the plugin build puts that code in the plugin
+  bundle. The plugin then has a second copy of dcmjs, with its own tag
+  registry and its own logger.
 - A plugin that was built for dcmjs 0.x gets dcmjs 1.x from the host. dcmjs
   1.0 changes the API and the shapes of naturalized data. Make the changes in
   the dcmjs migration guide, and build the plugin again.
@@ -45,6 +50,12 @@ extension that reads instance metadata must read these shapes:
   `` `${gggg}:${creator}` ``. Read a private element with
   `getPrivateTagValue(dataset, group, creator, element)` from
   `@cornerstonejs/utils`.
+- OHIF finds a private element by its private creator, as DICOM PS3.5
+  section 7.8.1 requires. The Philips PET SUV factors (`70531000`, `70531009`)
+  need the creator `70530010 = 'Philips PET Private Group'`. The GE decay time
+  (`0009100D`) needs the creator `GEMS_PETD_01`. If a metadata source drops
+  the creator element, OHIF ignores these values and computes the SUV with
+  the standard attributes.
 
 The dcmjs migration guide gives all API changes:
 [`docs/MIGRATION.md`](https://github.com/dcmjs-org/dcmjs/blob/main/docs/MIGRATION.md).
