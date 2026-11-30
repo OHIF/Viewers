@@ -2,6 +2,7 @@ import queryString from 'query-string';
 import dicomParser from 'dicom-parser';
 import { utilities } from '@cornerstonejs/core';
 import { utilities as csMetadataUtilities } from '@cornerstonejs/metadata';
+import { asArray } from '@cornerstonejs/utils';
 import { baseImageURIForMetadata } from '../utils/imageIdToURI';
 import DicomMetadataStore from '../services/DicomMetadataStore';
 import fetchPaletteColorLookupTableData from '../utils/metadataProvider/fetchPaletteColorLookupTableData';
@@ -272,12 +273,7 @@ class MetadataProvider {
       case WADO_IMAGE_LOADER_TAGS.OVERLAY_PLANE_MODULE:
         const overlays = [];
         // dcmjs 1.x puts each overlay group in an OverlaySequence item, with `group` ("6002").
-        const { OverlaySequence } = instance;
-        const overlayItems = OverlaySequence
-          ? Array.isArray(OverlaySequence)
-            ? OverlaySequence
-            : [OverlaySequence]
-          : [];
+        const overlayItems = asArray(instance.OverlaySequence ?? []);
 
         for (let overlayGroup = 0x00; overlayGroup <= 0x1e; overlayGroup += 0x02) {
           let groupStr = `60${overlayGroup.toString(16)}`;
