@@ -158,7 +158,7 @@ startup and is the contract runtime plugins can rely on across releases:
 
 `react`, `react-dom`, `react/jsx-runtime`, `@ohif/core`, `@ohif/ui-next`,
 `@ohif/i18n`, `@ohif/extension-default`, `@ohif/extension-cornerstone`,
-`@cornerstonejs/core`, `@cornerstonejs/tools`, `dcmjs`, `gl-matrix`,
+`@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `gl-matrix`,
 `react-router`, `react-router-dom`, `i18next`, `react-i18next`.
 
 `@ohif/i18n` is shared because runtime extensions dereference it during module
@@ -301,7 +301,7 @@ artifact is `dist/index.umd.js` (the extension's CSS is injected by that bundle 
    The host provides as runtime globals the stable shared set (`react`, `react-dom`,
    `react/jsx-runtime`, `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`,
    `@ohif/extension-default`, `@ohif/extension-cornerstone`, `@cornerstonejs/core`,
-   `@cornerstonejs/tools`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
+   `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
    `i18next`, `react-i18next`) plus every extension and mode compiled
    into the viewer once it has loaded, shared as-is with no compatibility promise.
    Most extensions load only when a mode needs them; for a runtime extension to

@@ -24,7 +24,7 @@ no CSS — components come from extensions).
    The host provides as runtime globals the stable shared set (`react`, `react-dom`,
    `react/jsx-runtime`, `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`,
    `@ohif/extension-default`, `@ohif/extension-cornerstone`, `@cornerstonejs/core`,
-   `@cornerstonejs/tools`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
+   `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
    `i18next`, `react-i18next`) plus every extension and mode compiled
    into the viewer once it has loaded, shared as-is with no compatibility promise.
    Most extensions load only when a mode needs them; for a runtime mode to import

@@ -3,6 +3,8 @@
   "react-dom": "19",
   "@cornerstonejs/core": "5",
   "@cornerstonejs/tools": "5",
+  "@cornerstonejs/utils": "5",
+  "@cornerstonejs/metadata": "5",
   "dcmjs": "1",
   "gl-matrix": "3",
   "react-router": "6",

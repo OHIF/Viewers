@@ -176,7 +176,7 @@ The contract:
   `coreVersionRange`, not peer ranges.
 - **Shared packages follow the host's major version.** The host shares React
   and `react-dom` 19, `react-router` and `react-router-dom` 6, `i18next` 19,
-  `react-i18next` 12, `@cornerstonejs/core` and `@cornerstonejs/tools` 5,
+  `react-i18next` 12, `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils` and `@cornerstonejs/metadata` 5,
   `dcmjs` 1 and `gl-matrix` 3 (`create-ohif`'s `host-shared-majors.json`).
   A peer on another major is set to the host's (`^19.0.0`, `^5.0.0`,
   `^1.0.0`, …); a range already on it is left alone, and an exact version on

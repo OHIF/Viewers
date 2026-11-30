@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const externals = require('../../../.rspack/pluginExternals');
 
-// The settled v1 contract list (16 names; @ohif/i18n, React Router and i18next included, see
+// The settled v1 contract list (18 names; @ohif/i18n, React Router and i18next included, see
 // .rspack/pluginExternals.js; @ohif/ui deliberately absent -- forbidden runtime-plugin import).
 const SETTLED_LIST = [
   'react',
@@ -26,6 +26,8 @@ const SETTLED_LIST = [
   '@ohif/extension-cornerstone',
   '@cornerstonejs/core',
   '@cornerstonejs/tools',
+  '@cornerstonejs/utils',
+  '@cornerstonejs/metadata',
   'dcmjs',
   'gl-matrix',
   'react-router',

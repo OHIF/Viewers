@@ -44,6 +44,8 @@ import * as ohifExtensionDefault from '@ohif/extension-default';
 import * as ohifExtensionCornerstone from '@ohif/extension-cornerstone';
 import * as cornerstoneCore from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
+import * as cornerstoneUtils from '@cornerstonejs/utils';
+import * as cornerstoneMetadata from '@cornerstonejs/metadata';
 import * as dcmjs from 'dcmjs';
 import * as glMatrix from 'gl-matrix';
 import * as reactRouter from 'react-router';
@@ -62,6 +64,8 @@ const shared: Record<string, unknown> = {
   '@ohif/extension-cornerstone': ohifExtensionCornerstone,
   '@cornerstonejs/core': cornerstoneCore,
   '@cornerstonejs/tools': cornerstoneTools,
+  '@cornerstonejs/utils': cornerstoneUtils,
+  '@cornerstonejs/metadata': cornerstoneMetadata,
   dcmjs,
   'gl-matrix': glMatrix,
   'react-router': reactRouter,

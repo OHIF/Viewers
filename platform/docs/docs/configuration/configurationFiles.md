@@ -590,12 +590,12 @@ Two caveats for runtime plugins:
 
 ### Shared host packages
 
-The host assigns its singleton copies of 16 packages to `window`, keyed by
+The host assigns its singleton copies of 18 packages to `window`, keyed by
 full package name, just before it loads the first runtime plugin; runtime
 plugin builds externalize them instead of bundling their own copies: `react`,
 `react-dom`, `react/jsx-runtime`, `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`,
 `@ohif/extension-default`, `@ohif/extension-cornerstone`, `@cornerstonejs/core`,
-`@cornerstonejs/tools`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
+`@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
 `i18next`, `react-i18next`. `@ohif/ui` is NOT shared: it is legacy and a
 forbidden import for runtime plugins (use `@ohif/ui-next`).
 
@@ -613,7 +613,7 @@ packages, and get the host's copies when they load:
 | `react-router`, `react-router-dom` | 6 |
 | `i18next` | 19 |
 | `react-i18next` | 12 |
-| `@cornerstonejs/core`, `@cornerstonejs/tools` | 5 |
+| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 5 |
 | `dcmjs` | 1 |
 | `gl-matrix` | 3 |
 

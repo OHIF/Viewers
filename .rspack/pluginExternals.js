@@ -41,8 +41,8 @@ module.exports = [
 // platform/app/src/runtimeExtensionLoader.ts, with no compatibility promise);
 // extensions loaded on demand are on window only after a mode, or the app
 // config's extensions list, has loaded them. vtk.js and the @cornerstonejs/*
-// packages other than core and tools are externalized with no host global — a
-// known v1 gap.
+// packages other than core, tools, utils and metadata are externalized with no
+// host global — a known v1 gap.
 const hostSharedPackages = [
   'react',
   'react-dom',
@@ -54,6 +54,8 @@ const hostSharedPackages = [
   '@ohif/extension-cornerstone',
   '@cornerstonejs/core',
   '@cornerstonejs/tools',
+  '@cornerstonejs/utils',
+  '@cornerstonejs/metadata',
   'dcmjs',
   'gl-matrix',
   'react-router',

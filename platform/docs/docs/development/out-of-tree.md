@@ -102,6 +102,8 @@ dedupe aliases, no matter what your plugin folder carries:
 - `@ohif/ui-next`
 - `@cornerstonejs/core`
 - `@cornerstonejs/tools`
+- `@cornerstonejs/utils`
+- `@cornerstonejs/metadata`
 - `react-router`
 - `react-router-dom`
 - `i18next`

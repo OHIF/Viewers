@@ -26,6 +26,10 @@ version of the shared `dcmjs` changes from 0 to 1.
   the dcmjs migration guide, and build the plugin again.
 - `create-ohif migrate` moves a `dcmjs` dependency to a peer dependency
   `^1.0.0`.
+- The host now also shares `@cornerstonejs/utils` and `@cornerstonejs/metadata`
+  (major version 5) on `window`. A plugin that imports `asArray` or
+  `getPrivateTagValue` gets the copy of the host. Set the peer range of the
+  plugin to `^5.0.0`.
 
 ## Naturalized data shapes
 
