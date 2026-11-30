@@ -283,7 +283,7 @@ function initVolume3DToolGroup(extensionManager, toolGroupService) {
 
   const { toolNames, Enums, isNextViewportsEnabled } = utilityModule.exports;
 
-  // shortcut: CS3D 5.18.3 OrientationControllerTool throws on generic 3D viewports (no
+  // shortcut: CS3D 5.23.0 OrientationControllerTool throws on generic 3D viewports (no
   // isOrientationChangeable); enable it there once CS3D adds that method.
   const orientationController = isNextViewportsEnabled?.()
     ? []
