@@ -25607,7 +25607,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.1
-      '@types/node': 25.9.1
+      '@types/node': 20.19.9
       long: 5.3.2
 
   protocol-buffers-schema@3.6.1: {}
