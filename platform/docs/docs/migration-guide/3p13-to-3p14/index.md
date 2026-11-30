@@ -36,6 +36,11 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   it in `try/catch` should check for `undefined`; callers that require the
   provider should assert for themselves.
 
+- **[4D segmentation](./segmentation-4d.md)** — a labelmap of a 4D series can
+  apply to all time points or to each time point. `SEGMENTATION_DATA_MODIFIED`
+  has the time point in `dimensionGroupNumber`, and fires on each change of
+  time point.
+
 - **[Viewport element hooks](./use-viewport-refs.md)** — `useViewportRef` and
   `useViewportRefs` are replaced by `useViewportElement` for readers and
   `useViewportElementRegistration` for the viewport that owns the element, and
@@ -129,5 +134,11 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   the absolute URL the browser will fetch. A deployment with `regex: /.*/` or
   `regex: /hospital\.com/` has its `configUrl` refused after the upgrade, and the
   viewer starts with its built-in configuration.
+
+- **[3D viewport orientation menu](./volume3d-orientation.md)** — a volume3d viewport
+  shows a compass in the orientation menu. The Axial, Sagittal, and Coronal items are not
+  in the menu of a volume3d viewport, so the menu does not change a 3D viewport to a 2D
+  viewport. An orientation cube shows in the 3D viewport of the basic and longitudinal
+  modes.
 
 <DocCardList />
