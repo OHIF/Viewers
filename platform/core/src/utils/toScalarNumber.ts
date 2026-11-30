@@ -29,10 +29,14 @@ import toNumber from './toNumber';
 export default function toScalarNumber(value): number | undefined {
   const scalar = Array.isArray(value) ? value[0] : value;
 
-  // Spelled out rather than left to `toNumber`, which sends both `null` and `''`
-  // through `Number()` and returns 0 — a thickness of zero, from a tag that said
-  // nothing.
-  if (scalar === undefined || scalar === null || scalar === '') {
+  // Spelled out rather than left to `toNumber`, which sends `null`, `''` and a
+  // whitespace-only string through `Number()` and returns 0 — a thickness of zero,
+  // from a tag that said nothing.
+  if (
+    scalar === undefined ||
+    scalar === null ||
+    (typeof scalar === 'string' && scalar.trim() === '')
+  ) {
     return undefined;
   }
 

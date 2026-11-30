@@ -34,9 +34,19 @@ describe('toScalarNumber', () => {
     expect(toScalarNumber(null)).toBeUndefined();
   });
 
+  it('reports a whitespace-only value as absent, in either shape', () => {
+    // `Number('  ')` is 0 too, so a value of only padding would read as a measurement.
+    expect(toNumber('  ')).toBe(0);
+
+    expect(toScalarNumber('  ')).toBeUndefined();
+    expect(toScalarNumber(['  '])).toBeUndefined();
+  });
+
   it('keeps zero, which is a value and not an absence', () => {
     // Consumers guard with `if (value)` and treat 0 as absent on their own terms.
     // Turning it into `undefined` here would be a second, hidden decision.
     expect(toScalarNumber(0)).toBe(0);
+    expect(toScalarNumber(' 0 ')).toBe(0);
+    expect(toScalarNumber([' 0 '])).toBe(0);
   });
 });
