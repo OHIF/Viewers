@@ -134,6 +134,44 @@ describe('MetadataProvider', () => {
       });
     });
 
+    it('reads each overlay group of the dcmjs 1.x OverlaySequence', () => {
+      // A copy of a dcmjs 1.x dataset: the items, without the non-enumerable hex aliases.
+      const instance = {
+        OverlaySequence: [
+          {
+            group: '6000',
+            OverlayRows: 512,
+            OverlayColumns: 256,
+            OverlayType: 'G',
+            OverlayOrigin: [1, 1],
+            OverlayData: { BulkDataURI: 'http://localhost/bulk/overlay-6000' },
+          },
+          {
+            group: '6002',
+            OverlayRows: 64,
+            OverlayColumns: 32,
+            OverlayType: 'R',
+            OverlayOrigin: [5, 7],
+            OverlayData: { BulkDataURI: 'http://localhost/bulk/overlay-6002' },
+          },
+        ],
+      };
+
+      const { overlays } = metadataProvider.getTagFromInstance('overlayPlaneModule', instance);
+
+      expect(overlays).toMatchObject([
+        { rows: 512, columns: 256, type: 'G', x: 1, y: 1 },
+        {
+          rows: 64,
+          columns: 32,
+          type: 'R',
+          x: 5,
+          y: 7,
+          pixelData: { BulkDataURI: 'http://localhost/bulk/overlay-6002' },
+        },
+      ]);
+    });
+
     it('reads overlays that dcmjs kept under their tag', () => {
       // dcmjs < 0.50 keeps the hex tag as the key.
       const instance = {

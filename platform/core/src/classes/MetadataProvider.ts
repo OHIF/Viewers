@@ -271,6 +271,13 @@ class MetadataProvider {
         break;
       case WADO_IMAGE_LOADER_TAGS.OVERLAY_PLANE_MODULE:
         const overlays = [];
+        // dcmjs 1.x puts each overlay group in an OverlaySequence item, with `group` ("6002").
+        const { OverlaySequence } = instance;
+        const overlayItems = OverlaySequence
+          ? Array.isArray(OverlaySequence)
+            ? OverlaySequence
+            : [OverlaySequence]
+          : [];
 
         for (let overlayGroup = 0x00; overlayGroup <= 0x1e; overlayGroup += 0x02) {
           let groupStr = `60${overlayGroup.toString(16)}`;
@@ -279,11 +286,18 @@ class MetadataProvider {
             groupStr = `600${overlayGroup.toString(16)}`;
           }
 
-          // dcmjs >= 0.50 names 60xx tags by keyword (OverlayData, OverlayRows, ...) instead of
-          // by tag. All overlay groups share these keywords, so dcmjs keeps at most one overlay
-          // under them, and its attributes can come from different groups; it is read as group 6000.
+          const overlayItem = overlayItems.find(
+            item => String(item?.group).toUpperCase() === groupStr.toUpperCase()
+          );
+
+          // The hex tag first (dcmjs < 0.50, and the 1.x alias), then the OverlaySequence item.
+          // dcmjs 0.50 to 0.52 names 60xx tags by keyword (OverlayData, OverlayRows, ...) and
+          // keeps one overlay under them, maybe with attributes of different groups; it is read
+          // as group 6000.
           const getValue = (tag: string, keyword: string) =>
-            instance[tag] ?? (overlayGroup === 0x00 ? instance[keyword] : undefined);
+            instance[tag] ??
+            overlayItem?.[keyword] ??
+            (overlayGroup === 0x00 ? instance[keyword] : undefined);
 
           const OverlayDataTag = `${groupStr}3000`;
           const OverlayData = getValue(OverlayDataTag, 'OverlayData');
