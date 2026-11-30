@@ -63,12 +63,12 @@ class MetadataProvider {
     }
 
     let result = instance;
-    // A single frame instance stays the root instance, even with functional groups.
-    if (frameNumber && instance.NumberOfFrames >= 2) {
-      // isDisplaySetReconstructable reads ImageType[2] on the root instance.
-      instance.ImageType = dicomSplit(instance.ImageType);
-      // parseInt: a frames string such as '2,3' gives frame 2, and not a RangeError.
-      result = combineFrameInstance(Number.parseInt(frameNumber), instance);
+    if (frameNumber) {
+      if (instance.NumberOfFrames >= 2) {
+        // isDisplaySetReconstructable reads ImageType[2] on the root instance.
+        instance.ImageType = dicomSplit(instance.ImageType);
+      }
+      result = combineFrameInstance(frameNumber, instance);
     }
 
     // We reassign the imageId on the instance because multiframe images processed
