@@ -4,6 +4,8 @@ import glob from 'glob';
 import path from 'path';
 import semver from 'semver';
 
+import { PUBLISH_DIRS } from './scripts/workspace-packages.mjs';
+
 const MAX_RETRIES = 3;
 const RETRY_DELAY = 10000; // 10 seconds
 
@@ -33,34 +35,9 @@ async function promoteLatestUntilStable(name, version) {
 async function run() {
   const { stdout: branchName } = await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
 
-  // Tiered publish surface: only the published SDK packages -- the
-  // @ohif/* contract surface third-party plugin authors compile and run
-  // against (publishedSdkPackages in .rspack/pluginExternals.js) -- plus
-  // tooling are published to npm. App-only extensions/modes/platform packages
-  // are private:true and are consumed via the git checkout / workspace
-  // template instead. Note the asymmetry with publish-version.mjs, which
-  // deliberately keeps stamping EVERY workspace package (private ones
-  // included) so lockstep versioning is preserved; only the publish set is
-  // narrowed here. This list must stay equal to SDK_PUBLISHED in
-  // scripts/verify-tarballs.mjs, whose checkPublishListParity parses this
-  // array (in CI, before this script runs) and fails the build when the two
-  // lists drift in either direction.
-  const packages = [
-    'platform/core',
-    'platform/i18n',
-    'platform/ui-next',
-    'extensions/default',
-    'extensions/cornerstone',
-    // @ohif/app: published as the prebuilt viewer (the built dist folder,
-    // served as-is with a deployment's own app-config.js). It sits outside
-    // the plugin contract.
-    'platform/app',
-    // create-ohif scaffolder: published tooling alongside the SDK set.
-    // Ships raw .mjs + templates, no dist UMD, so
-    // verify-tarballs.mjs lists it under PUBLISHED_TOOLING (allowed
-    // non-private, exempt from the SDK tarball assertions).
-    'platform/create-ohif',
-  ];
+  // The published packages. The list, and the reasons for what is on it, live
+  // in scripts/workspace-packages.mjs.
+  const packages = PUBLISH_DIRS;
 
   const rootDir = process.cwd();
 

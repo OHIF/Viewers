@@ -23,6 +23,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { PUBLISH_DIRS } from './workspace-packages.mjs';
+
 const require = createRequire(import.meta.url);
 
 // The published SDK: the contract surface third-party plugin authors compile
@@ -35,10 +37,10 @@ const require = createRequire(import.meta.url);
 // package of its own without it being treated as published.
 const { publishedSdkPackages: SDK_PUBLISHED } = require('../.rspack/pluginExternals.js');
 
-// Published tooling outside the SDK contract surface (mirrored in
-// publish-package.mjs). create-ohif ships raw .mjs +
+// Published tooling outside the SDK contract surface (also listed in
+// PUBLISH_DIRS in workspace-packages.mjs). create-ohif ships raw .mjs +
 // templates with no dist UMD bundle, so it is allowed to be non-private and
-// listed in publish-package.mjs but exempt from the SDK tarball assertions.
+// listed in PUBLISH_DIRS but exempt from the SDK tarball assertions.
 const PUBLISHED_TOOLING = ['create-ohif'];
 
 // platform/app is the host application, out of the plugin contract.
@@ -117,40 +119,22 @@ function checkPublishTier(packages) {
 
 // ---------------------------------------------------------------------------
 // Publish-list parity (the publish-script half of the invariant):
-// the directories publish-package.mjs publishes must name exactly the
-// SDK_PUBLISHED packages. Without this, deleting an entry from
-// publish-package.mjs silently stops publishing that package while the tier
-// check above stays green (it only inspects workspace manifests). The script
-// is parsed textually because importing it would execute its publish flow.
+// the directories in PUBLISH_DIRS (workspace-packages.mjs), which
+// publish-package.mjs publishes, must name exactly the SDK_PUBLISHED packages.
+// Without this, deleting an entry from PUBLISH_DIRS silently stops publishing
+// that package while the tier check above stays green (it only inspects
+// workspace manifests).
 // ---------------------------------------------------------------------------
 function checkPublishListParity(packages) {
-  const publishScript = path.join(repoRoot, 'publish-package.mjs');
-  let source;
-  try {
-    source = fs.readFileSync(publishScript, 'utf8');
-  } catch (error) {
-    fail('publish-package.mjs', `could not read publish script for parity check: ${error.message}`);
-    return;
-  }
-  const arrayMatch = source.match(/const packages = \[([\s\S]*?)\];/);
-  if (!arrayMatch) {
-    fail('publish-package.mjs', "could not locate the 'const packages = [...]' publish list");
-    return;
-  }
-  // Drop line comments first: an apostrophe in one (e.g. "deployment's") would
-  // otherwise pair with the wrong quote and swallow the entries after it.
-  const listSource = arrayMatch[1].replace(/\/\/.*$/gm, '');
-  const publishDirs = [...listSource.matchAll(/'([^']+)'/g)].map(m => m[1]);
   const byDir = new Map(packages.map(pkg => [pkg.relDir, pkg]));
   const publishedNames = new Set();
-  for (const dir of publishDirs) {
+  for (const dir of PUBLISH_DIRS) {
     if (SKIP_DIRS.has(dir)) {
       continue; // platform/app: published as the prebuilt viewer, outside the SDK set
     }
     const pkg = byDir.get(dir);
     if (!pkg) {
-      // Forward-declared directory that does not exist yet;
-      // publish-package.mjs's glob likewise matches nothing and skips it.
+      fail(dir, 'listed in PUBLISH_DIRS but not found in the workspace');
       continue;
     }
     const name = pkg.manifest.name || dir;
@@ -159,12 +143,12 @@ function checkPublishListParity(packages) {
     }
     publishedNames.add(name);
     if (!SDK_PUBLISHED.includes(name)) {
-      fail(name, `listed in publish-package.mjs (${dir}) but not in SDK_PUBLISHED`);
+      fail(name, `listed in PUBLISH_DIRS (${dir}) but not in SDK_PUBLISHED`);
     }
   }
   for (const name of SDK_PUBLISHED) {
     if (!publishedNames.has(name)) {
-      fail(name, 'in SDK_PUBLISHED but missing from the publish-package.mjs packages list');
+      fail(name, 'in SDK_PUBLISHED but missing from PUBLISH_DIRS');
     }
   }
 }
