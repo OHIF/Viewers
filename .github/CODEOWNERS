@@ -73,3 +73,9 @@
 /publish-version.mjs               @jbocce @sedghi @wayfarer3130
 /publish-package.mjs               @jbocce @sedghi @wayfarer3130
 /netlify.toml                      @jbocce @sedghi @wayfarer3130
+
+# The scripts above import the rest of the release from /scripts/: the list of
+# published packages, the choice of what a release run does, the packing and
+# the checks on the packed files. A change there changes a release as much as a
+# change to the three files above.
+/scripts/                          @jbocce @sedghi @wayfarer3130

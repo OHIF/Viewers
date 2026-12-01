@@ -1,0 +1,270 @@
+name: Release
+
+# Makes a release when a change lands on master or on a release/* branch.
+#
+# - master: every merge makes the next beta, such as 3.14.0-beta.120.
+# - release/*: a merge makes a release only when it changed version.txt, to a
+#   stable version such as 3.13.17.
+#
+# The jobs, in order:
+#
+#   plan     Decides what this run does: release, recover or none.
+#   build    Sets the version, builds, packs and verifies the packages, and
+#            hands the packed files to the next job. It holds no right to
+#            publish or to push.
+#
+# The job that pushes the version commit and publishes to npm is not here yet.
+#
+# npm trusted publishing names this file. Each package on npmjs.com lists
+# this repository and `release.yml` as its trusted publisher, so a rename of
+# this file stops every publish until the name is changed there as well.
+
+on:
+  push:
+    branches:
+      - master
+      - 'release/**'
+  # A rehearsal, for a pull request that changes the release itself. It goes
+  # through the same steps for the branch the pull request would merge into,
+  # and it publishes and pushes nothing.
+  #
+  # A rehearsal runs the pull request's own copy of this file and of the
+  # scripts, which is its purpose. So it runs only for a branch of this
+  # repository, which someone with write access pushed. A pull request from a
+  # fork gets no rehearsal: its change runs once it is reviewed and merged, as
+  # in the `gate` job of playwright.yml.
+  pull_request:
+    branches:
+      - master
+      - 'release/**'
+    paths:
+      - .github/workflows/release.yml
+      - publish-package.mjs
+      - publish-version.mjs
+      - version.mjs
+      - 'scripts/**'
+  # A run by hand. The push of a version commit starts no run, because its
+  # message holds [skip ci]. So when a release stopped after that push, this
+  # is how to run it again.
+  workflow_dispatch:
+
+# One release at a time for a branch. A second run waits for the first. When a
+# third arrives, GitHub drops the one that waits, and the newest takes its
+# place: it holds the tip, so its release carries the changes of all three.
+# A rehearsal that is out of date is cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Each job names the rights it needs. A job that names none gets none.
+permissions: {}
+
+env:
+  # The branch this run releases. A pull request rehearses a release of the
+  # branch it would merge into.
+  RELEASE_BRANCH: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+
+jobs:
+  plan:
+    name: Decide what to do
+    # Only this repository releases, and only from these branches. A fork also
+    # gets pushes to its master, and a run by hand can name any branch. A
+    # rehearsal runs only for a pull request from a branch of this repository.
+    if: >-
+      github.repository == 'OHIF/Viewers' && (
+        (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+        github.ref == 'refs/heads/master' ||
+        startsWith(github.ref, 'refs/heads/release/')
+      )
+    # npm trusted publishing takes only runners that GitHub hosts.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      # release, recover or none.
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          # No step of this job pushes, so git does not keep a credential.
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+
+      # A run is for one commit. When a second change landed first, the branch
+      # has moved past that commit. The run for the tip makes the release, and
+      # it carries the changes of this run, so this run does nothing.
+      - name: Check that this run is for the tip of the branch
+        id: tip
+        if: github.event_name != 'pull_request'
+        run: |
+          git fetch --no-tags origin "$RELEASE_BRANCH"
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo 'moved=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'moved=true' >> "$GITHUB_OUTPUT"
+            echo "::notice::${RELEASE_BRANCH} moved past ${GITHUB_SHA}. The run for the tip makes the release."
+          fi
+
+      # scripts/release-mode.mjs holds the rules, and explains them:
+      #   release  Take a new version, and publish it.
+      #   recover  npm lacks the version the branch carries. Publish that
+      #            version, and take no new one.
+      #   none     Nothing to do.
+      # The script needs no install: it uses only what Node ships with.
+      - name: Choose the mode
+        id: mode
+        env:
+          BRANCH_MOVED: ${{ steps.tip.outputs.moved }}
+        run: |
+          if [ "$BRANCH_MOVED" = 'true' ]; then
+            echo 'mode=none' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The mode goes to stdout, and the reason to stderr.
+          REASON_FILE="$RUNNER_TEMP/release-mode-reason.txt"
+          if ! MODE="$(node scripts/release-mode.mjs --branch "$RELEASE_BRANCH" 2> "$REASON_FILE")"; then
+            echo "::error::$(cat "$REASON_FILE")"
+            exit 1
+          fi
+
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "Mode: ${MODE}"
+          cat "$REASON_FILE"
+          {
+            echo "### Release mode: \`${MODE}\`"
+            echo
+            cat "$REASON_FILE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = 'recover' ]; then
+            echo "::warning::$(cat "$REASON_FILE")"
+          fi
+
+  build:
+    name: Build and pack
+    needs: plan
+    # Only for a mode that has work to do. When `plan` was skipped, it chose no
+    # mode, and this job is skipped as well.
+    if: needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'recover'
+    runs-on: ubuntu-latest
+    # A build that is stuck must not hold the branch's releases for six hours,
+    # which is the default limit.
+    timeout-minutes: 60
+    # This job runs the install and the build, and so the code of every
+    # dependency. It can read the repository, and nothing more: it gets no
+    # secret, no environment and no right to publish or to push.
+    permissions:
+      contents: read
+    outputs:
+      # The version of this release, such as 3.14.0-beta.120.
+      version: ${{ steps.pack.outputs.version }}
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      # The setting CircleCI released with: the build writes no source maps,
+      # and does not minify.
+      QUICK_BUILD: 'true'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm that `packageManager` in package.json names.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      # No `cache: pnpm`, on purpose. Other workflows write that cache, and a
+      # release must not build from files that another run left behind. Every
+      # package is fetched again, and checked against the lockfile.
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The build reads version.txt and commit.txt, and the viewer shows both
+      # in its About dialog. Nothing is committed here: the job that publishes
+      # makes the version commit, from a clean checkout.
+      - name: Set the version
+        env:
+          # version.mjs asks git for the branch. The checkout of a pull request
+          # is on no branch, and version.mjs then reads this.
+          BRANCH: ${{ env.RELEASE_BRANCH }}
+        run: |
+          if [ "$MODE" = 'release' ]; then
+            # Works out the next version, and writes version.txt and commit.txt.
+            node ./version.mjs
+            # Writes that version into every package.json.
+            node ./publish-version.mjs --no-commit
+          else
+            # recover: the packages carry the version already, so version.mjs
+            # does not run. It would work out a new version.
+            #
+            # version.txt may name a later version on a release/* branch, so
+            # it is set to the version the packages carry.
+            VERSION="$(node -p "require('./platform/app/package.json').version")"
+            node ./publish-version.mjs --no-commit --version "$VERSION"
+
+            # commit.txt gets the commit this run builds, as version.mjs would
+            # write it. The commit.txt in the repository is not that commit: a
+            # version commit holds the package.json files and version.txt
+            # only, so the file there still names a commit from long ago.
+            git rev-parse HEAD > commit.txt
+          fi
+
+      # @ohif/app is published as the built viewer: platform/app/dist.
+      - name: Build the viewer
+        run: pnpm run build
+
+      # The other published packages, and the private ones. The two halves are
+      # how CircleCI built them, to stay within its memory.
+      - name: Build the packages
+        run: |
+          pnpm run build:package-all
+          pnpm run build:package-all-1
+
+      # One .tgz per published package, and tarball-list.json, which names each
+      # file and holds its checksum. `pnpm pack` writes the manifest npm gets:
+      # exact versions in place of workspace:*, and the publishConfig overrides
+      # applied.
+      #
+      # The files go to a folder outside the checkout, so no package packs them.
+      - name: Pack the packages
+        id: pack
+        run: |
+          TARBALLS_DIR="$RUNNER_TEMP/release-tarballs"
+          echo "TARBALLS_DIR=${TARBALLS_DIR}" >> "$GITHUB_ENV"
+          node scripts/pack-packages.mjs --out "$TARBALLS_DIR"
+          VERSION="$(node -p "require(process.argv[1]).version" "$TARBALLS_DIR/tarball-list.json")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Packed ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+
+      # Checks the packed files themselves, before any of them can reach npm:
+      # the package contract, the repository field that provenance needs, and
+      # that @ohif/app holds a built viewer.
+      - name: Verify the packed packages
+        run: node scripts/verify-tarballs.mjs --tarballs "$TARBALLS_DIR"
+
+      # The next job downloads these files and uploads them to npm as they
+      # are. It neither installs nor builds.
+      #
+      # The files are kept for 30 days, which is as long as a release can wait
+      # for its approval.
+      - name: Hand the packed packages to the next job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-tarballs
+          path: ${{ env.TARBALLS_DIR }}
+          if-no-files-found: error
+          retention-days: 30
+          # A .tgz is compressed already.
+          compression-level: 0

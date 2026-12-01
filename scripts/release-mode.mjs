@@ -14,6 +14,12 @@
  * The reason goes to stderr, so a workflow can capture the mode alone:
  *   MODE="$(node scripts/release-mode.mjs)"
  *
+ * --branch names the branch to decide for:
+ *   node scripts/release-mode.mjs --branch master
+ * Without it, the branch is the one the workflow run is for, or the one that
+ * is checked out. A run for a pull request has no such branch, so it names the
+ * branch the pull request would merge into.
+ *
  * The rules, in order:
  *
  * 1. npm lacks a package at the version the branch carries: `recover`.
@@ -36,6 +42,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
 import { compareVersions, isVersion } from './version-utils.mjs';
 import { findUnpublished, readPublishablePackages } from './workspace-packages.mjs';
@@ -137,13 +144,13 @@ export async function detectReleaseMode(rootDir = process.cwd(), options = {}) {
 
 // Runs only when this file is the script, not when a test imports it.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  detectReleaseMode()
-    .then(({ mode, reason }) => {
-      console.error(reason);
-      console.log(mode);
-    })
-    .catch(error => {
-      console.error(`Could not choose the release mode: ${error.message}`);
-      process.exit(1);
-    });
+  try {
+    const { values } = parseArgs({ options: { branch: { type: 'string' } } });
+    const { mode, reason } = await detectReleaseMode(process.cwd(), { branch: values.branch });
+    console.error(reason);
+    console.log(mode);
+  } catch (error) {
+    console.error(`Could not choose the release mode: ${error.message}`);
+    process.exit(1);
+  }
 }
