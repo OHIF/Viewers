@@ -358,5 +358,51 @@ export {
   writeUserGpuSettingsPreset,
 } from './utils/gpuSettingsPresetPreference';
 export type { UserSelectableGpuSettingsPreset } from './utils/gpuSettingsPresetPreference';
+export {
+  DEFAULT_INTERACTIVE_FIDELITY,
+  INTERACTIVE_FIDELITY_STORAGE_KEY,
+  INTERACTIVE_FIDELITY_TARGET_FPS_MAX,
+  INTERACTIVE_FIDELITY_TARGET_FPS_MIN,
+  clampTargetFps,
+  normalizeInteractiveFidelityPreference,
+  readInteractiveFidelityPreference,
+  writeInteractiveFidelityPreference,
+} from './utils/interactiveFidelityPreference';
+export type { InteractiveFidelityPreference } from './utils/interactiveFidelityPreference';
+export {
+  GPU_MEMORY_BUCKETS_GB,
+  GPU_MEMORY_FAILURE_FIXTURE_IDS,
+  GPU_MEMORY_LIMIT_STEPS_BYTES,
+  GPU_MEMORY_MIN_BYTES,
+  GIGABYTE,
+  MEGABYTE,
+  acknowledgeGpuMemoryFailure,
+  applySuggestedGpuMemoryLimit,
+  canRunGpuMemoryCalibration,
+  clearMockGpuMemoryState,
+  formatGpuBytes,
+  getGpuMemoryHistory,
+  getGpuMemoryStatus,
+  getLastGpuMemoryFailure,
+  nextLowerGpuBucketBytes,
+  parseGpuMemoryFreeValue,
+  requestCpuRendering,
+  runGpuMemoryCalibration,
+  simulateGpuMemoryFailure,
+  simulateOtherTabWebGLBlock,
+  simulatePendingCrashFailure,
+  subscribeGpuMemoryCalibrated,
+  subscribeGpuMemoryFailure,
+  subscribeWebGLAvailability,
+} from './utils/gpuMemoryFacade';
+export { default as GpuMemoryLimitControls } from './components/GpuMemoryLimitControls';
+export type {
+  GpuMemoryCalibrationResult,
+  GpuMemoryFailureDetail,
+  GpuMemoryFailureFixtureId,
+  GpuMemoryHistory,
+  GpuMemoryStatus,
+  WebGLAvailabilityDetail,
+} from './utils/gpuMemoryTypes';
 export default cornerstoneExtension;
 export { extensionCornerstoneLog } from './log';
