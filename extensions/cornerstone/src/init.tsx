@@ -40,6 +40,7 @@ import initContextMenu from './initContextMenu';
 import initDoubleClick from './initDoubleClick';
 import initViewTiming from './utils/initViewTiming';
 import initGpuSettingsPreset from './utils/initGpuSettingsPreset';
+import { attachGpuMemoryFailureUi } from './utils/attachGpuMemoryFailureUi';
 import { colormaps } from './utils/colormaps';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 import { useLutPresentationStore } from './stores/useLutPresentationStore';
@@ -167,6 +168,9 @@ export default async function init({
   } = servicesManager.services;
 
   initGpuSettingsPreset({ customizationService, appConfig });
+
+  // Mock GPU failure UI until CS3D #3167; swap facade bodies when that lands.
+  attachGpuMemoryFailureUi(uiModalService);
 
   toolbarService.registerEventForToolbarUpdate(colorbarService, [
     colorbarService.EVENTS.STATE_CHANGED,

@@ -1,39 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import { useSystem, hotkeys as hotkeysModule } from '@ohif/core';
-import { UserPreferencesModal, FooterAction } from '@ohif/ui-next';
+import {
+  FooterAction,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  UserPreferencesModal,
+} from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
 import i18n from '@ohif/i18n';
 import {
+  DEFAULT_INTERACTIVE_FIDELITY,
   GPU_SETTINGS_PRESET_CUSTOMIZATION_ID,
-  USER_SELECTABLE_GPU_SETTINGS_PRESETS,
   isUserSelectableGpuSettingsPreset,
+  readInteractiveFidelityPreference,
+  writeInteractiveFidelityPreference,
   writeUserGpuSettingsPreset,
+  type InteractiveFidelityPreference,
 } from '@ohif/extension-cornerstone';
-
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@ohif/ui-next';
+import UserPreferencesGpuPanel, {
+  GPU_PRESET_DEFAULT_VALUE,
+} from './UserPreferencesGpuPanel';
 
 const { availableLanguages, defaultLanguage, currentLanguage: currentLanguageFn } = i18n;
-
-/** Select value for "use deployer / CS3D default" (maps to customization `null`). */
-const GPU_PRESET_DEFAULT_VALUE = 'default';
-
-const GPU_PRESET_OPTIONS = [
-  { value: GPU_PRESET_DEFAULT_VALUE, labelKey: 'GpuPresetDefault' },
-  ...USER_SELECTABLE_GPU_SETTINGS_PRESETS.map(value => ({
-    value,
-    labelKey: `GpuPreset.${value}`,
-  })),
-];
-
-function resolveGpuPresetSelectValue(customizationService: {
-  getValue: (id: string) => unknown;
-}): string {
-  const current = customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
-  if (typeof current === 'string' && current.length > 0) {
-    return current;
-  }
-  return GPU_PRESET_DEFAULT_VALUE;
-}
 
 interface HotkeyDefinition {
   keys: string;
@@ -118,6 +113,16 @@ function resolveLocalizedLanguageName(
   return null;
 }
 
+function resolveGpuPresetSelectValue(customizationService: {
+  getValue: (id: string) => unknown;
+}): string {
+  const current = customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
+  if (typeof current === 'string' && current.length > 0) {
+    return current;
+  }
+  return GPU_PRESET_DEFAULT_VALUE;
+}
+
 function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   const { hotkeysManager, servicesManager } = useSystem();
   const { t, i18n: i18nextInstance } = useTranslation('UserPreferencesModal');
@@ -156,12 +161,14 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
     'Crosshairs'
   );
   const initialGpuPreset = resolveGpuPresetSelectValue(customizationService);
+  const initialInteractiveFidelity = readInteractiveFidelityPreference();
 
   const [state, setState] = useState({
     hotkeyDefinitions: initialHotkeyDefinitions,
     languageValue: currentLanguage.value,
     crosshairModifier: initialCrosshairModifier,
     gpuSettingsPreset: initialGpuPreset,
+    interactiveFidelity: initialInteractiveFidelity,
   });
 
   const onLanguageChangeHandler = (value: string) => {
@@ -188,7 +195,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
       hotkeyDefinitions: resolvedHotkeyDefaults,
       crosshairModifier: getModifierFromBindings(defaultCrosshairBindings, 1),
       gpuSettingsPreset: GPU_PRESET_DEFAULT_VALUE,
+      interactiveFidelity: { ...DEFAULT_INTERACTIVE_FIDELITY },
     }));
+
+    writeInteractiveFidelityPreference({ ...DEFAULT_INTERACTIVE_FIDELITY });
 
     hotkeysManager.restoreDefaultBindings();
     if (toolGroupService && defaultCrosshairBindings?.length) {
@@ -238,118 +248,117 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
 
   return (
     <UserPreferencesModal>
-      <UserPreferencesModal.Body>
-        {/* Language Section */}
-        <div className="mb-3 flex items-center space-x-14">
-          <UserPreferencesModal.SubHeading>{t('Language')}</UserPreferencesModal.SubHeading>
-          <Select
-            defaultValue={state.languageValue}
-            onValueChange={onLanguageChangeHandler}
-          >
-            <SelectTrigger
-              className="w-60"
-              aria-label="Language"
-            >
-              <SelectValue placeholder={t('Select language')} />
-            </SelectTrigger>
-            <SelectContent>
-              {availableLanguages.map(lang => (
-                <SelectItem
-                  key={lang.value}
-                  value={lang.value}
-                >
-                  {getLanguageLabel(lang.value, lang.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <Tabs
+        defaultValue="general"
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="mb-3 flex items-center justify-between gap-4 pr-8">
+          <h2 className="text-highlight text-xl font-normal leading-none tracking-tight">
+            {t('User preferences')}
+          </h2>
+          <TabsList>
+            <TabsTrigger value="general">
+              {t('TabGeneral', { defaultValue: 'General' })}
+            </TabsTrigger>
+            <TabsTrigger value="gpu">{t('TabGpu', { defaultValue: 'GPU' })}</TabsTrigger>
+          </TabsList>
         </div>
 
-        {/* GPU / Rendering Section */}
-        <div className="mb-3 flex flex-col gap-2">
-          <div className="flex items-center space-x-14">
-            <UserPreferencesModal.SubHeading>{t('GpuSettings')}</UserPreferencesModal.SubHeading>
-            <Select
-              value={state.gpuSettingsPreset}
-              onValueChange={value => setState(s => ({ ...s, gpuSettingsPreset: value }))}
-            >
-              <SelectTrigger
-                className="w-60"
-                aria-label={t('GpuSettings')}
+        <UserPreferencesModal.Body>
+          <TabsContent value="general">
+            <div className="mb-3 flex items-center space-x-14">
+              <UserPreferencesModal.SubHeading>{t('Language')}</UserPreferencesModal.SubHeading>
+              <Select
+                defaultValue={state.languageValue}
+                onValueChange={onLanguageChangeHandler}
               >
-                <SelectValue placeholder={t('SelectGpuPreset')} />
-              </SelectTrigger>
-              <SelectContent>
-                {GPU_PRESET_OPTIONS.map(option => (
-                  <SelectItem
-                    key={option.value}
-                    value={option.value}
-                  >
-                    {t(option.labelKey)}
-                  </SelectItem>
-                ))}
-                {!GPU_PRESET_OPTIONS.some(option => option.value === state.gpuSettingsPreset) && (
-                  <SelectItem value={state.gpuSettingsPreset}>{state.gpuSettingsPreset}</SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-          </div>
-          <p className="text-muted-foreground max-w-xl text-sm">{t('GpuSettingsHelp')}</p>
-        </div>
+                <SelectTrigger
+                  className="w-60"
+                  aria-label="Language"
+                >
+                  <SelectValue placeholder={t('Select language')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableLanguages.map(lang => (
+                    <SelectItem
+                      key={lang.value}
+                      value={lang.value}
+                    >
+                      {getLanguageLabel(lang.value, lang.label)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-        <UserPreferencesModal.SubHeading>{t('Hotkeys')}</UserPreferencesModal.SubHeading>
-        <UserPreferencesModal.HotkeysGrid>
-          {Object.entries(state.hotkeyDefinitions).map(([id, definition]) => (
-            <UserPreferencesModal.Hotkey
-              key={id}
-              label={t(definition.label)}
-              value={definition.keys}
-              onChange={newKeys => onHotkeyChangeHandler(id, newKeys)}
-              placeholder={definition.keys}
-              hotkeys={hotkeysModule}
-            />
-          ))}
-        </UserPreferencesModal.HotkeysGrid>
-
-        {state.crosshairModifier != null && (
-          <>
-            <UserPreferencesModal.SubHeading>
-              {t('ModifierKeys', { defaultValue: 'Modifier Keys' })}
-            </UserPreferencesModal.SubHeading>
+            <UserPreferencesModal.SubHeading>{t('Hotkeys')}</UserPreferencesModal.SubHeading>
             <UserPreferencesModal.HotkeysGrid>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-foreground text-base">
-                  {t('CrosshairsModifier', { defaultValue: 'Crosshairs' })}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground text-sm">
-                    {t('PlusLeftClick', { defaultValue: 'Left Click +' })}
-                  </span>
-                  <Select
-                    value={state.crosshairModifier}
-                    onValueChange={val => setState(s => ({ ...s, crosshairModifier: val }))}
-                  >
-                    <SelectTrigger className="w-16">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MODIFIER_OPTIONS.map(opt => (
-                        <SelectItem
-                          key={opt.value}
-                          value={opt.value}
-                        >
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+              {Object.entries(state.hotkeyDefinitions).map(([id, definition]) => (
+                <UserPreferencesModal.Hotkey
+                  key={id}
+                  label={t(definition.label)}
+                  value={definition.keys}
+                  onChange={newKeys => onHotkeyChangeHandler(id, newKeys)}
+                  placeholder={definition.keys}
+                  hotkeys={hotkeysModule}
+                />
+              ))}
             </UserPreferencesModal.HotkeysGrid>
-          </>
-        )}
-      </UserPreferencesModal.Body>
-      <FooterAction>
+
+            {state.crosshairModifier != null && (
+              <>
+                <UserPreferencesModal.SubHeading>
+                  {t('ModifierKeys', { defaultValue: 'Modifier Keys' })}
+                </UserPreferencesModal.SubHeading>
+                <UserPreferencesModal.HotkeysGrid>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-foreground text-base">
+                      {t('CrosshairsModifier', { defaultValue: 'Crosshairs' })}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-muted-foreground text-sm">
+                        {t('PlusLeftClick', { defaultValue: 'Left Click +' })}
+                      </span>
+                      <Select
+                        value={state.crosshairModifier}
+                        onValueChange={val => setState(s => ({ ...s, crosshairModifier: val }))}
+                      >
+                        <SelectTrigger className="w-16">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MODIFIER_OPTIONS.map(opt => (
+                            <SelectItem
+                              key={opt.value}
+                              value={opt.value}
+                            >
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </UserPreferencesModal.HotkeysGrid>
+              </>
+            )}
+          </TabsContent>
+
+          <TabsContent value="gpu">
+            <UserPreferencesGpuPanel
+              gpuSettingsPreset={state.gpuSettingsPreset}
+              onGpuSettingsPresetChange={value =>
+                setState(s => ({ ...s, gpuSettingsPreset: value }))
+              }
+              interactiveFidelity={state.interactiveFidelity}
+              onInteractiveFidelityChange={(value: InteractiveFidelityPreference) =>
+                setState(s => ({ ...s, interactiveFidelity: value }))
+              }
+              hide={hide}
+            />
+          </TabsContent>
+        </UserPreferencesModal.Body>
+        <FooterAction>
         <FooterAction.Left>
           <FooterAction.Auxiliary onClick={onResetHandler}>
             {t('Reset to defaults')}
@@ -373,8 +382,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
                   ? null
                   : isUserSelectableGpuSettingsPreset(state.gpuSettingsPreset)
                     ? state.gpuSettingsPreset
-                    : // Keep a deployer-only preset (for example high-texture-4096) if still selected.
-                      typeof state.gpuSettingsPreset === 'string' &&
+                    : typeof state.gpuSettingsPreset === 'string' &&
                         state.gpuSettingsPreset.length > 0
                       ? state.gpuSettingsPreset
                       : null;
@@ -409,7 +417,9 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
                 );
               }
 
-              // Reload so volumes and translations pick up GPU / language changes.
+              // UI-only until CS3D #2922: persist Target FPS prefs; do not apply to CS3D yet.
+              writeInteractiveFidelityPreference(state.interactiveFidelity);
+
               if (languageChanged || gpuPresetChanged) {
                 window.location.reload();
                 return;
@@ -423,10 +433,14 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
             {t('Save')}
           </FooterAction.Primary>
         </FooterAction.Right>
-      </FooterAction>
+        </FooterAction>
+      </Tabs>
     </UserPreferencesModal>
   );
 }
+
+// Suppress the outer Modal DialogTitle; the title sits next to General/GPU tabs.
+UserPreferencesModalDefault.title = '';
 
 export default {
   'ohif.userPreferencesModal': UserPreferencesModalDefault,
