@@ -20,6 +20,9 @@ name: Release
 #   rehearse Takes the place of `publish` for a pull request and for a dry
 #            run. It goes through the same steps, and pushes and uploads
 #            nothing.
+#   github-release-rehearsal
+#            Takes the place of `github-release` in the same two cases. It
+#            calls github-release.yml as a dry run, and creates nothing.
 #
 # The order of the two steps inside `publish` is deliberate. It pushes the
 # version commit and the tag to GitHub first, and uploads to npm second.
@@ -59,6 +62,8 @@ on:
       - 'release/**'
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/github-release.yml
+      - .scripts/create-github-release.mjs
       - publish-package.mjs
       - publish-version.mjs
       - version.mjs
@@ -486,3 +491,27 @@ jobs:
         run:
           node ./publish-package.mjs --tarballs "$RUNNER_TEMP/release-tarballs" --tag "$NPM_TAG"
           --dry-run
+
+  # The rehearsal of `github-release`: the same call, as a dry run.
+  #
+  # It names no tag. The tag of a rehearsal, such as v3.14.0-beta.123, is made
+  # in the `rehearse` job and never pushed, and npm holds no such version. So
+  # github-release.yml takes the newest tag there is, such as v3.14.0-beta.122,
+  # and prints the release it would create for it.
+  #
+  # It waits for `plan` only, so it runs beside `build`, and it runs even when
+  # the mode is `none`: a pull request that changes only the script of the
+  # GitHub Release is still tested.
+  github-release-rehearsal:
+    name: Rehearse the GitHub Release
+    needs: plan
+    if: github.event_name == 'pull_request' || inputs.dry_run == true
+    # The same two rights as `github-release`. GitHub refuses the call when
+    # the job that calls holds less than github-release.yml asks for. A dry
+    # run uses neither right.
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      dry_run: true

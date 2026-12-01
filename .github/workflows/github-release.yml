@@ -1,23 +1,19 @@
 name: GitHub Release
 
-# The run's title in the Actions list, for a run by hand and for a pull
-# request. A run that release.yml calls is listed under that workflow.
-run-name: >-
-  ${{
-    github.event_name == 'pull_request' &&
-      format('Dry run for PR #{0}', github.event.pull_request.number) ||
-    format('{0} {1}', inputs.dry_run && 'Dry run' || 'Release', inputs.tag)
-  }}
+# The run's title in the Actions list, for a run by hand. A run that
+# release.yml calls is listed under that workflow.
+run-name: ${{ format('{0} {1}', inputs.dry_run && 'Dry run' || 'Release', inputs.tag) }}
 
 # Creates the GitHub Release for a version tag. The logic lives in
 # .scripts/create-github-release.mjs.
 #
-# Three things start it:
+# Two things start it:
 #
-# - release.yml calls it as its last job, once the packages are on npm.
+# - release.yml calls it. In a release, as its last job, once the packages are
+#   on npm. In a rehearsal, as a dry run: that is how a pull request that
+#   changes this file or the script is tested.
 # - A run by hand, for a tag that has no release: one that was missed, or
 #   whose release was deleted.
-# - A pull request that changes the release logic, as a dry run.
 #
 # A new tag no longer starts it. On a release/* branch that has no release.yml
 # yet, that branch's own copy of this file still runs for each new tag.
@@ -25,10 +21,13 @@ on:
   # Lets release.yml use this file as one of its jobs.
   workflow_call:
     inputs:
+      # A release names its tag. A rehearsal names none, because its new tag
+      # is never pushed, and gets a dry run for the newest tag there is.
       tag:
         description: 'Version tag, e.g. v3.14.0-beta.37'
-        required: true
+        required: false
         type: string
+        default: ''
       dry_run:
         description: 'Only report what would be created'
         required: false
@@ -46,17 +45,13 @@ on:
         required: true
         type: boolean
         default: true
-  # A dry run against the newest tag whenever the release logic changes.
-  pull_request:
-    branches: [master, release/*]
-    paths:
-      - .github/workflows/github-release.yml
-      - .scripts/create-github-release.mjs
 
 permissions:
   contents: read
 
-# One run at a time per tag, whether release.yml or the button started it.
+# One run at a time per tag, whether release.yml or the button started it. A
+# rehearsal names no tag, so its group takes the name of the ref it runs for,
+# such as `6498/merge` for a pull request.
 # The name of the group is spelled out: inside a call, `github.workflow` is
 # the name of the workflow that calls.
 concurrency:
@@ -83,8 +78,9 @@ jobs:
         with:
           node-version: 24.22.2
 
-      # release.yml and the button both name a tag. A pull request names
-      # none, and gets a dry run for the newest tag.
+      # A release and the button both name a tag. A rehearsal names none,
+      # and gets a dry run for the newest tag. So a run without a tag is
+      # always a dry run, whatever `dry_run` says.
       - name: Choose the tag
         id: choose
         env:
