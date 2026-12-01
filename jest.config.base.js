@@ -23,6 +23,7 @@ module.exports = {
     '\\.(css|less)$': 'identity-obj-proxy',
     // One loglevel for OHIF, Cornerstone3D and dcmjs, as in .rspack/resolveConfig.js.
     '^loglevel$': '<rootDir>/../../node_modules/loglevel',
+    '^@dcmjs-org/core$': '<rootDir>/../../node_modules/@dcmjs-org/core',
     // calculate-suv publishes under dist/ (not dist/esm), so map it explicitly
     // before package-specific catch-all @cornerstonejs mappings.
     '^@cornerstonejs/calculate-suv$': '<rootDir>/../../node_modules/@cornerstonejs/calculate-suv',

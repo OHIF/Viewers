@@ -48,7 +48,8 @@ export function addProxyFields(instance) {
     }
     Object.defineProperty(instance, fieldProxy, {
       configurable: true,
-      enumerable: true,
+      // Not enumerable, so that a writer does not put the shared value at the root.
+      enumerable: false,
       get: () => sharedValue(instance, fieldProxy),
       set(value) {
         Object.defineProperty(this, fieldProxy, {

@@ -323,7 +323,7 @@ function getSortedTags(metadata) {
   return tagList;
 }
 
-function getRows(metadata, depth = 0) {
+export function getRows(metadata, depth = 0) {
   // Tag, Type, Value, Keyword
 
   if (!metadata) {
@@ -374,9 +374,11 @@ function getRows(metadata, depth = 0) {
       continue;
     }
 
-    if (Array.isArray(value)) {
-      if (value.length > 0 && typeof value[0] != 'object') {
+    if (Array.isArray(value) && value.length > 0) {
+      if (typeof value[0] != 'object') {
         value = value.join('\\');
+      } else if (value[0]?.Alphabetic !== undefined) {
+        value = value.map(name => name?.Alphabetic ?? '').join('\\');
       }
     }
 

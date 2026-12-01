@@ -56,6 +56,8 @@ const dedupeAlias = {
   // One loglevel for OHIF, Cornerstone3D and dcmjs, also when cs3d:link gives
   // Cornerstone3D its own node_modules.
   'loglevel$': path.join(REPO_ROOT, 'node_modules', 'loglevel'),
+  // One dcmjs tag registry for OHIF and a linked Cornerstone3D.
+  '@dcmjs-org/core$': path.join(REPO_ROOT, 'node_modules', '@dcmjs-org', 'core'),
 };
 
 const alias = {

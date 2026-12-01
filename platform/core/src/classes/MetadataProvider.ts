@@ -212,7 +212,12 @@ class MetadataProvider {
         break;
       case WADO_IMAGE_LOADER_TAGS.VOI_LUT_MODULE:
         const { WindowCenter, WindowWidth, VOILUTFunction } = instance;
-        if (WindowCenter == null || WindowWidth == null) {
+        if (
+          WindowCenter == null ||
+          WindowWidth == null ||
+          WindowCenter.length === 0 ||
+          WindowWidth.length === 0
+        ) {
           return;
         }
         const windowCenter = Array.isArray(WindowCenter) ? WindowCenter : [WindowCenter];
@@ -569,7 +574,7 @@ const WADO_IMAGE_LOADER = {
     let isDefaultValueSetForRowCosine = false;
     let isDefaultValueSetForColumnCosine = false;
     let imageOrientationPatient;
-    if (PixelSpacing) {
+    if (PixelSpacing?.length) {
       [rowPixelSpacing, columnPixelSpacing] = PixelSpacing;
       const calibratedPixelSpacing = utilities.calibratedPixelSpacingMetadataProvider.get(
         'calibratedPixelSpacing',
@@ -606,8 +611,9 @@ const WADO_IMAGE_LOADER = {
       isDefaultValueSetForColumnCosine = true;
     }
 
-    const imagePositionPatient = toNumber(ImagePositionPatient) || [0, 0, 0];
-    if (!ImagePositionPatient) {
+    const imagePositionPatient =
+      (ImagePositionPatient?.length && toNumber(ImagePositionPatient)) || [0, 0, 0];
+    if (!ImagePositionPatient?.length) {
       usingDefaultValues = true;
     }
 

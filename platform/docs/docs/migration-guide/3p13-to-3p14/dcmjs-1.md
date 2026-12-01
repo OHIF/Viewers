@@ -116,5 +116,21 @@ extension that reads instance metadata must read these shapes:
   from `OverlaySequence`. The Tag Browser shows the overlays in a later
   change (#6321).
 
+## Changes that a user can see
+
+- dcmjs converts CIELab colours with the D50 white point, as DICOM PS3.3
+  C.10.7.1.1 requires. dcmjs 0.52 used D65. A segment colour in a SEG that a
+  viewer with dcmjs 0.52 wrote now shows with a small shift. For example,
+  `[255, 87, 34]` shows as `[250, 87, 35]`. Gray values do not change.
+- The Tag Browser does not show `ImagePositionPatient`,
+  `ImageOrientationPatient` and `PixelSpacing` at the root of an enhanced
+  multiframe instance when the instance does not have them there. OHIF
+  reads these values from the functional groups. A saved multiframe SEG
+  also does not get these tags at the root.
+- The Tag Browser shows each name of a PN list, for example
+  `OperatorsName` and `PhysiciansOfRecord`. It joins two or more names with
+  `\`. With dcmjs 0.52, the Tag Browser showed an empty value for a list of two
+  or more names.
+
 The dcmjs migration guide gives all API changes:
 [`docs/MIGRATION.md`](https://github.com/dcmjs-org/dcmjs/blob/main/docs/MIGRATION.md).
