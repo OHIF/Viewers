@@ -33,7 +33,9 @@
 // module evaluation (e.g. dicom-pdf). @ohif/ui is intentionally NOT shared:
 // it is legacy and a forbidden import for runtime plugins. React Router and
 // i18next are shared so a plugin uses the host's Router and its one i18next
-// instance; a plugin's own copy of either sees neither.
+// instance; a plugin's own copy of either sees neither. loglevel is shared so
+// that the root level controls the loggers of plugins, OHIF, Cornerstone3D
+// and dcmjs.
 import * as react from 'react';
 import * as reactDom from 'react-dom';
 import * as reactJsxRuntime from 'react/jsx-runtime';
@@ -47,6 +49,7 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 import * as cornerstoneUtils from '@cornerstonejs/utils';
 import * as cornerstoneMetadata from '@cornerstonejs/metadata';
 import * as dcmjs from 'dcmjs';
+import * as loglevel from 'loglevel';
 import * as glMatrix from 'gl-matrix';
 import * as reactRouter from 'react-router';
 import * as reactRouterDom from 'react-router-dom';
@@ -67,6 +70,7 @@ const shared: Record<string, unknown> = {
   '@cornerstonejs/utils': cornerstoneUtils,
   '@cornerstonejs/metadata': cornerstoneMetadata,
   dcmjs,
+  loglevel,
   'gl-matrix': glMatrix,
   'react-router': reactRouter,
   'react-router-dom': reactRouterDom,

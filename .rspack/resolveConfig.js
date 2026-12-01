@@ -53,6 +53,9 @@ const dedupeAlias = {
   'react-router-dom$': path.join(REPO_ROOT, 'node_modules', 'react-router-dom'),
   'i18next$': path.join(REPO_ROOT, 'node_modules', 'i18next'),
   'react-i18next$': path.join(REPO_ROOT, 'node_modules', 'react-i18next'),
+  // One loglevel for OHIF, Cornerstone3D and dcmjs, also when cs3d:link gives
+  // Cornerstone3D its own node_modules.
+  'loglevel$': path.join(REPO_ROOT, 'node_modules', 'loglevel'),
 };
 
 const alias = {

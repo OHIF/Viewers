@@ -3,6 +3,7 @@
 module.exports = [
   /\b(vtk.js)/,
   'dcmjs',
+  'loglevel',
   /\b(gl-matrix)/,
   /^@ohif/,
   /^@cornerstonejs/,

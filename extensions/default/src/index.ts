@@ -111,3 +111,4 @@ export {
   createReportDialogPrompt,
   Toolbar,
 };
+export { extensionDefaultLog } from './log';

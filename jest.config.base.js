@@ -21,6 +21,8 @@ module.exports = {
     '\\.(jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|mp4|webm|wav|mp3|m4a|aac|oga)$':
       '<rootDir>/src/__mocks__/fileMock.js',
     '\\.(css|less)$': 'identity-obj-proxy',
+    // One loglevel for OHIF, Cornerstone3D and dcmjs, as in .rspack/resolveConfig.js.
+    '^loglevel$': '<rootDir>/../../node_modules/loglevel',
     // calculate-suv publishes under dist/ (not dist/esm), so map it explicitly
     // before package-specific catch-all @cornerstonejs mappings.
     '^@cornerstonejs/calculate-suv$': '<rootDir>/../../node_modules/@cornerstonejs/calculate-suv',

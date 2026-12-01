@@ -6,6 +6,7 @@
   "@cornerstonejs/utils": "5",
   "@cornerstonejs/metadata": "5",
   "dcmjs": "1",
+  "loglevel": "1",
   "gl-matrix": "3",
   "react-router": "6",
   "react-router-dom": "6",

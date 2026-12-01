@@ -35,6 +35,52 @@ version of the shared `dcmjs` changes from 0 to 1.
   (major version 5) on `window`. A plugin that imports `asArray` or
   `getPrivateTagValue` gets the copy of the host. Set the peer range of the
   plugin to `^5.0.0`.
+- The host now also shares `loglevel` (major version 1) on `window`. A plugin
+  that imports `loglevel` gets the copy of the host, so its loggers follow the
+  same root level as the OHIF, Cornerstone3D and dcmjs loggers.
+
+## Logging
+
+OHIF, Cornerstone3D and dcmjs 1.x now use one `loglevel` instance. The OHIF
+loggers have names of the form `ohif.<package>.<path>.<file or area>`, as the
+`cs3d.*` loggers do.
+
+- `@ohif/core` exports `ohifLog`, `coreLog` and the `logging` namespace
+  (`getLogger`, `getRootLogger`, `hpLog`, `rootLog`).
+- `@ohif/ui-next` exports `uiNextLog` (`ohif.uiNext`).
+- Each OHIF extension exports its logger from `src/log.ts`, for example
+  `extensionCornerstoneLog` (`ohif.extensionCornerstone`) from
+  `@ohif/extension-cornerstone`.
+- The default level of every logger is `warn`.
+- `log` of `@ohif/core` now writes to the `ohif` logger. `log.info` and
+  `log.debug` were `console.log` and `console.debug`, and always showed. Now
+  they show only when the level of the logger is `info` or `debug`.
+  `log.time` and `log.timeEnd` do not change.
+- The hanging protocol service, the protocol engine and the matcher write to
+  `hpLog` (`ohif.core.services.HangingProtocolService`), not to `console`. The
+  messages about the protocol match are at the `debug` level, and are hidden
+  by default. The warnings stay at the `warn` level.
+- `HangingProtocolService.debugLogging` is deprecated and has no effect. Set
+  the level of `hpLog` instead.
+
+To set a level, use the `loglevel` interface:
+
+```js
+import { logging } from '@ohif/core';
+
+// One logger, for example the hanging protocols.
+logging.hpLog.setLevel('debug');
+
+// All the loggers that have no level of their own. loglevel 1.x needs
+// rebuild() to pass the root level to the other loggers.
+logging.rootLog.setLevel('info');
+logging.rootLog.rebuild();
+```
+
+`setLevel` keeps the level in `localStorage` under `loglevel:<logger name>`.
+To see the hanging protocol messages without a code change, set
+`localStorage['loglevel:ohif.core.services.HangingProtocolService'] = 'DEBUG'`
+in the browser console, and reload the viewer.
 
 ## Naturalized data shapes
 

@@ -590,12 +590,12 @@ Two caveats for runtime plugins:
 
 ### Shared host packages
 
-The host assigns its singleton copies of 18 packages to `window`, keyed by
+The host assigns its singleton copies of 19 packages to `window`, keyed by
 full package name, just before it loads the first runtime plugin; runtime
 plugin builds externalize them instead of bundling their own copies: `react`,
 `react-dom`, `react/jsx-runtime`, `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`,
 `@ohif/extension-default`, `@ohif/extension-cornerstone`, `@cornerstonejs/core`,
-`@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
+`@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `loglevel`, `gl-matrix`, `react-router`, `react-router-dom`,
 `i18next`, `react-i18next`. `@ohif/ui` is NOT shared: it is legacy and a
 forbidden import for runtime plugins (use `@ohif/ui-next`).
 
@@ -615,11 +615,14 @@ packages, and get the host's copies when they load:
 | `react-i18next` | 12 |
 | `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 5 |
 | `dcmjs` | 1 |
+| `loglevel` | 1 |
 | `gl-matrix` | 3 |
 
 Set your plugin's peer ranges to match. A new major version of any of these
 is a breaking change for runtime plugins and is listed in the migration guide.
 The shared `dcmjs` is `dcmjs` 1.1.0, a wrapper of `@dcmjs-org/dcmjs`.
+The shared `loglevel` holds the loggers of OHIF, Cornerstone3D and dcmjs, so a
+plugin logger that uses it follows the same root level.
 
 Every extension and mode built into the viewer is also shared on `window`
 under its package name once it has loaded (the whole module, named exports

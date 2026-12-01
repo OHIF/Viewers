@@ -2,8 +2,8 @@
 //
 // Contract v1: the single source of truth for what an OHIF plugin bundle must
 // NOT bundle. Imported by every per-package .rspack/rspack.prod.js.
-// The bare-specifier string entries (React, React Router, i18next and
-// dcmjs) are matched exactly; under UMD they resolve to root[<full package name>], so
+// The bare-specifier string entries (React, React Router, i18next, dcmjs and
+// loglevel) are matched exactly; under UMD they resolve to root[<full package name>], so
 // platform/app/src/runtimeShared.ts (shared-deps workstream) must assign a
 // window global for every string entry AND for the packages matched by the
 // /^@ohif/ and /^@cornerstonejs/ regexes that the host provides as singletons.
@@ -11,6 +11,7 @@
 module.exports = [
   /\b(vtk.js)/,
   'dcmjs',
+  'loglevel',
   /\b(gl-matrix)/,
   /^@ohif/,
   /^@cornerstonejs/,
@@ -35,6 +36,8 @@ module.exports = [
 // see: a bundled react-router throws outside the host's Router, and a bundled
 // i18next or react-i18next shows untranslated keys. Both packages of each pair
 // are listed, so a plugin gets the host's copy whichever name it imports.
+// loglevel is shared so that the loggers of a plugin, OHIF, Cornerstone3D and
+// dcmjs are in one loglevel instance, and the root level controls them all.
 // Regex externals above (/^@ohif/, /^@cornerstonejs/, vtk.js) intentionally
 // match MORE than this list. Every extension and mode compiled into the viewer
 // shares itself on window once it has loaded (sharePlugin in
@@ -57,6 +60,7 @@ const hostSharedPackages = [
   '@cornerstonejs/utils',
   '@cornerstonejs/metadata',
   'dcmjs',
+  'loglevel',
   'gl-matrix',
   'react-router',
   'react-router-dom',
