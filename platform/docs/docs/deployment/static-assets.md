@@ -190,7 +190,8 @@ What the policy covers:
   `X-Frame-Options: DENY`), `base-uri 'self'`, and `form-action 'self'`.
 - `script-src` allows `'unsafe-inline'`/`'unsafe-eval'` (required by the
   current bundles and the cornerstone/vtk WASM and worker paths) plus
-  `https://cdnjs.cloudflare.com` for the Rollbar snippet used by demo builds.
+  `https://cdnjs.cloudflare.com`, which `silent-refresh.html` loads a script
+  from.
 - `worker-src`, `object-src`, `frame-src`, and `img-src` allow `blob:` because
   web workers, DICOM PDF rendering, and image data all use blob URLs.
 - `connect-src` allows any `https:` origin because deployments point the
