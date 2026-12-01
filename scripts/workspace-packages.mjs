@@ -133,7 +133,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  */
 export async function isPublished(name, version, options = {}) {
   const { fetch: fetchImpl = fetch, retries = 3, retryDelayMs = 5000 } = options;
-  const url = `${REGISTRY}/${name.replace('/', '%2F')}/${version}`;
+  const url = `${REGISTRY}/${name.replaceAll('/', '%2F')}/${version}`;
   let lastProblem;
 
   for (let attempt = 1; attempt <= retries; attempt++) {
@@ -186,7 +186,7 @@ export async function isPublished(name, version, options = {}) {
  */
 export async function getDistTags(name, options = {}) {
   const { fetch: fetchImpl = fetch } = options;
-  const url = `${REGISTRY}/-/package/${name.replace('/', '%2F')}/dist-tags`;
+  const url = `${REGISTRY}/-/package/${name.replaceAll('/', '%2F')}/dist-tags`;
   const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
   if (response.status !== 200) {
     throw new Error(`Cannot read the dist-tags of ${name}: npm answered ${response.status}.`);
