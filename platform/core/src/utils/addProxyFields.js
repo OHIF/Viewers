@@ -1,3 +1,5 @@
+import { asArrayFirst } from '@cornerstonejs/utils';
+
 /**
  * fieldProxies has the set of fields which are proxied on a per-field basis
  * to the child element.
@@ -13,9 +15,10 @@ const METADATA_PROXY_FLAG = Symbol('isMetadataProxy');
 
 /** The value of `field` in the first macro item of the shared functional groups that has it. */
 function sharedValue(instance, field) {
-  const groups = instance.SharedFunctionalGroupsSequence?.[0] ?? {};
+  // asArrayFirst: a copy of a one-item sequence is the item, without the [0] accessor.
+  const groups = asArrayFirst(instance.SharedFunctionalGroupsSequence) ?? {};
   for (const sequence of Object.values(groups)) {
-    const value = sequence?.[0]?.[field];
+    const value = asArrayFirst(sequence)?.[field];
     if (value !== undefined) {
       return value;
     }

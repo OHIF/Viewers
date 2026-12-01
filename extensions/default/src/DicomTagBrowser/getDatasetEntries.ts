@@ -20,7 +20,7 @@ export default function getDatasetEntries(metadata): [string, unknown][] {
         `${group}${blockHex}${name.slice(1).toUpperCase()}`,
         block[name],
       ]);
-    // The key holds the creator; dcmjs treats it as the authority.
-    return [[`${group}00${blockHex}`, key.slice(5)], ...elements];
+    // block.creator is not escaped; the key escapes characters such as \n.
+    return [[`${group}00${blockHex}`, block.creator ?? key.slice(5)], ...elements];
   });
 }

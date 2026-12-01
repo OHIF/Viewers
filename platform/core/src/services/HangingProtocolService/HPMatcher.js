@@ -1,8 +1,6 @@
 import validate, { isOhifValidator } from './lib/validator';
 import { hpLog } from '../../logging';
 
-const DEBUG_LEVEL = 1;
-
 /**
  * Match a Metadata instance against rules using Validate.js for validation.
  * @param  {InstanceMetadata} metadataInstance Metadata instance object
@@ -80,7 +78,7 @@ const match = (metadataInstance, rules = [], customAttributeRetrievalCallbacks, 
       errorMessages = ['Something went wrong during validation.', e];
     }
 
-    if (hpLog.getLevel() <= DEBUG_LEVEL) {
+    if (hpLog.getLevel() <= hpLog.levels.DEBUG) {
       hpLog.debug(
         'Test',
         `${from}.${attribute}`,

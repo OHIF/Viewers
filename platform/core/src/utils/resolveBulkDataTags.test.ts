@@ -125,6 +125,28 @@ describe('resolveBulkDataTags', () => {
     expect(copy['7053:Philips PET Private Group'].x00).toBeCloseTo(0.00038, 8);
   });
 
+  it('keeps the Philips creator, and leaves the block of another creator alone', async () => {
+    registerResolvedBulkDataTags(SUV_TAG);
+    const retrieveBulkData = jest.fn().mockResolvedValue(textBuffer('0.5'));
+    const instance: Record<string, unknown> = {
+      Modality: 'PT',
+      '7053:Philips PET Private Group': {
+        creator: 'Philips PET Private Group',
+        reservedBlock: 0x11,
+        x00: { BulkDataURI: 'http://x/philips', retrieveBulkData: jest.fn().mockResolvedValue(textBuffer('0.00038')) },
+      },
+    };
+    // A dcmjs 1.0 alias of block 0x10, which another vendor reserves.
+    const other = { BulkDataURI: 'http://x/other', retrieveBulkData };
+    Object.defineProperty(instance, SUV_TAG, { value: other, enumerable: false, writable: true });
+
+    await resolveBulkDataTags([instance]);
+
+    expect(instance['7053:Philips PET Private Group'].x00).toBeCloseTo(0.00038, 8);
+    expect(retrieveBulkData).not.toHaveBeenCalled();
+    expect(instance[SUV_TAG]).toBe(other);
+  });
+
   it('resolves registered tags regardless of modality', async () => {
     const instance: Record<string, unknown> = {
       Modality: 'CT',

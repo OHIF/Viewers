@@ -1,5 +1,5 @@
 import { utils } from '@ohif/core';
-import { asArray } from '@cornerstonejs/utils';
+import { asArray, asArrayFirst } from '@cornerstonejs/utils';
 
 /**
  * Formatters used to format each of the content items (SR "nodes") which can be
@@ -11,10 +11,11 @@ import { asArray } from '@cornerstonejs/utils';
  */
 const contentItemFormatters = {
   TEXT: contentItem => contentItem.TextValue,
-  CODE: contentItem => contentItem.ConceptCodeSequence?.[0]?.CodeMeaning,
+  // asArrayFirst: a copied one-item sequence is the item, without the [0] accessor.
+  CODE: contentItem => asArrayFirst(contentItem.ConceptCodeSequence)?.CodeMeaning,
   UIDREF: contentItem => contentItem.UID,
   NUM: contentItem => {
-    const measuredValue = contentItem.MeasuredValueSequence?.[0];
+    const measuredValue = asArrayFirst(contentItem.MeasuredValueSequence);
 
     if (!measuredValue) {
       return;

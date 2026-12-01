@@ -12,6 +12,11 @@ export function forEachBulkDataValue(naturalized, callback: (value) => void): vo
   if (!naturalized || typeof naturalized !== 'object') {
     return;
   }
+  // A list of values, for example a VM 1-n element, can hold bulk data values.
+  if (naturalized.BulkDataURI) {
+    callback(naturalized);
+    return;
+  }
   for (const key of Object.keys(naturalized)) {
     const value = naturalized[key];
     if (!value || typeof value !== 'object' || ArrayBuffer.isView(value)) {

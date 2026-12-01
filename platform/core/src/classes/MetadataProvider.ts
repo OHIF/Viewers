@@ -420,7 +420,7 @@ class MetadataProvider {
         break;
       case WADO_IMAGE_LOADER_TAGS.CALIBRATION_MODULE:
         // No regions: return nothing, so a later provider (for example the ECG one) can answer
-        if (!instance.SequenceOfUltrasoundRegions) {
+        if (!asArray(instance.SequenceOfUltrasoundRegions ?? []).length) {
           return;
         }
         // map the DICOM tags to the cornerstone tags since cornerstone tags

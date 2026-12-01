@@ -169,7 +169,23 @@ describe('getPTImageIdInstanceMetadata', () => {
     );
   });
 
-  it.each([[[new ArrayBuffer(18)]], [{ BulkDataURI: 'http://x/bulk/0009100D' }]])(
+  it('reads the GE post-injection date time from Implicit VR bytes', () => {
+    const inst = baseInstance();
+    inst['00090010'] = 'GEMS_PETD_01';
+    inst['0009100D'] = [new TextEncoder().encode('20130606113000.00 ').buffer];
+    mockGet.mockReturnValue(inst);
+    expect(getPTImageIdInstanceMetadata('img:1').GEPrivatePostInjectionDateTime).toBe(
+      '20130606113000.00'
+    );
+  });
+
+  it.each([
+    [[new ArrayBuffer(18)]],
+    [{ BulkDataURI: 'http://x/bulk/0009100D' }],
+    // calculate-suv parseTM does not read a UTC offset.
+    ['2013060611-1200'],
+    ['20130606113000-0500'],
+  ])(
     'drops an opaque GE post-injection date time %#, so SUV uses the acquisition time',
     value => {
       const inst = { ...baseInstance(), Units: 'BQML', SeriesTime: '130000' };

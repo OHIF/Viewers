@@ -622,7 +622,10 @@ Set your plugin's peer ranges to match. A new major version of any of these
 is a breaking change for runtime plugins and is listed in the migration guide.
 The shared `dcmjs` is `dcmjs` 1.1.0, a wrapper of `@dcmjs-org/dcmjs`.
 The shared `loglevel` holds the loggers of OHIF, Cornerstone3D and dcmjs, so a
-plugin logger that uses it follows the same root level.
+plugin logger that uses it follows the same root level. In `loglevel` 1.x, a
+change of the root level does not update a logger that already exists. Call
+`rootLog.rebuild()` after `rootLog.setLevel(...)`. A logger that has its own
+level keeps that level.
 
 Every extension and mode built into the viewer is also shared on `window`
 under its package name once it has loaded (the whole module, named exports
@@ -633,7 +636,7 @@ import one from a runtime plugin, also list it by name in `extensions`. See
 
 Any other package that a plugin build leaves out has no global, and is
 `undefined` in a runtime plugin: `vtk.js`, the `@cornerstonejs/*` packages other
-than `core` and `tools`, and an `@ohif/*` package that is not compiled into the
+than `core`, `tools`, `utils` and `metadata`, and an `@ohif/*` package that is not compiled into the
 viewer. A fork that builds its own viewer can share more of them. See
 [Sharing more libraries from a fork](../deployment/runtime-plugins.md#sharing-more-libraries-from-a-fork).
 

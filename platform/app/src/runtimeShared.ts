@@ -34,8 +34,9 @@
 // it is legacy and a forbidden import for runtime plugins. React Router and
 // i18next are shared so a plugin uses the host's Router and its one i18next
 // instance; a plugin's own copy of either sees neither. loglevel is shared so
-// that the root level controls the loggers of plugins, OHIF, Cornerstone3D
-// and dcmjs.
+// that the root level applies to the loggers of plugins, OHIF, Cornerstone3D
+// and dcmjs: after rootLog.setLevel, rootLog.rebuild() updates the existing
+// loggers, except a logger that has its own level.
 import * as react from 'react';
 import * as reactDom from 'react-dom';
 import * as reactJsxRuntime from 'react/jsx-runtime';

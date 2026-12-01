@@ -53,9 +53,11 @@ The script uses `dcmjs` 1.0, and writes the naturalized shapes of dcmjs 1.0:
 
 - A sequence with one item is the item object, not a list with one item.
 - A value with a VM of `1-n` is a list, also for one value, for example `"ImageType": ["ORIGINAL"]`.
-- A person name is a list of name objects, for example `"PatientName": [{ "Alphabetic": "Doe^John" }]`.
+- A person name with a VM of 1 is a name object, for example `"PatientName": { "Alphabetic": "Doe^John" }`.
 
-The script copies only a fixed list of standard attributes, so it writes no private elements.
+The script copies only a fixed list of standard attributes, so it writes no private elements at the
+top level. The script copies a sequence, for example `ContentSequence`, with all of its items. A private
+block in a sequence item stays in the output.
 
 A JSON file that `JSON.stringify` makes from a dcmjs 1.0 naturalized dataset can contain private
 elements. dcmjs 1.0 puts the private elements of one reserved block in one key, `gggg:creator`. The

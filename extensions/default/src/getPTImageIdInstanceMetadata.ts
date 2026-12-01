@@ -111,20 +111,26 @@ function readPhilipsFactor(instance: object, element: number): number | undefine
 }
 
 /**
- * Reads the GE post-injection date time (0009,xx0D), creator `GEMS_PETD_01`.
- * Cornerstone3D registers `0009100D` as DT; without that registration an
- * Implicit VR file gives bytes (`[ArrayBuffer]`), and a DICOMweb server can give
- * `{ BulkDataURI }`. Returns the trimmed DT string only when calculate-suv can
- * parse it (YYYYMMDDHH[MM[SS[.F{1,6}]]] with an optional UTC offset); otherwise
+ * Reads the GE post-injection date time (0009,xx0D), creator `GEMS_PETD_01`,
+ * in any private block. An Implicit VR file gives the value as bytes
+ * (`[ArrayBuffer]`), which this reads as Latin-1 text; a DICOMweb server can
+ * give `{ BulkDataURI }`, which gives `undefined`. Returns the trimmed DT string
+ * only when calculate-suv can parse it: YYYYMMDDHH[MM[SS[.F{1,6}]]], with no UTC
+ * offset, because the calculate-suv `parseTM` does not read an offset. Otherwise
  * `undefined`, so calculate-suv falls back to the acquisition time.
  */
 function readGEPostInjectionDateTime(instance: object): string | undefined {
-  const value = asArrayFirst(getPrivateTagValue(instance, 0x0009, 'GEMS_PETD_01', 0x0d));
+  const raw = asArrayFirst(getPrivateTagValue(instance, 0x0009, 'GEMS_PETD_01', 0x0d));
+  const value =
+    // A tag check, because `instanceof ArrayBuffer` fails for a buffer of another realm.
+    ArrayBuffer.isView(raw) || Object.prototype.toString.call(raw) === '[object ArrayBuffer]'
+      ? new TextDecoder('latin1').decode(raw as ArrayBuffer).replace(/\0/g, '')
+      : raw;
   if (typeof value !== 'string') {
     return undefined;
   }
   const dateTime = value.trim();
-  return /^\d{10}(\d{2}(\d{2}(\.\d{1,6})?)?)?([+-]\d{4})?$/.test(dateTime) ? dateTime : undefined;
+  return /^\d{10}(\d{2}(\d{2}(\.\d{1,6})?)?)?$/.test(dateTime) ? dateTime : undefined;
 }
 
 /**

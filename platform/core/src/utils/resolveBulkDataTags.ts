@@ -52,7 +52,9 @@ export function registerResolvedBulkDataTags(
   for (const entry of list) {
     const { tag, creator } = typeof entry === 'string' ? { tag: entry, creator: undefined } : entry;
     if (typeof tag === 'string' && tag.length) {
-      resolvedBulkDataTags.set(tag.toUpperCase(), creator);
+      const key = tag.toUpperCase();
+      // A string registration keeps the creator of an earlier registration.
+      resolvedBulkDataTags.set(key, creator ?? resolvedBulkDataTags.get(key));
     }
   }
 }
@@ -166,13 +168,20 @@ async function resolveValueToNumber(value): Promise<number | undefined> {
  * The place of a registered tag in an instance: with a creator, the element of
  * that creator (the dcmjs 1.0 block or the hex-key form, see `findPrivateTag`);
  * otherwise, or when the creator is absent, the hex key in either casing.
+ * With a creator, the hex key must be an own enumerable key: a dcmjs 1.0
+ * private block also defines a non-enumerable hex alias, and that block can
+ * belong to a different creator. Returns `undefined` when there is no place.
  */
-function locateTag(instance, tag: string, creator?: string): PrivateTagLocation {
+function locateTag(instance, tag: string, creator?: string): PrivateTagLocation | undefined {
   const location = creator && findPrivateTag(instance, tag.slice(0, 4), creator, tag.slice(6, 8));
   if (location) {
     return location;
   }
-  return { container: instance, key: tag in instance ? tag : tag.toLowerCase() };
+  const key = tag in instance ? tag : tag.toLowerCase();
+  if (creator && !Object.prototype.propertyIsEnumerable.call(instance, key)) {
+    return undefined;
+  }
+  return { container: instance, key };
 }
 
 /**
@@ -188,7 +197,11 @@ async function resolveInstance(instance): Promise<void> {
 
   await Promise.all(
     [...resolvedBulkDataTags].map(async ([tag, creator]) => {
-      const { container, key } = locateTag(instance, tag, creator);
+      const location = locateTag(instance, tag, creator);
+      if (!location) {
+        return;
+      }
+      const { container, key } = location;
       const value = container[key];
       // Inline (already a number) or absent: nothing to resolve.
       if (value == null || typeof value !== 'object') {

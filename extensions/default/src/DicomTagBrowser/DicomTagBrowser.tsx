@@ -387,7 +387,8 @@ export function getRows(metadata, depth = 0) {
     }
 
     if (typeof value !== 'string') {
-      if (value === null) {
+      // dcmjs 1.x gives an empty VM 1-n element as [].
+      if (value === null || (Array.isArray(value) && !value.length)) {
         value = ' ';
       } else {
         if (typeof value === 'object') {

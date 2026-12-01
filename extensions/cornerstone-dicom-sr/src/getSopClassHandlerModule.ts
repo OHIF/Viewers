@@ -728,39 +728,15 @@ function _processNonGeometricallyDefinedMeasurement(mergedContentSequence) {
   NUMContentItems.forEach(item => {
     const { ConceptNameCodeSequence, ContentSequence, MeasuredValueSequence } = item;
 
-    // Handle spatial reference ONLY if ContentSequence exists.
-    // ContentSequence may be a scalar SCOORD or an array when additional named
-    // SCOORDs (e.g. control points) are nested alongside the primary geometry.
-    // Pick the primary geometry entry: prefer the SCOORD without a
-    // ConceptNameCodeSequence (plain polyline), falling back to the first SCOORD.
-    if (ContentSequence) {
-      const scoordItem = Array.isArray(ContentSequence)
-        ? (ContentSequence.find(
-            cs =>
-              (cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D') &&
-              !cs.ConceptNameCodeSequence
-          ) ?? ContentSequence.find(cs => cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D'))
-        : ContentSequence;
-
-      if (!scoordItem) {
-        console.warn(
-          'ContentSequence array contains no SCOORD or SCOORD3D entry, skipping annotation.'
-        );
-        return;
-      }
-
-      const { ValueType } = scoordItem;
-
-      if (ValueType !== 'SCOORD' && ValueType !== 'SCOORD3D') {
-        console.warn(`Graphic ${ValueType} not currently supported, skipping annotation.`);
-        return;
-      }
-
-      const coords = _getCoordsFromSCOORDOrSCOORD3D(scoordItem);
-
-      if (coords) {
-        measurement.coords.push(coords);
-      }
+    // ContentSequence can hold the geometry, named SCOORDs (control points) and
+    // HAS CONCEPT MOD items (calibration). Prefer the SCOORD without a concept name.
+    // A NUM without a SCOORD (Area, Radius) still gives its label.
+    const scoords = ContentSequence
+      ? asArray(ContentSequence).filter(cs => cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D')
+      : [];
+    const scoordItem = scoords.find(cs => !cs.ConceptNameCodeSequence) ?? scoords[0];
+    if (scoordItem) {
+      measurement.coords.push(_getCoordsFromSCOORDOrSCOORD3D(scoordItem));
     }
 
     if (MeasuredValueSequence) {
@@ -801,7 +777,11 @@ function _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredVal
   const { CodeMeaning } = ConceptNameCodeSequence;
   const { NumericValue, MeasurementUnitsCodeSequence } = MeasuredValueSequence;
   const { CodeValue } = MeasurementUnitsCodeSequence;
-  const formatedNumericValue = NumericValue ? Number(NumericValue).toFixed(2) : '';
+  // dcmjs 1.x gives a list: [] has no value, and an RGB statistic has three values.
+  const formatedNumericValue = asArray(NumericValue)
+    .filter(value => value != null && value !== '')
+    .map(value => Number(value).toFixed(2))
+    .join(', ');
   return {
     label: CodeMeaning,
     value: `${formatedNumericValue} ${CodeValue}`,
@@ -881,5 +861,5 @@ function isTextPosition(group) {
   );
 }
 
-export { _checkIfCanAddMeasurementsToDisplaySet };
+export { _checkIfCanAddMeasurementsToDisplaySet, _processNonGeometricallyDefinedMeasurement };
 export default getSopClassHandlerModule;

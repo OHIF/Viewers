@@ -102,11 +102,11 @@ extension that reads instance metadata must read these shapes:
   (`0009100D`) needs the creator `GEMS_PETD_01`. If a metadata source drops
   the creator element, OHIF ignores these values and computes the SUV with
   the standard attributes.
-- Cornerstone3D registers the GE PET private tag `0009100D` as `DT`, so dcmjs
-  reads it as a string in an Implicit VR file. dcmjs reads another private
-  element in an Implicit VR file as bytes (`[ArrayBuffer]`), unless a plugin
-  registers the tag with `registerTag`. See
-  [dcmjs issue 693](https://github.com/dcmjs-org/dcmjs/issues/693).
+- dcmjs reads a private element in an Implicit VR file as bytes
+  (`[ArrayBuffer]`), unless a plugin registers the tag with `registerTag`. See
+  [dcmjs issue 693](https://github.com/dcmjs-org/dcmjs/issues/693). OHIF reads
+  the bytes of the GE decay time as text. OHIF ignores a GE decay time with a
+  UTC offset, because calculate-suv does not read the offset.
 - An empty VM `1-n` element is `[]` (before: `null`). `[]` is truthy, so a
   `value || fallback` expression does not use the fallback. Check for an
   empty value first, for example with `value?.length`, and then use `??`.
