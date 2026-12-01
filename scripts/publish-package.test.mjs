@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { afterEach, beforeEach, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { checkTag, publishPackages, shouldPromoteLatest } from '../publish-package.mjs';
@@ -13,6 +13,20 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const workspace = readPublishablePackages(repoRoot);
 const ids = workspace.map(pkg => `${pkg.name}@${pkg.version}`);
 const idOf = name => ids.find(id => id.startsWith(`${name}@`));
+
+// publishPackages prints what it does, and some tests make an upload fail on
+// purpose. Left alone, a run where every test passes shows lines such as
+// "Publishing @ohif/core..." and "Failed to publish...", which read as a real
+// release and a real failure. So each test catches what is printed. A test
+// can still read it: see printed().
+beforeEach(() => {
+  mock.method(console, 'log', () => {});
+  mock.method(console, 'error', () => {});
+});
+afterEach(() => mock.restoreAll());
+
+// The lines the script printed as errors and warnings, in this test so far.
+const printed = () => console.error.mock.calls.map(call => call.arguments.join(' '));
 
 // Stands in for `pnpm pack`, as in pack-packages.test.mjs.
 function fakePack(packageDir, outDir) {
@@ -103,6 +117,10 @@ test('tries every package after one fails, and reports the failure', async t => 
   assert.deepEqual(result.failed, [idOf('@ohif/ui-next')]);
   assert.equal(result.published.length, workspace.length - 1);
   assert.ok(result.published.includes(idOf('create-ohif')), 'packages after the failure are tried');
+  assert.ok(
+    printed().some(line => line.includes(`Failed to publish ${idOf('@ohif/ui-next')}`)),
+    'the failure is printed, with the name of the package'
+  );
 });
 
 test('tries an upload three times before it gives up', async t => {
@@ -175,6 +193,10 @@ test('a failure to move the latest tag does not fail the release', async t => {
   const result = await run(t, npm);
   assert.deepEqual(result.failed, []);
   assert.equal(result.published.length, workspace.length);
+  assert.ok(
+    printed().some(line => line.includes('Could not move create-ohif@latest')),
+    'the tag that did not move is printed as a warning'
+  );
 });
 
 test('a published package without a tarball stops the release before any upload', async t => {
