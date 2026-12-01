@@ -14,7 +14,8 @@
  *   package.json under extensions/, platform/ and modes/ at the tagged commit)
  *   are on npm at that version. A package npm has never had is skipped with a
  *   warning, so one that has never been published does not block every release.
- *   This wait is temporary, until npm publishing moves to GitHub Actions.
+ *   The release workflow runs this script after it has uploaded the packages,
+ *   so the wait is short: it covers the time npm takes to show a new version.
  * - A prerelease version (e.g. a beta) is marked as a pre-release and is never
  *   "Latest". A stable version is marked "Latest" only if it is the highest
  *   stable version among all tags, so a 3.12.x patch never takes Latest from 3.13.x.
@@ -32,7 +33,7 @@
  *   GITHUB_TOKEN          token with contents: write and issues: write
  *                         (read is enough for --dry-run)
  *   GITHUB_REPOSITORY     owner/repo, defaults to OHIF/Viewers
- *   NPM_WAIT_MINUTES      how long to wait for npm, defaults to 60
+ *   NPM_WAIT_MINUTES      how long to wait for npm, defaults to 5
  *   NPM_POLL_SECONDS      how often to check npm, defaults to 30
  */
 
@@ -49,7 +50,7 @@ const tag = args.find(arg => !arg.startsWith('--'));
 
 const repository = process.env.GITHUB_REPOSITORY || 'OHIF/Viewers';
 const token = process.env.GITHUB_TOKEN;
-const npmWaitMinutes = Number(process.env.NPM_WAIT_MINUTES || 60);
+const npmWaitMinutes = Number(process.env.NPM_WAIT_MINUTES || 5);
 const npmPollSeconds = Number(process.env.NPM_POLL_SECONDS || 30);
 
 function git(...gitArgs) {

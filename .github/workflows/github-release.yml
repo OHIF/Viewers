@@ -1,33 +1,40 @@
 name: GitHub Release
 
-# The run's title in the Actions list, including why a `create` run is skipped.
-# The skip reasons must match the `if:` of the release job below.
+# The run's title in the Actions list, for a run by hand and for a pull
+# request. A run that release.yml calls is listed under that workflow.
 run-name: >-
   ${{
-    github.event_name == 'workflow_dispatch' &&
-      format('{0} {1}', inputs.dry_run && 'Dry run' || 'Release', inputs.tag) ||
     github.event_name == 'pull_request' &&
       format('Dry run for PR #{0}', github.event.pull_request.number) ||
-    github.ref_type != 'tag' && format('Skipped: branch {0}', github.ref_name) ||
-    !startsWith(github.ref_name, 'v') &&
-      format('Skipped: {0} is not a version tag', github.ref_name) ||
-    github.repository != 'OHIF/Viewers' &&
-      format('Skipped: {0} (not OHIF/Viewers)', github.ref_name) ||
-    format('Release {0}', github.ref_name)
+    format('{0} {1}', inputs.dry_run && 'Dry run' || 'Release', inputs.tag)
   }}
 
-# Creates the GitHub Release for each version tag that CircleCI's NPM_PUBLISH
-# job pushes. The logic lives in .scripts/create-github-release.mjs, which
-# waits until the version's packages are on npm before creating the release.
+# Creates the GitHub Release for a version tag. The logic lives in
+# .scripts/create-github-release.mjs.
 #
-# When npm publishing moves to GitHub Actions, the npm wait can be replaced by
-# `needs:` on the publish job.
+# Three things start it:
+#
+# - release.yml calls it as its last job, once the packages are on npm.
+# - A run by hand, for a tag that has no release: one that was missed, or
+#   whose release was deleted.
+# - A pull request that changes the release logic, as a dry run.
+#
+# A new tag no longer starts it. On a release/* branch that has no release.yml
+# yet, that branch's own copy of this file still runs for each new tag.
 on:
-  # Not `push: tags`: CircleCI tags its `[skip ci]` version commit, and GitHub
-  # skips push workflows for such a commit. `create` also fires for new
-  # branches, so the job below only runs for new version tags.
-  create:
-  # Manual runs, for testing and for retrying a tag that was missed.
+  # Lets release.yml use this file as one of its jobs.
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Version tag, e.g. v3.14.0-beta.37'
+        required: true
+        type: string
+      dry_run:
+        description: 'Only report what would be created'
+        required: false
+        type: boolean
+        default: false
+  # Manual runs, for testing and for a tag that has no release.
   workflow_dispatch:
     inputs:
       tag:
@@ -49,22 +56,20 @@ on:
 permissions:
   contents: read
 
-# One run at a time per tag, whether it came from the tag or the button.
+# One run at a time per tag, whether release.yml or the button started it.
+# The name of the group is spelled out: inside a call, `github.workflow` is
+# the name of the workflow that calls.
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  group: github-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   release:
-    # For `create`, only new version tags, and only in the OHIF repository
-    # (forks copy OHIF's tags). Manual and pull request runs work anywhere.
-    if: >-
-      github.event_name != 'create' ||
-      (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') &&
-      github.repository == 'OHIF/Viewers')
     runs-on: ubuntu-latest
-    # The script waits up to 60 minutes for npm.
-    timeout-minutes: 75
+    # The script waits up to 5 minutes for npm to show the packages.
+    timeout-minutes: 15
+    # A workflow that calls this one must give its calling job the same two
+    # rights. A called workflow gets no more than its caller holds.
     permissions:
       contents: write # create the release and generate its notes
       issues: write # open the review issue for a minor release draft
@@ -78,30 +83,24 @@ jobs:
         with:
           node-version: 24.22.2
 
+      # release.yml and the button both name a tag. A pull request names
+      # none, and gets a dry run for the newest tag.
       - name: Choose the tag
         id: choose
         env:
-          EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          case "$EVENT_NAME" in
-            create)
-              tag="$GITHUB_REF_NAME"
-              dry_run=false
-              ;;
-            workflow_dispatch)
-              tag="$INPUT_TAG"
-              dry_run="$INPUT_DRY_RUN"
-              ;;
-            pull_request)
-              # The newest tag in the format the script accepts. `sed -n 1p`
-              # reads to the end, unlike `head`, so grep never hits a closed pipe.
-              tag=$(git tag --list 'v[0-9]*' --sort=-creatordate |
-                grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' | sed -n 1p)
-              dry_run=true
-              ;;
-          esac
+          if [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            # The newest tag in the format the script accepts. `sed -n 1p`
+            # reads to the end, unlike `head`, so grep never hits a closed pipe.
+            tag=$(git tag --list 'v[0-9]*' --sort=-creatordate |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' | sed -n 1p)
+            dry_run=true
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "dry_run=$dry_run" >> "$GITHUB_OUTPUT"
 

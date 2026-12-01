@@ -14,6 +14,9 @@ name: Release
 #            publish or to push.
 #   publish  Pushes the version commit and its tag, then uploads the packed
 #            files to npm. It neither installs nor builds.
+#   github-release
+#            Creates the entry on the Releases page, with its notes. Its steps
+#            are in github-release.yml, which this file calls.
 #   rehearse Takes the place of `publish` for a pull request and for a dry
 #            run. It goes through the same steps, and pushes and uploads
 #            nothing.
@@ -412,6 +415,27 @@ jobs:
       # so a `recover` run uploads only what is missing.
       - name: Publish to npm
         run: node ./publish-package.mjs --tarballs "$RUNNER_TEMP/release-tarballs" --tag "$NPM_TAG"
+
+  # This job has no steps of its own. `uses` runs the job of
+  # github-release.yml here, and `with` hands it the tag.
+  #
+  # It starts only after `publish` succeeded, so the packages are on npm. A
+  # `recover` run reaches it too: the script leaves a release that exists
+  # alone, and creates one that is missing.
+  #
+  # When this job fails, "Re-run failed jobs" is safe for it: `publish` is not
+  # run again.
+  github-release:
+    name: GitHub Release
+    needs: [build, publish]
+    # What github-release.yml asks for. A called workflow gets no more than
+    # the job that calls it.
+    permissions:
+      contents: write # create the release and generate its notes
+      issues: write # open the review issue for a minor release draft
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tag: v${{ needs.build.outputs.version }}
 
   rehearse:
     name: Rehearse the publish
