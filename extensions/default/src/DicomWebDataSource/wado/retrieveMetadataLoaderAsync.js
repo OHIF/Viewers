@@ -3,8 +3,9 @@ import { sortStudySeries } from '@ohif/core/src/utils/sortStudy';
 import RetrieveMetadataLoader from './retrieveMetadataLoader';
 
 // Series Date, Series Time, Series Description and Series Number to be included
-// in the series metadata query result
-const includeField = ['00080021', '00080031', '0008103E', '00200011'].join(',');
+// in the series metadata query result. The Retrieve AE Title selects the
+// `configurationByAe` entry of the series.
+const includeField = ['00080021', '00080031', '0008103E', '00200011', '00080054'].join(',');
 
 export class DeferredPromise {
   metadata = undefined;
@@ -22,11 +23,17 @@ export class DeferredPromise {
   getPromise() {
     return this.start();
   }
-  start() {
+  /**
+   * Starts the process function once.
+   *
+   * @param {Object} [client] The client that sends the request, such as a client with the
+   *   headers of this series. When it is not set, the client of the loader sends it.
+   */
+  start(client) {
     if (this.internalPromise) {
       return this.internalPromise;
     }
-    this.internalPromise = this.processFunction();
+    this.internalPromise = this.processFunction(client);
     // in case then and reject functions called before start
     if (this.thenFunction) {
       this.then(this.thenFunction);
@@ -71,8 +78,8 @@ function makeSeriesAsyncLoader(client, studyInstanceUID, seriesInstanceUIDList) 
       const { seriesInstanceUID, metadata } = seriesInstanceUIDList.shift();
       const promise = new DeferredPromise();
       promise.setMetadata(metadata);
-      promise.setProcessFunction(() => {
-        return client.retrieveSeriesMetadata({
+      promise.setProcessFunction((requestClient = client) => {
+        return requestClient.retrieveSeriesMetadata({
           studyInstanceUID,
           seriesInstanceUID,
         });

@@ -1,4 +1,5 @@
 import { HeadersInterface } from '@ohif/core/src/types/RequestHeaders';
+import type { DataSourceAuthorizationRequest } from '@ohif/core/src/utils/isAuthorizationAllowed';
 
 type RetrieveApi = {
   directURL: (params: unknown) => unknown;
@@ -14,9 +15,19 @@ type UserAuthenticationService = {
 
 type GetRenderedURLDeps = {
   config: RenderedURLConfig;
-  getAuthorizationHeader: () => HeadersInterface;
+  /**
+   * Gets the authorization header of a request of the data source. The header is empty when
+   * the settings of the data source do not allow it for the request.
+   */
+  getAuthorizationHeader: (request: DataSourceAuthorizationRequest) => HeadersInterface;
   retrieve: RetrieveApi;
   userAuthenticationService?: UserAuthenticationService;
+};
+
+type RenderedInstance = {
+  StudyInstanceUID?: string;
+  SeriesInstanceUID?: string;
+  SOPInstanceUID?: string;
 };
 
 type RenderedURLOptions = {
@@ -46,11 +57,19 @@ export function getRenderedURL({
     options: RenderedURLOptions = {}
   ): Promise<RenderedURLResult> {
     const resolvedUrl = (await retrieve.directURL(params)) as string | undefined | null;
+    // The UIDs of the instance select the authorization settings of its series.
+    const { instance } = (params ?? {}) as { instance?: RenderedInstance };
 
     return fetchRenderedURL({
       url: resolvedUrl,
       wadoRoot: config.wadoRoot,
-      headers: getAuthorizationHeader(),
+      headers: getAuthorizationHeader({
+        url: resolvedUrl ?? '',
+        kind: 'wado',
+        StudyInstanceUID: instance?.StudyInstanceUID,
+        SeriesInstanceUID: instance?.SeriesInstanceUID,
+        SOPInstanceUID: instance?.SOPInstanceUID,
+      }),
       signal: options.signal,
       userAuthenticationService,
     });

@@ -220,6 +220,11 @@ if auth headers are used, a preflight request is required.
 - `addWindowLevelActionMenu`: (default to true), if set to false, the window level action menu item is NOT added to the viewport action corners
 - `showErrorDetails`: determines which runtime environments can display exception and error details caught at the `ErrorBoundary`; acceptable values include: `always`, `dev`, and `production`
 - `runtimePluginOrigins`: (default `[]`) array of origins allowed to serve runtime-loaded extension/mode code referenced by URL in `extensions`/`modes` (e.g. `['https://cdn.example.com']`). Same-origin URLs and relative paths are always allowed. Any other origin is refused unless listed here.
+- `allowAuthorization`: controls the authorization header of the user for the requests of every data source. See [Which requests get the authorization header](../deployment/authorization.md#which-requests-get-the-authorization-header).
+  - `false`: no request gets the header.
+  - `true`: the requests to any host get the header, for each data source that sets neither `allowAuthorization` nor `allowAuthorizationHeaderHosts`. This is dangerous: the token goes to any URL in the study metadata.
+  - Not set (default): the data source settings decide. By default, the header goes only to the origins of the data source roots.
+- `dangerouslySendAuthorizationHeaderHosts`: (default `[]`) hosts that get the authorization header from every data source that does not set `allowAuthorization`, such as `['images.example.com', 'bulkdata.example.com:8443']`. A host without a port matches only the default port of HTTP or HTTPS, and `'/'` is the origin of the viewer. List only the hosts that you trust with the token of the user.
 - `dangerouslyUseDynamicConfig`: Dynamic config allows user to pass `configUrl` query string. This allows to load config without recompiling application. If the `configUrl` query string is passed, the worklist and modes will load from the referenced json rather than the default .env config. If there is no `configUrl` path provided, the default behaviour is used and there should not be any deviation from current user experience.<br/>
 Points to consider while using `dangerouslyUseDynamicConfig`:<br/>
   - User have to enable this feature by setting `dangerouslyUseDynamicConfig.enabled:true`. By default it is `false`.

@@ -146,8 +146,9 @@ export const callForDefaultDataSource = ({
  * first argument belongs to. The first argument is either a display set, or an
  * object with an `instance` (as for `getImageIdsForInstance` and
  * `retrieve.prefetchInstanceFrames`). A series with no RetrieveAETitle uses the
- * default data source. A data source that does not implement `path` returns
- * `undefined`.
+ * default data source. So does a series whose RetrieveAETitle is not the name of
+ * a data source, such as the AE title of the archive from the series query. A
+ * data source that does not implement `path` returns `undefined`.
  * @typedef {Object} CallByRetrieveAETitleOptions
  * @property {string} path - The path of the method to call on the data source.
  * @property {any[]} args - The arguments to pass to the method.
@@ -164,9 +165,9 @@ export const callByRetrieveAETitle = ({
   const [arg] = args as [(SeriesRef & { instance?: SeriesRef }) | undefined];
   const { StudyInstanceUID, SeriesInstanceUID } = arg?.instance ?? arg ?? {};
   const seriesMetadata = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
-  const [dataSource] = extensionManager.getDataSources(
-    seriesMetadata?.RetrieveAETitle || defaultDataSourceName
-  );
+  const [dataSource] =
+    extensionManager.getDataSources(seriesMetadata?.RetrieveAETitle || defaultDataSourceName) ??
+    extensionManager.getDataSources(defaultDataSourceName);
   return get(dataSource, path)?.apply(dataSource, args);
 };
 

@@ -209,6 +209,29 @@ describe('MergeDataSource', () => {
       expect(extensionManager.getDataSources).toHaveBeenCalledWith('dataSource2');
       expect(data).toEqual(['234']);
     });
+
+    it('uses the default data source when the RetrieveAETitle is not a data source name', () => {
+      /** Arrange */
+      (DicomMetadataStore.getSeries as jest.Mock).mockImplementationOnce(() => ({
+        RetrieveAETitle: 'ARCHIVE',
+      }));
+      const sources = { dataSource1: { [pathSync]: () => 'from the default data source' } };
+      extensionManager.getDataSources = jest.fn(dataSourceName =>
+        sources[dataSourceName] ? [sources[dataSourceName]] : undefined
+      );
+
+      /** Act */
+      const data = callByRetrieveAETitle({
+        path: pathSync,
+        args: [{ StudyInstanceUID: '1', SeriesInstanceUID: '234' }],
+        extensionManager: extensionManager as any,
+        defaultDataSourceName: 'dataSource1',
+      });
+
+      /** Assert */
+      expect(extensionManager.getDataSources).toHaveBeenCalledWith('ARCHIVE');
+      expect(data).toBe('from the default data source');
+    });
   });
 
   describe('createMergeDataSourceApi', () => {

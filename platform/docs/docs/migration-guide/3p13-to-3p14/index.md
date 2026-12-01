@@ -141,4 +141,10 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   viewport. An orientation cube shows in the 3D viewport of the basic and longitudinal
   modes.
 
+- **[Authorization header hosts](./authorization-header.md)** — the authorization header
+  goes only to the origins of the data source roots and to the hosts that the configuration
+  allows. A `BulkDataURI` or an image on another host gets no header, and the configuration
+  of a DICOMweb Proxy `?url=` cannot allow it. `getAuthorizationHeader` takes the request
+  and returns `undefined` for a request that the settings do not allow.
+
 <DocCardList />

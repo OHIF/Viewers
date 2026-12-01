@@ -18,6 +18,11 @@ import StaticWadoClient from './utils/StaticWadoClient';
 import getDirectURL from '../utils/getDirectURL';
 import { fixBulkDataURI } from './utils/fixBulkDataURI';
 import { HeadersInterface } from '@ohif/core/src/types/RequestHeaders';
+import type {
+  AuthorizationSettings,
+  DataSourceAuthorizationRequest,
+} from '@ohif/core/src/utils/isAuthorizationAllowed';
+import withRequestHeaders from './utils/withRequestHeaders';
 import {
   getDatasetTransferSyntaxUID,
   setNonEnumerableInstanceProperty,
@@ -64,6 +69,44 @@ export type DicomWebConfig = {
    *          response body as a JPEG blob URL. For series-level context, if that `GET` fails, a single
    *          QIDO instances query (`limit=1`) is used to obtain `SOPInstanceUID` and the fetch is retried once.
    */
+  /**
+   * Settings for the series of one archive, keyed by the RetrieveAETitle (0008,0054) of the
+   * series in the QIDO series response. For a series of that archive, these settings replace
+   * the data source's own (see `utils.getSeriesConfiguration`). The key match ignores letter
+   * case. The thumbnail retrieve reads `thumbnailRendering` and `thumbnailRequestStrategy`
+   * from these settings. The study list preview reads the AE title from the series query. The
+   * viewer applies these settings only with study lazy load, because only that path reads the
+   * series response.
+   */
+  configurationByAe?: Record<string, Partial<DicomWebConfig>>;
+  /**
+   * Whether the requests of this data source get the authorization header of the user.
+   *
+   * - `false`: no request of this data source gets the header.
+   * - `true`: the requests to any host get the header. This is dangerous: a BulkDataURI or a
+   *   retrieve URL from the archive can send the token of the user to another host.
+   * - Not set: only the requests to the hosts of the roots of this data source, to the hosts of
+   *   `allowAuthorizationHeaderHosts` and to the hosts of the app configuration
+   *   `dangerouslySendAuthorizationHeaderHosts` get the header.
+   *
+   * A `configurationByAe` entry can set it for the series of its archive. See
+   * `utils.isAuthorizationAllowed`.
+   */
+  allowAuthorization?: boolean;
+  /**
+   * More hosts whose requests get the authorization header, such as the host of the absolute
+   * BulkDataURIs of an archive: `'/'` for the origin of the viewer, `'host'` for the default
+   * port, or `'host:port'`. A string can list several hosts separated by commas.
+   */
+  allowAuthorizationHeaderHosts?: string | string[];
+  /**
+   * Set by a data source that gets this configuration from a URL, such as the DICOMweb proxy:
+   * its own settings, which the configuration from the URL cannot widen. See
+   * `utils.isAuthorizationAllowed`.
+   */
+  authorizationLimit?: AuthorizationSettings & {
+    configurationByAe?: Record<string, AuthorizationSettings>;
+  };
   /** Whether the server supports reject calls (i.e. DCM4CHEE) */
   supportsReject?: boolean;
   /** indicates if the retrieves can fetch singlepart. Options are bulkdata, video, image, or  true */
@@ -143,6 +186,19 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
   dicomWebConfig.bulkDataURI ||= { enabled: true };
 
   /**
+   * The RetrieveAETitle of each series in the QIDO series response, by SeriesInstanceUID. It
+   * selects the `configurationByAe` entry of the requests of that series.
+   */
+  const retrieveAETitleBySeries = new Map<string, string | string[]>();
+
+  /**
+   * Gets a view of the client that sends its requests with the authorization header of the
+   * request. See `withRequestHeaders`.
+   */
+  const getRequestClient = (request: DataSourceAuthorizationRequest) =>
+    withRequestHeaders(dicomWebClient, getAuthorizationHeader(request));
+
+  /**
    * Adds the retrieve bulkdata function to naturalized DICOM data.
    * This is done recursively, for sub-sequences. Shared by both the lazy
    * (async) and non-lazy (sync) series-metadata retrieval paths.
@@ -166,11 +222,17 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       if (value && value.BulkDataURI && !value.Value) {
         // handle the scenarios where bulkDataURI is relative path
         fixBulkDataURI(value, instance, dicomWebConfig);
-        // Provide a method to fetch bulkdata. The client is shared, so set the
-        // current auth headers at fetch time, as the other ops here do.
+        // Provide a method to fetch bulkdata. The client is shared, so get the
+        // auth headers of this BulkDataURI at fetch time, as the other ops here do.
         value.retrieveBulkData = options => {
-          dicomWebClient.headers = getAuthorizationHeader();
-          return retrieveBulkData.call(dicomWebClient, value, options);
+          const client = getRequestClient({
+            url: value.BulkDataURI,
+            kind: 'bulkdata',
+            StudyInstanceUID: instance.StudyInstanceUID,
+            SeriesInstanceUID: instance.SeriesInstanceUID,
+            SOPInstanceUID: instance.SOPInstanceUID,
+          });
+          return retrieveBulkData.call(client, value, options);
         };
       }
     }
@@ -205,9 +267,20 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
 
       dicomWebConfigCopy = JSON.parse(JSON.stringify(dicomWebConfig));
 
-      getAuthorizationHeader = () => {
+      /**
+       * Gets the authorization header of a request of this data source. The header is empty
+       * when the settings do not allow it for the URL of the request (see
+       * `utils.isAuthorizationAllowed`). A request without a RetrieveAETitle uses the one of
+       * its series in the series query of this data source.
+       */
+      getAuthorizationHeader = (request: DataSourceAuthorizationRequest): HeadersInterface => {
         const xhrRequestHeaders: HeadersInterface = {};
-        const authHeaders = userAuthenticationService.getAuthorizationHeader();
+        const authHeaders = userAuthenticationService.getAuthorizationHeader({
+          ...request,
+          retrieveAETitle:
+            request?.retrieveAETitle ?? retrieveAETitleBySeries.get(request?.SeriesInstanceUID),
+          dataSourceConfig: dicomWebConfig,
+        });
         if (authHeaders && authHeaders.Authorization) {
           xhrRequestHeaders.Authorization = authHeaders.Authorization;
         }
@@ -219,8 +292,11 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
        * These are classified into those that are dependent on the transfer syntax
        * and those that aren't, as defined by the include transfer syntax attribute.
        */
-      generateWadoHeader = (options: HeaderOptions): HeadersInterface => {
-        const authorizationHeader = getAuthorizationHeader();
+      generateWadoHeader = (
+        options: HeaderOptions,
+        request: DataSourceAuthorizationRequest
+      ): HeadersInterface => {
+        const authorizationHeader = getAuthorizationHeader(request);
         if (options?.includeTransferSyntax !== false) {
           //Generate accept header depending on config params
           const formattedAcceptHeader = utils.generateAcceptHeader(
@@ -253,7 +329,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         url: wadoURL,
         staticWado: dicomWebConfig.staticWado,
         singlepart: dicomWebConfig.singlepart,
-        headers: userAuthenticationService.getAuthorizationHeader(),
+        headers: getAuthorizationHeader({ url: wadoURL, kind: 'wado' }),
         errorInterceptor: errorHandler.getHTTPErrorHandler(),
         supportsFuzzyMatching: dicomWebConfig.supportsFuzzyMatching,
       };
@@ -276,14 +352,14 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       studies: {
         mapParams: mapParams.bind(),
         search: async function (origParams) {
-          dicomWebClient.headers = getAuthorizationHeader();
+          const client = getRequestClient({ url: dicomWebClient.qidoURL, kind: 'qido' });
           const { studyInstanceUid, seriesInstanceUid, ...mappedParams } =
             mapParams(origParams, {
               supportsFuzzyMatching: dicomWebConfig.supportsFuzzyMatching,
               supportsWildcard: dicomWebConfig.supportsWildcard,
             }) || {};
 
-          const results = await qidoSearch(dicomWebClient, undefined, undefined, mappedParams);
+          const results = await qidoSearch(client, undefined, undefined, mappedParams);
 
           return processResults(results);
         },
@@ -292,8 +368,12 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       series: {
         // mapParams: mapParams.bind(),
         search: async function (studyInstanceUid) {
-          dicomWebClient.headers = getAuthorizationHeader();
-          const results = await seriesInStudy(dicomWebClient, studyInstanceUid);
+          const client = getRequestClient({
+            url: dicomWebClient.qidoURL,
+            kind: 'qido',
+            StudyInstanceUID: studyInstanceUid,
+          });
+          const results = await seriesInStudy(client, studyInstanceUid);
 
           return processSeriesResults(results);
         },
@@ -301,14 +381,12 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       },
       instances: {
         search: (studyInstanceUid, queryParameters) => {
-          dicomWebClient.headers = getAuthorizationHeader();
-          return qidoSearch.call(
-            undefined,
-            dicomWebClient,
-            studyInstanceUid,
-            null,
-            queryParameters
-          );
+          const client = getRequestClient({
+            url: dicomWebClient.qidoURL,
+            kind: 'qido',
+            StudyInstanceUID: studyInstanceUid,
+          });
+          return qidoSearch.call(undefined, client, studyInstanceUid, null, queryParameters);
         },
       },
     },
@@ -359,7 +437,15 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
        * The returned instance is configured for all three services, so QIDO and
        * STOW operations are also routed to the correct root.
        */
-      getWadoDicomWebClient: () => dicomWebClient,
+      getWadoDicomWebClient: () => {
+        // The external library sends its requests with the headers of this client, so set
+        // the authorization header of the WADO root before it gets the client.
+        dicomWebClient.headers = getAuthorizationHeader({
+          url: dicomWebClient.wadoURL,
+          kind: 'wado',
+        });
+        return dicomWebClient;
+      },
 
       /**
        * Best-effort prefetch of a whole multiframe instance as a single Part 10
@@ -398,8 +484,14 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         // instance as an ArrayBuffer, unwrapping multipart/related transparently
         // (and returning the raw object for single-part responses).
         const resolvePart10 = async () => {
-          dicomWebClient.headers = getAuthorizationHeader();
-          const result = await dicomWebClient.retrieveInstance({
+          const client = getRequestClient({
+            url: dicomWebClient.wadoURL,
+            kind: 'wado',
+            StudyInstanceUID,
+            SeriesInstanceUID,
+            SOPInstanceUID,
+          });
+          const result = await client.retrieveInstance({
             studyInstanceUID: StudyInstanceUID,
             seriesInstanceUID: SeriesInstanceUID,
             sopInstanceUID: SOPInstanceUID,
@@ -442,14 +534,42 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         };
       },
 
-      bulkDataURI: async ({ StudyInstanceUID, BulkDataURI }) => {
-        dicomWebClient.headers = getAuthorizationHeader();
+      /**
+       * Retrieves the bulkdata of a BulkDataURI. The UIDs and the RetrieveAETitle of the
+       * series select the authorization settings, and `thumbnail` tells that the bulkdata is a
+       * thumbnail. Without a RetrieveAETitle, the request uses the one of its series in the
+       * series query of this data source.
+       */
+      bulkDataURI: async ({
+        StudyInstanceUID,
+        SeriesInstanceUID,
+        SOPInstanceUID,
+        BulkDataURI,
+        retrieveAETitle,
+        thumbnail,
+      }: {
+        StudyInstanceUID?: string;
+        SeriesInstanceUID?: string;
+        SOPInstanceUID?: string;
+        BulkDataURI: string;
+        retrieveAETitle?: string | string[];
+        thumbnail?: boolean;
+        [key: string]: unknown;
+      }) => {
+        const client = getRequestClient({
+          url: BulkDataURI,
+          kind: thumbnail ? 'thumbnail' : 'bulkdata',
+          StudyInstanceUID,
+          SeriesInstanceUID,
+          SOPInstanceUID,
+          retrieveAETitle,
+        });
         const options = {
           multipart: false,
           BulkDataURI,
           StudyInstanceUID,
         };
-        return dicomWebClient.retrieveBulkData(options).then(val => {
+        return client.retrieveBulkData(options).then(val => {
           const ret = (val && val[0]) || undefined;
           return ret;
         });
@@ -491,13 +611,13 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
 
     store: {
       dicom: async (dataset, request, dicomDict) => {
-        dicomWebClient.headers = getAuthorizationHeader();
+        const client = getRequestClient({ url: dicomWebClient.stowURL, kind: 'stow' });
         if (dataset instanceof ArrayBuffer) {
           const options = {
             datasets: [dataset],
             request,
           };
-          await dicomWebClient.storeInstances(options);
+          await client.storeInstances(options);
         } else {
           let effectiveDicomDict = dicomDict;
 
@@ -525,7 +645,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
             request,
           };
 
-          await dicomWebClient.storeInstances(options);
+          await client.storeInstances(options);
         }
       },
     },
@@ -538,10 +658,17 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       madeInClient
     ) => {
       const enableStudyLazyLoad = false;
-      dicomWebClient.headers = generateWadoHeader(excludeTransferSyntax);
+      const client = withRequestHeaders(
+        dicomWebClient,
+        generateWadoHeader(excludeTransferSyntax, {
+          url: dicomWebClient.wadoURL,
+          kind: 'wado',
+          StudyInstanceUID,
+        })
+      );
       // data is all SOPInstanceUIDs
       const data = await retrieveStudyMetadata(
-        dicomWebClient,
+        client,
         StudyInstanceUID,
         enableStudyLazyLoad,
         filters,
@@ -556,10 +683,8 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
 
       // Resolve the registered bulkdata tags (e.g. the Philips SUV Scale
       // Factor) delivered as bulkdata into plain numbers BEFORE
-      // INSTANCES_ADDED fires. retrieveBulkData is bound to the shared
-      // dicomWebClient, so refresh its auth headers first (matching every other
-      // qido op here).
-      dicomWebClient.headers = getAuthorizationHeader();
+      // INSTANCES_ADDED fires. Each retrieveBulkData gets the auth headers of
+      // its own BulkDataURI when it runs.
       await utils.resolveBulkDataTags(naturalizedInstancesMetadata);
 
       const seriesSummaryMetadata = {};
@@ -591,6 +716,13 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         setNonEnumerableInstanceProperty(instance, 'imageId', imageId);
         setNonEnumerableInstanceProperty(instance, 'wadoRoot', dicomWebConfig.wadoRoot);
         setNonEnumerableInstanceProperty(instance, 'wadoUri', dicomWebConfig.wadoUri);
+        // The image loader asks this data source for the authorization header of the image
+        // requests of the instance.
+        setNonEnumerableInstanceProperty(
+          instance,
+          'getAuthorizationHeader',
+          getAuthorizationHeader
+        );
 
         metadataProvider.addImageIdToUIDs(imageId, {
           StudyInstanceUID,
@@ -621,11 +753,20 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       returnPromises = false
     ) => {
       const enableStudyLazyLoad = true;
-      dicomWebClient.headers = generateWadoHeader(excludeTransferSyntax);
+      // This client sends the series query of the study. The metadata request of each
+      // series gets its own client below.
+      const client = withRequestHeaders(
+        dicomWebClient,
+        generateWadoHeader(excludeTransferSyntax, {
+          url: dicomWebClient.qidoURL,
+          kind: 'qido',
+          StudyInstanceUID,
+        })
+      );
       // Get Series
       const { preLoadData: seriesSummaryMetadata, promises: seriesPromises } =
         await retrieveStudyMetadata(
-          dicomWebClient,
+          client,
           StudyInstanceUID,
           enableStudyLazyLoad,
           filters,
@@ -633,6 +774,12 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
           sortFunction,
           dicomWebConfig
         );
+
+      // The RetrieveAETitle of each series in the QIDO series response selects the
+      // `configurationByAe` entry for that series.
+      seriesSummaryMetadata.forEach(series =>
+        retrieveAETitleBySeries.set(series.SeriesInstanceUID, series.RetrieveAETitle)
+      );
 
       // Async load series, store as retrieved
       async function storeInstances(instances) {
@@ -642,16 +789,29 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         // Factor) that the server delivered as bulkdata into plain numbers
         // BEFORE INSTANCES_ADDED fires, so SUV scaling and every other
         // subscriber read a fully-resolved value rather than an unresolved
-        // { BulkDataURI }. retrieveBulkData is bound to the shared
-        // dicomWebClient, so refresh its auth headers first (matching every
-        // other qido op here).
-        dicomWebClient.headers = getAuthorizationHeader();
+        // { BulkDataURI }. Each retrieveBulkData gets the auth headers of its
+        // own BulkDataURI when it runs.
         await utils.resolveBulkDataTags(naturalizedInstances);
 
         // Adding instanceMetadata to OHIF MetadataProvider
         naturalizedInstances.forEach(instance => {
           setNonEnumerableInstanceProperty(instance, 'wadoRoot', dicomWebConfig.wadoRoot);
           setNonEnumerableInstanceProperty(instance, 'wadoUri', dicomWebConfig.wadoUri);
+          // Use the AE title of the series response, not the RetrieveAETitle of the
+          // instance: the archive can give itself a different AE title in the
+          // instance metadata.
+          setNonEnumerableInstanceProperty(
+            instance,
+            'retrieveAETitle',
+            retrieveAETitleBySeries.get(instance.SeriesInstanceUID)
+          );
+          // The image loader asks this data source for the authorization header of the image
+          // requests of the instance.
+          setNonEnumerableInstanceProperty(
+            instance,
+            'getAuthorizationHeader',
+            getAuthorizationHeader
+          );
 
           const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = instance;
           const numberOfFrames = instance.NumberOfFrames || 1;
@@ -707,7 +867,17 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
           metadata: promise.metadata,
           start: () => {
             if (!deliveredPromise) {
-              deliveredPromise = promise.start().then(async instances => {
+              const { SeriesInstanceUID } = promise.metadata ?? {};
+              const seriesClient = withRequestHeaders(
+                dicomWebClient,
+                generateWadoHeader(excludeTransferSyntax, {
+                  url: dicomWebClient.wadoURL,
+                  kind: 'wado',
+                  StudyInstanceUID,
+                  SeriesInstanceUID,
+                })
+              );
+              deliveredPromise = promise.start(seriesClient).then(async instances => {
                 await storeInstances(instances);
 
                 completedSeriesCount++;
@@ -800,7 +970,10 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
   };
 
   if (dicomWebConfig.supportsReject) {
-    implementation.reject = dcm4cheeReject(dicomWebConfig.wadoRoot, getAuthorizationHeader);
+    // getAuthorizationHeader is set when the data source initializes, after this.
+    implementation.reject = dcm4cheeReject(dicomWebConfig.wadoRoot, request =>
+      getAuthorizationHeader(request)
+    );
   }
 
   return IWebApiDataSource.create(implementation);

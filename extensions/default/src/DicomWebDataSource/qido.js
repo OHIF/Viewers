@@ -89,6 +89,8 @@ export function processSeriesResults(qidoSeries) {
         seriesDate: getString(qidoSeries['00080021']),
         numSeriesInstances: Number(getString(qidoSeries['00201209'])),
         description: getString(qidoSeries['0008103E']),
+        // All the values, not one string: each value can match a `configurationByAe` key.
+        retrieveAETitle: qidoSeries['00080054']?.Value,
       })
     );
   }
@@ -127,7 +129,8 @@ async function search(dicomWebClient, studyInstanceUid, seriesInstanceUid, query
 export function seriesInStudy(dicomWebClient, studyInstanceUID) {
   // Series Description
   // Already included?
-  const commaSeparatedFields = ['0008103E', '00080021'].join(',');
+  // The Retrieve AE Title selects the `configurationByAe` entry of the series.
+  const commaSeparatedFields = ['0008103E', '00080021', '00080054'].join(',');
   const queryParams = {
     includefield: commaSeparatedFields,
   };
