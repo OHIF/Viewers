@@ -279,7 +279,9 @@ async function run() {
   if (existing) {
     const kind = existing.draft ? 'A draft release' : 'A release';
     if (!dryRun) {
-      console.log(`${kind} for ${tag} already exists (${existing.html_url}). Leaving it unchanged.`);
+      console.log(
+        `${kind} for ${tag} already exists (${existing.html_url}). Leaving it unchanged.`
+      );
       return;
     }
     // Keep previewing, so dry runs still exercise the logic for released tags.
