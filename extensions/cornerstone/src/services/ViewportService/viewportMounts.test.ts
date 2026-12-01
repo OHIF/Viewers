@@ -1,4 +1,4 @@
-import { Enums, displaySetRegistry, metaData } from '@cornerstonejs/core';
+import { Enums, cache, displaySetRegistry, metaData } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 import { mountStack, mountVolumes } from './viewportMounts';
 import type { VolumeMountContext } from './viewportMounts';
@@ -102,18 +102,19 @@ describe('the mount of a display set', () => {
     displaySetRegistry.remove('display-set-1');
   });
 
-  it('names the display set by its UID and says on its options that a stack viewport wants a stack, on its first image', async () => {
+  it('names the display set by its UID and mounts it in the plane of its images on its first image, with no mode', async () => {
     const viewport = makeViewport();
     await mountStackOf(viewport, {}, 2);
 
     expect(viewport.setDisplaySets).toHaveBeenCalledWith({
       displaySetId: 'display-set-1',
       options: expect.objectContaining({
-        mode: 'stack',
+        orientation: Enums.OrientationAxis.ACQUISITION,
         role: 'source',
         initialImageIdIndex: 2,
       }),
     });
+    expect(mountOptionsOf(viewport)).not.toHaveProperty('mode');
   });
 
   it('shows one display set as a stack in one viewport and as a volume in another under its UID (M42)', async () => {
@@ -126,7 +127,6 @@ describe('the mount of a display set', () => {
     expect(volumeViewport.setDisplaySets).toHaveBeenCalledWith({
       displaySetId: 'display-set-1',
       options: {
-        mode: 'volume',
         orientation: Enums.OrientationAxis.AXIAL,
         role: 'source',
         volumeId: 'volumeLoader:display-set-1',
@@ -135,8 +135,9 @@ describe('the mount of a display set', () => {
     });
     expect(stackViewport.setDisplaySets).toHaveBeenCalledWith({
       displaySetId: 'display-set-1',
-      options: expect.objectContaining({ mode: 'stack', initialImageIdIndex: 0 }),
+      options: expect.objectContaining({ initialImageIdIndex: 0 }),
     });
+    expect(mountOptionsOf(stackViewport)).not.toHaveProperty('mode');
     expect(volumeViewport.setDisplaySetAppearance).not.toHaveBeenCalled();
   });
 
@@ -321,5 +322,30 @@ describe('the stack mount and its stored appearance', () => {
     await mountStackOf(viewport, appearance);
 
     expect(mountOptionsOf(viewport).appearance).toEqual(appearance);
+  });
+});
+
+describe('the dimension group of the position that a volume mount starts at', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('goes to the volume, not to the pane, so the pane keeps following the cine of OHIF', async () => {
+    const volume = { isDynamicVolume: () => true, numDimensionGroups: 10, dimensionGroupNumber: 1 };
+    jest.spyOn(cache, 'getVolume').mockReturnValue(volume as unknown as Types.IImageVolume);
+    const viewport = makeViewport('dce');
+    const position = {
+      FrameOfReferenceUID: 'frame-1',
+      cameraFocalPoint: [0, 0, 12] as Types.Point3,
+      viewPlaneNormal: [0, 0, 1] as Types.Point3,
+      dimensionGroupNumber: 6,
+    };
+
+    await mountVolumeOf(viewport, { initialViewReference: position });
+
+    const { dimensionGroupNumber, ...placement } = position;
+    expect(mountOptionsOf(viewport).initialViewReference).toEqual(placement);
+    expect(cache.getVolume).toHaveBeenCalledWith('volumeLoader:display-set-1');
+    expect(volume.dimensionGroupNumber).toBe(dimensionGroupNumber);
   });
 });

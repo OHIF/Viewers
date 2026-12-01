@@ -310,9 +310,9 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
         }
 
         // An MPR or volume viewport is a planar viewport (type PLANAR, not
-        // ORTHOGRAPHIC), so this checks volume content via getCurrentMode().
+        // ORTHOGRAPHIC), so this checks the data that OHIF mounted as volumes.
         // Without it the PT threshold control stayed disabled (e.g. TMTV fusion/PT).
-        if (viewport.getCurrentMode() !== 'volume') {
+        if (cornerstoneViewportService.getViewportInfo(viewportId)?.getDataShape() !== 'volume') {
           return {
             disabled: true,
           };
@@ -335,7 +335,10 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
       evaluate: ({ viewportId }) => {
         const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
 
-        if (viewport?.getCurrentMode() !== 'volume') {
+        if (
+          !viewport ||
+          cornerstoneViewportService.getViewportInfo(viewportId)?.getDataShape() !== 'volume'
+        ) {
           return {
             disabled: true,
           };

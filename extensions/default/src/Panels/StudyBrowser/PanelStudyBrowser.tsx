@@ -580,9 +580,9 @@ function _getComponentType(ds) {
 function getImageIdForThumbnail(displaySet, imageIds) {
   let imageId;
   if (displaySet.isDynamicVolume) {
-    const timePoints = displaySet.dynamicVolumeInfo.timePoints;
-    const middleIndex = Math.floor(timePoints.length / 2);
-    const middleTimePointImageIds = timePoints[middleIndex];
+    const dimensionGroups = displaySet.dynamicVolumeInfo.dimensionGroups;
+    const middleIndex = Math.floor(dimensionGroups.length / 2);
+    const middleTimePointImageIds = dimensionGroups[middleIndex];
     imageId = middleTimePointImageIds[Math.floor(middleTimePointImageIds.length / 2)];
   } else {
     imageId = imageIds[Math.floor(imageIds.length / 2)];

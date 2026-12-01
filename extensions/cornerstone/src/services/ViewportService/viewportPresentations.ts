@@ -2,6 +2,7 @@ import { Enums as csEnums, Types } from '@cornerstonejs/core';
 import type ViewportInfo from './Viewport';
 import type { LutPresentation, PositionPresentation } from '../../types/Presentation';
 import { getPlanarOr3DViewport } from '../../utils/viewportTypeGuards';
+import { setViewReferenceOnVolumeDimensionGroup } from '../../utils/viewReferenceDimensionGroup';
 
 /** A view reference that a viewport can show with navigation and with an orientation change. */
 export const WITH_ORIENTATION = { withNavigation: true, withOrientation: true };
@@ -30,7 +31,8 @@ export function getPositionPresentation(
 
 /**
  * Shows a stored position: the slice and the orientation by the view
- * reference when the viewport can show it, then the framing, so a view that
+ * reference when the viewport can show it, its dimension group on the volume
+ * (`setViewReferenceOnVolumeDimensionGroup`), then the framing, so a view that
  * fit the width of its pane fits the width of a pane of another size, and a
  * zoom and a pan are kept against the fit.
  */
@@ -41,7 +43,7 @@ export function setPositionPresentation(
   const viewRef = positionPresentation?.viewReference;
   const is3D = viewport.type === csEnums.ViewportType.VOLUME_3D;
   if (!is3D && viewRef && viewport.isReferenceViewable(viewRef, WITH_ORIENTATION)) {
-    viewport.setViewReference(viewRef);
+    setViewReferenceOnVolumeDimensionGroup(viewport, viewRef);
   }
 
   const viewFraming = positionPresentation?.viewFraming;

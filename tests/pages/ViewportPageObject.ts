@@ -97,8 +97,9 @@ export interface IViewportPageObject {
   };
   pane: Locator;
   /**
-   * What the Cornerstone viewport shows: 'stack' or 'volume' for a planar
-   * viewport (its mode), and the type of any other viewport, e.g. 'volume3d'.
+   * What the viewport shows: 'stack' or 'volume' for a planar viewport (the
+   * shape of the data that OHIF mounted in it), and the type of any other
+   * viewport, e.g. 'volume3d'.
    */
   getViewportType: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
@@ -502,11 +503,12 @@ export class ViewportPageObject {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(
           ({ services, viewportId }) => {
-            const viewport = (services as any).cornerstoneViewportService.getCornerstoneViewport(
-              viewportId
-            );
+            const { cornerstoneViewportService } = services as any;
+            const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
 
-            return viewport?.type === 'planar' ? viewport.getCurrentMode() : viewport?.type;
+            return viewport?.type === 'planar'
+              ? cornerstoneViewportService.getViewportInfo(viewportId)?.getDataShape()
+              : viewport?.type;
           },
           { viewportId, services: await this.page.evaluateHandle('window.services') }
         );

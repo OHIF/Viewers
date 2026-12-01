@@ -170,7 +170,7 @@ const dataContains = ({ data, displaySetUID, imageId, viewport }): boolean => {
     return !!data.imageIds.find(dataId => dataId === imageId);
   }
 
-  if (imageId && (data.volumeId || utilities.getViewportContentMode(viewport) === 'volume')) {
+  if (imageId && data.volumeId) {
     const isAcquisition = !!viewport.getCurrentImageId();
 
     if (!isAcquisition) {

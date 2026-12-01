@@ -76,7 +76,7 @@ function makePane(id: string, step: number, defaultPoint: Point) {
     mountAtDefault: () => {
       point = [...defaultPoint] as Point;
     },
-    getCurrentMode: () => (point ? 'volume' : 'empty'),
+    getDisplaySets: () => (point ? [{ displaySetId: `ds-${id}` }] : []),
     getViewReference: () =>
       point && {
         FrameOfReferenceUID: 'frame-of-reference',

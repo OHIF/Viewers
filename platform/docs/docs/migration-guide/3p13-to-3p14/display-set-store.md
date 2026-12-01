@@ -110,7 +110,7 @@ itself with the descriptor, for the viewer and for the viewports.
 ```js
 await viewport.setDisplaySets({
   displaySetId: displaySet.displaySetInstanceUID,
-  options: { mode: 'volume', orientation: Enums.OrientationAxis.AXIAL },
+  options: { orientation: Enums.OrientationAxis.AXIAL },
 });
 ```
 

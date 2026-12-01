@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSystem } from '@ohif/core/src';
 import { useViewportDisplaySets } from './useViewportDisplaySets';
-import { utilities as csUtils } from '@cornerstonejs/core';
 import type { PlanarViewport } from '@cornerstonejs/core';
 
 /**
@@ -57,7 +56,7 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
     ) as PlanarViewport;
     const SeriesInstanceUID = backgroundDisplaySet.SeriesInstanceUID;
 
-    if (csUtils.viewportIsInVolumeMode(viewport)) {
+    if (cornerstoneViewportService?.getViewportInfo(viewportId)?.getDataShape() === 'volume') {
       const currentImageId = viewport?.getCurrentImageId();
 
       if (!currentImageId) {

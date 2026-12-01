@@ -61,8 +61,7 @@ export default class ColorbarService extends PubSubService {
       return;
     }
 
-    const mode = viewport.getCurrentMode();
-    if (mode === 'empty' || mode === 'unknown') {
+    if (!viewport.getDisplaySets().length) {
       return;
     }
 
@@ -226,8 +225,7 @@ export default class ColorbarService extends PubSubService {
     if (!viewport) {
       return;
     }
-    const mode = viewport.getCurrentMode();
-    if (mode === 'empty' || mode === 'unknown') {
+    if (!viewport.getDisplaySets().length) {
       return;
     }
 

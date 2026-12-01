@@ -49,10 +49,6 @@ class ImageOverlayViewerTool extends AnnotationDisplayTool {
   onSetToolDisabled = (): void => {};
 
   protected getReferencedImageId(viewport: PlanarViewport): string {
-    if (utilities.getViewportContentMode(viewport) === 'volume') {
-      return;
-    }
-
     // A viewport returns a falsy view-reference id until it has data bound
     // (e.g. while it is being enabled, before setDisplaySets). getTargetId()
     // would throw in that case and break the whole render pass, so skip overlay

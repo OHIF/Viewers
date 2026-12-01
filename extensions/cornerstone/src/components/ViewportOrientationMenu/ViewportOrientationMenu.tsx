@@ -70,18 +70,16 @@ function ViewportOrientationMenu({
 
     const displaySetUIDs = displaySets.map(ds => ds.displaySetInstanceUID);
 
-    // A viewport already rendering in volume mode (legacy ORTHOGRAPHIC OR a next
-    // viewport that reports planarNext but renders volume actors, e.g. a CT+PET
-    // fusion) can be reoriented in place. Recreating it via setDisplaySetsForViewports
-    // would pass empty displaySetOptions and drop per-display-set presentation such
-    // as the PET overlay colormap/opacity. Only the genuine stack -> volume (MPR)
-    // case needs recreation.
-    const csViewport = cornerstoneViewportService.getCornerstoneViewport(viewportIdToUse);
-    const csViewportMode = csViewport?.getCurrentMode();
-    const isVolumeMode = csViewportMode === 'volume' || csViewportMode === 'volume3d';
+    // A viewport whose data OHIF mounted as volumes (an MPR pane, a CT+PET
+    // fusion, a 3D pane) can be reoriented in place. Recreating it via
+    // setDisplaySetsForViewports would pass empty displaySetOptions and drop
+    // per-display-set presentation such as the PET overlay colormap/opacity. Only
+    // a stack, which OHIF mounts in the plane of its images, needs recreation.
+    const dataShape = cornerstoneViewportService.getViewportInfo(viewportIdToUse)?.getDataShape();
+    const isVolumeData = dataShape === 'volume' || dataShape === 'volume3d';
 
     // If viewport is not already in volume mode, we need to convert it
-    if (!isVolumeMode) {
+    if (!isVolumeData) {
       // Configure the viewport to be a volume viewport with current display sets
       const updatedViewport = {
         viewportId: viewportIdToUse,

@@ -184,7 +184,6 @@ describe('SegmentationService', () => {
   const mockCornerstoneVolumeViewport = {
     id: viewportId,
     type: ViewportType.VOLUME_3D,
-    getCurrentMode: () => 'volume',
     getFrameOfReferenceUID: jest.fn(),
     setViewReference: jest.fn(),
     render: jest.fn(),
@@ -648,7 +647,6 @@ describe('SegmentationService', () => {
         element: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
         id: viewportId,
         type: ViewportType.PLANAR,
-        getCurrentMode: () => 'stack',
         setDisplaySets: jest.fn(),
         setDisplaySetAppearance: jest.fn(),
         setViewState: jest.fn(),
@@ -729,22 +727,10 @@ describe('SegmentationService', () => {
 
       describe('a labelmap that the resolver cannot map onto a stack', () => {
         const labelmapImageId = 'labelmap-image-1';
-        const gridViewport = {
-          displaySetInstanceUIDs: ['pt-display-set'],
-          viewportOptions: { viewportType: 'stack', toolGroupId: 'default' },
-        };
-        const positionPresentation = { viewReference: { referencedImageId: 'pt-1' } };
-        let mode: string;
-        let viewportDataChanged: (event: { viewportId: string }) => void;
-        let unsubscribe: jest.Mock;
-
-        /** Lets the steps of the service that wait on a resolved promise run. */
-        const settle = () => new Promise(resolve => setTimeout(resolve));
 
         /** A stack of the frame of reference `frame-1` that shows the image `pt-1`. */
         const makeStack = () => ({
           ...makeViewport(),
-          getCurrentMode: () => mode,
           getFrameOfReferenceUID: () => 'frame-1',
           getImageIds: () => ['pt-1'],
         });
@@ -763,8 +749,6 @@ describe('SegmentationService', () => {
         };
 
         beforeEach(() => {
-          mode = 'stack';
-          unsubscribe = jest.fn();
           jest
             .spyOn(cstSegmentation.state, 'getSegmentation')
             .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
@@ -775,120 +759,42 @@ describe('SegmentationService', () => {
             .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
             .mockReturnValue(undefined);
           jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
-          jest
-            .spyOn(serviceManagerMock.services.viewportGridService, 'getState')
-            .mockReturnValue({ viewports: new Map([[viewportId, gridViewport]]) });
-          jest
-            .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getPresentations')
-            .mockReturnValue({ positionPresentation });
-          jest
-            .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'subscribe')
-            .mockImplementation((_eventName, callback) => {
-              viewportDataChanged = callback;
-              return { unsubscribe };
-            });
         });
 
         afterEach(() => {
           jest.restoreAllMocks();
         });
 
-        it('shows the stack as a volume when the labelmap is of other images of its frame of reference, and adds the labelmap after the mount', async () => {
-          mockLabelmap('frame-1', 'ct-1');
+        it.each([
+          ['of other images of its frame of reference', 'frame-1', 'ct-1'],
+          ['of another frame of reference', 'frame-2', 'ct-1'],
+          ['made for an image that it shows', 'frame-1', 'pt-1'],
+        ])(
+          'adds a labelmap %s in place: Cornerstone3D cuts it at the plane of the image, the stack is not mounted again',
+          async (_name, frameOfReferenceUID, referencedImageId) => {
+            mockLabelmap(frameOfReferenceUID, referencedImageId);
 
-          const added = service.addSegmentationRepresentation(viewportId, {
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          });
-          await settle();
-
-          expect(
-            serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-          ).toHaveBeenCalledTimes(1);
-          expect(
-            serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-          ).toHaveBeenCalledWith({
-            viewportId,
-            displaySetInstanceUIDs: ['pt-display-set'],
-            viewportOptions: { viewportType: 'volume', toolGroupId: 'default' },
-          });
-          expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
-
-          viewportDataChanged({ viewportId: 'another-viewport' });
-          viewportDataChanged({ viewportId });
-          await settle();
-          expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
-
-          mode = 'volume';
-          viewportDataChanged({ viewportId });
-          await added;
-
-          expect(unsubscribe).toHaveBeenCalledTimes(1);
-          expect(
-            serviceManagerMock.services.cornerstoneViewportService.setPresentations
-          ).toHaveBeenCalledTimes(1);
-          expect(
-            serviceManagerMock.services.cornerstoneViewportService.setPresentations
-          ).toHaveBeenCalledWith(viewportId, { positionPresentation });
-          expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-          expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-            {
-              type: csToolsEnums.SegmentationRepresentations.Labelmap,
+            await service.addSegmentationRepresentation(viewportId, {
               segmentationId: mockCornerstoneSegmentation.segmentationId,
-              config: { colorLUTOrIndex: undefined },
-            },
-          ]);
-        });
+              type: csToolsEnums.SegmentationRepresentations.Labelmap,
+            });
 
-        it('mounts the volume once when the labelmap is asked for twice', async () => {
-          mockLabelmap('frame-1', 'ct-1');
-
-          const first = service.addSegmentationRepresentation(viewportId, {
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          });
-          const second = service.addSegmentationRepresentation(viewportId, {
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          });
-          await settle();
-
-          mode = 'volume';
-          viewportDataChanged({ viewportId });
-          await Promise.all([first, second]);
-
-          expect(
-            serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-          ).toHaveBeenCalledTimes(1);
-        });
-
-        it('leaves the stack when the labelmap is of another frame of reference', async () => {
-          mockLabelmap('frame-2', 'ct-1');
-
-          await service.addSegmentationRepresentation(viewportId, {
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          });
-
-          expect(
-            serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-          ).not.toHaveBeenCalled();
-          expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        });
-
-        it('leaves the stack when it shows an image that the labelmap was made for', async () => {
-          mockLabelmap('frame-1', 'pt-1');
-
-          await service.addSegmentationRepresentation(viewportId, {
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          });
-
-          expect(
-            serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-          ).not.toHaveBeenCalled();
-          expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        });
+            expect(
+              serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
+            ).not.toHaveBeenCalled();
+            expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
+            expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(
+              viewportId,
+              [
+                {
+                  type: csToolsEnums.SegmentationRepresentations.Labelmap,
+                  segmentationId: mockCornerstoneSegmentation.segmentationId,
+                  config: { colorLUTOrIndex: undefined },
+                },
+              ]
+            );
+          }
+        );
       });
     });
 
@@ -1142,7 +1048,7 @@ describe('SegmentationService', () => {
         SeriesNumber: 1,
         SeriesDescription: 'Series Description',
         dynamicVolumeInfo: {
-          timePoints: ['timePoint1', 'timePoint2', 'timePoint3'],
+          dimensionGroups: ['timePoint1', 'timePoint2', 'timePoint3'],
         },
         Modality: 'SEG',
       } as unknown as AppTypes.DisplaySet;

@@ -40,6 +40,41 @@ export function createColormapOverlayDisplaySetOptions(displaySet, opacity, cust
 }
 
 /**
+ * Whether OHIF shows the data of a viewport as volumes (the data shape of its
+ * viewport info): such a viewport keeps the viewport type 'volume' when a
+ * layer is added or removed. It says what OHIF loads and mounts, not how
+ * Cornerstone3D draws the pane, which OHIF does not ask.
+ */
+function showsVolumeData(cornerstoneViewportService, viewportId: string): boolean {
+  return cornerstoneViewportService.getViewportInfo(viewportId)?.getDataShape() === 'volume';
+}
+
+/**
+ * Whether a display set is an RTSTRUCT of another display set than those the
+ * viewport shows. Cornerstone3D places a labelmap and an image layer of
+ * another series by their position on any planar pane; contours of another
+ * display set are not part of that yet, so OHIF keeps the viewport type
+ * 'volume' for them (CORNERSTONE3D_6_MIGRATION_LOG.md, M103).
+ */
+function isContourOfAnotherDisplaySet(
+  displaySet,
+  currentDisplaySetUIDs: string[],
+  displaySetService
+) {
+  if (!displaySet.isOverlayDisplaySet || displaySet.Modality !== 'RTSTRUCT') {
+    return false;
+  }
+
+  return !currentDisplaySetUIDs.every(uid => {
+    const currentDisplaySet = displaySetService.getDisplaySetByUID(uid);
+    return currentDisplaySet.isOverlayDisplaySet
+      ? currentDisplaySet.referencedDisplaySetInstanceUID ===
+          displaySet.referencedDisplaySetInstanceUID
+      : uid === displaySet.referencedDisplaySetInstanceUID;
+  });
+}
+
+/**
  * Configure viewport for adding a display set layer
  */
 export function configureViewportForLayerAddition(params: {
@@ -70,30 +105,15 @@ export function configureViewportForLayerAddition(params: {
 
   // If a viewport type was already set do not reset it.
   if (!viewport.viewportOptions.viewportType) {
-    // If the live Cornerstone viewport already shows a volume, keep it as
-    // 'volume'. Prevents accidentally downgrading a volume viewport to 'stack' when
-    // viewportOptions arrives without a viewportType (e.g. from the HP overlay path).
-    const csViewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-    if (csViewport?.getCurrentMode() === 'volume') {
-      viewport.viewportOptions.viewportType = 'volume';
-      // Special handling for overlay display sets
-    } else if (requestedLayerDisplaySet.isOverlayDisplaySet) {
-      // Do not force volume for SEG and RTSTRUCT if it and all the current display sets are for the same display set
-      const isSameDisplaySet = currentDisplaySetUIDs.every(uid => {
-        const currentDisplaySet = displaySetService.getDisplaySetByUID(uid);
-        return currentDisplaySet.isOverlayDisplaySet
-          ? currentDisplaySet.referencedDisplaySetInstanceUID ===
-              requestedLayerDisplaySet.referencedDisplaySetInstanceUID
-          : uid === requestedLayerDisplaySet.referencedDisplaySetInstanceUID;
-      });
-      if (isSameDisplaySet) {
-        viewport.viewportOptions.viewportType = 'stack';
-      } else {
-        viewport.viewportOptions.viewportType = 'volume';
-      }
-    } else {
-      viewport.viewportOptions.viewportType = 'volume';
-    }
+    viewport.viewportOptions.viewportType =
+      showsVolumeData(cornerstoneViewportService, viewportId) ||
+      isContourOfAnotherDisplaySet(
+        requestedLayerDisplaySet,
+        currentDisplaySetUIDs,
+        displaySetService
+      )
+        ? 'volume'
+        : 'stack';
   }
 
   // A live viewport starts an overlay at the OVERLAY_OPACITY policy of
@@ -154,9 +174,9 @@ export function configureViewportForLayerRemoval(params: {
     viewport.viewportOptions = {};
   }
 
-  const csViewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-  const showsVolume = csViewport?.getCurrentMode() === 'volume';
-  viewport.viewportOptions.viewportType = showsVolume ? 'volume' : 'stack';
+  viewport.viewportOptions.viewportType = showsVolumeData(cornerstoneViewportService, viewportId)
+    ? 'volume'
+    : 'stack';
 
   // orientation
   if (!viewport.viewportOptions.orientation) {

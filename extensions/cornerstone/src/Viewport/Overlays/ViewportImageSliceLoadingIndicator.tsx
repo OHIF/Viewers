@@ -8,15 +8,17 @@ import React, { useEffect, useState, useRef } from 'react';
 import { Enums, getEnabledElement } from '@cornerstonejs/core';
 import type { PlanarViewport } from '@cornerstonejs/core';
 import { isPlanarViewport } from '../../utils/viewportTypeGuards';
+import { getViewportDataShape } from '../../utils/viewportDataShape';
 
 /**
- * The stack viewport of an element, or undefined when the element shows
- * something else (a volume, a video) or nothing yet.
+ * The planar viewport of an element whose data OHIF mounted as a stack, which
+ * loads an image at each scroll, or undefined when the element shows something
+ * else (volumes, a video) or nothing yet.
  */
-function getStackViewport(element: HTMLDivElement): PlanarViewport | undefined {
+function getStackViewport(element: HTMLDivElement, viewportData): PlanarViewport | undefined {
   const viewport = getEnabledElement(element)?.viewport;
 
-  if (!isPlanarViewport(viewport) || viewport.getCurrentMode() !== 'stack') {
+  if (!isPlanarViewport(viewport) || getViewportDataShape(viewportData) !== 'stack') {
     return undefined;
   }
 
@@ -37,7 +39,7 @@ function ViewportImageSliceLoadingIndicator({ viewportData, element }) {
    * fires CAMERA_MODIFIED too and keeps the index, so it starts nothing.
    */
   const setLoadingState = () => {
-    const viewport = getStackViewport(element);
+    const viewport = getStackViewport(element, viewportData);
 
     if (!viewport || viewport.getCurrentImageIdIndex() === shownImageIdIndex.current) {
       return;
@@ -67,7 +69,8 @@ function ViewportImageSliceLoadingIndicator({ viewportData, element }) {
   };
 
   useEffect(() => {
-    shownImageIdIndex.current = getStackViewport(element)?.getCurrentImageIdIndex() ?? null;
+    shownImageIdIndex.current =
+      getStackViewport(element, viewportData)?.getCurrentImageIdIndex() ?? null;
 
     element.addEventListener(Enums.Events.CAMERA_MODIFIED, setLoadingState);
     element.addEventListener(Enums.Events.IMAGE_LOAD_FAILED, setErrorState);

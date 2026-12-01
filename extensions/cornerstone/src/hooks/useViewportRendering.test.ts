@@ -31,7 +31,6 @@ function makeFusionViewport(effective: Record<string, Record<string, unknown>>) 
     getEffectiveDisplaySetAppearance: jest.fn((displaySetId: string) => effective[displaySetId]),
     getDisplaySetAppearance: jest.fn(() => ({})),
     setDisplaySetAppearance: jest.fn(),
-    getCurrentMode: () => 'volume',
     render: jest.fn(),
   };
 }

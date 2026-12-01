@@ -5,6 +5,7 @@ import { displaySetRegistry, getEnabledElement } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 import { ToolGroupManager, segmentation, Enums } from '@cornerstonejs/tools';
 import { getEnabledElement as OHIFgetEnabledElement } from '../state';
+import { setViewReferenceOnVolumeDimensionGroup } from './viewReferenceDimensionGroup';
 
 const { downloadUrl } = utils;
 
@@ -51,7 +52,7 @@ function isSegmentationLayer(displaySetId: string): boolean {
  * capture of another size shows the same part of the image.
  */
 function showSourceView(viewport: Types.IViewport, downloadViewport: Types.IViewport): void {
-  downloadViewport.setViewReference(viewport.getViewReference());
+  setViewReferenceOnVolumeDimensionGroup(downloadViewport, viewport.getViewReference());
 
   const framing = viewport.getViewFraming();
   if (framing) {
@@ -64,7 +65,7 @@ function showSourceView(viewport: Types.IViewport, downloadViewport: Types.IView
 /**
  * Mounts on the capture viewport every display set of the source viewport
  * that is not the labelmap of a segmentation, each with the options of its
- * mount (mode, volume, role) and the appearance that a user set on it, shows
+ * mount (orientation, volume, role) and the appearance that a user set on it, shows
  * the view of the source, and adds the segmentation representations of the
  * source once.
  *

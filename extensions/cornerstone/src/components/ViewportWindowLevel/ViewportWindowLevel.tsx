@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback, useState, ReactElement, useMemo, useRef } from 'react';
 import debounce from 'lodash.debounce';
 import { PanelSection, WindowLevel } from '@ohif/ui-next';
-import { Enums, eventTarget, cache, utilities as csUtils } from '@cornerstonejs/core';
+import { Enums, eventTarget, cache } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 import { useActiveViewportDisplaySets } from '@ohif/core';
 import { getWindowLevelsData, keepRowsWithoutRange } from './utils';
@@ -48,13 +48,8 @@ const ViewportWindowLevel = ({
 
   const getViewportsWithVolumeIds = (volumeIds: string[]) => {
     const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-    // The viewports that show a volume now: a planar viewport can show a stack or
-    // a volume, so its content mode says which.
-    const viewports = renderingEngine
-      .getViewports()
-      .filter(viewport => csUtils.viewportIsInVolumeMode(viewport));
 
-    return viewports.filter(vp => {
+    return renderingEngine.getViewports().filter(vp => {
       const viewportVolumeIds = getPlanarOr3DViewport(vp)?.getVolumeIds() ?? [];
       return (
         volumeIds.length === viewportVolumeIds.length &&

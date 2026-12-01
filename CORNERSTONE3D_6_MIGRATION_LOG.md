@@ -102,6 +102,23 @@ against 81 MB on `master`. Jest gives 181 suites and 2,086 tests passed, the typ
 new error outside the test-runner globals of its new test file, the build and the lint
 budget pass, and the Playwright suite 257 passed, 0 failed, 4 skipped (6.5 min, from
 7.8: the studies of the fixtures load from the `ohif` source); no baseline is replaced.
+Task O13b (1 December, Vikunja 99) moved to the link at `323a2a0f7` (lanes MODE1, DG1,
+WL1, RP1, OV1 and HV1: the mount has no `mode`, a dimension group per viewport and the
+"time point" rename, one window rule, the names of the render plan, a layer and a labelmap
+of another series placed by position, how a pane draws hidden). Before any change jest
+passed (182 suites, 2,096 tests), the type check gave two new errors (`mode`), and the
+Playwright suite gave 251 passed, 6 failed, 4 skipped. The task made OHIF say only what to
+show and where (M103): no `mode`, no switch of a pane to "volume" for a labelmap of other
+images or a PET layer, no read of the internal members; it decided what a hanging
+protocol's `'stack'` and `'volume'` mean (M105) and that a view reference's dimension group
+goes to the volume (M106), kept `'volume'` for an RTSTRUCT of another display set (M104),
+found that the 3D SR points need a pane drawn from its volume (M107) and traced the empty
+3D four-up to OHIF's image load strategy, on `master` too (M108). After it jest passes (183
+suites, 2,109 tests), the type check has no new error outside the test-runner globals, the
+build and the lint budget pass, and the Playwright suite gives 251 passed, 6 failed, 4
+skipped: the three specs of M107, the two of `RTHydrationFromMPRKeepsPaneOrientation`
+(they read `mode`; fixed, 2 passed on a rerun) and one picture of M103 whose change the
+Cornerstone3D guide names (candidates in lane O13b, no baseline replaced).
 Task O23 (27 November, the orchestrator) moved the link to `7d88798af` (lanes FX26 and
 FX27: a point is near the image of a stack up to half the distance to the next image,
 one size rule for every canvas of a pane, a pane that mounts into a zoom and pan group
@@ -4650,3 +4667,220 @@ decision of task O18 that the owner may want to take otherwise.
   (16 and 32 calls, `lanes/O21/failfirst-sliceGridMemo.log`).
 - **After:** the group start takes 1 to 3 ms per load in production.
 - **State:** fixed in task O21 (`3d2d48b92d`).
+
+## M103. OHIF still passed `mode`, switched panes to "volume" and read how a pane draws (task O13b, Vikunja 99)
+
+- **Seen (task O13b, the link at Cornerstone3D `323a2a0f7`, before any change):** every
+  planar mount passed `mode: 'stack'` or `mode: 'volume'` (`viewportMounts.ts`), which
+  Cornerstone3D ignores since `98782145e` and, since `323a2a0f7`, warns of once per page
+  (`[PlanarViewport] A mount passes "mode", which 6.0 ignores: ...`, six pages of the audit
+  probe, six warnings). The type check gave two new errors in `viewportMounts.ts` (`mode` is
+  not a key of `PlanarMountOptions`). A labelmap of other images of the frame of reference
+  of a stack (`classifyAndPrepareLabelmapAdd`) had the service mount the pane again as
+  `'volume'` and wait until `getCurrentMode()` said `'volume'` (`_showViewportAsVolume`);
+  with the mount at `ACQUISITION` and no mode the pane draws its images, so the wait never
+  ended: the T2 SEG put on the ADC pane from the data overlay menu was not drawn (the
+  render plan had no labelmap layer, `SEGDataOverlayForUnreferencedDisplaySetNoHydration`
+  failed), and a SEG synced to a second pane of its frame of reference never showed there
+  (`DataOverlayMenuFrameOfReference:33` failed). The data overlay menu gave a pane
+  `viewportType: 'volume'` for a SEG or an RTSTRUCT of another display set and for any
+  layer that is not an overlay (a PET) (`layerConfigurationUtils.ts`). Fifteen places read
+  `getCurrentMode()`, `utilities.getViewportContentMode()` or
+  `utilities.viewportIsInVolumeMode()`, which `323a2a0f7` made internal; the opacity menu of
+  a PET added over a CT read `'stack'` there and stayed disabled
+  (`FusionOpacitySlider:92` failed).
+- **Why:** the application says what a pane shows and where; Cornerstone3D decides how it
+  draws it (Vikunja 94, 96, 98 and the migration guide of Cornerstone3D, "How a pane draws
+  is hidden"). A layer and a labelmap of another series are placed by their position on a
+  pane drawn from its images (`813065246`), and the window comes from one rule
+  (`3d4f2b346`).
+- **Fix, in OHIF:** both `mode` lines deleted. The switch to `'volume'` for a labelmap of
+  other images deleted (`needsVolumeViewport`, `isLabelmapOfOtherImagesOfTheFrameOfReference`,
+  `_showViewportAsVolume`), and the warning that an overlapping SEG shows one layer on a
+  stack deleted too: a stack draws every labelmap layer (the overlapping SEG of the prostate
+  study: three labelmap layers in the render plan of a stack, before and after). The data
+  overlay menu keeps the type of the pane for a PET, a SEG and an RTSTRUCT of the pane's own
+  display set; only an RTSTRUCT of another display set still gives `'volume'` (M104). Each
+  read of the internal members:
+  - where it chose OHIF's behaviour by "a stack or a volume viewport", as `master` read the
+    viewport type, it reads what OHIF mounted, `getViewportInfo(viewportId).getDataShape()`
+    (M105): the threshold and the opacity menus, the orientation menu and
+    `setViewportOrientation`, the Reset button (the middle slice), the measurement tracking
+    of a pane, the slice loading indicator, the viewport type of the data overlay menu;
+  - where it asked whether a pane shows anything: `viewport.getDisplaySets().length`
+    (`jumpToImage`, the colorbar, the camera position groups);
+  - where it only narrowed a path that Cornerstone3D now takes by itself: dropped (the
+    image overlay tool, `ViewportInfo.contains`, the window level panel, which reads
+    `getVolumeIds()`).
+  No read needed something that Cornerstone3D has no public call for. The page object of
+  the Playwright specs reads `getDataShape()` too. The one `getCurrentMode` left is in the
+  jest double of a viewport for `navigatePlanarViewportToPoint` of the tools, which reads it
+  inside Cornerstone3D (`SegmentationService.test.ts`, "moves a stack to the image nearest
+  to the centre of the segment").
+- **After:** no `mode` and no console warning about it (audit probe, six pages); the T2 SEG
+  is drawn on the ADC pane, which stays on its images (render plan: the ADC `none`, three
+  labelmap layers); a PET added over a CT from the menu is placed by its position with the
+  CT on its images (the CT `none`, the PET layer `none`, both at z 78 mm). The DCE pane keeps
+  its window when the SEG is synced to it: 0 to 172 before the SEG, after it, and before the
+  change. `master` moved every pane of the prostate study to a volume viewport at that step
+  (the DCE window 0 to 1,234, the middle image); now each pane stays on its images and draws
+  the window of its image (Cornerstone3D guide, "One window for a pane drawn from its volume"
+  and "A segmentation of another series on a pane drawn from its images").
+- **Pictures:** `SEGDataOverlayForUnreferencedDisplaySetNoHydration` passes no more against its
+  baselines of `master` for that reason, and fails less than before the change (8% of the
+  pixels against 39%): the ADC pane with the SEG is the same to the pixel; the DCE pane is
+  brighter (3,436 pixels, the window of its image), and the DWI pane darker (17,150 pixels,
+  the window of the middle slice of the middle dimension group of a 4D volume, Cornerstone3D
+  guide, "A 4D volume with an even number of dimension groups opens with another window").
+  The old, the new and a side by side picture of both of its baselines are in lane O13b
+  `pictures/candidates/`; no baseline is replaced.
+- **Specs:** `RTHydrationFromMPRKeepsPaneOrientation` read `options.mode` of the mounted display
+  sets; it reads their orientation now. The page object's `getViewportType()` reads the data
+  shape of the viewport info.
+- **Tests:** `layerConfigurationUtils.test.ts` (the type of a pane for each kind of layer),
+  `SegmentationService.test.ts` (a labelmap that the resolver cannot map is added in place,
+  three cases), `viewportMounts.test.ts` (no `mode`), `resetViewport.test.ts` and
+  `cameraPositionGroups.test.ts` (OHIF's data shape and the display sets instead of the
+  mode).
+- **State:** fixed in task O13b.
+
+## M104. An RTSTRUCT of another display set still makes a pane `'volume'`
+
+- **Seen (task O13b):** lane OV1 of Cornerstone3D (`813065246`) places an image layer and a
+  labelmap of another series by their position on a pane drawn from its images; it did not
+  cover the contours of an RTSTRUCT. The data overlay menu keeps `viewportType: 'volume'` for
+  an RTSTRUCT of another display set (`isContourOfAnotherDisplaySet`,
+  `layerConfigurationUtils.ts`), as the brief of the task asks. Measured on the link
+  `323a2a0f7`: the line no longer chooses how the pane draws. The pane is mounted at
+  `ACQUISITION` with no mode, so Cornerstone3D draws its images all the same (the internal
+  path read `'stack'` with `viewportType: 'volume'`, audit probe), and the contours of
+  "Contours on PET" show on the CT pane of the TMTV phantom
+  (`RTDataOverlayForUnreferencedDisplaySetNoHydration` passes, before and after). What the
+  line still does is load the whole series of the pane as a volume.
+- **Not measured:** contours of another series whose planes do not coincide with the images
+  of the pane (in the phantom the CT and the PET share their planes).
+- **The case to check, Cornerstone3D only:** a planar viewport mounted with
+  `setDisplaySets({ displaySetId: 'ct' })` (no orientation: drawn from its images) of a CT of
+  1.25 mm, and the contour representation of an RTSTRUCT made on a PET of 3.27 mm of the same
+  frame of reference (`addContourRepresentationToViewport`): does each contour show on the
+  CT image nearest to its plane, as on the same CT mounted with `orientation: AXIAL`?
+- **Fix, in OHIF:** none beyond keeping the line (rule 3); it goes when Cornerstone3D
+  confirms the case above.
+- **State:** open, waits for cornerstone.
+
+## M105. What `viewportType: 'stack' | 'volume'` of a hanging protocol means for a planar pane
+
+- **Decided (task O13b):** on a planar pane the word says what OHIF loads and mounts, not how
+  the pane draws. `'stack'`: one image display set in the plane of its images
+  (`orientation: ACQUISITION`), its images loaded as they show, with its segmentations.
+  `'volume'` (and `'orthographic'`): every image display set of the pane made a volume in the
+  cache and loaded, and mounted together (a fusion), in the `orientation` of the pane; a
+  hanging protocol's `initialImageOptions` and camera position groups work on its slices.
+  Cornerstone3D draws either from the images or from their volume, by the orientation and
+  by itself for another plane, a slab or the crosshairs; with no orientation or
+  `'acquisition'` a `'volume'` pane draws its images. Two image display sets that can make a
+  volume are always mounted the `'volume'` way (the fusion rule of the cache service), so a
+  PET added over a stack keeps the pane's type and is still mounted with the CT.
+- **Why:** OHIF says what to show and where; Cornerstone3D decides how. The word stays for
+  what only OHIF knows: whether to load the whole series at once and whether the pane holds
+  several series.
+- **Where it is read:** `getViewportInfo(viewportId).getDataShape()` of the viewport service
+  (M103). The OHIF guide says it in "For a mode or a hanging protocol".
+- **State:** decided in task O13b.
+
+## M106. A view reference with a dimension group moves the volume, not the pane
+
+- **Seen:** since Cornerstone3D `1ddb50a44` `setViewReference({ dimensionGroupNumber })` and
+  the `initialViewReference` of a mount give a planar viewport a dimension group of its own,
+  and such a viewport no longer follows `volume.dimensionGroupNumber`, which OHIF's cine
+  (`CinePlayer.tsx`) and the dimension group slider of the dynamic volume panel
+  (`PanelGenerateImage.tsx`) set. A 4D pane whose stored position, measurement or capture
+  passed a full view reference would have stopped following them.
+- **Decided (the orchestrator's choice, to put to the owner):** OHIF has no control for a
+  dimension group per pane, so no pane gets one, and 4D behaves as before: where OHIF gives
+  a full view reference, its dimension group goes to the volume and the pane gets the rest
+  (`utils/viewReferenceDimensionGroup.ts`: `giveDimensionGroupToVolume`,
+  `setViewReferenceOnVolumeDimensionGroup`). Applied at the jump to a measurement
+  (`commandsModule.ts`, `jumpToMeasurementViewport`), the stored position of a pane
+  (`viewportPresentations.ts`, `setPositionPresentation`), the view reference of a video or
+  whole slide mount (`CornerstoneViewportService._setOtherViewport`), the contour navigation
+  of the segmentation service (`SegmentationService.ts`), the capture
+  (`CornerstoneViewportDownloadForm.tsx`, `showSourceView`), and the `initialViewReference` of
+  a volume mount (`viewportMounts.ts`, `mountVolumes`), which the follow-up list did not name
+  but which a stored position of a 4D pane reaches. `NavigationComponent.tsx` passes
+  `{ referencedImageId }` only, with no dimension group: unchanged.
+- **Also:** the "time point" names of Cornerstone3D followed: `getDynamicVolumeInfo()`
+  gives `dimensionGroups` (`makeImageSetDisplaySet.ts`, `PanelStudyBrowser.tsx`,
+  `CinePlayer.tsx`, `SegmentationService.ts` and two jest doubles), `volume.numDimensionGroups`
+  replaces `numTimePoints` (the CSV export of the dynamic volume commands).
+- **Test:** `viewReferenceDimensionGroup.test.ts`, `viewportMounts.test.ts` (the dimension group of
+  a mount's position goes to the volume).
+- **State:** decided in task O13b, for the owner.
+
+## M107. A SCOORD3D point is not shown or reached on a `'volume'` pane that draws its images
+
+- **Seen (task O13b, the link at `323a2a0f7`, before and after the change of M103):**
+  `Scoord3dProbe:27` (the picture after the jump to a measurement, 80% of its pixels
+  differ) and `SRHydrationArrowNavigation:11` and `:59` (no annotation drawn) fail. Lane
+  O13b probe `probe/sr3d.spec.ts`, the 3D SR of study `...7310.5101.8604...7922`: the
+  measurements are Probe points with `FrameOfReferenceUID`, `volumeId`, `cameraFocalPoint`
+  and `planeRestriction`, and no image. A click on the first one makes the pane
+  `viewportType: 'volume'` (`determineTargetViewportType`: the reference names a volume) at
+  `orientation: 'acquisition'`. On `master` the pane then shows the point
+  (`isReferenceViewable` true, the focal point on its plane, one annotation drawn). On this
+  branch the pane draws its images (render plan `none`; the internal path reads `'stack'`),
+  `isReferenceViewable(metadata, { withNavigation: true })` is false (true with
+  `asVolume`), the view does not move to the point (focal x -45.9 against -0.78) and no
+  annotation is drawn.
+- **Why:** since `98782145e` a mount at `ACQUISITION` draws the images and `mode: 'volume'` is
+  ignored, and a pane drawn from its images takes no reference that names a volume and a
+  point (guide of Cornerstone3D, "A stack and a reference of a point"). OHIF can no longer
+  ask for the volume path (`323a2a0f7`), so the picture of a pane depends on a choice that
+  the application cannot see. It broke with the link move, not with the change of M103.
+- **The smallest case, Cornerstone3D only:**
+
+  ```ts
+  await viewport.setDisplaySets({ displaySetId: 'mr', options: { volumeId } });
+  const reference = {
+    FrameOfReferenceUID,
+    volumeId,
+    cameraFocalPoint: point,
+    planeRestriction: { FrameOfReferenceUID, point, inPlaneVector1, inPlaneVector2 },
+  };
+  viewport.isReferenceViewable(reference, { withNavigation: true }); // false
+  viewport.setViewReference(reference); // moves nothing
+  viewport.isReferenceViewable(reference, { withNavigation: true, asVolume: true }); // true
+  // the legacy volume viewport of 5.18.3 (master) on the same series: viewable, the view
+  // moves to the point and the Probe annotation with this metadata is drawn
+  ```
+
+- **Proposal for Cornerstone3D:** a pane drawn from images that form a regular grid takes a
+  reference of a volume of those images and a point as a pane drawn from their volume does:
+  viewable with navigation when the point lies on one of its images (or move to the volume
+  in place, as for another plane), `setViewReference` goes to that image, and the
+  annotation shows there.
+- **Fix, in OHIF:** none (rule 3). Passing an orientation that names the plane to force the
+  volume path would be a workaround.
+- **State:** open, waits for cornerstone. The three specs fail with this cause.
+
+## M108. The 3D four-up layout after a SEG and the MPR layout shows four empty panes, on `master` too
+
+- **Seen (task O13b, lane O13b probe `probe/fourup.spec.ts`, study `...1706.8374.6432...4785`):**
+  load the SEG into the stack pane, choose MPR (three panes with the CT and the labelmap),
+  then the 3D four-up: all four panes stay empty (no display set mounted), with four
+  console warnings `Not able to load data with custom strategy`. The same on `master`
+  (`6fe59945a0` on Cornerstone3D 5.18.3, served from `Viewers-base` with its own `e2e.js`:
+  four empty panes, no actors, the same four warnings). The 3D four-up of a fresh study is
+  fine on both.
+- **Why:** after the SEG is loaded each cell of the grid holds only the SEG display set (it
+  is mounted with the CT it references). The four-up protocol has
+  `imageLoadStrategy: 'interleaveCenter'`, MPR has none. `_setVolumeViewport` makes an image
+  volume out of the SEG display set's own images (`getOrCreateImageVolume`), which never
+  loads, so the volumes are "not loaded" and the mount is handed to
+  `hangingProtocolService.runImageLoadStrategy`; `interleaveCenterLoader` returns nothing
+  when the number of volumes of the panes differs from the number of matched display sets,
+  and `_setVolumeViewport` then returns without mounting the pane, with no fallback.
+- **Fix:** not in this task (the ticket asks for the trace). Two parts in OHIF: do not make
+  a volume of the images of an overlay display set in `_setVolumeViewport`, and mount the
+  pane the plain way when the custom strategy refuses. Not Cornerstone3D.
+- **State:** open (OHIF, also on `master`).

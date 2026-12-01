@@ -15,7 +15,6 @@ function makeStackViewport(element: HTMLDivElement) {
     id: 'viewport-1',
     type: Enums.ViewportType.PLANAR,
     element,
-    getCurrentMode: () => 'stack',
     getCurrentImageIdIndex: () => 3,
     getNumberOfSlices: () => 52,
   };

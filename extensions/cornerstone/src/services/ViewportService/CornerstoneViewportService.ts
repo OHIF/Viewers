@@ -47,6 +47,7 @@ import {
 import { BlendModes } from '@cornerstonejs/core/enums';
 import { isAutoHydrateViewportType } from '../../utils/autoHydrateViewportTypes';
 import { getViewportDataShape } from '../../utils/viewportDataShape';
+import { setViewReferenceOnVolumeDimensionGroup } from '../../utils/viewReferenceDimensionGroup';
 import type { ViewportShape } from '../../utils/viewportDataShape';
 import { mountStack, mountVolumes } from './viewportMounts';
 import { viewportOperations } from './viewportOperations';
@@ -922,7 +923,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     const viewReference = viewportInfo.getViewReference();
     if (viewReference) {
-      viewport.setViewReference(viewReference);
+      setViewReferenceOnVolumeDimensionGroup(viewport, viewReference);
     }
   }
 
@@ -1535,9 +1536,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
             // applied: awaiters continue into rotation/flip/render and broadcast
             // VIEWPORT_DATA_CHANGED (hanging-protocol callbacks, toolbar, e2e
             // readiness), which must not observe a viewport whose overlay
-            // doesn't exist yet. applyRepresentation can be genuinely async
-            // (stack→volume viewport conversion). The timeout is deliberately
-            // NOT cleared here — a hung apply stays bounded.
+            // doesn't exist yet. applyRepresentation can be genuinely async. The
+            // timeout is deliberately NOT cleared here — a hung apply stays bounded.
             settled = true;
             unsubscribe();
 

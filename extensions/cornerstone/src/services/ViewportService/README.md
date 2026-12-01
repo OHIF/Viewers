@@ -12,7 +12,7 @@ viewport by its `type` with the guards of `../../utils/viewportTypeGuards.ts`
 | Module | What belongs there |
 |---|---|
 | `CornerstoneViewportService.ts` | OHIF's service boundary: it implements `IViewportService` of `@ohif/core`. It enables and disables the viewports, routes a mount to its family (video, whole slide and ECG by the viewport type, a stack and a volume by the shape of the data), keeps which display sets a viewport shows, stores and restores the presentations, and fires `VIEWPORT_DATA_CHANGED`. |
-| `viewportMounts.ts` | The translation of the viewport data of a hanging protocol into `setDisplaySets`: the mount options of a stack (`mode: 'stack'`, the first image, the appearance) and of the volumes of a planar or a 3D viewport (`mode: 'volume'`, the orientation, the volume id, the appearance of each display set, the slab of a projection). |
+| `viewportMounts.ts` | The translation of the viewport data of a hanging protocol into `setDisplaySets`: the mount options of a stack (the first image, the appearance) and of the volumes of a planar or a 3D viewport (the orientation, the volume id, the appearance of each display set, the slab of a projection). A mount passes no `mode`: Cornerstone3D decides how each display set is drawn. |
 | `viewportPresentations.ts` | The position presentation (the view reference and `getViewFraming()`) and the LUT presentation (the appearance overrides of each display set): read from a viewport and given back to one. |
 | `viewportOperations.ts` | The bodies of the viewport commands (flip, rotate, invert, window level, colormap, orientation, zoom, the 3D volume rendering settings). |
 | `Viewport.ts` | `ViewportInfo`: the options of a viewport of the grid, before and after its mount. |
@@ -45,7 +45,7 @@ the shape as a value of its own: `ViewportShape`, one of `stack`, `volume`,
 | Which shape does that word ask for? | `getDataShapeForViewportType(word)` |
 | Which shape was a `viewportData` built for (before a viewport has it)? | `getViewportDataShape(viewportData)`: the `dataShapeType` that `CornerstoneCacheService` stores |
 | Which shape does the viewport of a `ViewportInfo` have? | `viewportInfo.getDataShape()` |
-| What does a live viewport show? | `viewport.getCurrentMode()` of Cornerstone3D (`'stack'`, `'volume'`, `'volume3d'`, `'geometry3d'`, `'video'`, `'wholeSlide'`, `'ecg'`, `'empty'`) |
+| What does a live viewport show? | `viewport.getDisplaySets()` for what it shows, and OHIF's own `getViewportInfo(id).getDataShape()` for whether OHIF loaded it as a stack or as volumes. How Cornerstone3D draws it is `viewport.getRenderPlan()`; OHIF does not read Cornerstone3D's internal `getCurrentMode()`. |
 
 The words of a hanging protocol, a mode and `viewportOptions` (`stack`,
 `volume`, `orthographic`, `volume3d`, `video`, `wholeslide`, `ecg`) are OHIF's
@@ -59,9 +59,9 @@ A viewport names each display set that it shows by its `displaySetInstanceUID`.
 (`platform/core/src/services/DisplaySetService/displaySetStore.ts`), and a
 viewport reads that object when it mounts the display set. The service
 registers nothing: each mount says what its viewport wants of the display set
-on its options (`mode: 'stack'` or `'volume'`, `orientation`, `volumeId`,
-`initialImageIdIndex`, `appearance`), so one display set shows as a stack in
-one viewport and as a volume in another under one id.
+on its options (`orientation`, `volumeId`, `initialImageIdIndex`,
+`appearance`), so one display set shows from its images in one viewport and
+as a volume in another under one id.
 `getShownDisplaySetId(viewport, displaySetInstanceUID)`
 (`../../utils/getShownDisplaySetId.ts`) says whether the viewport shows a
 display set: an SR, SEG or RTSTRUCT viewport shows the images that they

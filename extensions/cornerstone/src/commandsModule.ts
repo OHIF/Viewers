@@ -55,6 +55,7 @@ import { loadDisplaySetData } from './utils/loadDisplaySetData';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 import { EasingFunctionEnum } from './utils/transitions';
 import { createSegmentationForViewport } from './utils/createSegmentationForViewport';
+import { setViewReferenceOnVolumeDimensionGroup } from './utils/viewReferenceDimensionGroup';
 import { utilities as segmentationUtilities } from '@cornerstonejs/tools/segmentation';
 import i18n from '@ohif/i18n';
 
@@ -262,7 +263,7 @@ function commandsModule({
       );
       if (viewportId) {
         const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-        viewport.setViewReference(metadata);
+        setViewReferenceOnVolumeDimensionGroup(viewport, metadata);
         viewport.render();
 
         if (ops.centerOnMeasurement(viewport, measurement)) {
@@ -1393,7 +1394,12 @@ function commandsModule({
       const viewportIds = toolGroup && crosshairsReset ? toolGroup.getViewportIds() : [viewport.id];
 
       await Promise.all(
-        viewportIds.map(viewportId => ops.jumpToMiddleSlice(_resolveViewport(viewportId)))
+        viewportIds
+          .filter(
+            viewportId =>
+              cornerstoneViewportService.getViewportInfo(viewportId)?.getDataShape() === 'volume'
+          )
+          .map(viewportId => ops.jumpToMiddleSlice(_resolveViewport(viewportId)))
       );
 
       if (crosshairsReset) {
@@ -1424,8 +1430,7 @@ function commandsModule({
         viewport = cornerstoneViewportService.getCornerstoneViewport(gridViewport.id);
       }
 
-      const mode = isPlanarViewport(viewport) ? viewport.getCurrentMode() : undefined;
-      if (mode !== 'stack' && mode !== 'volume') {
+      if (!isPlanarViewport(viewport) || !viewport.getDisplaySets().length) {
         throw new Error('Unsupported viewport type');
       }
 
@@ -2278,10 +2283,9 @@ function commandsModule({
     },
     setViewportOrientation: ({ viewportId, orientation }) => {
       const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      const dataShape = cornerstoneViewportService.getViewportInfo(viewportId)?.getDataShape();
 
-      const mode = viewport?.getCurrentMode();
-
-      if (mode !== 'volume' && mode !== 'volume3d') {
+      if (!viewport || (dataShape !== 'volume' && dataShape !== 'volume3d')) {
         console.warn('Orientation can only be set on volume viewports');
         return;
       }

@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 /**
  * The type and the orientation that the grid gives each pane, and what its viewport
- * shows: the mode and the orientation of its display sets and its number of slices.
+ * shows: the orientation of its display sets and its number of slices.
  */
 const readPanes = page =>
   page.evaluate(() => {
@@ -23,7 +23,7 @@ const readPanes = page =>
         orientation: pane.viewportOptions.orientation,
         displaySets: viewport
           .getDisplaySets()
-          .map(({ options }) => ({ mode: options.mode, orientation: options.orientation })),
+          .map(({ options }) => ({ orientation: options.orientation })),
         numberOfSlices: viewport.getNumberOfSlices(),
       };
     });
@@ -37,7 +37,7 @@ const MPR_PANES = [
   viewportId: `mpr-${orientation}`,
   viewportType: 'volume',
   orientation,
-  displaySets: [{ mode: 'volume', orientation }],
+  displaySets: [{ orientation }],
   numberOfSlices,
 }));
 

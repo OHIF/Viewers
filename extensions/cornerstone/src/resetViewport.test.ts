@@ -23,18 +23,17 @@ import { setEnabledElement } from './state';
 
 type Pane = {
   id: string;
-  mode: 'stack' | 'volume';
+  dataShape: 'stack' | 'volume';
   numberOfSlices: number;
 };
 
 /** A planar viewport that has scrolled and zoomed, with the calls of a reset. */
-function makeViewport({ id, mode, numberOfSlices }: Pane) {
+function makeViewport({ id, numberOfSlices }: Pane) {
   const element = {} as HTMLDivElement & { enabledElement?: unknown };
   const viewport = {
     id,
     type: Enums.ViewportType.PLANAR,
     element,
-    getCurrentMode: () => mode,
     getNumberOfSlices: () => numberOfSlices,
     resetDisplaySetAppearance: jest.fn(),
     resetViewState: jest.fn(),
@@ -65,7 +64,12 @@ function makeViewer(panes: Pane[], crosshairsMode?: string) {
       getActiveViewportId: () => panes[0].id,
     },
     toolGroupService: { getToolGroupForViewport: () => toolGroup },
-    cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
+    cornerstoneViewportService: {
+      getCornerstoneViewport: () => undefined,
+      getViewportInfo: (viewportId: string) => ({
+        getDataShape: () => panes.find(pane => pane.id === viewportId)?.dataShape,
+      }),
+    },
   };
 
   const { actions } = commandsModule({
@@ -86,7 +90,7 @@ describe('resetViewport', () => {
     [20, 10],
   ])('takes a volume pane of %i slices back to its middle slice, %i', async (count, middle) => {
     const { actions, viewports } = makeViewer([
-      { id: 'mpr-axial', mode: 'volume', numberOfSlices: count },
+      { id: 'mpr-axial', dataShape: 'volume', numberOfSlices: count },
     ]);
 
     await actions.resetViewport();
@@ -100,7 +104,7 @@ describe('resetViewport', () => {
 
   it('keeps the image of a stack', async () => {
     const { actions, viewports } = makeViewer([
-      { id: 'default', mode: 'stack', numberOfSlices: 40 },
+      { id: 'default', dataShape: 'stack', numberOfSlices: 40 },
     ]);
 
     await actions.resetViewport();
@@ -111,8 +115,8 @@ describe('resetViewport', () => {
 
   it('takes only the active pane to its middle slice without crosshairs', async () => {
     const { actions, viewports } = makeViewer([
-      { id: 'mpr-axial', mode: 'volume', numberOfSlices: 135 },
-      { id: 'mpr-sagittal', mode: 'volume', numberOfSlices: 512 },
+      { id: 'mpr-axial', dataShape: 'volume', numberOfSlices: 135 },
+      { id: 'mpr-sagittal', dataShape: 'volume', numberOfSlices: 512 },
     ]);
 
     await actions.resetViewport();
@@ -124,9 +128,9 @@ describe('resetViewport', () => {
   it('with the crosshairs, takes every pane of the tool group to its middle slice, then the crosshairs to where those slices meet', async () => {
     const { actions, viewports, commandsManager } = makeViewer(
       [
-        { id: 'mpr-axial', mode: 'volume', numberOfSlices: 135 },
-        { id: 'mpr-sagittal', mode: 'volume', numberOfSlices: 512 },
-        { id: 'mpr-coronal', mode: 'volume', numberOfSlices: 512 },
+        { id: 'mpr-axial', dataShape: 'volume', numberOfSlices: 135 },
+        { id: 'mpr-sagittal', dataShape: 'volume', numberOfSlices: 512 },
+        { id: 'mpr-coronal', dataShape: 'volume', numberOfSlices: 512 },
       ],
       'Active'
     );
@@ -146,8 +150,8 @@ describe('resetViewport', () => {
   it('does not move the other panes when the crosshairs are disabled', async () => {
     const { actions } = makeViewer(
       [
-        { id: 'mpr-axial', mode: 'volume', numberOfSlices: 135 },
-        { id: 'mpr-sagittal', mode: 'volume', numberOfSlices: 512 },
+        { id: 'mpr-axial', dataShape: 'volume', numberOfSlices: 135 },
+        { id: 'mpr-sagittal', dataShape: 'volume', numberOfSlices: 512 },
       ],
       'Disabled'
     );

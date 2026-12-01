@@ -149,7 +149,7 @@ export function getMountSliceStep(
 
 /** Whether a pane shows data, so it has a slice that the others can go to. */
 function hasPosition(viewport: Types.IViewport): boolean {
-  if ((viewport as { getCurrentMode?: () => string }).getCurrentMode?.() === 'empty') {
+  if (!viewport.getDisplaySets?.().length) {
     return false;
   }
 

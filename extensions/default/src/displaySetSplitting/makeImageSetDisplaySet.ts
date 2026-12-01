@@ -63,22 +63,22 @@ function getDynamicVolumeInfo(imageIds, context: ImageSetFactoryContext) {
  */
 function getDisplaySetInfo(instances, imageIds, context: ImageSetFactoryContext) {
   const dynamicVolumeInfo = getDynamicVolumeInfo(imageIds, context);
-  const { isDynamicVolume, timePoints } = dynamicVolumeInfo;
+  const { isDynamicVolume, dimensionGroups } = dynamicVolumeInfo;
   let displaySetInfo;
 
   const { appConfig } = context;
 
   if (isDynamicVolume) {
-    const timePoint = timePoints[0];
+    const timePoint = dimensionGroups[0];
     const instancesMap = new Map();
 
     let firstTimePointInstances;
 
-    if (instances[0].NumberOfFrames > 1 && timePoints.length > 1) {
+    if (instances[0].NumberOfFrames > 1 && dimensionGroups.length > 1) {
       // Handle multiframe dynamic volumes. Local file frame imageIds do not
       // always resolve to a frame-level instance object, so keep resolved
       // entries and fall back to the source multiframe instance when needed.
-      firstTimePointInstances = timePoints[0]
+      firstTimePointInstances = dimensionGroups[0]
         .map(imageId => metaData.get('instance', imageId))
         .filter(Boolean);
 
@@ -264,9 +264,9 @@ export function applyThumbnailSrc(
   let imageId = imageIds[Math.floor(imageIds.length / 2)];
   const thumbnailInstance = imageSet.images[Math.floor(imageSet.images.length / 2)];
   if (isDynamicVolume) {
-    const timePoints = dynamicVolumeInfo.timePoints;
-    const middleIndex = Math.floor(timePoints.length / 2);
-    const middleTimePointImageIds = timePoints[middleIndex];
+    const dimensionGroups = dynamicVolumeInfo.dimensionGroups;
+    const middleIndex = Math.floor(dimensionGroups.length / 2);
+    const middleTimePointImageIds = dimensionGroups[middleIndex];
     imageId = middleTimePointImageIds[Math.floor(middleTimePointImageIds.length / 2)];
   }
 

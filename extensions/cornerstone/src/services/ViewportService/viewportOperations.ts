@@ -134,12 +134,12 @@ export const viewportOperations = {
   },
 
   /**
-   * Puts a planar viewport that shows a volume on the middle slice of its
-   * view. Returns the jump, or undefined for a viewport that shows a stack or
-   * is not planar, which keeps its image.
+   * Puts a planar viewport on the middle slice of its view. Returns the jump,
+   * or undefined for a viewport that is not planar. The caller asks it for a
+   * viewport whose data OHIF mounted as volumes; a stack keeps its image.
    */
   jumpToMiddleSlice(viewport: CoreTypes.IViewport): Promise<unknown> | undefined {
-    if (!isPlanarViewport(viewport) || viewport.getCurrentMode() !== 'volume') {
+    if (!isPlanarViewport(viewport)) {
       return undefined;
     }
 

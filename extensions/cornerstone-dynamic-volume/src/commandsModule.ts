@@ -94,7 +94,7 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
         if (summaryStats) {
           // Adding column headers for pixel identifier and segmentation label ids
           let headers = 'Operation,Segmentation Label ID';
-          const maxLength = dynamicVolume.numTimePoints;
+          const maxLength = dynamicVolume.numDimensionGroups;
           for (let t = 0; t < maxLength; t++) {
             headers += `,Time Point ${t}`;
           }
@@ -174,7 +174,7 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
         } else {
           // Adding column headers for pixel identifier and segmentation label ids
           let headers = 'Pixel Identifier (IJK),Segmentation Label ID';
-          const maxLength = dynamicVolume.numTimePoints;
+          const maxLength = dynamicVolume.numDimensionGroups;
           for (let t = 0; t < maxLength; t++) {
             headers += `,Time Point ${t}`;
           }

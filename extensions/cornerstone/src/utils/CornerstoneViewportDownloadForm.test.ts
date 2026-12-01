@@ -20,13 +20,11 @@ jest.mock('@ohif/core', () => ({ useSystem: jest.fn(), utils: { downloadUrl: jes
 jest.mock('../state', () => ({ getEnabledElement: jest.fn() }));
 
 const ctOptions = {
-  mode: 'volume',
   orientation: 'axial',
   role: 'source',
   volumeId: 'cornerstoneStreamingImageVolume:ct',
 };
 const ptOptions = {
-  mode: 'volume',
   orientation: 'axial',
   role: 'overlay',
   volumeId: 'cornerstoneStreamingImageVolume:pt',
@@ -52,7 +50,7 @@ function makeFusionSource() {
     getDisplaySets: () => [
       { displaySetId: 'ct', options: ctOptions },
       { displaySetId: 'pt', options: ptOptions },
-      { displaySetId: labelmapId, options: { mode: 'volume', role: 'overlay' } },
+      { displaySetId: labelmapId, options: { role: 'overlay' } },
     ],
     getDisplaySetAppearance: jest.fn((displaySetId: string) => overrides[displaySetId]),
     getViewReference: jest.fn(() => viewReference),

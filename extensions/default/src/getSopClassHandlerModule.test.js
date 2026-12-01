@@ -33,7 +33,7 @@ describe('getSopClassHandlerModule', () => {
     ];
     const getDynamicVolumeInfo = jest.fn(() => ({
       isDynamicVolume: false,
-      timePoints: [frameImageIds],
+      dimensionGroups: [frameImageIds],
       splittingTag: null,
     }));
     const dataSource = {

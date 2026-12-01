@@ -147,11 +147,30 @@ The words of hanging protocols, modes and `viewportOptions` stay as they are:
 `viewportType: 'stack' | 'volume' | 'orthographic' | 'volume3d'` and the
 others. In Cornerstone3D 6 a stack and a volume slice are both a `planar`
 viewport. The viewer maps each word to its viewport type and mounts each
-display set by its `displaySetInstanceUID`, with `mode: 'stack'` for a stack
-viewport and `mode: 'volume'` for a volume, MPR or fusion pane; the display
+display set by its `displaySetInstanceUID`; the display
 set options (`voi`, `voiInverted`, `colormap`, `opacity`, `blendMode`,
 `slabThickness`, `displayPreset`) draw the first picture. The keys that changed are the opacity
 of a colormap and what a display area does after a zoom.
+
+On a planar pane, `'stack'` and `'volume'` (or `'orthographic'`) say what
+the viewer loads and mounts, not how the pane is drawn:
+
+- `'stack'` shows one image display set in the plane of its images, with
+  its segmentations; its images load as the pane shows them.
+- `'volume'` loads every image display set of the pane as a volume and
+  mounts them together (the CT and the PET of a fusion), in the `orientation`
+  of the pane.
+
+Cornerstone3D decides whether a pane draws the images or cuts of their
+volume, and the picture is the same either way: with no `orientation`, or
+`'acquisition'`, a `'volume'` pane draws the images too, and turns to its
+volume by itself for another plane, a slab or the crosshairs. A layer or a
+segmentation of another series is placed by its position on either. So a
+protocol gives `'volume'` to a pane that shows several series together, or
+another plane, or that should load the whole series at once; anything else
+can be `'stack'`. A display set added from the data overlay menu keeps the
+type of the pane, except an RTSTRUCT of another display set, which still
+makes the pane `'volume'`.
 
 ### The opacity of a colormap in a hanging protocol
 
@@ -266,9 +285,12 @@ stretch" in the Cornerstone3D 6 guide.
    [The viewport adapter is gone](#the-viewport-adapter-is-gone) for each
    method of the adapter and the call that replaces it.
 4. Do not read `viewport.type` to tell a stack from a volume: both are
-   `planar`. Ask `viewport.getCurrentMode()` (`'stack'`, `'volume'`,
-   `'volume3d'`, `'geometry3d'`, `'video'`, `'wholeSlide'`, `'ecg'` or
-   `'empty'`).
+   `planar`. Cornerstone3D 6 has no public stack or volume mode
+   (`viewport.getCurrentMode()` is internal): what the viewer mounted in a
+   pane is `cornerstoneViewportService.getViewportInfo(viewportId).getDataShape()`
+   (`'stack'`, `'volume'`, `'volume3d'` or `'other'`), and how Cornerstone3D
+   draws each layer of a planar pane is `viewport.getRenderPlan()`. A pane
+   that shows nothing has no display sets (`viewport.getDisplaySets()`).
 5. `Types.IViewport` of Cornerstone3D 6 has fewer members than in 5. Type a
    viewport with its class (`PlanarViewport`, `VolumeViewport3D`,
    `VideoViewport`, `WSIViewport`, `ECGViewport`) where you call a member of that
@@ -292,7 +314,7 @@ stretch" in the Cornerstone3D 6 guide.
 | `isNextViewportsEnabled()` | Removed. There is one path: keep the code of its `true` branch. |
 | `isNextViewport(viewport)` | Removed. Every viewport is a Cornerstone3D 6 viewport: drop the test and keep its `true` branch. |
 | `getViewportAdapter(viewport)` | Removed. Call the viewport: see [The viewport adapter is gone](#the-viewport-adapter-is-gone). |
-| `isVolumeRenderingViewport(viewport)` | Removed: `viewport.getCurrentMode() === 'volume'`, a planar viewport that shows a volume (an MPR pane, a fusion): the viewports that take the threshold and the opacity of a layer. |
+| `isVolumeRenderingViewport(viewport)` | Removed: `cornerstoneViewportService.getViewportInfo(viewportId).getDataShape() === 'volume'`, a planar viewport whose data the viewer mounted as volumes (an MPR pane, a fusion): the viewports that take the threshold and the opacity of a layer. |
 | `getViewportFocalPoint(viewport)` | Removed: `viewport.getViewReference()?.cameraFocalPoint`, the centre of the slice on display. |
 | `NEXT_FUSION_PT_OPACITY` | Removed. Give a PET over a CT an opacity ramp by SUV in `colormap.opacityMapping` and its level in `opacity`, as the TMTV mode does (`FUSION_PT_OPACITY_MAPPING` and `FUSION_PT_OPACITY`, not exported); the opacity slider reads and sets `opacity`. |
 | `NEXT_OVERLAY_OPACITY` | `OVERLAY_OPACITY`, 0.25 (was 0.4): the opacity that 3.13 drew the 0.9 of the data overlay menu with. |
@@ -314,11 +336,11 @@ planar viewport has `isInAcquisitionPlane`.
 
 | Adapter member (3.13) | 3.14 |
 |---|---|
-| `getShape()` | `viewport.getCurrentMode()` for what the viewport shows (`'stack'`, `'volume'`, `'volume3d'`, `'geometry3d'`, ...); `viewport.type === Enums.ViewportType.VOLUME_3D` for a 3D viewport, also an empty one |
-| `isVolumeRendering()` | `viewport.getCurrentMode() === 'volume'` |
-| `canReorientInPlace()` | `viewport.getCurrentMode()` is `'volume'` or `'volume3d'` |
+| `getShape()` | `cornerstoneViewportService.getViewportInfo(viewportId).getDataShape()` for what the viewer mounted (`'stack'`, `'volume'`, `'volume3d'`, `'other'`); `viewport.type === Enums.ViewportType.VOLUME_3D` for a 3D viewport, also an empty one; `viewport.getRenderPlan()` for how each layer of a planar viewport is drawn |
+| `isVolumeRendering()` | `cornerstoneViewportService.getViewportInfo(viewportId).getDataShape() === 'volume'` |
+| `canReorientInPlace()` | `getDataShape()` of the viewport info is `'volume'` or `'volume3d'` |
 | `isInAcquisitionPlane()` | `viewport.isInAcquisitionPlane()` of a planar viewport: true for a stack, and for a volume whose view plane normal is the scan axis of its source |
-| `hasContent()` | `viewport.getCurrentMode()` is not `'empty'` (nor `'unknown'`) |
+| `hasContent()` | `viewport.getDisplaySets().length > 0` |
 | `getViewState()`, `setViewState(patch)` | `viewport.getViewState()`, `viewport.setViewState(patch)`; the keys are those of the view state of its class (`PlanarViewState`, `Volume3DCamera`, ...) |
 | `getViewPlaneNormal()` | `viewport.getViewReference()?.viewPlaneNormal` |
 | `getFocalPoint()` | `viewport.getViewReference()?.cameraFocalPoint` |
@@ -376,7 +398,7 @@ wants of it:
 ```js
 await viewport.setDisplaySets({
   displaySetId: displaySet.displaySetInstanceUID,
-  options: { mode: 'volume', orientation: Enums.OrientationAxis.AXIAL, volumeId },
+  options: { orientation: Enums.OrientationAxis.AXIAL, volumeId },
 });
 ```
 
@@ -486,7 +508,7 @@ volume itself can do the same:
 ```js
 await viewport.setDisplaySets({
   displaySetId: displaySet.displaySetInstanceUID,
-  options: { mode: 'volume', orientation, role: 'source', initialViewReference: viewReference },
+  options: { orientation, role: 'source', initialViewReference: viewReference },
 });
 ```
 

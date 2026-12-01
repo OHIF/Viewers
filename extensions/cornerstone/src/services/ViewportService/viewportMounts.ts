@@ -8,6 +8,7 @@ import type {
 import { utilities as csToolsUtils } from '@cornerstonejs/tools';
 import { getViewportRenderingOverride } from '../../utils/viewportRendering';
 import { isVolumeViewport3D } from '../../utils/viewportTypeGuards';
+import { giveDimensionGroupToVolume } from '../../utils/viewReferenceDimensionGroup';
 import type { DisplaySetAppearanceOverrides, LutPresentation } from '../../types/Presentation';
 
 /**
@@ -133,7 +134,6 @@ export async function mountStack(
 
   const stackRenderBackend = getMountRenderBackend('stack');
   const options: PlanarMountOptions = {
-    mode: 'stack',
     orientation: csEnums.OrientationAxis.ACQUISITION,
     role: 'source',
     initialImageIdIndex: initialImageIndex,
@@ -164,9 +164,11 @@ export async function mountStack(
  * call: a planar viewport replaces its display sets, so the first entry is
  * the source (the CT of a fusion) and the others are overlays, and a call per
  * volume would drop the source. Each display set is mounted by its UID with
- * the id of its cached volume, a planar one with mode 'volume' and the
- * orientation of the viewport, its source at the view where the pane starts
- * (`initialViewReference`). The appearance of each entry
+ * the id of its cached volume, a planar one with the orientation of the
+ * viewport, its source at the view where the pane starts
+ * (`initialViewReference`, whose dimension group goes to the volume and not
+ * to the pane: `giveDimensionGroupToVolume`); Cornerstone3D decides whether it
+ * draws the images or the volume. The appearance of each entry
  * is the stored LUT presentation of its display set (what a user set on it),
  * or else the VOI/invert/colormap/opacity of its display set options, with the
  * blend mode and the slab of a projection (the TMTV MIP) for a planar viewport
@@ -185,6 +187,12 @@ export async function mountVolumes(
   } = context;
   const is3D = isVolumeViewport3D(viewport);
   const volumeRenderBackend = is3D ? undefined : getMountRenderBackend('orthographic');
+  const sourceViewReference = is3D
+    ? undefined
+    : giveDimensionGroupToVolume(
+        initialViewReference,
+        filteredVolumeInputArray[0]?.volumeInput.volumeId
+      );
 
   const entries = filteredVolumeInputArray.map(({ volumeInput }, index) => {
     const { volumeId, displaySetInstanceUID, blendMode, slabThickness } = volumeInput;
@@ -201,12 +209,13 @@ export async function mountVolumes(
     const options: PlanarMountOptions | Volume3DMountOptions = is3D
       ? { role, volumeId, appearance }
       : {
-          mode: 'volume',
           orientation,
           role,
           volumeId,
           appearance,
-          ...(role === 'source' && initialViewReference ? { initialViewReference } : {}),
+          ...(role === 'source' && sourceViewReference
+            ? { initialViewReference: sourceViewReference }
+            : {}),
           ...(volumeRenderBackend ? { renderBackend: volumeRenderBackend } : {}),
         };
 
