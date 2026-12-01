@@ -21,6 +21,9 @@ const DEFAULT_SEGMENT_CSS_RGB = 'rgb(221, 84, 84)';
 const NEW_SEGMENT_HEX = '#FF5722';
 const NEW_SEGMENT_CSS_RGB = 'rgb(255, 87, 34)';
 
+// The Threshold button activates one of the ThresholdCircularBrush tools.
+const THRESHOLD_BRUSH_TOOL_NAME = /^ThresholdCircularBrush/;
+
 // A digest of the pixels painted on the default viewport. The labelmap is drawn
 // onto the same canvas, so the digest changes with every visible labelmap edit.
 async function canvasDigest(page: Page) {
@@ -82,8 +85,7 @@ test.describe('labelmap', () => {
     const unpainted = await canvasDigest(page);
 
     await rightPanelPageObject.labelMapSegmentationPanel.tools.threshold.click();
-    // The Threshold button activates one of the ThresholdCircularBrush tools.
-    await expect.poll(() => viewport.getActiveToolName()).toMatch(/^ThresholdCircularBrush/);
+    await expect.poll(() => viewport.getActiveToolName()).toMatch(THRESHOLD_BRUSH_TOOL_NAME);
     await viewport.normalizedDragAt(BRUSH_STROKE);
     const painted = await digestAfterChange(page, unpainted, 'Expected the threshold to paint');
     await expectUndoRedoState({ mainToolbarPageObject, undo: true, redo: false });

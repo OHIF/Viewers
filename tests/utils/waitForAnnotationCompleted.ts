@@ -6,7 +6,8 @@ import type { Page } from '@playwright/test';
  * annotation's undo entry, so an undo right after takes back the finished annotation.
  *
  * @param page - The Playwright page.
- * @returns `wait()`, which resolves once the event has fired, or fails after 10 seconds.
+ * @returns `wait(timeout)`, which resolves once the event has fired. It fails if the event has
+ *   not fired `timeout` ms after the call (default 10000).
  */
 export async function waitForAnnotationCompleted(page: Page) {
   const state = await page.evaluateHandle(() => {
@@ -20,8 +21,8 @@ export async function waitForAnnotationCompleted(page: Page) {
   });
 
   return {
-    wait: async () => {
-      await page.waitForFunction(state => state.completed, state, { timeout: 10_000 });
+    wait: async (timeout = 10_000) => {
+      await page.waitForFunction(state => state.completed, state, { timeout });
     },
   };
 }

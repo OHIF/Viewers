@@ -7,15 +7,19 @@ import { expect } from 'playwright-test-coverage';
  *
  * @param read - Returns the value to settle; reads are compared with JSON.stringify.
  * @param interval - Milliseconds between reads (default 500).
+ * @param timeout - Milliseconds to keep reading before failing (default 5000). It has to cover
+ *   at least two reads, so raise it along with `interval`.
  * @param message - Assertion message used if the value never settles.
  */
 export async function readWhenSettled<T>({
   read,
   interval = 500,
+  timeout = 5_000,
   message,
 }: {
   read: () => Promise<T>;
   interval?: number;
+  timeout?: number;
   message: string;
 }): Promise<NonNullable<T>> {
   let previous: string | undefined;
@@ -29,7 +33,7 @@ export async function readWhenSettled<T>({
         previous = current;
         return settled;
       },
-      { intervals: [interval], message }
+      { intervals: [interval], timeout, message }
     )
     .toBe(true);
   return value as NonNullable<T>;

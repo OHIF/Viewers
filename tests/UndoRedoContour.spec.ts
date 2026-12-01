@@ -152,7 +152,8 @@ test('should undo and redo a freehand contour', async ({
   });
 });
 
-// Expected to fail until https://github.com/OHIF/Viewers/issues/6368 is fixed.
+// Expected to fail until https://github.com/OHIF/Viewers/issues/6368 is fixed: after the first
+// undo removes the contour, the undo/redo state check fails because Undo is still enabled.
 test.fail(
   'should undo and redo a spline contour',
   async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
@@ -165,7 +166,8 @@ test.fail(
   }
 );
 
-// Expected to fail until https://github.com/OHIF/Viewers/issues/6368 is fixed.
+// Expected to fail until https://github.com/OHIF/Viewers/issues/6368 is fixed: after the first
+// undo removes the contour, the undo/redo state check fails because Undo is still enabled.
 test.fail(
   'should undo and redo a livewire contour',
   async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {

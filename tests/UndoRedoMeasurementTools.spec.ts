@@ -112,15 +112,17 @@ async function drawAnnotation(
   await completed.wait();
 }
 
-// The only annotation as Cornerstone stores it (handle points and cached stats) and as the user
-// sees it (panel row, viewport text box, and the end points of every SVG line).
+// The only annotation as Cornerstone stores it (handle points and cached stats) and as the panel
+// row and the viewport text box show it. `svgLines` holds the end points of every SVG <line>: the
+// Bidirectional axes, the arrow, and the dashed line to a text box. The outlines of the circle,
+// ellipse, rectangle and spline are other SVG elements, so they are not read here.
 async function readAnnotationState(
   page: Page,
   rightPanelPageObject: RightPanelPageObject,
   viewport: IViewportPageObject
 ) {
   const row = rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0);
-  const [[annotation], title, panel, textBox, lines] = await Promise.all([
+  const [[annotation], title, panel, textBox, svgLines] = await Promise.all([
     getAnnotationStats(page, { requireStats: false }),
     row.title.innerText(),
     row.stats.primary.lines.allInnerTexts(),
@@ -132,7 +134,7 @@ async function readAnnotationState(
       ),
   ]);
   const { points, cachedStats } = annotation;
-  return { points, cachedStats, title, panel, textBox, lines };
+  return { points, cachedStats, title, panel, textBox, svgLines };
 }
 
 test.beforeEach(async ({ page, rightPanelPageObject, viewportPageObject }) => {
@@ -170,7 +172,9 @@ for (const tool of TOOLS) {
       rightPanelPageObject,
       viewportPageObject,
     }) => {
-      // Expected to fail for SplineROI until https://github.com/OHIF/Viewers/issues/6070 is fixed.
+      // Expected to fail for SplineROI until https://github.com/OHIF/Viewers/issues/6070 is fixed:
+      // undo steps back one click at a time, so the first undo leaves the measurement row and the
+      // "Expected undo to remove the row" check fails.
       test.fail(tool === SPLINE_ROI);
       const viewport = await viewportPageObject.active;
       const { rows } = rightPanelPageObject.measurementsPanel.panel;
