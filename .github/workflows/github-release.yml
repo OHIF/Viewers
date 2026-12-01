@@ -59,7 +59,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  # In a run of release.yml this job is listed after the job that calls it:
+  # "GitHub Release / Create the GitHub Release".
+  create-github-release:
+    name: Create the GitHub Release
     runs-on: ubuntu-latest
     # The script waits up to 5 minutes for npm to show the packages.
     timeout-minutes: 15
