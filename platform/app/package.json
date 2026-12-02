@@ -1,6 +1,6 @@
 {
   "name": "@ohif/app",
-  "version": "3.14.0-beta.123",
+  "version": "3.14.0-beta.124",
   "productVersion": "3.4.0",
   "description": "OHIF Viewer",
   "author": "OHIF Contributors",
@@ -77,8 +77,8 @@
     "react-dropzone": "10.2.2",
     "react-i18next": "12.3.1",
     "react-resize-detector": "12.3.0",
-    "react-router": "6.30.3",
-    "react-router-dom": "6.30.3",
+    "react-router": "7.18.7",
+    "react-router-dom": "7.18.7",
     "semver": "7.8.5",
     "shepherd.js": "15.3.0",
     "url-loader": "4.1.1",

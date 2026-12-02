@@ -75,7 +75,9 @@ test('migrate --dry-run report names every mandated rewrite and changes nothing'
     'add pnpm-workspace.yaml with autoInstallPeers: false',
     'peerDependencies["react"]: "^18.3.1" -> "^19.0.0"',
     'peerDependencies["react-dom"]: "^18.3.1" -> "^19.0.0"',
-    "Note: the versions of react, react-dom will be set to the host's.",
+    'peerDependencies["react-router"]: "^6.23.1" -> "^7.0.0"',
+    'peerDependencies["react-router-dom"]: "^6.23.1" -> "^7.0.0"',
+    "Note: the versions of react, react-dom, react-router, react-router-dom will be set to the host's.",
     'pin to exact versions (cross-env ^7.0.3 -> 7.0.3)',
     "devDependencies: dotenv isn't used by any script, config or source file — remove it",
     'add AGENTS.md',
@@ -83,8 +85,7 @@ test('migrate --dry-run report names every mandated rewrite and changes nothing'
   ]) {
     assert.ok(report.includes(needle), `report must mention: ${needle}\n---\n${report}`);
   }
-  // React Router and react-i18next peers are already on the host's majors.
-  assert.ok(!report.includes('peerDependencies["react-router'), report);
+  // The react-i18next peer is already on the host's major.
   assert.ok(!report.includes('peerDependencies["react-i18next"]'), report);
   assert.ok(report.includes('dry-run'), 'report states dry-run mode');
 
@@ -160,27 +161,30 @@ test('migrate moves React Router and i18next from dependencies to peerDependenci
   delete scaffolded.peerDependencies['react-router-dom'];
   scaffolded.dependencies = {
     ...scaffolded.dependencies,
-    'react-router-dom': '^6.4.0',
+    'react-router-dom': '^7.1.0',
     i18next: '^19.9.2',
   };
   fs.writeFileSync(pkgPath, JSON.stringify(scaffolded, null, 2));
 
   const report = migrate(target, '--dry-run');
   for (const needle of [
-    'dependencies: move "react-router-dom" "^6.4.0" to peerDependencies "^6.4.0"',
+    'dependencies: move "react-router-dom" "^7.1.0" to peerDependencies "^7.1.0"',
     'dependencies: move "i18next" "^19.9.2" to peerDependencies "^19.9.2"',
   ]) {
     assert.ok(report.includes(needle), `report must mention: ${needle}\n---\n${report}`);
   }
-  // Both were already on the host's majors, so the note names only React (the
-  // CLI-era template's React 18 peers).
-  assert.ok(report.includes("Note: the versions of react, react-dom will be set to the host's."), report);
+  // Both were already on the host's majors, so the note names only the
+  // CLI-era template's React 18 and React Router 6 peers.
+  assert.ok(
+    report.includes("Note: the versions of react, react-dom, react-router will be set to the host's."),
+    report
+  );
 
   migrate(target);
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
   assert.ok(!('react-router-dom' in pkg.dependencies));
   assert.ok(!('i18next' in pkg.dependencies));
-  assert.equal(pkg.peerDependencies['react-router-dom'], '^6.4.0');
+  assert.equal(pkg.peerDependencies['react-router-dom'], '^7.1.0');
   assert.equal(pkg.peerDependencies.i18next, '^19.9.2');
 });
 
@@ -190,7 +194,7 @@ test("migrate keeps a shared package's version on the host's major as a peer", (
     for (const name of ['react', 'react-dom', 'react-router-dom']) {
       delete pkg.peerDependencies[name];
     }
-    pkg.peerDependencies['react-router'] = '6.30.0';
+    pkg.peerDependencies['react-router'] = '7.18.0';
     pkg.dependencies = {
       ...pkg.dependencies,
       react: '19.2.0',
@@ -206,10 +210,10 @@ test("migrate keeps a shared package's version on the host's major as a peer", (
     'dependencies: move "react" "19.2.0" to peerDependencies "^19.2.0"',
     'dependencies: move "react-dom" "^19.1.0" to peerDependencies "^19.1.0"',
     // Another major takes the host's.
-    'dependencies: move "react-router-dom" "^5.3.0" to peerDependencies "^6.0.0"',
+    'dependencies: move "react-router-dom" "^5.3.0" to peerDependencies "^7.0.0"',
     // An existing peer wins over the dependency.
     `dependencies: drop "react-i18next" "^12.1.0" (it's already a peer, "^12.2.2"`,
-    'peerDependencies["react-router"]: "6.30.0" -> "^6.30.0" (an exact peer is met by that one release only',
+    'peerDependencies["react-router"]: "7.18.0" -> "^7.18.0" (an exact peer is met by that one release only',
     // Only react-router-dom changed major.
     "Note: the versions of react-router-dom will be set to the host's.",
   ]) {
@@ -229,8 +233,8 @@ test("migrate keeps a shared package's version on the host's major as a peer", (
     {
       react: '^19.2.0',
       'react-dom': '^19.1.0',
-      'react-router': '^6.30.0',
-      'react-router-dom': '^6.0.0',
+      'react-router': '^7.18.0',
+      'react-router-dom': '^7.0.0',
       'react-i18next': '^12.2.2',
     }
   );
@@ -878,8 +882,8 @@ function scaffoldInTree(kind, name) {
       dependencies: {
         react: '19.2.7',
         'react-dom': '19.2.7',
-        'react-router': '6.30.3',
-        'react-router-dom': '6.30.3',
+        'react-router': '7.18.7',
+        'react-router-dom': '7.18.7',
         i18next: '19.9.2',
         'react-i18next': '12.3.1',
       },
