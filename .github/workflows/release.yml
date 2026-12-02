@@ -49,9 +49,15 @@ on:
     branches:
       - master
       - 'release/**'
-  # A rehearsal, for a pull request that changes the release itself. It goes
-  # through the same steps for the branch the pull request would merge into,
-  # and it publishes and pushes nothing.
+  # A rehearsal, for a pull request that changes the release itself, or that
+  # sets the version of a stable release. It goes through the same steps for
+  # the branch the pull request would merge into, and it publishes and pushes
+  # nothing.
+  #
+  # version.txt is on the list for the pull request that sets the version of a
+  # stable release on a release/* branch, such as 3.13.17. Its rehearsal
+  # builds and packs that version. A version that `plan` refuses, such as
+  # 3.13.17-rc.1, fails in the pull request, and not after the merge.
   #
   # A rehearsal runs the pull request's own copy of this file and of the
   # scripts, which is its purpose. So it runs only for a branch of this
@@ -70,6 +76,7 @@ on:
       - publish-version.mjs
       - version.mjs
       - 'scripts/**'
+      - version.txt
   # A run by hand. The push of a version commit starts no run, because its
   # message holds [skip ci]. So when a release stopped after that push, this
   # is how to run it again.
