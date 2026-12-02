@@ -29,11 +29,10 @@ export function isUserSelectableGpuSettingsPreset(
 }
 
 export function readUserGpuSettingsPreset(): UserSelectableGpuSettingsPreset | null {
-  if (typeof localStorage === 'undefined') {
-    return null;
-  }
-
   try {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
     const stored = localStorage.getItem(GPU_SETTINGS_PRESET_STORAGE_KEY);
     return isUserSelectableGpuSettingsPreset(stored) ? stored : null;
   } catch {
@@ -41,20 +40,22 @@ export function readUserGpuSettingsPreset(): UserSelectableGpuSettingsPreset | n
   }
 }
 
+/** @returns true when the write succeeded (or no storage was needed). */
 export function writeUserGpuSettingsPreset(
   presetId: UserSelectableGpuSettingsPreset | null
-): void {
-  if (typeof localStorage === 'undefined') {
-    return;
-  }
-
+): boolean {
   try {
+    if (typeof localStorage === 'undefined') {
+      return false;
+    }
     if (!presetId) {
       localStorage.removeItem(GPU_SETTINGS_PRESET_STORAGE_KEY);
-      return;
+      return true;
     }
     localStorage.setItem(GPU_SETTINGS_PRESET_STORAGE_KEY, presetId);
+    return true;
   } catch {
     // Ignore quota / private-mode failures; the in-session customization still applies.
+    return false;
   }
 }

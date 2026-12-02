@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ohif/ui-next';
 import {
@@ -142,7 +142,7 @@ function GpuMemoryLimitControls({
   }, [suggestedBytes]);
 
   const showCpu = forceShowCpu || status.cpuRecommended || status.noGpuSizeWorks;
-  const buckets = useMemo(() => bucketSummary(history), [history]);
+  const buckets = bucketSummary(history);
 
   const apply = () => {
     applySuggestedGpuMemoryLimit(stepBytes, false);

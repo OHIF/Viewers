@@ -155,21 +155,18 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
 
   const currentLanguage = currentLanguageFn();
 
-  const initialCrosshairModifier = getToolModifier(toolGroupService, 'mpr', 'Crosshairs', 1);
   const defaultCrosshairBindings = toolGroupService?.getDefaultToolBindings?.(
     'mpr',
     'Crosshairs'
   );
-  const initialGpuPreset = resolveGpuPresetSelectValue(customizationService);
-  const initialInteractiveFidelity = readInteractiveFidelityPreference();
 
-  const [state, setState] = useState({
+  const [state, setState] = useState(() => ({
     hotkeyDefinitions: initialHotkeyDefinitions,
     languageValue: currentLanguage.value,
-    crosshairModifier: initialCrosshairModifier,
-    gpuSettingsPreset: initialGpuPreset,
-    interactiveFidelity: initialInteractiveFidelity,
-  });
+    crosshairModifier: getToolModifier(toolGroupService, 'mpr', 'Crosshairs', 1),
+    gpuSettingsPreset: resolveGpuPresetSelectValue(customizationService),
+    interactiveFidelity: readInteractiveFidelityPreference(),
+  }));
 
   const onLanguageChangeHandler = (value: string) => {
     setState(state => ({ ...state, languageValue: value }));
@@ -197,8 +194,6 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
       gpuSettingsPreset: GPU_PRESET_DEFAULT_VALUE,
       interactiveFidelity: { ...DEFAULT_INTERACTIVE_FIDELITY },
     }));
-
-    writeInteractiveFidelityPreference({ ...DEFAULT_INTERACTIVE_FIDELITY });
 
     hotkeysManager.restoreDefaultBindings();
     if (toolGroupService && defaultCrosshairBindings?.length) {
@@ -247,7 +242,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   );
 
   return (
-    <UserPreferencesModal>
+    <UserPreferencesModal aria-label={t('User preferences')}>
       <Tabs
         defaultValue="general"
         className="flex min-h-0 flex-1 flex-col"
@@ -407,20 +402,27 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
                 toolGroupService.persistToolBindings('mpr', 'Crosshairs', bindings);
               }
 
+              let gpuPresetPersisted = true;
               if (gpuPresetChanged) {
-                writeUserGpuSettingsPreset(
+                gpuPresetPersisted = writeUserGpuSettingsPreset(
                   isUserSelectableGpuSettingsPreset(nextGpuPreset) ? nextGpuPreset : null
                 );
-                customizationService?.setCustomizations?.(
-                  { [GPU_SETTINGS_PRESET_CUSTOMIZATION_ID]: nextGpuPreset },
-                  customizationService.Scope.Global
-                );
+                if (!gpuPresetPersisted) {
+                  console.warn(
+                    'Failed to persist GPU settings preset preference; skipping reload.'
+                  );
+                } else {
+                  customizationService?.setCustomizations?.(
+                    { [GPU_SETTINGS_PRESET_CUSTOMIZATION_ID]: nextGpuPreset },
+                    customizationService.Scope.Global
+                  );
+                }
               }
 
               // UI-only until CS3D #2922: persist Target FPS prefs; do not apply to CS3D yet.
               writeInteractiveFidelityPreference(state.interactiveFidelity);
 
-              if (languageChanged || gpuPresetChanged) {
+              if (languageChanged || (gpuPresetChanged && gpuPresetPersisted)) {
                 window.location.reload();
                 return;
               }

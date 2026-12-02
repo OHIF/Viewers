@@ -32,13 +32,15 @@ import {
 
 const GPU_PRESET_DEFAULT_VALUE = 'default';
 
-const GPU_PRESET_OPTIONS = [
-  { value: GPU_PRESET_DEFAULT_VALUE, labelKey: 'GpuPresetDefault' },
-  ...USER_SELECTABLE_GPU_SETTINGS_PRESETS.map(value => ({
-    value,
-    labelKey: `GpuPreset.${value}`,
-  })),
-];
+function getGpuPresetOptions() {
+  return [
+    { value: GPU_PRESET_DEFAULT_VALUE, labelKey: 'GpuPresetDefault' },
+    ...USER_SELECTABLE_GPU_SETTINGS_PRESETS.map(value => ({
+      value,
+      labelKey: `GpuPreset.${value}`,
+    })),
+  ];
+}
 
 type Props = {
   gpuSettingsPreset: string;
@@ -63,10 +65,18 @@ function UserPreferencesGpuPanel({
     useState<GpuMemoryFailureFixtureId>('contextLost');
   const [message, setMessage] = useState('');
   const [controlsKey, setControlsKey] = useState(0);
+  const [targetFpsDraft, setTargetFpsDraft] = useState(() =>
+    String(interactiveFidelity.targetFps)
+  );
+  const gpuPresetOptions = getGpuPresetOptions();
 
   useEffect(() => {
     setMessage('');
   }, [gpuSettingsPreset]);
+
+  useEffect(() => {
+    setTargetFpsDraft(String(interactiveFidelity.targetFps));
+  }, [interactiveFidelity.targetFps]);
 
   const updateFidelity = (patch: Partial<InteractiveFidelityPreference>) => {
     onInteractiveFidelityChange({
@@ -76,6 +86,15 @@ function UserPreferencesGpuPanel({
         patch.targetFps !== undefined ? patch.targetFps : interactiveFidelity.targetFps
       ),
     });
+  };
+
+  const commitTargetFpsDraft = () => {
+    const parsed = Number(targetFpsDraft);
+    const next = clampTargetFps(parsed);
+    setTargetFpsDraft(String(next));
+    if (next !== interactiveFidelity.targetFps) {
+      updateFidelity({ targetFps: next });
+    }
   };
 
   const targetFpsControlsEnabled = interactiveFidelity.targetFpsEnabled;
@@ -98,7 +117,7 @@ function UserPreferencesGpuPanel({
               <SelectValue placeholder={t('SelectGpuPreset')} />
             </SelectTrigger>
             <SelectContent>
-              {GPU_PRESET_OPTIONS.map(option => (
+              {gpuPresetOptions.map(option => (
                 <SelectItem
                   key={option.value}
                   value={option.value}
@@ -106,7 +125,7 @@ function UserPreferencesGpuPanel({
                   {t(option.labelKey)}
                 </SelectItem>
               ))}
-              {!GPU_PRESET_OPTIONS.some(option => option.value === gpuSettingsPreset) && (
+              {!gpuPresetOptions.some(option => option.value === gpuSettingsPreset) && (
                 <SelectItem value={gpuSettingsPreset}>{gpuSettingsPreset}</SelectItem>
               )}
             </SelectContent>
@@ -177,10 +196,15 @@ function UserPreferencesGpuPanel({
               min={INTERACTIVE_FIDELITY_TARGET_FPS_MIN}
               max={INTERACTIVE_FIDELITY_TARGET_FPS_MAX}
               disabled={!targetFpsControlsEnabled}
-              value={interactiveFidelity.targetFps}
-              onChange={event =>
-                updateFidelity({ targetFps: Number(event.target.value) })
-              }
+              value={targetFpsDraft}
+              onChange={event => setTargetFpsDraft(event.target.value)}
+              onBlur={commitTargetFpsDraft}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitTargetFpsDraft();
+                }
+              }}
             />
             <input
               type="range"
