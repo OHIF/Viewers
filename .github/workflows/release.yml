@@ -133,8 +133,8 @@ jobs:
       # release, recover or none.
       mode: ${{ steps.mode.outputs.mode }}
       # The commit `build` checks out. Empty for a release: the commit of this
-      # run. For a recover, the tag of the version, such as
-      # refs/tags/v3.14.0-beta.123.
+      # run. For a recover, the id of the commit that the version's tag names,
+      # such as 69691fd1c68d2f7add70454d224c661cb8b6d3fe.
       build_ref: ${{ steps.mode.outputs.build_ref }}
     steps:
       - name: Checkout code
@@ -173,6 +173,8 @@ jobs:
         id: mode
         env:
           BRANCH_MOVED: ${{ steps.tip.outputs.moved }}
+          # For `gh`, which asks GitHub whether a tag's commit is on the branch.
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$BRANCH_MOVED" = 'true' ]; then
             echo 'mode=none' >> "$GITHUB_OUTPUT"
@@ -215,7 +217,29 @@ jobs:
             echo "::error::npm lacks ${VERSION}, the version that ${RELEASE_BRANCH} carries, and there is no tag ${TAG}. A release pushes the tag before it publishes, so no release made this version. Set the package.json files back to the last version that was released."
             exit 1
           fi
-          echo "build_ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
+
+          # The tag must name a commit of this branch. A commit of the branch
+          # went through the rules of the branch: a pull request and its
+          # review. A tag did not: anyone who can push to this repository can
+          # make a tag, or move one to another commit. So a tag that names a
+          # commit from elsewhere is refused, and its code is never built.
+          #
+          # GitHub compares the two. `behind_by` counts the commits that the
+          # tag's commit holds and the branch lacks: 0 when the commit is on
+          # the branch.
+          if ! BEHIND_BY="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${TAG_COMMIT}...${RELEASE_BRANCH}" --jq '.behind_by')"; then
+            echo "::error::Could not ask GitHub whether the commit of ${TAG} is on ${RELEASE_BRANCH}. Nothing is built from a tag that was not checked."
+            exit 1
+          fi
+          if [ "$BEHIND_BY" != '0' ]; then
+            echo "::error::The tag ${TAG} names ${TAG_COMMIT}, which is not a commit of ${RELEASE_BRANCH}. A release tags a commit of the branch, so this tag was made or moved by hand. Nothing is built from it."
+            exit 1
+          fi
+
+          # The id of the commit goes to `build`, and not the name of the tag:
+          # `build` then checks out the commit that was checked here, also when
+          # the tag is moved in between.
+          echo "build_ref=${TAG_COMMIT}" >> "$GITHUB_OUTPUT"
           echo "This run builds the commit of ${TAG}: ${TAG_COMMIT}." >> "$GITHUB_STEP_SUMMARY"
 
           # A pull request is never the commit of a tag, so it gets no warning.
@@ -249,7 +273,8 @@ jobs:
     steps:
       # release: the commit of this run, since `ref` is empty.
       # recover: the commit of the version's tag, which may be behind the tip
-      # of the branch. See "Choose the mode" in `plan`.
+      # of the branch. `plan` checked that it is a commit of the branch. See
+      # "Choose the mode" there.
       - name: Checkout code
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
