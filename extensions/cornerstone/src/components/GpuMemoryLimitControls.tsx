@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ohif/ui-next';
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ohif/ui-next';
 import {
   GPU_MEMORY_LIMIT_STEPS_BYTES,
   applySuggestedGpuMemoryLimit,
@@ -8,7 +8,6 @@ import {
   formatGpuBytes,
   getGpuMemoryHistory,
   getGpuMemoryStatus,
-  parseGpuMemoryFreeValue,
   requestCpuRendering,
 } from '../utils/gpuMemoryFacade';
 import type { GpuMemoryHistory, GpuMemoryStatus } from '../utils/gpuMemoryTypes';
@@ -17,8 +16,8 @@ export type GpuMemoryLimitControlsProps = {
   /** Pre-select this limit (e.g. failure suggestion). */
   suggestedBytes?: number;
   /**
-   * When set (Preferences), shown left of the editable limit input.
-   * When omitted (failure dialog), the input keeps its own label.
+   * When set (Preferences), shown left of the step Select.
+   * When omitted (failure dialog), only Select + actions are shown.
    */
   heading?: React.ReactNode;
   /** Show CPU switch when status recommends it, or force when true. */
@@ -93,19 +92,13 @@ function GpuMemoryLimitControls({
   const [status, setStatus] = useState<GpuMemoryStatus>(() => getGpuMemoryStatus());
   const [history, setHistory] = useState<GpuMemoryHistory>(() => getGpuMemoryHistory());
   const [stepBytes, setStepBytes] = useState(() => nearestStep(initialLimitBytes(suggestedBytes)));
-  const [freeValue, setFreeValue] = useState(() =>
-    formatGpuBytes(initialLimitBytes(suggestedBytes))
-  );
-  const [hard, setHard] = useState(() => getGpuMemoryStatus().hard);
   const [countdown, setCountdown] = useState('');
-  const [error, setError] = useState('');
 
   const refresh = () => {
     const next = getGpuMemoryStatus();
     setStatus(next);
     setHistory(getGpuMemoryHistory());
     if (next.limitBytes != null) {
-      setFreeValue(formatGpuBytes(next.limitBytes));
       setStepBytes(nearestStep(next.limitBytes));
     }
   };
@@ -145,34 +138,15 @@ function GpuMemoryLimitControls({
   useEffect(() => {
     if (suggestedBytes != null) {
       setStepBytes(nearestStep(suggestedBytes));
-      setFreeValue(formatGpuBytes(suggestedBytes));
     }
   }, [suggestedBytes]);
 
   const showCpu = forceShowCpu || status.cpuRecommended || status.noGpuSizeWorks;
   const buckets = useMemo(() => bucketSummary(history), [history]);
 
-  const resolveBytes = (): number | undefined => {
-    const parsed = parseGpuMemoryFreeValue(freeValue);
-    if (parsed == null) {
-      setError(
-        t('FreeValueInvalid', {
-          defaultValue: 'Enter a size such as 512 MB or 1.5 GB (minimum 128 MB).',
-        })
-      );
-      return undefined;
-    }
-    setError('');
-    return parsed;
-  };
-
   const apply = () => {
-    const bytes = resolveBytes();
-    if (bytes == null) {
-      return;
-    }
-    applySuggestedGpuMemoryLimit(bytes, hard);
-    onApplied?.(bytes, hard);
+    applySuggestedGpuMemoryLimit(stepBytes, false);
+    onApplied?.(stepBytes, false);
     refresh();
     if (reloadOnApply) {
       window.location.reload();
@@ -181,36 +155,32 @@ function GpuMemoryLimitControls({
 
   const resetDefault = () => {
     clearMockGpuMemoryState();
-    setHard(false);
     onReset?.();
     refresh();
   };
 
-  const hardLimitControl = (
-    <label className="text-foreground flex items-center gap-2 text-sm">
-      <Checkbox
-        checked={hard}
-        onCheckedChange={value => setHard(value === true)}
-      />
-      <span>
-        {t('HardLimit', {
-          defaultValue: 'Hard limit: never try above this',
-        })}
-      </span>
-    </label>
-  );
-
-  const limitInput = (
-    <div className="flex flex-col gap-1">
-      <Input
+  const limitSelect = (
+    <Select
+      value={String(stepBytes)}
+      onValueChange={value => setStepBytes(Number(value))}
+    >
+      <SelectTrigger
         className="w-48"
-        value={freeValue}
         aria-label={t('GpuMemoryLimit', { defaultValue: 'Memory limit' })}
-        placeholder={t('FreeValuePlaceholder', { defaultValue: 'e.g. 3 GB or 1536 MB' })}
-        onChange={event => setFreeValue(event.target.value)}
-      />
-      {error ? <p className="text-destructive text-xs">{error}</p> : null}
-    </div>
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {GPU_MEMORY_LIMIT_STEPS_BYTES.map(bytes => (
+          <SelectItem
+            key={bytes}
+            value={String(bytes)}
+          >
+            {formatGpuBytes(bytes)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 
   const limitActions = (
@@ -249,30 +219,11 @@ function GpuMemoryLimitControls({
 
   return (
     <div className={className ?? 'flex flex-col gap-3 text-sm'}>
-      {heading ? (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {heading}
-          {hardLimitControl}
-          {limitInput}
-          {limitActions}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <Label className="text-foreground">
-            {t('FreeValue', { defaultValue: 'Free value (optional)' })}
-          </Label>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {hardLimitControl}
-            {limitInput}
-            {limitActions}
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {t('FreeValueHelp', {
-              defaultValue: 'Minimum 128 MB. No upper bound. Overrides the fixed step when set.',
-            })}
-          </p>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {heading}
+        {limitSelect}
+        {limitActions}
+      </div>
 
       <div className="border-border bg-muted/40 rounded border p-3">
         <p className="text-foreground mb-1 font-medium">
@@ -317,41 +268,6 @@ function GpuMemoryLimitControls({
         {countdown ? (
           <p className="text-foreground mt-2 font-semibold">{countdown}</p>
         ) : null}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label className="text-foreground">
-          {t('FixedStep', { defaultValue: 'Fixed step' })}
-        </Label>
-        <Select
-          value={String(stepBytes)}
-          onValueChange={value => {
-            const next = Number(value);
-            setStepBytes(next);
-            setFreeValue(formatGpuBytes(next));
-            setError('');
-          }}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {GPU_MEMORY_LIMIT_STEPS_BYTES.map(bytes => (
-              <SelectItem
-                key={bytes}
-                value={String(bytes)}
-              >
-                {formatGpuBytes(bytes)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-muted-foreground text-xs">
-          {t('FixedStepHelp', {
-            defaultValue:
-              'Choose a preset size from 128 MB to 8 GB. The value field updates to match.',
-          })}
-        </p>
       </div>
     </div>
   );
