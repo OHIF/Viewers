@@ -5,8 +5,8 @@
   "@cornerstonejs/tools": "5",
   "dcmjs": "0.52",
   "gl-matrix": "3",
-  "react-router": "6",
-  "react-router-dom": "6",
+  "react-router": "7",
+  "react-router-dom": "7",
   "i18next": "19",
   "react-i18next": "12"
 }
