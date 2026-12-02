@@ -137,6 +137,11 @@ const waitForViewportsRendered = async (
   try {
     await page.waitForFunction(notReadyReasons, { ...args, describe: false }, { timeout });
   } catch (error) {
+    if ((error as Error)?.name !== 'TimeoutError') {
+      throw new Error(`waitForViewportsRendered failed: ${(error as Error)?.message}`, {
+        cause: error,
+      });
+    }
     const reasons = (await page
       .evaluate(notReadyReasons, { ...args, describe: true })
       .catch(() => [])) as string[];

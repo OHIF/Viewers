@@ -30,6 +30,7 @@ const getSegmentStats = async ({
   attempts = 20,
   intervalMs = 500,
 }: Options): Promise<SegmentStat[]> => {
+  let lastCount: unknown;
   for (let i = 0; i < attempts; i++) {
     const { segmentationCount, namedStats } = await page.evaluate(
       ({ segmentIndex, segmentationId }) => {
@@ -62,11 +63,16 @@ const getSegmentStats = async ({
     if (stats.length > 0 && (count === undefined || (count as number) > 0)) {
       return stats;
     }
+    lastCount = count;
 
     await page.waitForTimeout(intervalMs);
   }
 
-  throw new Error(`No computed stats found for segment ${segmentIndex}`);
+  throw new Error(
+    lastCount === undefined
+      ? `No computed stats found for segment ${segmentIndex}`
+      : `Stats for segment ${segmentIndex} still count ${lastCount} voxels`
+  );
 };
 
 export { getSegmentStats };
