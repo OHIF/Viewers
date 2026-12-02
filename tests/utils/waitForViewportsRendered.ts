@@ -12,6 +12,14 @@ type WaitForViewportsRenderedOptions = {
    */
   waitVolumeLoad?: boolean;
   /**
+   * If true (default), also waits until every viewport that reports fidelity
+   * shows its final data: `shownState` is not `loading`, and no
+   * transient (interaction or load) reduction is active. A standing lossy
+   * state, for example a device texture limit, does not block. Volume
+   * viewports must also have at least one actor.
+   */
+  waitFidelity?: boolean;
+  /**
    * If true (default), inserts a post-rendered "settle" step that waits two
    * animation frames and a short idle window so the GPU has presented the
    * final paint before screenshots are taken.
@@ -112,81 +120,106 @@ const waitForAnyViewportNeedsRender = async (
  *
  * If options.waitVolumeLoad is not false, then this method will wait for all volumes
  * associated with viewports to be loaded.
+ *
+ * If options.waitFidelity is not false, then this method also waits for each viewport
+ * to show its final data (see `WaitForViewportsRenderedOptions.waitFidelity`). A
+ * progressive or lossy first image can otherwise change the pixels, or a measurement
+ * computed from them, after the wait returns. On a timeout, the error names each
+ * viewport that is not ready and the reason.
  */
 const waitForViewportsRendered = async (
   page: Page,
   options: WaitForViewportsRenderedOptions = {}
 ) => {
-  const { timeout = 15000, waitVolumeLoad = true, settle = true } = options;
+  const { timeout = 15000, waitVolumeLoad = true, waitFidelity = true, settle = true } = options;
+  const args = { waitVolumeLoad, waitFidelity };
 
-  await page.waitForFunction(
-    ({ waitVolumeLoad }) => {
-      const cornerstone = (window as any).cornerstone;
-      if (!cornerstone?.getRenderingEngines) {
-        return false;
-      }
-
-      const renderingEngines = cornerstone.getRenderingEngines();
-      const viewports = renderingEngines.flatMap(engine =>
-        engine.getViewports ? engine.getViewports() : []
-      );
-
-      if (!viewports.length) {
-        return false;
-      }
-
-      const allRendered = viewports.every(viewport => viewport?.viewportStatus === 'rendered');
-
-      if (!allRendered) {
-        return false;
-      }
-
-      if (!waitVolumeLoad) {
-        return true;
-      }
-
-      const cache = cornerstone.cache;
-      if (!cache?.getVolume) {
-        return true;
-      }
-
-      const actorEntries = viewports.flatMap(viewport =>
-        viewport?.getActors ? viewport.getActors() : []
-      );
-
-      for (const actorEntry of actorEntries) {
-        const id = actorEntry?.referencedId || actorEntry?.uid;
-        if (!id) {
-          continue;
-        }
-
-        let volume: any;
-        try {
-          volume = cache.getVolume(id);
-        } catch {
-          continue;
-        }
-
-        const loaded =
-          volume?.loadStatus && typeof volume.loadStatus.loaded === 'boolean'
-            ? volume.loadStatus.loaded
-            : true;
-
-        if (!loaded) {
-          return false;
-        }
-      }
-
-      return true;
-    },
-    { waitVolumeLoad },
-    { timeout }
-  );
+  try {
+    await page.waitForFunction(notReadyReasons, { ...args, describe: false }, { timeout });
+  } catch (error) {
+    const reasons = (await page
+      .evaluate(notReadyReasons, { ...args, describe: true })
+      .catch(() => [])) as string[];
+    throw new Error(
+      `waitForViewportsRendered timed out after ${timeout} ms: ${reasons.join('; ')}`,
+      { cause: error }
+    );
+  }
 
   if (settle) {
     await waitForPaintToSettle(page);
   }
 };
+
+/**
+ * Runs in the page. With `describe`, returns one reason for each viewport that is not
+ * ready; without it, returns true when all viewports are ready. It must not use anything
+ * outside its body, because Playwright sends only its source to the page.
+ */
+function notReadyReasons({
+  waitVolumeLoad,
+  waitFidelity,
+  describe,
+}: {
+  waitVolumeLoad: boolean;
+  waitFidelity: boolean;
+  describe: boolean;
+}): string[] | boolean {
+  const cornerstone = (window as any).cornerstone;
+  const viewports = cornerstone?.getRenderingEngines
+    ? cornerstone
+        .getRenderingEngines()
+        .flatMap(engine => (engine.getViewports ? engine.getViewports() : []))
+    : [];
+
+  if (!viewports.length) {
+    return describe ? ['no viewports'] : false;
+  }
+
+  const reasons: string[] = [];
+  for (const viewport of viewports) {
+    const name = `${viewport?.id} (${viewport?.type})`;
+    if (viewport?.viewportStatus !== 'rendered') {
+      reasons.push(`${name} status is ${viewport?.viewportStatus}`);
+      continue;
+    }
+
+    const actors = viewport.getActors ? viewport.getActors() : [];
+    if (waitVolumeLoad) {
+      for (const actorEntry of actors) {
+        const id = actorEntry?.referencedId || actorEntry?.uid;
+        let volume: any;
+        try {
+          volume = id && cornerstone.cache?.getVolume?.(id);
+        } catch {
+          continue;
+        }
+        if (volume?.loadStatus?.loaded === false) {
+          reasons.push(`${name} volume ${id} is not loaded`);
+        }
+      }
+    }
+
+    if (!waitFidelity) {
+      continue;
+    }
+
+    if ((viewport.type === 'orthographic' || viewport.type === 'volume3d') && !actors.length) {
+      reasons.push(`${name} has no actors`);
+      continue;
+    }
+
+    if (viewport.canReportFidelity?.() && viewport.getFidelityState) {
+      const { shownState, transient } = viewport.getFidelityState();
+      // 'hidden' also means "no quality data", which a plain image can report forever.
+      if (shownState === 'loading' || transient) {
+        reasons.push(`${name} fidelity is ${shownState}${transient ? ' (transient)' : ''}`);
+      }
+    }
+  }
+
+  return describe ? reasons : reasons.length === 0;
+}
 
 /**
  * After the render-cycle predicate has resolved, give the browser two animation

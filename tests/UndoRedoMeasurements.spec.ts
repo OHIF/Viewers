@@ -10,6 +10,7 @@ import {
   visitStudy,
   waitForAnnotationCompleted,
   waitForViewportNotBlank,
+  waitForViewportsRendered,
 } from './utils';
 import { expectUndoRedoState } from './utils/assertions';
 
@@ -127,6 +128,7 @@ test('should undo and redo a handle move', async ({
   await expect(value, 'Expected the handle move to change the length').not.toHaveText(drawnValue);
   await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(1);
   await expect(line, 'Expected the line end to move').not.toHaveAttribute('x2', drawnEnd.x2);
+  await waitForViewportsRendered(page);
   // Saved only once two reads agree, so the reference can't come from partway through the drag.
   const { value: movedValue, end: movedEnd } = await readWhenSettled({
     read: async () => ({ value: await value.innerText(), end: await lineEnd(line) }),
