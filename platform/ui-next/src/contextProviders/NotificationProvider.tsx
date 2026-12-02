@@ -144,22 +144,20 @@ const NotificationProvider = ({
       }
     }
 
-    // Show the notification with action if provided
+    // Show the notification with action if provided. Always set `action` explicitly: a same-id call
+    // updates the live toast in place and merges the options, so omitting it would keep a previous
+    // action (for example "Show Details" bound to an unmounted component) on the refreshed toast.
     const toastOptions = {
       duration,
       position,
       description: message,
       id: options.id, // Use provided ID if available
       closeButton,
+      action:
+        action && action.label && typeof action.onClick === 'function'
+          ? { label: action.label, onClick: action.onClick }
+          : undefined,
     };
-
-    // Add action button if provided
-    if (action && action.label && typeof action.onClick === 'function') {
-      toastOptions.action = {
-        label: action.label,
-        onClick: action.onClick,
-      };
-    }
 
     const id = toast[type](title, toastOptions);
 
