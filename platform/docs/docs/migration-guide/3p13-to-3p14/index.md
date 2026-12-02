@@ -141,4 +141,10 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   viewport. An orientation cube shows in the 3D viewport of the basic and longitudinal
   modes.
 
+- **[React Router 7](./react-router-7.md)** — `react-router` and `react-router-dom`
+  move from 6.30.3 to 7.18.7, because React Router 6 no longer gets security fixes.
+  Both are shared host packages, so a runtime plugin's peer ranges become `^7.0.0`.
+  A plugin that uses only the hooks and components keeps working; one that uses
+  `json` or `defer` must change.
+
 <DocCardList />
