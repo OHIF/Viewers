@@ -32,7 +32,8 @@
  *    - master: the tip is not a version commit, so it carries changes that no
  *      beta holds yet.
  *    - release/*: version.txt names a version that the packages do not carry
- *      yet. A stable version is set by hand, in the pull request.
+ *      yet. A stable version is set by hand, in the pull request. A
+ *      prerelease there, such as 3.13.17-rc.1, is an error: see below.
  * 3. Otherwise: `none`. This is a merge to release/* that left version.txt
  *    alone, or a manual run on a tip that is already released.
  *
@@ -44,7 +45,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { compareVersions, isVersion } from './version-utils.mjs';
+import { compareVersions, isPrerelease, isVersion } from './version-utils.mjs';
 import { findUnpublished, readPublishablePackages } from './workspace-packages.mjs';
 
 /** The subject publish-version.mjs gives every version commit. */
@@ -101,6 +102,16 @@ export function chooseReleaseMode({ branch, carriedVersion, versionTxt, headSubj
   }
   if (!isVersion(target)) {
     throw new Error(`version.txt holds "${target}", which is not a version.`);
+  }
+  // A release/* branch publishes under the "latest" dist-tag, and
+  // publish-package.mjs refuses a prerelease there. That refusal comes after
+  // the version commit and the tag are pushed, and it would come again in
+  // every recover. So the run stops here, before anything is pushed.
+  if (isPrerelease(target)) {
+    throw new Error(
+      `version.txt names ${target}, which is a prerelease. ${branch} releases stable versions ` +
+        'only, such as 3.13.17: they take the "latest" dist-tag on npm.'
+    );
   }
   if (compareVersions(target, carriedVersion) < 0) {
     throw new Error(

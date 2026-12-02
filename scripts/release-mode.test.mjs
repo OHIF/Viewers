@@ -84,6 +84,25 @@ test('release/*: text that is not a version in version.txt is an error', () => {
   assert.throws(() => chooseReleaseMode(release({ versionTxt: 'next' })), /not a version/);
 });
 
+test('release/*: a prerelease in version.txt is an error', () => {
+  // It would be pushed and tagged, and then refused under the "latest" dist-tag.
+  assert.throws(
+    () => chooseReleaseMode(release({ versionTxt: '3.13.17-rc.1' })),
+    /3\.13\.17-rc\.1, which is a prerelease/
+  );
+});
+
+test('release/*: a new branch that still carries a beta is nothing to do', () => {
+  // release/3.14 as it is cut from master, before version.txt is set to 3.14.0.
+  const facts = release({
+    branch: 'release/3.14',
+    carriedVersion: '3.14.0-beta.130',
+    versionTxt: '3.14.0-beta.130',
+    headSubject: versionCommit('3.14.0-beta.130'),
+  });
+  assert.equal(chooseReleaseMode(facts).mode, 'none');
+});
+
 test('any other branch is an error', () => {
   assert.throws(
     () => chooseReleaseMode(master({ branch: 'feat/some-branch' })),
