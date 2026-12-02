@@ -209,6 +209,7 @@ describe('_processNonGeometricallyDefinedMeasurement', () => {
       num('Area', [3.14], calibration),
       num('Radius', [], calibration),
       num('Mean', [1, 2, 3]),
+      { ...num('Max', [], calibration), MeasuredValueSequence: [] },
     ]);
 
     expect(measurement.coords).toHaveLength(1);

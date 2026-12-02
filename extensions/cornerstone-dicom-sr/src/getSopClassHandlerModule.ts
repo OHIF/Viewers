@@ -9,7 +9,7 @@ import {
 import i18n from '@ohif/i18n';
 import { Enums as CSExtensionEnums } from '@ohif/extension-cornerstone';
 import { adaptersSR } from '@cornerstonejs/adapters';
-import { asArray } from '@cornerstonejs/utils';
+import { asArray, asArrayFirst } from '@cornerstonejs/utils';
 
 import addSRAnnotation from './utils/addSRAnnotation';
 import isRehydratable from './utils/isRehydratable';
@@ -625,9 +625,11 @@ function _processTID1410Measurement(mergedContentSequence) {
 
   NUMContentItems.forEach(item => {
     const { ConceptNameCodeSequence, MeasuredValueSequence } = item;
-    if (MeasuredValueSequence) {
+    // An unavailable measurement has an empty MeasuredValueSequence: no label.
+    const measuredValue = asArrayFirst(MeasuredValueSequence);
+    if (measuredValue) {
       measurement.labels.push(
-        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredValueSequence)
+        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, measuredValue)
       );
     }
   });
@@ -739,9 +741,11 @@ function _processNonGeometricallyDefinedMeasurement(mergedContentSequence) {
       measurement.coords.push(_getCoordsFromSCOORDOrSCOORD3D(scoordItem));
     }
 
-    if (MeasuredValueSequence) {
+    // An unavailable measurement has an empty MeasuredValueSequence: no label.
+    const measuredValue = asArrayFirst(MeasuredValueSequence);
+    if (measuredValue) {
       measurement.labels.push(
-        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredValueSequence)
+        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, measuredValue)
       );
     }
   });
