@@ -35,7 +35,9 @@ name: Release
 # So the step that can fail at no cost goes first. It can leave one state
 # behind: a version that is tagged on GitHub, and that npm holds only in part,
 # or not at all. The next run sees that, and publishes that version before it
-# takes a new one. That is the `recover` mode.
+# takes a new one. That is the `recover` mode. It builds the commit of the
+# version's tag, and not the tip of the branch, so every package of a version
+# comes from the one commit its tag names.
 #
 # No token for npm is stored anywhere. npm trusted publishing names this file:
 # each package on npmjs.com lists this repository, `release.yml` and an
@@ -123,6 +125,10 @@ jobs:
     outputs:
       # release, recover or none.
       mode: ${{ steps.mode.outputs.mode }}
+      # The commit `build` checks out. Empty for a release: the commit of this
+      # run. For a recover, the tag of the version, such as
+      # refs/tags/v3.14.0-beta.123.
+      build_ref: ${{ steps.mode.outputs.build_ref }}
     steps:
       - name: Checkout code
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -181,8 +187,33 @@ jobs:
             echo
             cat "$REASON_FILE"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$MODE" = 'recover' ]; then
-            echo "::warning::$(cat "$REASON_FILE")"
+          if [ "$MODE" != 'recover' ]; then
+            exit 0
+          fi
+          echo "::warning::$(cat "$REASON_FILE")"
+
+          # A recover publishes a version that is tagged already, so it builds
+          # the commit of that tag, and not the tip of the branch. The tip may
+          # hold later changes: a merge that landed after the release that
+          # failed. Built from the tip, those changes would go out under the
+          # old version, next to packages npm already holds from the tag.
+          VERSION="$(node -p "require('./platform/app/package.json').version")"
+          TAG="v${VERSION}"
+          TAG_COMMIT="$(git ls-remote origin "refs/tags/${TAG}" | cut -f1)"
+
+          # No tag means no release ever pushed this version: it was written
+          # into the package.json files by hand. There is nothing to recover,
+          # and a publish would put a version on npm that no tag names.
+          if [ -z "$TAG_COMMIT" ]; then
+            echo "::error::npm lacks ${VERSION}, the version that ${RELEASE_BRANCH} carries, and there is no tag ${TAG}. A release pushes the tag before it publishes, so no release made this version. Set the package.json files back to the last version that was released."
+            exit 1
+          fi
+          echo "build_ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
+          echo "This run builds the commit of ${TAG}: ${TAG_COMMIT}." >> "$GITHUB_STEP_SUMMARY"
+
+          # A pull request is never the commit of a tag, so it gets no warning.
+          if [ "$GITHUB_EVENT_NAME" != 'pull_request' ] && [ "$(git rev-parse HEAD)" != "$TAG_COMMIT" ]; then
+            echo "::warning::${RELEASE_BRANCH} holds changes after ${TAG}. This run publishes ${TAG} as it was tagged, and takes no new version. Those changes after ${TAG} will be released by the next merge to ${RELEASE_BRANCH}, or by a manual run once this one is done."
           fi
 
   build:
@@ -209,9 +240,13 @@ jobs:
       # and does not minify.
       QUICK_BUILD: 'true'
     steps:
+      # release: the commit of this run, since `ref` is empty.
+      # recover: the commit of the version's tag, which may be behind the tip
+      # of the branch. See "Choose the mode" in `plan`.
       - name: Checkout code
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
+          ref: ${{ needs.plan.outputs.build_ref }}
           persist-credentials: false
 
       # Installs the pnpm that `packageManager` in package.json names.
@@ -244,14 +279,11 @@ jobs:
             # Writes that version into every package.json.
             node ./publish-version.mjs --no-commit
           else
-            # recover: the packages carry the version already, so version.mjs
-            # does not run. It would work out a new version.
+            # recover: this checkout is the version commit that the tag names.
+            # Its package.json files and its version.txt hold the version
+            # already, so neither script runs. version.mjs would work out a
+            # new version.
             #
-            # version.txt may name a later version on a release/* branch, so
-            # it is set to the version the packages carry.
-            VERSION="$(node -p "require('./platform/app/package.json').version")"
-            node ./publish-version.mjs --no-commit --version "$VERSION"
-
             # commit.txt gets the commit this run builds, as version.mjs would
             # write it. The commit.txt in the repository is not that commit: a
             # version commit holds the package.json files and version.txt
@@ -327,6 +359,10 @@ jobs:
       MODE: ${{ needs.plan.outputs.mode }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
+      # The commit of this run, for a recover as well. A recover takes its
+      # packed files from the tag's commit, through `build`, and its scripts
+      # from here: when a release failed because of a fault in a script, the
+      # fix is on the tip.
       - name: Checkout code
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
