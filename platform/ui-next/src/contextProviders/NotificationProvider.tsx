@@ -17,6 +17,7 @@ export const useNotification = () => useContext(NotificationContext);
 interface NotificationCacheEntry {
   timestamp: number;
   id: string;
+  hasAction?: boolean;
 }
 
 interface NotificationProviderProps {
@@ -116,15 +117,18 @@ const NotificationProvider = ({
           // The visible toast's action is a closure from the caller that created it. Rebind it to the
           // latest caller (sonner updates a toast in place when called again with the same id), so an
           // action like the error boundary's "Show Details" never points at an unmounted component.
-          if (action && action.label && typeof action.onClick === 'function') {
+          // A duplicate without a valid action clears the previous one for the same reason.
+          const validAction = action && action.label && typeof action.onClick === 'function';
+          if (validAction || cachedNotification.hasAction) {
             toast[type](title, {
               duration,
               position,
               description: message,
               id: cachedNotification.id,
               closeButton,
-              action: { label: action.label, onClick: action.onClick },
+              action: validAction ? { label: action.label, onClick: action.onClick } : undefined,
             });
+            cachedNotification.hasAction = Boolean(validAction);
           }
           // Return the existing notification ID
           return cachedNotification.id;
@@ -167,6 +171,7 @@ const NotificationProvider = ({
       recentNotificationsRef.current[cacheKey] = {
         timestamp,
         id,
+        hasAction: Boolean(toastOptions.action),
       };
 
       console.debug(
