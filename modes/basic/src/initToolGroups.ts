@@ -282,32 +282,12 @@ function initVolume3DToolGroup(extensionManager, toolGroupService) {
     '@ohif/extension-cornerstone.utilityModule.tools'
   );
 
-  const { toolNames, Enums, isNextViewportsEnabled } = utilityModule.exports;
+  const { toolNames, Enums } = utilityModule.exports;
 
-  // shortcut: CS3D 5.23.0 OrientationControllerTool throws on generic 3D viewports (no
-  // isOrientationChangeable); enable it there once CS3D adds that method.
-  const orientationController = isNextViewportsEnabled?.()
-    ? []
-    : [
-        {
-          toolName: toolNames.OrientationController,
-          configuration: {
-            faceColors: {
-              topBottom: [173, 202, 240], // --neutral-light
-              frontBack: [173, 202, 240],
-              leftRight: [173, 202, 240],
-            },
-            letterColorScheme: 'black',
-            edgeColor: [127, 148, 173], // --neutral
-            cornerColor: [127, 148, 173],
-            highlightColor: [53, 140, 253], // --primary
-            restingAmbient: 0.65,
-            hoverAmbient: 1.0,
-            keepOrientationUp: true,
-            size: 0.028,
-          },
-        },
-      ];
+  // Disabled locally for testing on this branch (orientation cube).
+  // Previously gated off only for next viewports (CS3D 5.23.0 throws without
+  // isOrientationChangeable on generic 3D viewports).
+  const orientationController = [];
 
   const tools = {
     active: [
