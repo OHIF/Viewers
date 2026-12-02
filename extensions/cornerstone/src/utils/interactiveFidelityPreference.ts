@@ -54,11 +54,10 @@ export function normalizeInteractiveFidelityPreference(
 }
 
 export function readInteractiveFidelityPreference(): InteractiveFidelityPreference {
-  if (typeof localStorage === 'undefined') {
-    return { ...DEFAULT_INTERACTIVE_FIDELITY };
-  }
-
   try {
+    if (typeof localStorage === 'undefined') {
+      return { ...DEFAULT_INTERACTIVE_FIDELITY };
+    }
     const raw = localStorage.getItem(INTERACTIVE_FIDELITY_STORAGE_KEY);
     if (!raw) {
       return { ...DEFAULT_INTERACTIVE_FIDELITY };
@@ -72,11 +71,10 @@ export function readInteractiveFidelityPreference(): InteractiveFidelityPreferen
 export function writeInteractiveFidelityPreference(
   preference: InteractiveFidelityPreference | null
 ): void {
-  if (typeof localStorage === 'undefined') {
-    return;
-  }
-
   try {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
     if (!preference) {
       localStorage.removeItem(INTERACTIVE_FIDELITY_STORAGE_KEY);
       return;

@@ -27,7 +27,11 @@ export default function initGpuSettingsPreset({ customizationService, appConfig 
   let appliedId = null;
 
   const apply = () => {
-    const presetId = customizationService.getValue(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
+    // Stored preference wins over bootstrap / URL / config Global values.
+    const presetId =
+      readUserGpuSettingsPreset() ??
+      customizationService.getValue(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ??
+      null;
 
     if (presetId === appliedId) {
       return;
