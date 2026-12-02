@@ -1,0 +1,13 @@
+{
+  "Copy to Clipboard": "Копировать изображение",
+  "File name": "Имя файла",
+  "Image size": "Размер изображения",
+  "Image size in pixels": "Размер изображения в пикселях",
+  "Include annotations": "Включить аннотации",
+  "Include warning message": "Включить предупреждение",
+  "Width": "Ширина",
+  "Height": "Высота",
+  "Save Image": "Сохранить изображение",
+  "Image copied to clipboard": "Изображение скопировано в буфер обмена",
+  "Failed to copy image to clipboard": "Не удалось скопировать изображение в буфер обмена"
+}

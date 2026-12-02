@@ -1,0 +1,15 @@
+{
+  "Grayscale": "Оттенки серого",
+  "X Ray": "Рентген",
+  "Isodose": "Изодоза",
+  "hsv": "HSV",
+  "hot_iron": "Hot Iron",
+  "red_hot": "Red Hot",
+  "s_pet": "ПЭТ",
+  "perfusion": "Перфузия",
+  "rainbow_2": "Радуга 2",
+  "suv": "SUV",
+  "ge_256": "GE 256",
+  "ge": "GE",
+  "siemens": "Siemens"
+}
