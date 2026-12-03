@@ -1,6 +1,6 @@
 {
   "name": "ohif-docs",
-  "version": "3.13.17",
+  "version": "3.13.18",
   "private": true,
   "scripts": {
     "docusaurus": "docusaurus",
