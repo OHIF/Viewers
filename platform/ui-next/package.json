@@ -4,6 +4,11 @@
   "description": "Next version of OHIF Viewers UI, more customizable using shadcn/ui",
   "author": "OHIF",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "platform/ui-next"
+  },
   "main": "dist/ohif-ui-next.umd.js",
   "module": "src/index.ts",
   "exports": {
