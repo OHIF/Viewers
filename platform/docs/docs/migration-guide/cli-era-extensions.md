@@ -175,7 +175,7 @@ The contract:
   the viewer's version; the runtime loader checks a descriptor's
   `coreVersionRange`, not peer ranges.
 - **Shared packages follow the host's major version.** The host shares React
-  and `react-dom` 19, `react-router` and `react-router-dom` 6, `i18next` 19,
+  and `react-dom` 19, `react-router` and `react-router-dom` 7, `i18next` 19,
   `react-i18next` 12, `@cornerstonejs/core` and `@cornerstonejs/tools` 5,
   `dcmjs` 0.52 and `gl-matrix` 3 (`create-ohif`'s `host-shared-majors.json`).
   A peer on another major is set to the host's (`^19.0.0`, `^5.0.0`,

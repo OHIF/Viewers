@@ -610,7 +610,7 @@ packages, and get the host's copies when they load:
 | Package | Version |
 | --- | --- |
 | `react`, `react-dom` | 19 |
-| `react-router`, `react-router-dom` | 6 |
+| `react-router`, `react-router-dom` | 7 |
 | `i18next` | 19 |
 | `react-i18next` | 12 |
 | `@cornerstonejs/core`, `@cornerstonejs/tools` | 5 |
