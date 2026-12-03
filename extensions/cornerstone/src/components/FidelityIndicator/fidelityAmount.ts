@@ -1,4 +1,9 @@
-import { Enums } from '@cornerstonejs/core';
+import {
+  Enums,
+  ProgressiveRetrieveImages,
+  formatReductionFactor,
+  isReduced,
+} from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 
 const { ImageQualityStatus } = Enums;
@@ -10,50 +15,13 @@ export type FidelityAmountLine = {
   values?: Record<string, string | number>;
 };
 
-// shortcut: copy of CS3D isReduced/formatReductionFactor (not public);
-// use the export once there is one.
-function isReduced(factors: number[]): boolean {
-  return factors.some(factor => factor > 1 + 1e-6);
-}
-
-function formatReductionFactor(value: number): string {
-  const rounded = Math.round(value);
-  const text = Math.abs(value - rounded) < 1e-6 ? String(rounded) : value.toFixed(2);
-  return text === '1.00' && value > 1 ? '<1.01' : text;
-}
-
-/**
- * The largest distance, in slices, from a shown copy to the slice that it
- * copies, while a load shows copies of nearby slices in place of the slices
- * that did not arrive yet.
- *
- * Cornerstone3D gives a copy `distance` frames from its source the quality
- * `ADJACENT_REPLICATE` (distance 1) or `FAR_REPLICATE + 1 / distance`
- * (`replicateQualityOf` in `coarseInterleavedRetrieve.ts`), and
- * `progressive.lowest` reports the lowest quality, so the farthest copy.
- * Returns undefined when the quality states no distance.
- */
-export function copyDistanceOf(lowest: number | undefined): number | undefined {
-  // shortcut: private CS3D encoding (see above); use a CS3D field once one exists.
-  if (lowest === ImageQualityStatus.ADJACENT_REPLICATE) {
-    return 1;
-  }
-  if (
-    lowest === undefined ||
-    lowest <= ImageQualityStatus.FAR_REPLICATE ||
-    lowest > ImageQualityStatus.FAR_REPLICATE + 0.5
-  ) {
-    return undefined;
-  }
-  const distance = 1 / (lowest - ImageQualityStatus.FAR_REPLICATE);
-  // Only a whole 1/distance is the CS3D encoding; any other value states no distance.
-  return Math.abs(distance - Math.round(distance)) < 1e-3 ? Math.round(distance) : undefined;
-}
-
 /**
  * The quantified detail lines of the tooltip (VF-INFO-3): the copy distance of
  * a load that shows copies of nearby slices, and the per-axis reduction
  * factors of a reduced volume. Empty when the state gives no amount.
+ *
+ * `progressive.lowest` is the quality of the farthest copy, and
+ * `ProgressiveRetrieveImages.replicateDistanceOf` gives its distance in slices.
  * With several volumes, the amount describes the worst volume only
  * (Cornerstone3D takes `magnitude` and `progressive` from the worst volume).
  */
@@ -71,7 +39,7 @@ export function fidelityAmountOf(
     lowest !== undefined &&
     lowest < ImageQualityStatus.SUBRESOLUTION
   ) {
-    const distance = copyDistanceOf(lowest);
+    const distance = ProgressiveRetrieveImages.replicateDistanceOf(lowest);
     lines.push(
       distance === 1
         ? { kind: 'load', key: 'LoadCopyAdjacent' }

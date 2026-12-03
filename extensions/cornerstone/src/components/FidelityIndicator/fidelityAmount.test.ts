@@ -1,7 +1,7 @@
 import i18next from 'i18next';
 import { Enums } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
-import { copyDistanceOf, fidelityAmountOf } from './fidelityAmount';
+import { fidelityAmountOf } from './fidelityAmount';
 import FidelityIndicator from '../../../../../platform/i18n/src/locales/en-US/FidelityIndicator.json';
 
 const { ImageQualityStatus } = Enums;
@@ -16,28 +16,17 @@ function loadState(lowest: number) {
 }
 
 describe('fidelityAmountOf', () => {
-  it('decodes the copy distance from the replicate quality', () => {
+  it('picks the load line and the reduction line from the state', () => {
     // Cornerstone3D marks a copy 32 frames from its source as FAR_REPLICATE + 1/32.
     expect(fidelityAmountOf(loadState(1 + 1 / 32))).toEqual([
       { kind: 'load', key: 'LoadCopyDistance', values: { distance: 32 } },
     ]);
-    expect(copyDistanceOf(ImageQualityStatus.ADJACENT_REPLICATE)).toBe(1);
-    expect(copyDistanceOf(1.5)).toBe(2);
-    expect(copyDistanceOf(1.3)).toBeUndefined();
-    expect(copyDistanceOf(ImageQualityStatus.FAR_REPLICATE)).toBeUndefined();
-  });
-
-  it('gives the per-axis factors of a reduced volume', () => {
-    const state = {
-      lossy: true,
-      cause: 'memoryBudget',
-      magnitude: [2, 2, 1.5],
-    } as Types.ViewportFidelityState;
-
-    expect(fidelityAmountOf(state)).toEqual([
-      { kind: 'reduction', key: 'ReducedBy', values: { x: '2', y: '2', z: '1.50' } },
+    expect(fidelityAmountOf(loadState(ImageQualityStatus.FAR_REPLICATE))).toEqual([
+      { kind: 'load', key: 'LoadCopiedSlices' },
     ]);
-    expect(fidelityAmountOf({ ...state, magnitude: [1.004, 1, 1] })[0].values.x).toBe('<1.01');
+    expect(
+      fidelityAmountOf({ lossy: true, cause: 'memoryBudget', magnitude: [2, 2, 1.5] })
+    ).toEqual([{ kind: 'reduction', key: 'ReducedBy', values: { x: '2', y: '2', z: '1.50' } }]);
   });
 
   it('shows the copy distance in the en-US tooltip text', async () => {
