@@ -56,9 +56,10 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   selects a different preset.
 - With final downsampling off, the texture is the full-resolution texture, as before this
   work. Two other changes reach every build, also a build with final downsampling off:
-  - The MPR load order changes. The coarse stages load first, and they copy early images
-    over windows of up to 64 frames until the frames between them arrive.
-  - The Cornerstone3D label "Transient Low Fidelity" shows in red while an MPR volume loads.
+  - The load order of each volume layout changes, except `tmtv`. The coarse stages load
+    first, and they copy early images over windows of up to 64 frames until the frames
+    between them arrive.
+  - The Cornerstone3D label "Transient Low Fidelity" shows in red while a volume loads.
     The label stays on, because a user must know when a view does not show the full data. An
     OHIF indicator ([OHIF/Viewers#6413](https://github.com/OHIF/Viewers/pull/6413)) will
     replace it.
@@ -75,8 +76,7 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   A URL module applies its `bootstrap` phase after the app config, so the URL preset wins.
 - The cornerstone extension (`index.tsx`) sets `coarseInterleavedRetrieveStages` as the
   retrieve stages of a volume, and `mpr` and the other cornerstone volume protocols set no
-  `imageLoadStrategy`. Interleaved
-  loading stays on, so the label shows during the load.
+  `imageLoadStrategy`. Interleaved loading stays on, so the label shows during the load.
 
 ## How OHIF reaches a reduced texture
 
@@ -108,7 +108,7 @@ sequenceDiagram
     HP->>Cache: createViewportData(displaySets)
     Cache->>CS: volumeLoader.createAndCacheVolume(volumeId, { imageIds })
     HP->>CVS: setViewportData(), then _setVolumeViewport(viewport, viewportData)
-    Note over HP,CVS: mpr and the other cornerstone volume protocols have no imageLoadStrategy, so OHIF does not<br/>run a custom image load. The volume orders its own requests.
+    Note over HP,CVS: mpr and the other cornerstone volume protocols have no<br/>imageLoadStrategy, so OHIF does not<br/>run a custom image load. The volume orders its own requests.
     CVS->>CS: volume.load()
     Note over CVS,CS: CS3D 3 and 4. The stages load, and each render fills dirty slices.
     CVS->>CS: setVolumesForViewport, then viewport.setVolumes(volumeInputs)
@@ -300,8 +300,8 @@ failure. A later pull request will add an automatic mode that probes the device.
 ### Known limitations
 
 - **The `tmtv` protocol does not use the coarse stages.** The `tmtv` protocol sets
-  `imageLoadStrategy: 'interleaveTopToBottom'`, and a protocol with a strategy does not use the retrieve stages of
-  the volume. That protocol still shows gray lines while a volume loads.
+  `imageLoadStrategy: 'interleaveTopToBottom'`, and a protocol with a strategy does not use
+  the retrieve stages of the volume. That protocol still shows gray lines while a volume loads.
 - **The Cornerstone3D fidelity indicator is disabled in OHIF.** `init.tsx` sets
   `dangerouslyDisableFidelityIndicator: true` so CS3D’s `.fi-root` (z-index 1000) cannot
   cover OHIF menus. OHIF shows fidelity as the last item of the top-right viewport
