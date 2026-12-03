@@ -30,17 +30,18 @@ describe('fidelityAmountOf', () => {
         cause: 'memoryBudget',
         magnitude,
       } as Types.ViewportFidelityState);
-    expect(reduced([1, 1, 2])).toEqual([
-      { kind: 'reduction', key: 'ReducedSlices', values: { z: '2' } },
-    ]);
+    const slices = { kind: 'reduction', key: 'ReducedSlices', values: { z: '2' } };
+    expect(reduced([1, 1, 2])).toEqual([slices]);
     expect(reduced([2, 2, 1])).toEqual([
       { kind: 'reduction', key: 'ReducedImage', values: { size: '2' } },
     ]);
-    expect(reduced([2, 2, 1.5])).toEqual([
-      { kind: 'reduction', key: 'ReducedImageAndSlices', values: { size: '2', z: '1.50' } },
+    expect(reduced([2, 2, 2])).toEqual([
+      slices,
+      { kind: 'reduction', key: 'ReducedImage', values: { size: '2' } },
     ]);
-    expect(reduced([2, 4, 1])).toEqual([
-      { kind: 'reduction', key: 'ReducedBy', values: { x: '2', y: '4', z: '1' } },
+    expect(reduced([2, 4, 2])).toEqual([
+      slices,
+      { kind: 'reduction', key: 'ReducedColumnsRows', values: { x: '2', y: '4' } },
     ]);
   });
 
@@ -64,7 +65,7 @@ describe('fidelityAmountOf', () => {
       magnitude: [1, 1, 2],
     } as Types.ViewportFidelityState);
     expect(i18n.t(`FidelityIndicator:${slices.key}`, slices.values)).toBe(
-      'Reduced in slices by a factor of 2'
+      'By slices by a factor of 2'
     );
   });
 });

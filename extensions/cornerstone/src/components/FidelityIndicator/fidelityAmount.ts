@@ -20,9 +20,10 @@ export type FidelityAmountLine = {
  * a load that shows copies of nearby slices, and the reduction factors of a
  * reduced volume. Empty when the state gives no amount.
  *
- * The reduction line names the slices and the image size, because a volume is
- * mostly reduced in slices only. It gives columns × rows × slices only when the
- * columns and the rows have different factors.
+ * A reduction gives one line for the slices and one for the image size, each
+ * only when that factor is above 1. The lines follow the cause line, for
+ * example "Reduced to fit this device". The image size line gives columns × rows
+ * only when the two factors differ.
  *
  * `progressive.lowest` is the quality of the farthest copy, and
  * `ProgressiveRetrieveImages.replicateDistanceOf` gives its distance in slices.
@@ -56,15 +57,14 @@ export function fidelityAmountOf(
   const magnitude = state.magnitude;
   if (magnitude && isReduced(magnitude)) {
     const [x, y, z] = magnitude.map(formatReductionFactor);
-    lines.push(
-      x !== y
-        ? { kind: 'reduction', key: 'ReducedBy', values: { x, y, z } }
-        : x === '1'
-          ? { kind: 'reduction', key: 'ReducedSlices', values: { z } }
-          : z === '1'
-            ? { kind: 'reduction', key: 'ReducedImage', values: { size: x } }
-            : { kind: 'reduction', key: 'ReducedImageAndSlices', values: { size: x, z } }
-    );
+    if (z !== '1') {
+      lines.push({ kind: 'reduction', key: 'ReducedSlices', values: { z } });
+    }
+    if (x !== y) {
+      lines.push({ kind: 'reduction', key: 'ReducedColumnsRows', values: { x, y } });
+    } else if (x !== '1') {
+      lines.push({ kind: 'reduction', key: 'ReducedImage', values: { size: x } });
+    }
   }
 
   return lines;
