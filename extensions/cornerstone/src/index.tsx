@@ -396,7 +396,10 @@ export {
   subscribeGpuMemoryFailure,
   subscribeWebGLAvailability,
 } from './utils/gpuMemoryFacade';
-export { default as GpuMemoryLimitControls } from './components/GpuMemoryLimitControls';
+export {
+  default as GpuMemoryLimitControls,
+  nearestGpuMemoryLimitStep,
+} from './components/GpuMemoryLimitControls';
 export type {
   GpuMemoryCalibrationResult,
   GpuMemoryFailureDetail,

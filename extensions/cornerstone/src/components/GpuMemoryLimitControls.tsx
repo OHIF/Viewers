@@ -20,6 +20,12 @@ export type GpuMemoryLimitControlsProps = {
    * When omitted (failure dialog), only Select + actions are shown.
    */
   heading?: React.ReactNode;
+  /** Show Apply / Reset / CPU actions (failure dialog). Preferences uses the modal footer. */
+  showActions?: boolean;
+  /** Controlled step bytes (Preferences draft). */
+  value?: number;
+  /** Called when the step Select changes (Preferences draft). */
+  onValueChange?: (bytes: number) => void;
   /** Show CPU switch when status recommends it, or force when true. */
   forceShowCpu?: boolean;
   /** Apply then reload (failure dialog). Preferences leaves reload to Save. */
@@ -31,7 +37,7 @@ export type GpuMemoryLimitControlsProps = {
   className?: string;
 };
 
-function nearestStep(bytes: number): number {
+export function nearestGpuMemoryLimitStep(bytes: number): number {
   let best = GPU_MEMORY_LIMIT_STEPS_BYTES[0];
   let bestDist = Math.abs(bytes - best);
   for (const step of GPU_MEMORY_LIMIT_STEPS_BYTES) {
@@ -82,6 +88,9 @@ function initialLimitBytes(suggestedBytes?: number): number {
 function GpuMemoryLimitControls({
   suggestedBytes,
   heading,
+  showActions = true,
+  value,
+  onValueChange,
   forceShowCpu = false,
   reloadOnApply = false,
   onApplied,
@@ -89,17 +98,32 @@ function GpuMemoryLimitControls({
   className,
 }: GpuMemoryLimitControlsProps) {
   const { t } = useTranslation('UserPreferencesModal');
+  const controlled = value != null && typeof onValueChange === 'function';
   const [status, setStatus] = useState<GpuMemoryStatus>(() => getGpuMemoryStatus());
   const [history, setHistory] = useState<GpuMemoryHistory>(() => getGpuMemoryHistory());
-  const [stepBytes, setStepBytes] = useState(() => nearestStep(initialLimitBytes(suggestedBytes)));
+  const [stepBytes, setStepBytes] = useState(() =>
+    nearestGpuMemoryLimitStep(initialLimitBytes(suggestedBytes))
+  );
   const [countdown, setCountdown] = useState('');
+
+  const currentStepBytes = controlled
+    ? nearestGpuMemoryLimitStep(value)
+    : stepBytes;
+
+  const setCurrentStepBytes = (bytes: number) => {
+    if (controlled) {
+      onValueChange(bytes);
+      return;
+    }
+    setStepBytes(bytes);
+  };
 
   const refresh = () => {
     const next = getGpuMemoryStatus();
     setStatus(next);
     setHistory(getGpuMemoryHistory());
-    if (next.limitBytes != null) {
-      setStepBytes(nearestStep(next.limitBytes));
+    if (!controlled && next.limitBytes != null) {
+      setStepBytes(nearestGpuMemoryLimitStep(next.limitBytes));
     }
   };
 
@@ -136,17 +160,17 @@ function GpuMemoryLimitControls({
   }, [t]);
 
   useEffect(() => {
-    if (suggestedBytes != null) {
-      setStepBytes(nearestStep(suggestedBytes));
+    if (!controlled && suggestedBytes != null) {
+      setStepBytes(nearestGpuMemoryLimitStep(suggestedBytes));
     }
-  }, [suggestedBytes]);
+  }, [suggestedBytes, controlled]);
 
   const showCpu = forceShowCpu || status.cpuRecommended || status.noGpuSizeWorks;
   const buckets = bucketSummary(history);
 
   const apply = () => {
-    applySuggestedGpuMemoryLimit(stepBytes, false);
-    onApplied?.(stepBytes, false);
+    applySuggestedGpuMemoryLimit(currentStepBytes, false);
+    onApplied?.(currentStepBytes, false);
     refresh();
     if (reloadOnApply) {
       window.location.reload();
@@ -161,8 +185,8 @@ function GpuMemoryLimitControls({
 
   const limitSelect = (
     <Select
-      value={String(stepBytes)}
-      onValueChange={value => setStepBytes(Number(value))}
+      value={String(currentStepBytes)}
+      onValueChange={next => setCurrentStepBytes(Number(next))}
     >
       <SelectTrigger
         className="w-48"
@@ -222,7 +246,7 @@ function GpuMemoryLimitControls({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {heading}
         {limitSelect}
-        {limitActions}
+        {showActions ? limitActions : null}
       </div>
 
       <div className="border-border bg-muted/40 rounded border p-3">

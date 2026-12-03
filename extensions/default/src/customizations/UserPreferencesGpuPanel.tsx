@@ -5,10 +5,13 @@ import {
   INTERACTIVE_FIDELITY_TARGET_FPS_MIN,
   USER_SELECTABLE_GPU_SETTINGS_PRESETS,
   clampTargetFps,
+  getGpuMemoryStatus,
+  requestCpuRendering,
   type InteractiveFidelityPreference,
   GpuMemoryLimitControls,
 } from '@ohif/extension-cornerstone';
 import {
+  Button,
   Checkbox,
   Input,
   Label,
@@ -38,6 +41,8 @@ type Props = {
   onGpuSettingsPresetChange: (value: string) => void;
   interactiveFidelity: InteractiveFidelityPreference;
   onInteractiveFidelityChange: (value: InteractiveFidelityPreference) => void;
+  memoryLimitBytes: number;
+  onMemoryLimitBytesChange: (bytes: number) => void;
 };
 
 /**
@@ -48,22 +53,30 @@ function UserPreferencesGpuPanel({
   onGpuSettingsPresetChange,
   interactiveFidelity,
   onInteractiveFidelityChange,
+  memoryLimitBytes,
+  onMemoryLimitBytesChange,
 }: Props) {
   const { t } = useTranslation('UserPreferencesModal');
-  const [message, setMessage] = useState('');
-  const [controlsKey, setControlsKey] = useState(0);
   const [targetFpsDraft, setTargetFpsDraft] = useState(() =>
     String(interactiveFidelity.targetFps)
   );
+  const [showCpu, setShowCpu] = useState(() => {
+    const status = getGpuMemoryStatus();
+    return status.cpuRecommended || status.noGpuSizeWorks;
+  });
   const gpuPresetOptions = getGpuPresetOptions();
-
-  useEffect(() => {
-    setMessage('');
-  }, [gpuSettingsPreset]);
 
   useEffect(() => {
     setTargetFpsDraft(String(interactiveFidelity.targetFps));
   }, [interactiveFidelity.targetFps]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const status = getGpuMemoryStatus();
+      setShowCpu(status.cpuRecommended || status.noGpuSizeWorks);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const updateFidelity = (patch: Partial<InteractiveFidelityPreference>) => {
     onInteractiveFidelityChange({
@@ -89,7 +102,7 @@ function UserPreferencesGpuPanel({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <div className="flex items-center space-x-14">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <UserPreferencesModal.SubHeading>
             {t('GpuHardwareClass', { defaultValue: 'Hardware class' })}
           </UserPreferencesModal.SubHeading>
@@ -117,31 +130,32 @@ function UserPreferencesGpuPanel({
               )}
             </SelectContent>
           </Select>
+          {showCpu ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                requestCpuRendering();
+                setShowCpu(true);
+              }}
+            >
+              {t('SwitchToCpu', { defaultValue: 'Switch to CPU rendering' })}
+            </Button>
+          ) : null}
         </div>
       </div>
 
       <Separator />
 
       <GpuMemoryLimitControls
-        key={controlsKey}
+        showActions={false}
+        value={memoryLimitBytes}
+        onValueChange={onMemoryLimitBytesChange}
         heading={
           <UserPreferencesModal.SubHeading>
             {t('GpuMemoryLimit', { defaultValue: 'Memory limit' })}
           </UserPreferencesModal.SubHeading>
         }
-        onApplied={() =>
-          setMessage(
-            t('LimitApplied', {
-              defaultValue: 'Limit applied (mock). Save still reloads if the named preset changed.',
-            })
-          )
-        }
-        onReset={() => {
-          setControlsKey(k => k + 1);
-          setMessage(
-            t('LimitReset', { defaultValue: 'GPU memory mock state reset to default.' })
-          );
-        }}
       />
 
       <Separator />
@@ -207,8 +221,6 @@ function UserPreferencesGpuPanel({
           </div>
         </div>
       </div>
-
-      {message ? <p className="text-muted-foreground text-xs">{message}</p> : null}
     </div>
   );
 }

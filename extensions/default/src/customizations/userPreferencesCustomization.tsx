@@ -18,7 +18,11 @@ import i18n from '@ohif/i18n';
 import {
   DEFAULT_INTERACTIVE_FIDELITY,
   GPU_SETTINGS_PRESET_CUSTOMIZATION_ID,
+  applySuggestedGpuMemoryLimit,
+  clearMockGpuMemoryState,
+  getGpuMemoryStatus,
   isUserSelectableGpuSettingsPreset,
+  nearestGpuMemoryLimitStep,
   readInteractiveFidelityPreference,
   writeInteractiveFidelityPreference,
   writeUserGpuSettingsPreset,
@@ -27,6 +31,8 @@ import {
 import UserPreferencesGpuPanel, {
   GPU_PRESET_DEFAULT_VALUE,
 } from './UserPreferencesGpuPanel';
+
+const DEFAULT_GPU_MEMORY_LIMIT_BYTES = 2 * 1024 ** 3;
 
 const { availableLanguages, defaultLanguage, currentLanguage: currentLanguageFn } = i18n;
 
@@ -166,6 +172,9 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
     crosshairModifier: getToolModifier(toolGroupService, 'mpr', 'Crosshairs', 1),
     gpuSettingsPreset: resolveGpuPresetSelectValue(customizationService),
     interactiveFidelity: readInteractiveFidelityPreference(),
+    memoryLimitBytes: nearestGpuMemoryLimitStep(
+      getGpuMemoryStatus().limitBytes ?? DEFAULT_GPU_MEMORY_LIMIT_BYTES
+    ),
   }));
 
   const onLanguageChangeHandler = (value: string) => {
@@ -186,6 +195,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   };
 
   const onResetHandler = () => {
+    clearMockGpuMemoryState();
     setState(state => ({
       ...state,
       languageValue: defaultLanguage.value,
@@ -193,6 +203,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
       crosshairModifier: getModifierFromBindings(defaultCrosshairBindings, 1),
       gpuSettingsPreset: GPU_PRESET_DEFAULT_VALUE,
       interactiveFidelity: { ...DEFAULT_INTERACTIVE_FIDELITY },
+      memoryLimitBytes: nearestGpuMemoryLimitStep(DEFAULT_GPU_MEMORY_LIMIT_BYTES),
     }));
 
     hotkeysManager.restoreDefaultBindings();
@@ -349,6 +360,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
               onInteractiveFidelityChange={(value: InteractiveFidelityPreference) =>
                 setState(s => ({ ...s, interactiveFidelity: value }))
               }
+              memoryLimitBytes={state.memoryLimitBytes}
+              onMemoryLimitBytesChange={value =>
+                setState(s => ({ ...s, memoryLimitBytes: value }))
+              }
             />
           </TabsContent>
         </UserPreferencesModal.Body>
@@ -383,6 +398,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
               const currentGpuPreset =
                 customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
               const gpuPresetChanged = nextGpuPreset !== currentGpuPreset;
+              const priorLimitBytes = nearestGpuMemoryLimitStep(
+                getGpuMemoryStatus().limitBytes ?? DEFAULT_GPU_MEMORY_LIMIT_BYTES
+              );
+              const memoryLimitChanged = state.memoryLimitBytes !== priorLimitBytes;
 
               if (languageChanged) {
                 i18n.changeLanguage(state.languageValue);
@@ -418,10 +437,18 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
                 }
               }
 
+              if (memoryLimitChanged) {
+                applySuggestedGpuMemoryLimit(state.memoryLimitBytes, false);
+              }
+
               // UI-only until CS3D #2922: persist Target FPS prefs; do not apply to CS3D yet.
               writeInteractiveFidelityPreference(state.interactiveFidelity);
 
-              if (languageChanged || (gpuPresetChanged && gpuPresetPersisted)) {
+              if (
+                languageChanged ||
+                (gpuPresetChanged && gpuPresetPersisted) ||
+                memoryLimitChanged
+              ) {
                 window.location.reload();
                 return;
               }
