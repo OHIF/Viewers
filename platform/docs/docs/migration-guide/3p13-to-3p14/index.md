@@ -88,4 +88,11 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   `OneOrMoreSeries` weight of `@ohif/mnGrid`, `@ohif/mnGrid8` and `@ohif/hpScale`); the page
   lists them.
 
+- **[LUT presentation](./lut-presentation.md)** — `LutPresentation.properties` is now
+  one record keyed by `displaySetInstanceUID` for stack, volume and native viewports,
+  instead of a properties object for a stack and a `Map` keyed by volume id for a
+  volume. Code that reads `useLutPresentationStore` should read
+  `properties[displaySetInstanceUID]`. Computed windows and the gray ramp colormap of a
+  volume are no longer saved.
+
 <DocCardList />
