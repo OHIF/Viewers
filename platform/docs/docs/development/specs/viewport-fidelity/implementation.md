@@ -291,10 +291,10 @@ The known limitations shall be documented:
 
 ## 8. Status of the implementation
 
-OHIF/Viewers#6440 implements the indicator. This table lists the requirements that it does not
-meet yet.
+OHIF/Viewers#6440 implements the indicator, and OHIF/Viewers#6514 adds the amount lines of the
+tooltip. This table lists the requirements that the indicator does not meet yet.
 
-| Requirement | Status in #6440 |
+| Requirement | Status |
 |---|---|
 | `VF-DET-1` to `VF-DET-10`, `VF-UX-4` | Not met. The indicator has a hover tooltip with the state, one cause line, or a load line in its place, the amount lines of `VF-INFO-3`, and the display issue messages. Activation opens no detail view. The operating point and the "still loading" note of `VF-VIS-5a` are not shown. |
 | `VF-INFO-3` | Partly met. The tooltip gives the per-axis reduction factors (`magnitude`) of a reduced volume. During a load that shows copies of nearby slices, the tooltip gives the largest distance from a copy to the slice that it copies. `progressive.lowest` gives the replicate quality of the farthest copy, and the Cornerstone3D `ProgressiveRetrieveImages.replicateDistanceOf` gives its distance. The Cornerstone3D `isReduced` and `formatReductionFactor` select and format the factors. For a replicate quality that `replicateDistanceOf` does not know, the tooltip shows the load line with no distance. The tooltip gives no amount for `lossyDecode`, for `performanceTarget` (sample distance), or for `missingFrames`. |
