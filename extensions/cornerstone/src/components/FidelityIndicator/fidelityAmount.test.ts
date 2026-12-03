@@ -22,6 +22,7 @@ describe('fidelityAmountOf', () => {
       { kind: 'load', key: 'LoadCopyDistance', values: { distance: 32 } },
     ]);
     expect(copyDistanceOf(ImageQualityStatus.ADJACENT_REPLICATE)).toBe(1);
+    expect(copyDistanceOf(1.5)).toBe(2);
     expect(copyDistanceOf(1.3)).toBeUndefined();
     expect(copyDistanceOf(ImageQualityStatus.FAR_REPLICATE)).toBeUndefined();
   });
@@ -41,7 +42,11 @@ describe('fidelityAmountOf', () => {
 
   it('shows the copy distance in the en-US tooltip text', async () => {
     const i18n = i18next.createInstance();
-    await i18n.init({ lng: 'en-US', resources: { 'en-US': { FidelityIndicator } } });
+    await i18n.init({
+      lng: 'en-US',
+      resources: { 'en-US': { FidelityIndicator } },
+      interpolation: { escapeValue: false },
+    });
     const t = (lowest: number) => {
       const [line] = fidelityAmountOf(loadState(lowest));
       return i18n.t(`FidelityIndicator:${line.key}`, line.values);
