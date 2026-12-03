@@ -17,8 +17,12 @@ export type FidelityAmountLine = {
 
 /**
  * The quantified detail lines of the tooltip (VF-INFO-3): the copy distance of
- * a load that shows copies of nearby slices, and the per-axis reduction
- * factors of a reduced volume. Empty when the state gives no amount.
+ * a load that shows copies of nearby slices, and the reduction factors of a
+ * reduced volume. Empty when the state gives no amount.
+ *
+ * The reduction line names the slices and the image size, because a volume is
+ * mostly reduced in slices only. It gives columns × rows × slices only when the
+ * columns and the rows have different factors.
  *
  * `progressive.lowest` is the quality of the farthest copy, and
  * `ProgressiveRetrieveImages.replicateDistanceOf` gives its distance in slices.
@@ -52,7 +56,15 @@ export function fidelityAmountOf(
   const magnitude = state.magnitude;
   if (magnitude && isReduced(magnitude)) {
     const [x, y, z] = magnitude.map(formatReductionFactor);
-    lines.push({ kind: 'reduction', key: 'ReducedBy', values: { x, y, z } });
+    lines.push(
+      x !== y
+        ? { kind: 'reduction', key: 'ReducedBy', values: { x, y, z } }
+        : x === '1'
+          ? { kind: 'reduction', key: 'ReducedSlices', values: { z } }
+          : z === '1'
+            ? { kind: 'reduction', key: 'ReducedImage', values: { size: x } }
+            : { kind: 'reduction', key: 'ReducedImageAndSlices', values: { size: x, z } }
+    );
   }
 
   return lines;

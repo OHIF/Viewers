@@ -134,7 +134,7 @@ function FidelityIndicator({
         </button>
       </TooltipTrigger>
       <TooltipContent
-        side="bottom"
+        side="left"
         className="max-w-[16rem]"
       >
         <div>{t(ariaKeyOf(ariaPresentation))}</div>

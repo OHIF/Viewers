@@ -24,9 +24,24 @@ describe('fidelityAmountOf', () => {
     expect(fidelityAmountOf(loadState(ImageQualityStatus.FAR_REPLICATE))).toEqual([
       { kind: 'load', key: 'LoadCopiedSlices' },
     ]);
-    expect(
-      fidelityAmountOf({ lossy: true, cause: 'memoryBudget', magnitude: [2, 2, 1.5] })
-    ).toEqual([{ kind: 'reduction', key: 'ReducedBy', values: { x: '2', y: '2', z: '1.50' } }]);
+    const reduced = (magnitude: number[]) =>
+      fidelityAmountOf({
+        lossy: true,
+        cause: 'memoryBudget',
+        magnitude,
+      } as Types.ViewportFidelityState);
+    expect(reduced([1, 1, 2])).toEqual([
+      { kind: 'reduction', key: 'ReducedSlices', values: { z: '2' } },
+    ]);
+    expect(reduced([2, 2, 1])).toEqual([
+      { kind: 'reduction', key: 'ReducedImage', values: { size: '2' } },
+    ]);
+    expect(reduced([2, 2, 1.5])).toEqual([
+      { kind: 'reduction', key: 'ReducedImageAndSlices', values: { size: '2', z: '1.50' } },
+    ]);
+    expect(reduced([2, 4, 1])).toEqual([
+      { kind: 'reduction', key: 'ReducedBy', values: { x: '2', y: '4', z: '1' } },
+    ]);
   });
 
   it('shows the copy distance in the en-US tooltip text', async () => {
@@ -43,5 +58,13 @@ describe('fidelityAmountOf', () => {
 
     expect(t(1 + 1 / 32)).toContain('up to 32 slices away');
     expect(t(ImageQualityStatus.ADJACENT_REPLICATE)).toBe(FidelityIndicator.LoadCopyAdjacent);
+    const [slices] = fidelityAmountOf({
+      lossy: true,
+      cause: 'memoryBudget',
+      magnitude: [1, 1, 2],
+    } as Types.ViewportFidelityState);
+    expect(i18n.t(`FidelityIndicator:${slices.key}`, slices.values)).toBe(
+      'Reduced in slices by a factor of 2'
+    );
   });
 });
