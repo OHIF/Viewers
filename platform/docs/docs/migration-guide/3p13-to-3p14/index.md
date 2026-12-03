@@ -144,7 +144,7 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   shows a compass in the orientation menu. The Axial, Sagittal, and Coronal items are not
   in the menu of a volume3d viewport, so the menu does not change a 3D viewport to a 2D
   viewport. The basic and longitudinal modes do not show an orientation cube in the 3D
-  viewport.
+  viewport, unless you load `?customization=orientationController`.
 
 - **[React Router 7](./react-router-7.md)** — `react-router` and `react-router-dom`
   move from 6.30.3 to 7.18.7, because React Router 6 no longer gets security fixes.

@@ -22,8 +22,10 @@ menu.
 
 The compass replaces the orientation cube. The `volume3d` tool group of the basic mode and
 of the longitudinal mode does not enable the Cornerstone3D `OrientationControllerTool`.
-The `@ohif/extension-cornerstone` tools module still registers the tool, so a custom mode
-can add the tool to its own tool group.
+To show the cube, load `?customization=orientationController`. The customization adds the
+`cornerstone.orientationControllerTools` tool block to the `volume3d` tool group. Do not
+use the customization with the generic ("next") viewports, because the tool throws an
+error on a generic 3D viewport in Cornerstone3D 5.23.0.
 
 ## New commands
 

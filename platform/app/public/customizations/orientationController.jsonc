@@ -1,0 +1,27 @@
+// URL-loaded customization: orientationController
+//
+// Shows the Cornerstone3D orientation cube (`OrientationControllerTool`) in the
+// 3D viewport of the basic and longitudinal modes. The 3D compass in the
+// orientation menu replaces the cube by default.
+//
+// It pushes the `cornerstone.orientationControllerTools` tool block onto the
+// `volume3d` tool group of each mode (`basic` and `viewer` are the route names).
+//
+// Do not use it with the generic ("next") viewports: CS3D 5.23.0 throws with
+// this tool on a generic 3D viewport.
+//
+// Load it with `?customization=orientationController`.
+{
+  "mode": {
+    "basic": {
+      "toolGroupAdditions": {
+        "volume3d": { "$push": [{ "$reference": "cornerstone.orientationControllerTools" }] }
+      }
+    },
+    "viewer": {
+      "toolGroupAdditions": {
+        "volume3d": { "$push": [{ "$reference": "cornerstone.orientationControllerTools" }] }
+      }
+    }
+  }
+}
