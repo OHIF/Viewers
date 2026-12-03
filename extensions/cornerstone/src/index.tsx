@@ -387,6 +387,7 @@ export {
   nextLowerGpuBucketBytes,
   parseGpuMemoryFreeValue,
   requestCpuRendering,
+  restorePendingGpuMemoryFailure,
   runGpuMemoryCalibration,
   simulateGpuMemoryFailure,
   simulateOtherTabWebGLBlock,

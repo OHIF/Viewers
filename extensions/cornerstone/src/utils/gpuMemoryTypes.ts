@@ -114,7 +114,7 @@ export type WebGLAvailabilityDetail = {
 
 export type GpuMemoryCalibrationResult = GpuMemoryCalibration;
 
-/** Named fixtures used by Preferences simulate controls. */
+/** Named fixtures for mock GPU memory failure simulation (CLI / facade tests). */
 export type GpuMemoryFailureFixtureId =
   | 'contextLost'
   | 'crash'

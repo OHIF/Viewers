@@ -1,23 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  GPU_MEMORY_FAILURE_FIXTURE_IDS,
   INTERACTIVE_FIDELITY_TARGET_FPS_MAX,
   INTERACTIVE_FIDELITY_TARGET_FPS_MIN,
   USER_SELECTABLE_GPU_SETTINGS_PRESETS,
-  canRunGpuMemoryCalibration,
   clampTargetFps,
-  formatGpuBytes,
-  runGpuMemoryCalibration,
-  simulateGpuMemoryFailure,
-  simulateOtherTabWebGLBlock,
-  simulatePendingCrashFailure,
-  type GpuMemoryFailureFixtureId,
   type InteractiveFidelityPreference,
   GpuMemoryLimitControls,
 } from '@ohif/extension-cornerstone';
 import {
-  Button,
   Checkbox,
   Input,
   Label,
@@ -47,22 +38,18 @@ type Props = {
   onGpuSettingsPresetChange: (value: string) => void;
   interactiveFidelity: InteractiveFidelityPreference;
   onInteractiveFidelityChange: (value: InteractiveFidelityPreference) => void;
-  hide: () => void;
 };
 
 /**
- * Preferences → GPU tab: named preset, FPSD UI (#2922 pending), memory panel, simulate.
+ * Preferences → GPU tab: named preset, memory panel, interactive fidelity UI.
  */
 function UserPreferencesGpuPanel({
   gpuSettingsPreset,
   onGpuSettingsPresetChange,
   interactiveFidelity,
   onInteractiveFidelityChange,
-  hide,
 }: Props) {
   const { t } = useTranslation('UserPreferencesModal');
-  const [simulateFixture, setSimulateFixture] =
-    useState<GpuMemoryFailureFixtureId>('contextLost');
   const [message, setMessage] = useState('');
   const [controlsKey, setControlsKey] = useState(0);
   const [targetFpsDraft, setTargetFpsDraft] = useState(() =>
@@ -218,113 +205,6 @@ function UserPreferencesGpuPanel({
               }
             />
           </div>
-        </div>
-      </div>
-
-      <Separator />
-
-      <div className="border-border rounded border border-dashed p-3">
-        <p className="text-foreground mb-1 text-sm font-medium">
-          {t('GpuSimulateHeading', { defaultValue: 'Simulate (mock / review)' })}
-        </p>
-        <p className="text-muted-foreground mb-2 text-xs">
-          {t('GpuMockHelp', {
-            defaultValue:
-              'Simulate controls exercise the failure dialog before Cornerstone3D #3167. They do not stress the real GPU.',
-          })}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={simulateFixture}
-            onValueChange={value => setSimulateFixture(value as GpuMemoryFailureFixtureId)}
-          >
-            <SelectTrigger
-              className="w-44"
-              aria-label={t('SimulateFailure', { defaultValue: 'Simulate GPU failure' })}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {GPU_MEMORY_FAILURE_FIXTURE_IDS.map(id => (
-                <SelectItem
-                  key={id}
-                  value={id}
-                >
-                  {t(`GpuFixture.${id}`, { defaultValue: id })}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              hide();
-              simulateGpuMemoryFailure(simulateFixture);
-            }}
-          >
-            {t('SimulateFailure', { defaultValue: 'Simulate GPU failure' })}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              simulateOtherTabWebGLBlock();
-              setControlsKey(k => k + 1);
-              setMessage(
-                t('OtherTabSimulated', {
-                  defaultValue: 'Other-tab WebGL block started (mock).',
-                })
-              );
-            }}
-          >
-            {t('SimulateOtherTab', { defaultValue: 'Simulate other-tab WebGL block' })}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!canRunGpuMemoryCalibration()}
-            onClick={() => {
-              const ok = window.confirm(
-                t('CalibrationConfirm', {
-                  defaultValue:
-                    'The calibration allocates GPU memory until the GPU fails. The browser then blocks WebGL for this site for about two minutes, in every tab. Run it?',
-                })
-              );
-              if (!ok) {
-                return;
-              }
-              runGpuMemoryCalibration()
-                .then(result => {
-                  setControlsKey(k => k + 1);
-                  setMessage(
-                    t('CalibrationResult', {
-                      size: formatGpuBytes(result.largestSuccessBytes),
-                      defaultValue: `Calibration: ${formatGpuBytes(result.largestSuccessBytes)} worked`,
-                    })
-                  );
-                })
-                .catch(error => {
-                  setMessage(error?.message ?? String(error));
-                });
-            }}
-          >
-            {t('RunCalibration', { defaultValue: 'Run calibration' })}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              simulatePendingCrashFailure();
-              setMessage(
-                t('PendingCrashReady', {
-                  defaultValue: 'Pending crash stored. Reload the page to open the dialog.',
-                })
-              );
-            }}
-          >
-            {t('SimulatePendingCrash', { defaultValue: 'Queue crash for next load' })}
-          </Button>
         </div>
       </div>
 
