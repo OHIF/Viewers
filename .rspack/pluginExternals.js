@@ -2,15 +2,16 @@
 //
 // Contract v1: the single source of truth for what an OHIF plugin bundle must
 // NOT bundle. Imported by every per-package .rspack/rspack.prod.js.
-// The bare-specifier string entries (React, React Router and i18next) are
-// matched exactly; under UMD they resolve to root[<full package name>], so
+// The bare-specifier string entries (React, React Router, i18next, dcmjs and
+// loglevel) are matched exactly; under UMD they resolve to root[<full package name>], so
 // platform/app/src/runtimeShared.ts (shared-deps workstream) must assign a
 // window global for every string entry AND for the packages matched by the
 // /^@ohif/ and /^@cornerstonejs/ regexes that the host provides as singletons.
 // A unit test in that workstream asserts the two lists stay in sync.
 module.exports = [
   /\b(vtk.js)/,
-  /\b(dcmjs)/,
+  'dcmjs',
+  'loglevel',
   /\b(gl-matrix)/,
   /^@ohif/,
   /^@cornerstonejs/,
@@ -35,14 +36,16 @@ module.exports = [
 // see: a bundled react-router throws outside the host's Router, and a bundled
 // i18next or react-i18next shows untranslated keys. Both packages of each pair
 // are listed, so a plugin gets the host's copy whichever name it imports.
+// loglevel is shared so that the loggers of a plugin, OHIF, Cornerstone3D and
+// dcmjs are in one loglevel instance, and the root level controls them all.
 // Regex externals above (/^@ohif/, /^@cornerstonejs/, vtk.js) intentionally
 // match MORE than this list. Every extension and mode compiled into the viewer
 // shares itself on window once it has loaded (sharePlugin in
 // platform/app/src/runtimeExtensionLoader.ts, with no compatibility promise);
 // extensions loaded on demand are on window only after a mode, or the app
 // config's extensions list, has loaded them. vtk.js and the @cornerstonejs/*
-// packages other than core and tools are externalized with no host global — a
-// known v1 gap.
+// packages other than core, tools, utils and metadata are externalized with no
+// host global — a known v1 gap.
 const hostSharedPackages = [
   'react',
   'react-dom',
@@ -54,7 +57,10 @@ const hostSharedPackages = [
   '@ohif/extension-cornerstone',
   '@cornerstonejs/core',
   '@cornerstonejs/tools',
+  '@cornerstonejs/utils',
+  '@cornerstonejs/metadata',
   'dcmjs',
+  'loglevel',
   'gl-matrix',
   'react-router',
   'react-router-dom',

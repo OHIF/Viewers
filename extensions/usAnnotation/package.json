@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-ultrasound-pleura-bline",
-  "version": "3.14.0-beta.118",
+  "version": "3.14.0-beta.127",
   "private": true,
   "description": "",
   "author": "Rodrigo Basilio",
@@ -30,14 +30,14 @@
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-i18next": "12.3.1",
-    "react-router": "6.30.3",
-    "react-router-dom": "6.30.3",
+    "react-router": "7.18.7",
+    "react-router-dom": "7.18.7",
     "webpack-merge": "5.10.0"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/core": "5.19.7",
-    "@cornerstonejs/tools": "5.19.7",
+    "@cornerstonejs/core": "5.27.2",
+    "@cornerstonejs/tools": "5.27.2",
     "@ohif/core": "workspace:*",
     "@ohif/extension-cornerstone": "workspace:*",
     "@ohif/extension-default": "workspace:*",
