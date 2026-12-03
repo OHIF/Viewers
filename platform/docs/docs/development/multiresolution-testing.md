@@ -74,7 +74,8 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   `cornerstone.gpuSettingsPreset: 'medium'` in the `bootstrap` phase of `customizationService`.
   A URL module applies its `bootstrap` phase after the app config, so the URL preset wins.
 - The cornerstone extension (`index.tsx`) sets `coarseInterleavedRetrieveStages` as the
-  retrieve stages of a volume, and `hps/mpr.ts` sets no `imageLoadStrategy`. Interleaved
+  retrieve stages of a volume, and `mpr` and the other cornerstone volume protocols set no
+  `imageLoadStrategy`. Interleaved
   loading stays on, so the label shows during the load.
 
 ## How OHIF reaches a reduced texture
@@ -107,7 +108,7 @@ sequenceDiagram
     HP->>Cache: createViewportData(displaySets)
     Cache->>CS: volumeLoader.createAndCacheVolume(volumeId, { imageIds })
     HP->>CVS: setViewportData(), then _setVolumeViewport(viewport, viewportData)
-    Note over HP,CVS: mpr.ts has no imageLoadStrategy, so OHIF does not<br/>run a custom image load. The volume orders its own requests.
+    Note over HP,CVS: mpr and the other cornerstone volume protocols have no imageLoadStrategy, so OHIF does not<br/>run a custom image load. The volume orders its own requests.
     CVS->>CS: volume.load()
     Note over CVS,CS: CS3D 3 and 4. The stages load, and each render fills dirty slices.
     CVS->>CS: setVolumesForViewport, then viewport.setVolumes(volumeInputs)
@@ -299,7 +300,7 @@ failure. A later pull request will add an automatic mode that probes the device.
 ### Known limitations
 
 - **The `tmtv` protocol does not use the coarse stages.** The `tmtv` protocol sets
-  an `imageLoadStrategy`, and a protocol with a strategy does not use the retrieve stages of
+  `imageLoadStrategy: 'interleaveTopToBottom'`, and a protocol with a strategy does not use the retrieve stages of
   the volume. That protocol still shows gray lines while a volume loads.
 - **The Cornerstone3D fidelity indicator is disabled in OHIF.** `init.tsx` sets
   `dangerouslyDisableFidelityIndicator: true` so CS3D’s `.fi-root` (z-index 1000) cannot
