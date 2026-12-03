@@ -112,7 +112,8 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   `@cornerstonejs/metadata` are an opt-in customization, off by default. With the rules on, a
   SOP class handler of another extension runs only when it declares `handlerNames` and
   `extendDisplaySet`, and a rule names it. Otherwise its series shows as an unsupported display
-  set.
+  set. Also with the rules off, the viewport overlay now shows the series description of the
+  display set, as the thumbnail does, and not only the description of the instance.
 
 - **[Build tooling](./build-tooling.md)** — the `.webpack/` config directories
   are renamed `.rspack/`, and the app's production build and every dev server run
