@@ -17,6 +17,7 @@ export const useNotification = () => useContext(NotificationContext);
 interface NotificationCacheEntry {
   timestamp: number;
   id: string;
+  hasAction?: boolean;
 }
 
 interface NotificationProviderProps {
@@ -68,6 +69,7 @@ const NotificationProvider = ({
       allowDuplicates = false,
       deduplicationInterval: optionsDeduplicationInterval,
       action,
+      closeButton,
     } = newNotification;
 
     // Use the provider's deduplicationInterval by default, but allow it to be overridden per notification
@@ -112,34 +114,54 @@ const NotificationProvider = ({
           console.debug(
             `Prevented duplicate notification: "${title}" (${timeSinceLastShown}ms < ${notificationDeduplicationInterval}ms)`
           );
+          // The visible toast's action is a closure from the caller that created it. Rebind it to the
+          // latest caller (sonner updates a toast in place when called again with the same id), so an
+          // action like the error boundary's "Show Details" never points at an unmounted component.
+          // A duplicate without a valid action clears the previous one for the same reason.
+          const validAction = action && action.label && typeof action.onClick === 'function';
+          if (validAction || cachedNotification.hasAction) {
+            toast[type](title, {
+              duration,
+              position,
+              description: message,
+              id: cachedNotification.id,
+              closeButton,
+              action: validAction ? { label: action.label, onClick: action.onClick } : undefined,
+            });
+            cachedNotification.hasAction = Boolean(validAction);
+          }
           // Return the existing notification ID
           return cachedNotification.id;
         }
 
         // If it's been shown before but outside the deduplication interval,
-        // dismiss the old notification first and allow showing a new one
+        // allow showing it again
         console.debug(
           `Showing notification again after interval: "${title}" (${timeSinceLastShown}ms >= ${notificationDeduplicationInterval}ms)`
         );
-        toast.dismiss(cachedNotification.id);
+        // Dismiss the old toast only when the new one gets a different id. A same-id call updates
+        // the live toast in place, whereas dismissing first leaves sonner's delete flag set on it,
+        // so the refreshed toast would be removed right after it appears.
+        if (options.id !== cachedNotification.id) {
+          toast.dismiss(cachedNotification.id);
+        }
       }
     }
 
-    // Show the notification with action if provided
+    // Show the notification with action if provided. Always set `action` explicitly: a same-id call
+    // updates the live toast in place and merges the options, so omitting it would keep a previous
+    // action (for example "Show Details" bound to an unmounted component) on the refreshed toast.
     const toastOptions = {
       duration,
       position,
       description: message,
       id: options.id, // Use provided ID if available
+      closeButton,
+      action:
+        action && action.label && typeof action.onClick === 'function'
+          ? { label: action.label, onClick: action.onClick }
+          : undefined,
     };
-
-    // Add action button if provided
-    if (action && action.label && typeof action.onClick === 'function') {
-      toastOptions.action = {
-        label: action.label,
-        onClick: action.onClick,
-      };
-    }
 
     const id = toast[type](title, toastOptions);
 
@@ -149,6 +171,7 @@ const NotificationProvider = ({
       recentNotificationsRef.current[cacheKey] = {
         timestamp,
         id,
+        hasAction: Boolean(toastOptions.action),
       };
 
       console.debug(
