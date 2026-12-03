@@ -13,5 +13,9 @@
   "CauseMissingFrames": "Some images are missing",
   "CauseLossyDecode": "Decoded at reduced quality",
   "CauseDisplayIssue": "The image does not show as its metadata specifies",
-  "CauseUnknown": "Displayed at reduced fidelity"
+  "CauseUnknown": "Displayed at reduced fidelity",
+  "LoadCopyDistance_one": "Still loading: some slices show a copy of the slice next to them.",
+  "LoadCopyDistance_other": "Still loading: some slices show a copy of a slice up to {{count}} slices away.",
+  "LoadCopiedSlices": "Still loading: some slices show a copy of the nearest slice that arrived.",
+  "ReducedBy": "Resolution reduced by {{x}} × {{y}} × {{z}} (width × height × depth)"
 }
