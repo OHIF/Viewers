@@ -235,10 +235,10 @@ A protocol without `imageLoadStrategy` loads each volume with `volume.load()`. T
 extension sets the volume retrieve configuration to the Cornerstone3D
 `coarseInterleavedRetrieveStages`. That configuration loads the middle image and the last image
 first. Then it loads every 64th image, at the offsets 0, 32, 16, 48 and so on. It copies each
-image to the empty frames around it. A reformat then holds no gray
-line while the volume loads. The `mpr`, `fourUp`, `main3D`, `mprAnd3DVolumeViewport`, `only3D`,
-`primary3D` and `primaryAxial` protocols set no strategy, so they use this configuration. A
-strategy above does not copy images to empty frames.
+image to the empty frames around it. A reformat then shows no gray lines while the volume
+loads. The `mpr`, `fourUp`, `main3D`, `mprAnd3DVolumeViewport`, `only3D`, `primary3D` and
+`primaryAxial` protocols set no strategy, so they use this configuration. A strategy above does
+not copy images to empty frames.
 
 In OHIF 3.13 and earlier versions, the `mpr` protocol used the `nth` strategy, and the other
 protocols above used the `interleaveCenter` strategy. The change applies to all users, also

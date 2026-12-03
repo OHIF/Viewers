@@ -108,7 +108,7 @@ sequenceDiagram
     HP->>Cache: createViewportData(displaySets)
     Cache->>CS: volumeLoader.createAndCacheVolume(volumeId, { imageIds })
     HP->>CVS: setViewportData(), then _setVolumeViewport(viewport, viewportData)
-    Note over HP,CVS: mpr and the other cornerstone volume protocols have no<br/>imageLoadStrategy, so OHIF does not<br/>run a custom image load. The volume orders its own requests.
+    Note over HP,CVS: mpr and the other cornerstone volume protocols have<br/>no imageLoadStrategy, so OHIF does not run a custom<br/>image load. The volume orders its own requests.
     CVS->>CS: volume.load()
     Note over CVS,CS: CS3D 3 and 4. The stages load, and each render fills dirty slices.
     CVS->>CS: setVolumesForViewport, then viewport.setVolumes(volumeInputs)

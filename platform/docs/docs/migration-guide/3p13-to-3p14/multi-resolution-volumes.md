@@ -16,8 +16,8 @@ for the design and the test steps.
 ## Volume load order and the volume protocols
 
 **Change.** The cornerstone extension sets the retrieve stages of a volume to the
-Cornerstone3D `coarseInterleavedRetrieveStages`. These stages load every 64th image first,
-and copy each image to the empty frames around it. A reformat then shows no gray lines while
+Cornerstone3D `coarseInterleavedRetrieveStages`. These stages load the middle image and the
+last image first, and then every 64th image. They copy each image to the empty frames around it. A reformat then shows no gray lines while
 the volume loads. The `mpr` protocol no longer sets `imageLoadStrategy: 'nth'`. The `fourUp`,
 `main3D`, `mprAnd3DVolumeViewport`, `only3D`, `primary3D` and `primaryAxial` protocols no
 longer set `imageLoadStrategy: 'interleaveCenter'`. All of these protocols use the new stages.
