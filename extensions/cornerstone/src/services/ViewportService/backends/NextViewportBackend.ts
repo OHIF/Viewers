@@ -636,8 +636,8 @@ export class NextViewportBackend implements IViewportBackend {
     }
     const { properties } = lutPresentation;
     // Native LUT presentation is the getDisplaySetPresentation shape (voiRange/
-    // colormap/invert), not a per-volumeId Map; a PLANAR_NEXT viewport applies it via
-    // setDisplaySetPresentation (it has no legacy setProperties).
+    // voiLUTFunction/colormap/invert), not a per-volumeId Map; a PLANAR_NEXT viewport
+    // applies it via setDisplaySetPresentation (it has no legacy setProperties).
     if (!properties || properties instanceof Map) {
       return;
     }
@@ -647,6 +647,11 @@ export class NextViewportBackend implements IViewportBackend {
     const presentationProps: Record<string, unknown> = {};
     if (properties.voiRange) {
       presentationProps.voiRange = properties.voiRange;
+    }
+    // The native presentation names it voiLUTFunction (the legacy property is VOILUTFunction)
+    const { voiLUTFunction } = properties as { voiLUTFunction?: csEnums.VOILUTFunctionType };
+    if (voiLUTFunction) {
+      presentationProps.voiLUTFunction = voiLUTFunction;
     }
     if (properties.invert !== undefined) {
       presentationProps.invert = properties.invert;
