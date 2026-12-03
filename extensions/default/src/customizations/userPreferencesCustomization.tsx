@@ -349,7 +349,6 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
               onInteractiveFidelityChange={(value: InteractiveFidelityPreference) =>
                 setState(s => ({ ...s, interactiveFidelity: value }))
               }
-              hide={hide}
             />
           </TabsContent>
         </UserPreferencesModal.Body>

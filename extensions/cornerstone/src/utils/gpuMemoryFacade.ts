@@ -150,8 +150,11 @@ function emptyBucketsHistory(from?: GpuMemoryHistory): GpuMemoryHistory {
   return from ?? defaultHistory();
 }
 
-/** Restore a pending crash-style failure left for the next page load. */
-function restorePendingFailure(): void {
+/**
+ * Restore a pending crash-style failure left for the next page load.
+ * Exported for unit tests that simulate a reload without re-importing the module.
+ */
+export function restorePendingGpuMemoryFailure(): void {
   const pending = readJson<GpuMemoryFailureDetail>(STORAGE_PENDING_FAILURE_KEY);
   if (!pending) {
     return;
@@ -161,7 +164,7 @@ function restorePendingFailure(): void {
   writeJson(STORAGE_PENDING_FAILURE_KEY, null);
 }
 
-restorePendingFailure();
+restorePendingGpuMemoryFailure();
 
 export function formatGpuBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) {
