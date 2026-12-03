@@ -169,7 +169,6 @@ export default async function init({
 
   initGpuSettingsPreset({ customizationService, appConfig });
 
-  // Mock GPU failure UI until CS3D #3167; swap facade bodies when that lands.
   attachGpuMemoryFailureUi(uiModalService);
 
   toolbarService.registerEventForToolbarUpdate(colorbarService, [
