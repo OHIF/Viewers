@@ -21,7 +21,7 @@ const ctVolumeId = `cornerstoneStreamingImageVolume:${CT}`;
 const ptVolumeId = `cornerstoneStreamingImageVolume:${PT}`;
 
 /** Legacy stack: getProperties() reports the one layer it shows */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 function makeStackViewport(properties: Record<string, unknown> = {}): any {
   return {
     id: 'stack',
@@ -32,7 +32,7 @@ function makeStackViewport(properties: Record<string, unknown> = {}): any {
 }
 
 /** Legacy volume: getProperties(volumeId) reports one layer per volume */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 function makeVolumeViewport(propertiesByVolumeId: Record<string, unknown> = {}): any {
   return {
     id: 'volume',
@@ -44,7 +44,7 @@ function makeVolumeViewport(propertiesByVolumeId: Record<string, unknown> = {}):
 }
 
 /** Native viewport: one presentation per display set binding */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
 function makeNativeViewport(presentationByDataId: Record<string, unknown> = {}): any {
   return {
     id: 'native',
@@ -328,6 +328,68 @@ describe('LUT presentation round trips', () => {
     legacy.setLutPresentation(stack, toPresentation(fromVolume), [CT]);
 
     expect(stack.setProperties).toHaveBeenCalledWith({ invert: false });
+  });
+
+  it('volume -> stack keeps useVOILUTSequence off, and leaves out the VOI LUT function of the file', () => {
+    const legacy = new LegacyViewportBackend(service);
+    /** What a volume reports once the user turns the VOI LUT Sequence off */
+    const volume = makeVolumeViewport({
+      [ctVolumeId]: {
+        invert: false,
+        voiRange: { lower: 100, upper: 300 },
+        VOILUTFunction: 'SIGMOID',
+        voiLUTFunctionSetByUser: false,
+        useVOILUTSequence: false,
+        slabThickness: 5,
+        sharpening: 0,
+        smoothing: 0,
+      },
+    });
+    const fromVolume = captureLutProperties(getViewportAdapter(volume), [CT], () => ({
+      lower: 100,
+      upper: 300,
+    }));
+    const stack = makeStackViewport();
+    legacy.setLutPresentation(stack, toPresentation(fromVolume), [CT]);
+
+    /** slabThickness is a volume key: StackViewport.setProperties ignores it */
+    expect(stack.setProperties).toHaveBeenCalledWith({
+      invert: false,
+      useVOILUTSequence: false,
+      slabThickness: 5,
+    });
+  });
+
+  it('legacy fusion -> legacy fusion applies each display set to its own volume', () => {
+    const legacy = new LegacyViewportBackend(service);
+    const fusion = makeVolumeViewport({
+      [ctVolumeId]: {
+        invert: true,
+        voiRange: { lower: 0, upper: 80 },
+        colormap: { name: 'X Ray', opacity: 1, threshold: null },
+      },
+      [ptVolumeId]: {
+        invert: true,
+        voiRange: { lower: 0, upper: 5 },
+        colormap: { name: 'hsv', opacity: 0.6 },
+      },
+    });
+    const captured = captureLutProperties(getViewportAdapter(fusion), [CT, PT], noDefaultVOI);
+
+    /** The volume ids embed the display set UID; the loader scheme may differ */
+    const ptDynamicVolumeId = `cornerstoneStreamingDynamicImageVolume:${PT}`;
+    const nextFusion = makeVolumeViewport({ [ctVolumeId]: {}, [ptDynamicVolumeId]: {} });
+    legacy.setLutPresentation(nextFusion, toPresentation(captured), [CT, PT]);
+
+    expect(nextFusion.setProperties).toHaveBeenCalledTimes(2);
+    expect(nextFusion.setProperties).toHaveBeenCalledWith(
+      { invert: true, voiRange: { lower: 0, upper: 80 } },
+      ctVolumeId
+    );
+    expect(nextFusion.setProperties).toHaveBeenCalledWith(
+      { invert: true, voiRange: { lower: 0, upper: 5 }, colormap: { name: 'hsv', opacity: 0.6 } },
+      ptDynamicVolumeId
+    );
   });
 
   it('native fusion -> native fusion restores each display set', () => {
