@@ -135,6 +135,11 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   `regex: /hospital\.com/` has its `configUrl` refused after the upgrade, and the
   viewer starts with its built-in configuration.
 
+- **[dcmjs 1.0](./dcmjs-1.md)** — OHIF moves from `dcmjs` 0.52 to `dcmjs`
+  1.1.0, and keeps `import 'dcmjs'`. The
+  host still shares `dcmjs` with runtime plugins, but its major version changes
+  from 0 to 1. Instance metadata has the dcmjs 1.0 shapes.
+
 - **[3D viewport orientation menu](./volume3d-orientation.md)** — a volume3d viewport
   shows a compass in the orientation menu. The Axial, Sagittal, and Coronal items are not
   in the menu of a volume3d viewport, so the menu does not change a 3D viewport to a 2D
