@@ -9,8 +9,8 @@ describe('viewportOverlay.topLeft SeriesDescription', () => {
 
   it('shows the description of the display set, and falls back to the instance', () => {
     const split = { displaySet: { SeriesDescription: 'DWI b=800' }, referenceInstance };
-    expect(item.condition(split)).toBeTruthy();
     expect(item.contentF(split)).toBe('DWI b=800');
     expect(item.contentF({ displaySet: {}, referenceInstance })).toBe('DWI');
+    expect(item.contentF({ displaySet: {}, referenceInstance: {} })).toBeFalsy();
   });
 });

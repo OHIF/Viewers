@@ -15,8 +15,7 @@ export default {
       label: '',
       title: 'Series description',
       // A split rule sets its description on the display set, not on the instance.
-      condition: ({ displaySet, referenceInstance }) =>
-        displaySet?.SeriesDescription || referenceInstance?.SeriesDescription,
+      // No condition: OverlayItem renders nothing for an empty value.
       contentF: ({ displaySet, referenceInstance }) =>
         displaySet?.SeriesDescription || referenceInstance?.SeriesDescription,
     },
