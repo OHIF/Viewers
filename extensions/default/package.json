@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-default",
-  "version": "3.14.0-beta.105",
+  "version": "3.14.0-beta.125",
   "description": "Common/default features and functionality for basic image viewing",
   "author": "OHIF Core Team",
   "license": "MIT",
@@ -32,11 +32,11 @@
     "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
   },
   "peerDependencies": {
-    "@cornerstonejs/metadata": "5.18.3",
+    "@cornerstonejs/metadata": "5.27.2",
     "@ohif/core": "workspace:*",
     "@ohif/i18n": "workspace:*",
     "@ohif/ui-next": "workspace:*",
-    "dcmjs": "0.52.0",
+    "dcmjs": "1.1.0",
     "dicomweb-client": "0.10.4",
     "react": "19.2.7",
     "react-dom": "19.2.7",
@@ -47,6 +47,7 @@
   "dependencies": {
     "@babel/runtime": "7.29.7",
     "@cornerstonejs/calculate-suv": "1.1.0",
+    "@cornerstonejs/utils": "5.27.2",
     "lodash.get": "4.4.2",
     "lodash.uniqby": "4.7.0",
     "query-string": "10.0.0",

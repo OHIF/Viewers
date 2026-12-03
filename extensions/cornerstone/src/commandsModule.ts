@@ -37,6 +37,7 @@ import { getFirstAnnotationSelected } from './utils/measurementServiceMappings/u
 import { getViewportEnabledElement } from './utils/getViewportEnabledElement';
 import getActiveViewportEnabledElement from './utils/getActiveViewportEnabledElement';
 import toggleVOISliceSync from './utils/toggleVOISliceSync';
+import { findWindowLevelPreset } from './utils/findWindowLevelPreset';
 import {
   isStackViewportType,
   isOrthographicViewportType,
@@ -46,11 +47,21 @@ import {
 import { viewportOperations as ops } from './services/ViewportService/backends/viewportOperations';
 import { getViewportAdapter } from './services/ViewportService/adapter';
 import {
+  rotateVolume3D,
+  setVolume3DSpin,
+  setVolume3DViewDirection,
+  type ViewDirection,
+} from './utils/volume3dView';
+import {
   usePositionPresentationStore,
   useSegmentationPresentationStore,
   useSelectedSegmentationsForViewportStore,
 } from './stores';
 import { toolNames } from './initCornerstoneTools';
+import getVolumeCroppingToolGroup, {
+  getVolumeCroppingState,
+  setDisjointSegmentationMode,
+} from './utils/getVolumeCroppingToolGroup';
 import CornerstoneViewportDownloadForm from './utils/CornerstoneViewportDownloadForm';
 import { updateSegmentBidirectionalStats } from './utils/updateSegmentationStats';
 import { generateSegmentationCSVReport } from './utils/generateSegmentationCSVReport';
@@ -181,6 +192,10 @@ function commandsModule({
     const viewport = _getActiveViewportEnabledElement();
     const toolGroup = viewport && toolGroupService.getToolGroupForViewport(viewport.id);
     return toolGroup?.id;
+  }
+
+  function _getVolumeCroppingToolGroup(viewportId?: string) {
+    return getVolumeCroppingToolGroup(toolGroupService, viewportId);
   }
 
   function _usesPrimaryActivation(bindings) {
@@ -1049,6 +1064,11 @@ function commandsModule({
     arrowTextCallback: async ({ callback, data }) => {
       const labelConfig = customizationService.getCustomization('measurementLabels');
       const renderContent = customizationService.getCustomization('ui.labellingComponent');
+      // ArrowAnnotateTool removes a just-drawn annotation when its text
+      // callback returns a falsy label. Saving an empty label should keep
+      // the arrow (same as Cancel), so skip the callback for new
+      // annotations (no `data` means the annotation is new, not edited).
+      const isNewAnnotation = !data;
 
       if (!labelConfig) {
         const label = await callInputDialog({
@@ -1058,6 +1078,9 @@ function commandsModule({
           defaultValue: data?.data?.label || '',
         });
 
+        if (isNewAnnotation && !label) {
+          return;
+        }
         callback?.(label);
         return;
       }
@@ -1067,6 +1090,9 @@ function commandsModule({
         labelConfig,
         renderContent,
       });
+      if (isNewAnnotation && !value) {
+        return;
+      }
       callback?.(value);
     },
 
@@ -1156,9 +1182,16 @@ function commandsModule({
         return;
       }
 
-      const windowLevelPreset =
-        windowLevelPresetForModality[presetName] ??
-        Object.values(windowLevelPresetForModality)[presetIndex];
+      const windowLevelPreset = findWindowLevelPreset(
+        windowLevelPresetForModality,
+        presetName,
+        presetIndex
+      );
+
+      // A customization can have fewer presets than there are W/L hotkeys.
+      if (!windowLevelPreset) {
+        return;
+      }
 
       actions.setViewportWindowLevel({
         viewportId: activeViewport,
@@ -1203,6 +1236,119 @@ function commandsModule({
 
       const renderingEngine = cornerstoneViewportService.getRenderingEngine();
       renderingEngine.render();
+    },
+    /**
+     * Steps the crop tool through its three states: off -> Active -> Passive -> off, or sets
+     * `mode` directly. Active: VolumeCropping owns the primary button (drag a handle to crop,
+     * drag elsewhere to rotate). Passive: the crop box stays, and the previous primary tool
+     * comes back. VolumeCroppingControl shows the same box in the MPR viewports.
+     */
+    cycleVolumeCropping: ({ mode, viewportId }: { mode?: string; viewportId?: string } = {}) => {
+      const toolGroup = _getVolumeCroppingToolGroup(
+        viewportId ?? viewportGridService.getActiveViewportId()
+      );
+      if (!toolGroup) {
+        return;
+      }
+      const { Active, Passive, Disabled } = Enums.ToolModes;
+      const current = getVolumeCroppingState(toolGroup);
+      const next = mode ?? (current === Active ? Passive : current === Passive ? Disabled : Active);
+      if (next === current) {
+        // A second activation would record VolumeCropping as its own previous primary tool.
+        return;
+      }
+      const tool = toolGroup.getToolInstance(toolNames.VolumeCropping);
+
+      // The crop box is built in onSetToolActive, so Disabled -> Passive activates first.
+      if (next === Active || current === Disabled) {
+        actions.setToolActive({
+          toolName: toolNames.VolumeCropping,
+          toolGroupId: toolGroup.id,
+          bindings: [
+            { mouseButton: Enums.MouseBindings.Primary },
+            {
+              mouseButton: Enums.MouseBindings.Primary,
+              modifierKey: Enums.KeyboardBindings.Shift,
+            },
+          ],
+        });
+        // onSetToolActive hides the box, so show it after activation.
+        tool.setClippingPlanesVisible(true);
+      }
+      if (next !== Active && current !== Passive) {
+        actions.setToolActive({
+          toolName: toolGroup.getPrevActivePrimaryToolName(),
+          toolGroupId: toolGroup.id,
+        });
+        // The SHIFT binding would otherwise keep VolumeCropping in Active mode.
+        toolGroup.setToolPassive(toolNames.VolumeCropping, { removeAllBindings: true });
+      }
+      if (next === Disabled) {
+        tool.setClippingPlanesVisible(false);
+        toolGroup.setToolDisabled(toolNames.VolumeCropping);
+      }
+
+      toolGroupService.getToolGroupIds().forEach(toolGroupId => {
+        const controlGroup = toolGroupService.getToolGroup(toolGroupId);
+        if (!controlGroup?.hasTool(toolNames.VolumeCroppingControl)) {
+          return;
+        }
+        if (next === Disabled) {
+          controlGroup.setToolDisabled(toolNames.VolumeCroppingControl);
+        } else if (current === Disabled) {
+          // Enabled adds the listener that follows the 3D handles; Active adds the box.
+          // No binding: handles of an Active tool drag anyway, and a Primary binding would
+          // overwrite the MPR group's previous primary tool.
+          controlGroup.setToolEnabled(toolNames.VolumeCroppingControl);
+          controlGroup.setToolActive(toolNames.VolumeCroppingControl);
+        }
+      });
+    },
+    /** Shows or hides the drag handles of the crop box. */
+    toggle3Dhandles: ({ viewportId, visible }: { viewportId?: string; visible?: boolean } = {}) => {
+      const tool = _getVolumeCroppingToolGroup(viewportId)?.getToolInstance(
+        toolNames.VolumeCropping
+      );
+      tool?.setHandlesVisible(visible ?? !tool.getHandlesVisible());
+    },
+    /** Makes a plain drag rotate the crop planes, not the camera (SHIFT-drag always does). */
+    togglePlaneRotation: ({
+      viewportId,
+      enabled,
+    }: { viewportId?: string; enabled?: boolean } = {}) => {
+      const tool = _getVolumeCroppingToolGroup(viewportId)?.getToolInstance(
+        toolNames.VolumeCropping
+      );
+      tool?.setRotatePlanesOnDrag(enabled ?? !tool.getRotatePlanesOnDrag());
+    },
+    /** Shows the segmentation only outside the crop box (toggles when `enabled` is undefined). */
+    setVolumeCroppingDisjointMode: ({
+      viewportId,
+      enabled,
+    }: { viewportId?: string; enabled?: boolean } = {}) =>
+      setDisjointSegmentationMode(_getVolumeCroppingToolGroup(viewportId), enabled),
+    /** Looks at a volume3d viewport from an anatomical direction (S, I, R, L, A, P). */
+    setViewport3DViewDirection: ({
+      viewportId,
+      direction,
+    }: {
+      viewportId: string;
+      direction: ViewDirection;
+    }) => {
+      setVolume3DViewDirection(
+        cornerstoneViewportService.getCornerstoneViewport(viewportId),
+        direction
+      );
+    },
+    /** Orbits a volume3d viewport camera by `angle` degrees about the patient superior axis. */
+    rotateViewport3DBy: ({ viewportId, angle }: { viewportId: string; angle: number }) => {
+      rotateVolume3D(cornerstoneViewportService.getCornerstoneViewport(viewportId), angle);
+    },
+    /** Spins a volume3d viewport continuously; `speed` 0 stops it, a negative value reverses it. */
+    setViewport3DSpin: ({ viewportId, speed }: { viewportId: string; speed: number }) => {
+      setVolume3DSpin(viewportId, speed, id =>
+        cornerstoneViewportService.getCornerstoneViewport(id)
+      );
     },
     toggleEnabledDisabledToolbar({ value, itemId, toolGroupId }) {
       const toolName = itemId || value;
@@ -2799,6 +2945,27 @@ function commandsModule({
     },
     updateVolumeData: {
       commandFn: actions.updateVolumeData,
+    },
+    cycleVolumeCropping: {
+      commandFn: actions.cycleVolumeCropping,
+    },
+    toggle3Dhandles: {
+      commandFn: actions.toggle3Dhandles,
+    },
+    togglePlaneRotation: {
+      commandFn: actions.togglePlaneRotation,
+    },
+    setVolumeCroppingDisjointMode: {
+      commandFn: actions.setVolumeCroppingDisjointMode,
+    },
+    setViewport3DViewDirection: {
+      commandFn: actions.setViewport3DViewDirection,
+    },
+    rotateViewport3DBy: {
+      commandFn: actions.rotateViewport3DBy,
+    },
+    setViewport3DSpin: {
+      commandFn: actions.setViewport3DSpin,
     },
     toggleEnabledDisabledToolbar: {
       commandFn: actions.toggleEnabledDisabledToolbar,

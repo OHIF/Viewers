@@ -73,3 +73,4 @@ export default dicomSRExtension;
 
 // Put static exports here so they can be type checked
 export { hydrateStructuredReport, createReferencedImageDisplaySet, srProtocol, Enums, toolNames };
+export { extensionCornerstoneDicomSrLog } from './log';
