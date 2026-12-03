@@ -153,7 +153,9 @@ function _getReport(mappedAnnotations, points, FrameOfReferenceUID, customizatio
   mappedAnnotations.forEach(annotation => {
     const { mean, stdDev, max, area, unit, areaUnit } = annotation;
 
-    if (!mean || !unit || !max || !area) {
+    // Skip the statistics that are not calculated. A statistic of 0 is a
+    // value, and the pixel values have a unit for CT and PT only.
+    if ([mean, max, area].some(value => value == null || Number.isNaN(value))) {
       return;
     }
 
