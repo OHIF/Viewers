@@ -19,10 +19,10 @@ import {
   DEFAULT_INTERACTIVE_FIDELITY,
   GPU_SETTINGS_PRESET_CUSTOMIZATION_ID,
   applySuggestedGpuMemoryLimit,
-  clearMockGpuMemoryState,
   getGpuMemoryStatus,
   isUserSelectableGpuSettingsPreset,
   nearestGpuMemoryLimitStep,
+  resetGpuMemoryLimit,
   readInteractiveFidelityPreference,
   writeInteractiveFidelityPreference,
   writeUserGpuSettingsPreset,
@@ -195,7 +195,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   };
 
   const onResetHandler = () => {
-    clearMockGpuMemoryState();
+    resetGpuMemoryLimit();
     setState(state => ({
       ...state,
       languageValue: defaultLanguage.value,

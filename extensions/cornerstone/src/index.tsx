@@ -369,7 +369,6 @@ export {
 export type { InteractiveFidelityPreference } from './utils/interactiveFidelityPreference';
 export {
   GPU_MEMORY_BUCKETS_GB,
-  GPU_MEMORY_FAILURE_FIXTURE_IDS,
   GPU_MEMORY_LIMIT_STEPS_BYTES,
   GPU_MEMORY_MIN_BYTES,
   GIGABYTE,
@@ -377,7 +376,6 @@ export {
   acknowledgeGpuMemoryFailure,
   applySuggestedGpuMemoryLimit,
   canRunGpuMemoryCalibration,
-  clearMockGpuMemoryState,
   formatGpuBytes,
   getGpuMemoryHistory,
   getGpuMemoryStatus,
@@ -385,14 +383,12 @@ export {
   nextLowerGpuBucketBytes,
   parseGpuMemoryFreeValue,
   requestCpuRendering,
-  restorePendingGpuMemoryFailure,
+  resetGpuMemoryLimit,
   runGpuMemoryCalibration,
-  simulateGpuMemoryFailure,
-  simulateOtherTabWebGLBlock,
-  simulatePendingCrashFailure,
   subscribeGpuMemoryCalibrated,
   subscribeGpuMemoryFailure,
   subscribeWebGLAvailability,
+  whenWebGLAvailable,
 } from './utils/gpuMemoryFacade';
 export {
   default as GpuMemoryLimitControls,
@@ -401,7 +397,6 @@ export {
 export type {
   GpuMemoryCalibrationResult,
   GpuMemoryFailureDetail,
-  GpuMemoryFailureFixtureId,
   GpuMemoryHistory,
   GpuMemoryStatus,
   WebGLAvailabilityDetail,

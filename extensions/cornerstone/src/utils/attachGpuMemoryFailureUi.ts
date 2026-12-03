@@ -8,6 +8,7 @@ import {
   setGpuMemoryFailureModalOpen,
   subscribeGpuMemoryFailure,
   subscribeWebGLAvailability,
+  whenWebGLAvailable,
 } from './gpuMemoryFacade';
 import type { GpuMemoryFailureDetail } from './gpuMemoryTypes';
 
@@ -67,8 +68,7 @@ function showFailureModal(
 }
 
 /**
- * Wire mock GPU memory failure UI to uiModalService. Call once from cornerstone init.
- * When CS3D #3167 lands, keep this attach point; swap the facade implementation.
+ * Wire CS3D GPU memory failure UI to uiModalService. Call once from cornerstone init.
  */
 export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => void {
   if (attached || !uiModalService) {
@@ -90,11 +90,9 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
       hideBanner();
 
       if (lastShown?.mustReload && isGpuMemoryFailureModalOpen()) {
-        console.info(
-          '[attachGpuMemoryFailureUi] WebGL available again; mock would reload the failed page'
-        );
-        // Real path: await whenWebGLAvailable then location.reload().
-        // Mock keeps the modal open so reviewers can still press Reload.
+        void whenWebGLAvailable().then(() => {
+          window.location.reload();
+        });
       }
     }
   });

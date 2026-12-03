@@ -25,8 +25,8 @@ function timesLabel(count: number, t: (key: string, opts?: object) => string): s
 }
 
 /**
- * GPU memory failure dialog (mock until CS3D #3167). Shares limit controls
- * with Preferences → GPU (auto-gpu-mode-behaviour-v6 §4).
+ * GPU memory failure dialog (CS3D #3167). Shares limit controls with
+ * Preferences → GPU (auto-gpu-mode-behaviour-v6 §4).
  */
 function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
   const { t } = useTranslation('GpuMemoryFailureModal');

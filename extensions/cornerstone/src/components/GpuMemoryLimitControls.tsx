@@ -4,11 +4,11 @@ import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue }
 import {
   GPU_MEMORY_LIMIT_STEPS_BYTES,
   applySuggestedGpuMemoryLimit,
-  clearMockGpuMemoryState,
   formatGpuBytes,
   getGpuMemoryHistory,
   getGpuMemoryStatus,
   requestCpuRendering,
+  resetGpuMemoryLimit,
 } from '../utils/gpuMemoryFacade';
 import type { GpuMemoryHistory, GpuMemoryStatus } from '../utils/gpuMemoryTypes';
 
@@ -57,14 +57,14 @@ function sourceLabel(
   switch (source) {
     case 'user':
       return t('LimitSourceUser', { defaultValue: "user's choice" });
-    case 'auto':
-      return t('LimitSourceAuto', { defaultValue: 'automatic ramp' });
+    case 'hardUser':
+      return t('LimitSourceHardUser', { defaultValue: "user's hard limit" });
     case 'config':
       return t('LimitSourceConfig', { defaultValue: 'deployer config' });
-    case 'preset':
-      return t('LimitSourcePreset', { defaultValue: 'named preset' });
-    case 'mock':
-      return t('LimitSourceDefault', { defaultValue: 'default / device start' });
+    case 'hardConfig':
+      return t('LimitSourceHardConfig', { defaultValue: 'deployer hard limit' });
+    case 'start':
+      return t('LimitSourceStart', { defaultValue: 'device start value' });
     default:
       return source ?? t('LimitSourceUnknown', { defaultValue: 'unknown' });
   }
@@ -78,8 +78,8 @@ function bucketSummary(history: GpuMemoryHistory): string {
 }
 
 /**
- * Shared memory-limit controls for Preferences → GPU and the failure dialog.
- * Mock until CS3D #3167; matches auto-gpu-mode-behaviour-v6 §4.
+ * Shared memory-limit controls for Preferences → GPU and the failure dialog
+ * (auto-gpu-mode-behaviour-v6 §4 / CS3D #3167).
  */
 function initialLimitBytes(suggestedBytes?: number): number {
   return suggestedBytes ?? getGpuMemoryStatus().limitBytes ?? 2 * 1024 ** 3;
@@ -178,7 +178,7 @@ function GpuMemoryLimitControls({
   };
 
   const resetDefault = () => {
-    clearMockGpuMemoryState();
+    resetGpuMemoryLimit();
     onReset?.();
     refresh();
   };
