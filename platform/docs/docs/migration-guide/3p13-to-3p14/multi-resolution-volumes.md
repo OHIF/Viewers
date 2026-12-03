@@ -13,15 +13,17 @@ below gives the change, and how to get the 3.13 behaviour back.
 See [Testing the Multi-Resolution Volume Work](../../development/multiresolution-testing.md)
 for the design and the test steps.
 
-## Volume load order and the `mpr` protocol
+## Volume load order and the volume protocols
 
 **Change.** The cornerstone extension sets the retrieve stages of a volume to the
 Cornerstone3D `coarseInterleavedRetrieveStages`. These stages load every 64th image first,
 and copy each image to the empty frames around it. A reformat then shows no gray lines while
-the volume loads. The `mpr` protocol no longer sets `imageLoadStrategy: 'nth'`, so it uses
-these stages.
+the volume loads. The `mpr` protocol no longer sets `imageLoadStrategy: 'nth'`. The `fourUp`,
+`main3D`, `mprAnd3DVolumeViewport`, `only3D`, `primary3D` and `primaryAxial` protocols no
+longer set `imageLoadStrategy: 'interleaveCenter'`. All of these protocols use the new stages.
 
-In 3.13, the volume stages were `interleavedRetrieveStages`, and `mpr` used `nth`.
+In 3.13, the volume stages were `interleavedRetrieveStages`, `mpr` used `nth`, and the other
+protocols above used `interleaveCenter`.
 
 **Effect.** The load order changes for every deployment. The first images show at a coarse
 depth resolution, and then refine. The new stages have no lossy (thumbnail) pass. An HTJ2K
@@ -39,17 +41,19 @@ configuration: {
 
 See [Data Source: volumeRetrieveOptions](../../configuration/configurationFiles.md#data-source-volumeretrieveoptions).
 
-**To get the 3.13 `mpr` protocol back**, register a copy of `mpr` with the `nth` strategy,
+**To get a 3.13 protocol back**, register a copy of the protocol with its 3.13 strategy,
 for example in the `onModeEnter` of your mode. A protocol with a strategy does not use the
 volume stages.
 
 ```js
 const mpr = hangingProtocolService.getProtocolById('mpr');
 hangingProtocolService.addProtocol('mpr', { ...mpr, imageLoadStrategy: 'nth' });
+
+const fourUp = hangingProtocolService.getProtocolById('fourUp');
+hangingProtocolService.addProtocol('fourUp', { ...fourUp, imageLoadStrategy: 'interleaveCenter' });
 ```
 
-The other OHIF protocols (`fourUp`, `main3D`, `mprAnd3DVolumeViewport`, `only3D`,
-`primary3D`, `primaryAxial` and `tmtv`) keep their strategies, and do not change.
+The `tmtv` protocol keeps its `interleaveTopToBottom` strategy, and does not change.
 
 ## The Cornerstone3D fidelity label
 

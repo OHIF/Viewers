@@ -298,10 +298,9 @@ failure. A later pull request will add an automatic mode that probes the device.
 
 ### Known limitations
 
-- **Only the `mpr` protocol uses the coarse stages.** `fourUp`, `main3D`,
-  `mprAnd3DVolumeViewport`, `only3D`, `primary3D`, `primaryAxial` and the `tmtv` protocol set
+- **The `tmtv` protocol does not use the coarse stages.** The `tmtv` protocol sets
   an `imageLoadStrategy`, and a protocol with a strategy does not use the retrieve stages of
-  the volume. These protocols still show gray lines while a volume loads.
+  the volume. That protocol still shows gray lines while a volume loads.
 - **The Cornerstone3D fidelity indicator is disabled in OHIF.** `init.tsx` sets
   `dangerouslyDisableFidelityIndicator: true` so CS3D’s `.fi-root` (z-index 1000) cannot
   cover OHIF menus. OHIF shows fidelity as the last item of the top-right viewport
