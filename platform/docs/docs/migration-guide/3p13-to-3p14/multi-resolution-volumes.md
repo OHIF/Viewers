@@ -53,24 +53,24 @@ const fourUp = hangingProtocolService.getProtocolById('fourUp');
 hangingProtocolService.addProtocol('fourUp', { ...fourUp, imageLoadStrategy: 'interleaveCenter' });
 ```
 
-The `tmtv` protocol keeps its `interleaveTopToBottom` strategy, and does not change.
+The `tmtv` protocol keeps its `interleaveTopToBottom` strategy, and does not change. The
+`default4D` protocol does not change: Cornerstone3D does not use the retrieve stages for a
+dynamic (4D) volume.
 
-## The Cornerstone3D fidelity label
+## The fidelity indicator
 
-**Change.** Cornerstone3D shows the label "Transient Low Fidelity" in red while a volume
-viewport shows data that is not the full data, for example while an MPR volume loads.
+**Change.** Cornerstone3D 5.17 can show the label "Transient Low Fidelity" in red while a
+volume viewport shows data that is not the full data. OHIF turns that label off with the
+Cornerstone3D option `dangerouslyDisableFidelityIndicator`. The label (`fi-root`) has a
+z-index of 1000, so it can cover an OHIF menu. OHIF shows its own fidelity indicator in the
+top-right action corner of each viewport.
 
-**Effect.** All deployments show the label. The label (`fi-root`) has a z-index of 1000,
-which is above the OHIF menu layer, so it can cover a menu and take a click.
+**Effect.** All deployments show the OHIF indicator while a viewport does not show the full
+data, for example while a volume loads. The Cornerstone3D label does not show.
 
-**Do not turn the label off.** Cornerstone3D has a `dangerouslyDisableFidelityIndicator`
-option, but OHIF does not set the option. Without an indicator, a user cannot tell a
-replicated or reduced view from the full data.
-
-The label is a temporary solution. An OHIF fidelity indicator,
-[OHIF/Viewers#6413](https://github.com/OHIF/Viewers/pull/6413), will replace the label. That
-pull request is intended to merge before the 3.14 release. Its design still needs
-discussion, so this section stays in the migration notes until the OHIF indicator merges.
+**Do not hide the OHIF indicator.** Without an indicator, a user cannot tell a replicated or
+reduced view from the full data. See the
+[viewport fidelity specification](../../development/specs/viewport-fidelity/requirements.md).
 
 ## Cornerstone3D 5.12 to 5.17 API changes
 

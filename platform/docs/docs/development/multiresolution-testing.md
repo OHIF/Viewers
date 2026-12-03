@@ -56,13 +56,12 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   selects a different preset.
 - With final downsampling off, the texture is the full-resolution texture, as before this
   work. Two other changes reach every build, also a build with final downsampling off:
-  - The load order of each volume layout changes, except `tmtv`. The coarse stages load
-    first, and they copy early images over windows of up to 64 frames until the frames
-    between them arrive.
-  - The Cornerstone3D label "Transient Low Fidelity" shows in red while a volume loads.
-    The label stays on, because a user must know when a view does not show the full data. An
-    OHIF indicator ([OHIF/Viewers#6413](https://github.com/OHIF/Viewers/pull/6413)) will
-    replace it.
+  - While a volume loads, each volume protocol of the cornerstone extension shows the full
+    extent of the volume at a coarse depth resolution first, and then refines.
+  - The OHIF fidelity indicator shows while a viewport does not show the full data, because
+    a user must know when a view is not the full data. The
+    [viewport fidelity specification](./specs/viewport-fidelity/requirements.md) gives the
+    user requirements of the indicator.
 
 ### Implementation requirements
 
@@ -75,8 +74,12 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   `cornerstone.gpuSettingsPreset: 'medium'` in the `bootstrap` phase of `customizationService`.
   A URL module applies its `bootstrap` phase after the app config, so the URL preset wins.
 - The cornerstone extension (`index.tsx`) sets `coarseInterleavedRetrieveStages` as the
-  retrieve stages of a volume, and `mpr` and the other cornerstone volume protocols set no
-  `imageLoadStrategy`. Interleaved loading stays on, so the label shows during the load.
+  retrieve stages of a volume, and `mpr` and the other volume protocols of the cornerstone
+  extension set no `imageLoadStrategy`. The coarse stages load first, and they copy early
+  images over windows of up to 64 frames until the frames between them arrive.
+- `init.tsx` sets `dangerouslyDisableFidelityIndicator: true`, so the Cornerstone3D label
+  "Transient Low Fidelity" does not show. The OHIF indicator in the top-right action corner
+  shows the fidelity.
 
 ## How OHIF reaches a reduced texture
 
@@ -299,9 +302,11 @@ failure. A later pull request will add an automatic mode that probes the device.
 
 ### Known limitations
 
-- **The `tmtv` protocol does not use the coarse stages.** The `tmtv` protocol sets
-  `imageLoadStrategy: 'interleaveTopToBottom'`, and a protocol with a strategy does not use
-  the retrieve stages of the volume. That protocol still shows gray lines while a volume loads.
+- **Only the volume protocols of the cornerstone extension use the coarse stages.** Other
+  protocols can differ. For example, `tmtv` sets `imageLoadStrategy: 'interleaveTopToBottom'`,
+  and a protocol with a strategy does not use the retrieve stages of the volume. Cornerstone3D
+  does not use the retrieve stages for a dynamic (4D) volume, so `default4D` also does not use
+  the coarse stages. These protocols can show gray lines while a volume loads.
 - **The Cornerstone3D fidelity indicator is disabled in OHIF.** `init.tsx` sets
   `dangerouslyDisableFidelityIndicator: true` so CS3D’s `.fi-root` (z-index 1000) cannot
   cover OHIF menus. OHIF shows fidelity as the last item of the top-right viewport
