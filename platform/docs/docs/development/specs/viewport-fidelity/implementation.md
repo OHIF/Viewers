@@ -290,8 +290,8 @@ meet yet.
 
 | Requirement | Status in #6440 |
 |---|---|
-| `VF-DET-1` to `VF-DET-10`, `VF-UX-4` | Not met. The indicator has a hover tooltip with the state, one cause line, the amount lines of `VF-INFO-3`, and the display issue messages. Activation opens no detail view. The operating point and the "still loading" note of `VF-VIS-5a` are not shown. |
-| `VF-INFO-3` | Partly met. The tooltip gives the per-axis reduction factors (`magnitude`) of a reduced volume. During a load that shows copies of nearby slices, the tooltip gives the largest distance from a copy to the slice that it copies. Cornerstone3D gives that distance only as the replicate quality of `progressive.lowest`, and `fidelityAmount.ts` decodes it. |
+| `VF-DET-1` to `VF-DET-10`, `VF-UX-4` | Not met. The indicator has a hover tooltip with the state, one cause line, or a load line in its place, the amount lines of `VF-INFO-3`, and the display issue messages. Activation opens no detail view. The operating point and the "still loading" note of `VF-VIS-5a` are not shown. |
+| `VF-INFO-3` | Partly met. The tooltip gives the per-axis reduction factors (`magnitude`) of a reduced volume. During a load that shows copies of nearby slices, the tooltip gives the largest distance from a copy to the slice that it copies. Cornerstone3D gives that distance only as the replicate quality of `progressive.lowest`, and `fidelityAmount.ts` decodes it. Known limitation: the copy distance depends on the replicate quality encoding of Cornerstone3D (`replicateQualityOf` in `coarseInterleavedRetrieve.ts`). That encoding is private, and after a change to it, the tooltip can show a wrong distance or no distance. |
 | `VF-INFO-2`, `VF-INFO-7`, `VF-INFO-8` | Not met. They depend on the detail view. |
 | `VF-VOCAB-1` to `VF-VOCAB-6`, `VF-DOC-2` | Not met. The causes map to fixed i18n keys in `FidelityIndicator.tsx`, and an unknown cause shows a generic text (`VF-STATE-4`). |
 | `VF-LANG-2` | Not met. No help text for each cause. |

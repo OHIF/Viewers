@@ -10,8 +10,15 @@ export type FidelityAmountLine = {
   values?: Record<string, string | number>;
 };
 
-function formatFactor(value: number): string {
-  return String(Number(value.toFixed(2)));
+// shortcut: copy of CS3D isReduced/formatReductionFactor (not exported from @cornerstonejs/core); use the export once CS3D has one.
+function isReduced(factors: number[]): boolean {
+  return factors.some(factor => factor > 1 + 1e-6);
+}
+
+function formatReductionFactor(value: number): string {
+  const rounded = Math.round(value);
+  const text = Math.abs(value - rounded) < 1e-6 ? String(rounded) : value.toFixed(2);
+  return text === '1.00' && value > 1 ? '<1.01' : text;
 }
 
 /**
@@ -26,23 +33,27 @@ function formatFactor(value: number): string {
  * Returns undefined when the quality states no distance.
  */
 export function copyDistanceOf(lowest: number | undefined): number | undefined {
+  // shortcut: depends on the private replicateQualityOf encoding in CS3D coarseInterleavedRetrieve.ts; replace with a CS3D field/export when one exists.
   if (lowest === ImageQualityStatus.ADJACENT_REPLICATE) {
     return 1;
   }
   if (
     lowest === undefined ||
     lowest <= ImageQualityStatus.FAR_REPLICATE ||
-    lowest >= ImageQualityStatus.ADJACENT_REPLICATE
+    lowest > ImageQualityStatus.FAR_REPLICATE + 0.5
   ) {
     return undefined;
   }
-  return Math.round(1 / (lowest - ImageQualityStatus.FAR_REPLICATE));
+  const distance = 1 / (lowest - ImageQualityStatus.FAR_REPLICATE);
+  // Only a whole 1/distance is the CS3D encoding; any other value states no distance.
+  return Math.abs(distance - Math.round(distance)) < 1e-3 ? Math.round(distance) : undefined;
 }
 
 /**
  * The quantified detail lines of the tooltip (VF-INFO-3): the copy distance of
  * a load that shows copies of nearby slices, and the per-axis reduction
  * factors of a reduced volume. Empty when the state gives no amount.
+ * With several volumes, the amount describes the worst volume only (Cornerstone3D takes `magnitude` and `progressive` from the worst line).
  */
 export function fidelityAmountOf(
   state: Types.ViewportFidelityState | null | undefined
@@ -60,15 +71,17 @@ export function fidelityAmountOf(
   ) {
     const distance = copyDistanceOf(lowest);
     lines.push(
-      distance
-        ? { kind: 'load', key: 'LoadCopyDistance', values: { count: distance } }
-        : { kind: 'load', key: 'LoadCopiedSlices' }
+      distance === 1
+        ? { kind: 'load', key: 'LoadCopyAdjacent' }
+        : distance
+          ? { kind: 'load', key: 'LoadCopyDistance', values: { distance } }
+          : { kind: 'load', key: 'LoadCopiedSlices' }
     );
   }
 
   const magnitude = state.magnitude;
-  if (magnitude?.some(factor => factor > 1 + 1e-6)) {
-    const [x, y, z] = magnitude.map(formatFactor);
+  if (magnitude && isReduced(magnitude)) {
+    const [x, y, z] = magnitude.map(formatReductionFactor);
     lines.push({ kind: 'reduction', key: 'ReducedBy', values: { x, y, z } });
   }
 
