@@ -34,7 +34,12 @@ import { attemptAction } from './attemptAction';
 import { addLengthMeasurement } from './addLengthMeasurement';
 import { getSvgAttribute } from './getSvgAttribute';
 import { countSvgPathPoints } from './countSvgPathPoints';
-import { getViewportCanvasStats } from './getViewportCanvasStats';
+import {
+  getViewportCanvasStats,
+  getSettledViewportCanvasStats,
+  compareViewportCanvasStats,
+  mirrorViewportCanvasStats,
+} from './getViewportCanvasStats';
 import { navigateWithViewportArrow } from './navigateWithViewportArrow';
 import { contourShowOnlyNthSegment } from './contourShowOnlyNthSegment';
 import { visitStudyAndHydrate } from './visitStudyAndHydrate';
@@ -90,6 +95,9 @@ export {
   getSvgAttribute,
   countSvgPathPoints,
   getViewportCanvasStats,
+  getSettledViewportCanvasStats,
+  compareViewportCanvasStats,
+  mirrorViewportCanvasStats,
   navigateWithViewportArrow,
   contourShowOnlyNthSegment,
   visitStudyAndHydrate,

@@ -371,6 +371,15 @@ export class MainToolbarPageObject {
       },
     };
   }
+  get zoomTool() {
+    const button = this.page.getByTestId('Zoom');
+    return {
+      button,
+      async click() {
+        await button.click();
+      },
+    };
+  }
   get undo() {
     const button = this.page.getByTestId('undo-btn');
     return {

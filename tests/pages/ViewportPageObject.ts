@@ -16,6 +16,8 @@ import { MagnifyGlassPageObject } from './MagnifyGlassPageObject';
 
 export type SvgInnerElement = 'circle' | 'path' | 'line' | 'polyline' | 'g';
 
+export type ViewportOrientation = 'axial' | 'sagittal' | 'coronal' | 'acquisition' | 'reformat';
+
 type NormalizedDragParams = {
   start: { x: number; y: number };
   end: { x: number; y: number };
@@ -89,10 +91,14 @@ export interface IViewportPageObject {
     orientation: {
       button: Locator;
       click: () => Promise<void>;
+      /** Opens the menu and picks an orientation. */
+      select: (orientation: ViewportOrientation) => Promise<void>;
     };
     windowLevel: {
       button: Locator;
+      menu: Locator;
       click: () => Promise<void>;
+      selectPreset: (name: string) => Promise<void>;
     };
     volumeCropping: {
       button: Locator;
@@ -302,24 +308,37 @@ export class ViewportPageObject {
     return textVisibilityMethods;
   }
 
+  // The orientation and window level buttons show only in the active viewport.
   private async getOverlayMenu(viewport: Locator) {
+    const page = this.page;
     return {
       dataOverlay: new DataOverlayPageObject(this.page, await this.getViewportId(viewport)),
       get orientation() {
-        const button = viewport.locator('[data-cy^="orientationMenu"]');
+        const button = viewport.getByTestId('orientationMenu-btn');
         return {
           button,
           async click() {
             await button.click();
           },
+          async select(orientation: ViewportOrientation) {
+            await button.click();
+            await page.getByTestId(`orientation-${orientation}`).click();
+          },
         };
       },
       get windowLevel() {
-        const button = viewport.locator('[data-cy^="windowLevelMenu"]');
+        const button = viewport.getByTestId('windowLevelMenu-btn');
+        const menu = page.getByTestId('windowLevelMenu-content');
         return {
           button,
+          menu,
           async click() {
             await button.click();
+          },
+          /** Picks a preset from the open menu by its label, e.g. 'Lung'. */
+          async selectPreset(name: string) {
+            await menu.getByText('Modality Window Presets', { exact: true }).click();
+            await menu.getByText(name, { exact: true }).click();
           },
         };
       },
