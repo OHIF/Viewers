@@ -284,11 +284,7 @@ function initVolume3DToolGroup(extensionManager, toolGroupService) {
 
   const { toolNames, Enums } = utilityModule.exports;
 
-  // Disabled locally for testing on this branch (orientation cube).
-  // Previously gated off only for next viewports (CS3D 5.23.0 throws without
-  // isOrientationChangeable on generic 3D viewports).
-  const orientationController = [];
-
+  // No OrientationController cube: the 3D compass in the orientation menu replaces it.
   const tools = {
     active: [
       {
@@ -324,7 +320,6 @@ function initVolume3DToolGroup(extensionManager, toolGroupService) {
         },
       },
     ],
-    enabled: orientationController,
   };
 
   toolGroupService.createToolGroupAndAddTools('volume3d', tools);
