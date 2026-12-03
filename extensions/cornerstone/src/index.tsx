@@ -350,3 +350,4 @@ export {
 // Export constants
 export { VOLUME_LOADER_SCHEME, DYNAMIC_VOLUME_LOADER_SCHEME } from './constants';
 export default cornerstoneExtension;
+export { extensionCornerstoneLog } from './log';
