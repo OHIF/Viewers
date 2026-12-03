@@ -10,14 +10,18 @@ import { waitForViewportsRendered } from './waitForViewportsRendered';
 export async function waitForViewportNotBlank({
   page,
   viewportId = 'default',
+  timeout,
 }: {
   page: Page;
   viewportId?: string;
+  /** How long to wait for the image, in milliseconds. Defaults to the expect timeout. */
+  timeout?: number;
 }) {
   await waitForViewportsRendered(page);
   await expect
     .poll(async () => (await getViewportCanvasStats({ page, viewportId })).nonBlackRatio, {
       message: `Expected viewport ${viewportId} to show non-black pixels`,
+      timeout,
     })
     .toBeGreaterThan(0);
   await waitForViewportsRendered(page);
