@@ -431,11 +431,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/adapters':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/ai':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
       '@cornerstonejs/codec-charls':
         specifier: 1.2.5
         version: 1.2.5
@@ -449,26 +449,26 @@ importers:
         specifier: 2.4.9
         version: 2.4.9
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(dicom-parser@1.8.21)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
       '@cornerstonejs/labelmap-interpolation':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@cornerstonejs/metadata':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/polymorphic-segmentation':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))
       '@cornerstonejs/tools':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       '@icr/polyseg-wasm':
         specifier: 0.4.0
         version: 0.4.0
@@ -540,11 +540,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/adapters':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@kitware/vtk.js':
         specifier: 36.4.1
         version: 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
@@ -589,8 +589,8 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -635,11 +635,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/adapters':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@kitware/vtk.js':
         specifier: 36.4.1
         version: 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
@@ -687,17 +687,17 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/adapters':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -733,11 +733,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -779,11 +779,11 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       '@cornerstonejs/metadata':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -929,8 +929,8 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -957,11 +957,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -1031,8 +1031,8 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -1065,11 +1065,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -1506,11 +1506,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -1594,8 +1594,8 @@ importers:
         specifier: 2.4.9
         version: 2.4.9
       '@cornerstonejs/dicom-image-loader':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(dicom-parser@1.8.21)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
       '@emotion/serialize':
         specifier: 1.3.3
         version: 1.3.3
@@ -1754,17 +1754,17 @@ importers:
         specifier: 2.4.9
         version: 2.4.9
       '@cornerstonejs/core':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
-        specifier: 5.24.0
-        version: 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(dicom-parser@1.8.21)
+        specifier: 5.27.2
+        version: 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
       '@cornerstonejs/metadata':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/utils':
-        specifier: 5.24.0
-        version: 5.24.0
+        specifier: 5.27.2
+        version: 5.27.2(loglevel@1.9.2)
       cornerstone-math:
         specifier: 0.1.10
         version: 0.1.10
@@ -3144,18 +3144,21 @@ packages:
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
     engines: {node: '>=0.1.90'}
 
-  '@cornerstonejs/adapters@5.24.0':
-    resolution: {integrity: sha512-8FbzqpcNpkt+yXVwTqIvnNOBwqCyBdxXpV9Cpv8YCS8gxslHemAvIQem7cE61S7OB/KKhtJaZAejmF6bZnG2NQ==}
+  '@cornerstonejs/adapters@5.27.2':
+    resolution: {integrity: sha512-cGrgTDxlKzvsMqwB9depxVUOHziEl7DKDlol/G3husfemyYTWN5gWxH5v153pPUON7h3G0WvxM+DyTkMVW+lWw==}
     peerDependencies:
-      '@cornerstonejs/core': 5.24.0
-      '@cornerstonejs/metadata': 5.24.0
-      '@cornerstonejs/tools': 5.24.0
+      '@cornerstonejs/core': 5.27.2
+      '@cornerstonejs/metadata': 5.27.2
+      '@cornerstonejs/tools': 5.27.2
+      '@dcmjs-org/core': ^1.1.0
+      '@dcmjs-org/dcmjs': ^1.1.0
+      '@dcmjs-org/legacy': ^1.1.0
 
-  '@cornerstonejs/ai@5.24.0':
-    resolution: {integrity: sha512-SI4ugqLfkjWE7WJTyI/WMPCKGB6Nn0waC1Vpteuo0Z61ZoOUp8jQSi5vONrmdZgZs1jKXFXWM37VJyfMmsZfow==}
+  '@cornerstonejs/ai@5.27.2':
+    resolution: {integrity: sha512-Mrr3fudzLNVRstTSC5rrkNGJZ06ICk9uCLfVJtbVa2/VS/VHHWuk6eheruloDGBt6aJaAmgCvA3YLOI12vHxvQ==}
     peerDependencies:
-      '@cornerstonejs/core': 5.24.0
-      '@cornerstonejs/tools': 5.24.0
+      '@cornerstonejs/core': 5.27.2
+      '@cornerstonejs/tools': 5.27.2
 
   '@cornerstonejs/calculate-suv@1.0.3':
     resolution: {integrity: sha512-2SwVJKzC1DzyxdxJtCht9dhTND2GFjLwhhkDyyC7vJq5tIgbhxgPk1CSwovO1pxmoybAXzjOxnaubllxLgoT+w==}
@@ -3197,43 +3200,46 @@ packages:
     resolution: {integrity: sha512-iUGvF8r4SMHFrHGjwhNsTlHDPm+fIcGw3fUYm4vzhsf2J6VR9DqHtynXwUVOCBMSG9YTyWkcsD4db++0kMffMw==}
     engines: {node: '>=0.14'}
 
-  '@cornerstonejs/core@5.24.0':
-    resolution: {integrity: sha512-BEG9CRAVMrtITlPuyTWreMEHewrdlOk1BvxFLoGRiFvE3yJtlqBx7lH4FbFw63pzwnxp7geH0F0WLlbB/NiEaQ==}
+  '@cornerstonejs/core@5.27.2':
+    resolution: {integrity: sha512-nz6fTG5sRvFbBvH3nHnWRnMwl426JXBNAlJ78vTMJIXH8F7NqNiK6ZviQACz/SoqVkofJFofbX9Q8ioC8Kd8Dw==}
     peerDependencies:
-      '@cornerstonejs/metadata': 5.24.0
-      '@cornerstonejs/utils': 5.24.0
+      '@cornerstonejs/metadata': 5.27.2
+      '@cornerstonejs/utils': 5.27.2
 
-  '@cornerstonejs/dicom-image-loader@5.24.0':
-    resolution: {integrity: sha512-knc4/dpXQgCkgANobiFzU6hwoYOAsXD9kpLNtb5jlZhQ9FNOGeZMeSm+ZB6kuQ5ssY6NQdoNAYe2PvegS9XVZg==}
+  '@cornerstonejs/dicom-image-loader@5.27.2':
+    resolution: {integrity: sha512-v7+vMxVBJMHK0nEvRJUCwx1UNziIyd0bJQ9BGvy0GmeZWV4H4msT4WvQhLYbvKY4Urph+aI4uCOBndi6wQ/WgQ==}
     peerDependencies:
-      '@cornerstonejs/core': 5.24.0
-      '@cornerstonejs/metadata': 5.24.0
+      '@cornerstonejs/core': 5.27.2
+      '@cornerstonejs/metadata': 5.27.2
       dicom-parser: 1.8.21
 
   '@cornerstonejs/jpeg-lossless-decoder-js@2.2.1':
     resolution: {integrity: sha512-cDCv7dm3qw9kbxCydvj0UGbNQcsPmTwcyd9SQXkBt34CDgSBeb8Xvj0Gz9HlJ+7DIKOFMTazF1oDJSu0pcCKmg==}
 
-  '@cornerstonejs/labelmap-interpolation@5.24.0':
-    resolution: {integrity: sha512-sn+OhPtYexoPVTDEFXAFcqfZ3kWzCHMuWPPXZFkw+iXbKKeDHAjhqQxB0Nvxj9amVSrTTR3SL90URkHlsflJkA==}
+  '@cornerstonejs/labelmap-interpolation@5.27.2':
+    resolution: {integrity: sha512-/XShEWqQmzAlj9t/qO5Sc+qBC33lTDGG0HnNaq6Wz0vxyx8DsZ+KXIJhne4MiF6QfOgg62czu0/FvuEj6PU4LA==}
     peerDependencies:
-      '@cornerstonejs/core': 5.24.0
-      '@cornerstonejs/tools': 5.24.0
+      '@cornerstonejs/core': 5.27.2
+      '@cornerstonejs/tools': 5.27.2
       '@kitware/vtk.js': 36.4.1
 
-  '@cornerstonejs/metadata@5.24.0':
-    resolution: {integrity: sha512-+Ky1BNQi2CE1YBcIExWXx8FQPTSyrdi01er+Gk5ptRSPNDte0TezUL1zyw1jDTbpC7JFsSxIbYS43M+wNw7Sgg==}
-
-  '@cornerstonejs/polymorphic-segmentation@5.24.0':
-    resolution: {integrity: sha512-t5wR55huas0lkqYj5stqhHkVXYvNyzYpiuPB08fV3oweHfsElBvDHxQ7VjjNB0T5L1dxKw/JmcLgtY6vKAlkMA==}
+  '@cornerstonejs/metadata@5.27.2':
+    resolution: {integrity: sha512-vb2hS0R92j8vYGSnEjxx2bMs7yS1/VqfpWvjstGLdkBJdby6ww9oZbJzmNEqGV4D6obwChX1pbq5VqeA0JJDrQ==}
     peerDependencies:
-      '@cornerstonejs/core': 5.24.0
-      '@cornerstonejs/tools': 5.24.0
+      '@dcmjs-org/core': ^1.1.0
+      '@dcmjs-org/legacy': ^1.1.0
+
+  '@cornerstonejs/polymorphic-segmentation@5.27.2':
+    resolution: {integrity: sha512-Uv5ErK7slBI0y20JqcT7o36t4Ph2lALOMnPQStuVeKE2jY5X/HIT++qVkNdz25LVVZMYjqEcFDLouxB6/HoaJg==}
+    peerDependencies:
+      '@cornerstonejs/core': 5.27.2
+      '@cornerstonejs/tools': 5.27.2
       '@kitware/vtk.js': 36.4.1
 
-  '@cornerstonejs/tools@5.24.0':
-    resolution: {integrity: sha512-TlH7imK8NB3iFRhX6G0xxLUPxfcL8B6H0PPVOp3Taa2viZxE8hxkfwujqkOjzqNQ3A2bogKQD+n7U2iMFptexw==}
+  '@cornerstonejs/tools@5.27.2':
+    resolution: {integrity: sha512-U5sENzo0xnu1DcNmtt4SwiZAOnRoL3zXIgMwWpxTN8APP1uKl4e4Z6ouS+x4zFXHrbOeekUEZ00xC4wut3vkyw==}
     peerDependencies:
-      '@cornerstonejs/core': 5.24.0
+      '@cornerstonejs/core': 5.27.2
       '@kitware/vtk.js': 36.4.1
       '@types/d3-array': 3.2.1
       '@types/d3-interpolate': 3.0.4
@@ -3241,8 +3247,10 @@ packages:
       d3-interpolate: 3.0.1
       gl-matrix: 3.4.3
 
-  '@cornerstonejs/utils@5.24.0':
-    resolution: {integrity: sha512-8Zdh0tQ2FSSUzlly3KKkNQyaU04oWiJptf611kCKolTGkGAN4GpLaGeQyL0F4A9JfHlt/w8wWx5IaHOoQZJZAA==}
+  '@cornerstonejs/utils@5.27.2':
+    resolution: {integrity: sha512-KtPv6LTM94N/d+RGIKDGlac6MIN6zY1BXfE4ABRNAt7xY431SJOU0dN4n/T2b7g1thPC3DjRyihF7Tl43AvwhQ==}
+    peerDependencies:
+      loglevel: 1.9.2
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -3663,6 +3671,9 @@ packages:
 
   '@dcmjs-org/imaging@1.1.0':
     resolution: {integrity: sha512-m9qQs/5B7bEwIjIqEMLMRhmYPm+9tPW1jGEl46j3/JIyibiMqBfk7AGFGc30T/3gA3o3cERGKo3rZMoqiQGGaw==}
+
+  '@dcmjs-org/legacy@1.1.0':
+    resolution: {integrity: sha512-1pgNUcYZ83CgyW09fmI82Gk+n3RDpPlr0F86GJHlXNJmTndhK/NbVRWzCzJfQ6tboBrF9rBVcqFQd/fm6MLs0A==}
 
   '@dcmjs-org/media@1.1.0':
     resolution: {integrity: sha512-91N4qb2SdBCDD1EuJgku1ubiWyBVbUV4YNac/CI4wcc86BKPJn9donxfGysb0YMaFVPHMecMkVdpDmxN8OJx/Q==}
@@ -7630,10 +7641,6 @@ packages:
 
   dcmjs@0.41.0:
     resolution: {integrity: sha512-kr46REomItFeWz+0ck4Wif4uS5VVDWVlwdh5GGaCtTYHWfNQmrcCSiQOkrShc7Dc5zP8vNKrHEdORlZXenlg3w==}
-
-  dcmjs@0.52.0:
-    resolution: {integrity: sha512-0/mT9NACKnwnOnkUx7JAqmWxRcUr7HiCoptw1KhN2StNYE0Hy6+tmpI7CU+lJuBc4rFpcMCalvI8QO6JkJ+7Fg==}
-    engines: {node: '>=22.13'}
 
   dcmjs@1.1.0:
     resolution: {integrity: sha512-4Fj9L1HUsoHHKDU9ZE2lyGjD6VhBEm9tFMfNiQIVM/KlF5o8ze27/m1TwDpVv50ntieLXISoXDSvLK8fNmRTOw==}
@@ -14900,24 +14907,25 @@ snapshots:
   '@colors/colors@1.5.0':
     optional: true
 
-  '@cornerstonejs/adapters@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))':
+  '@cornerstonejs/adapters@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)':
     dependencies:
       '@babel/runtime-corejs2': 7.26.10
-      '@cornerstonejs/core': 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/metadata': 5.24.0
-      '@cornerstonejs/tools': 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@cornerstonejs/core': 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/metadata': 5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/tools': 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@dcmjs-org/core': 1.1.0
+      '@dcmjs-org/dcmjs': 1.1.0
+      '@dcmjs-org/legacy': 1.1.0
       buffer: 6.0.3
-      dcmjs: 0.52.0
       gl-matrix: 3.4.3
       ndarray: 1.0.19
 
-  '@cornerstonejs/ai@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))':
+  '@cornerstonejs/ai@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))':
     dependencies:
       '@babel/runtime-corejs2': 7.26.10
-      '@cornerstonejs/core': 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools': 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@cornerstonejs/core': 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools': 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       buffer: 6.0.3
-      dcmjs: 0.52.0
       gl-matrix: 3.4.3
       lodash.clonedeep: 4.5.0
       ndarray: 1.0.19
@@ -14944,10 +14952,10 @@ snapshots:
 
   '@cornerstonejs/codec-openjph@2.4.9': {}
 
-  '@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
+  '@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
     dependencies:
-      '@cornerstonejs/metadata': 5.24.0
-      '@cornerstonejs/utils': 5.24.0
+      '@cornerstonejs/metadata': 5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/utils': 5.27.2(loglevel@1.9.2)
       '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       comlink: 4.4.2
       gl-matrix: 3.4.3
@@ -14956,16 +14964,16 @@ snapshots:
       - autoprefixer
       - wslink
 
-  '@cornerstonejs/dicom-image-loader@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.24.0)(dicom-parser@1.8.21)':
+  '@cornerstonejs/dicom-image-loader@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)':
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.7
       '@cornerstonejs/codec-libjxl': 1.1.1
       '@cornerstonejs/codec-openjpeg': 1.3.2
       '@cornerstonejs/codec-openjph': 2.4.11
-      '@cornerstonejs/core': 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/core': 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/jpeg-lossless-decoder-js': 2.2.1
-      '@cornerstonejs/metadata': 5.24.0
+      '@cornerstonejs/metadata': 5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       comlink: 4.4.2
       dicom-parser: 1.8.21
       pako: 2.1.0
@@ -14973,10 +14981,10 @@ snapshots:
 
   '@cornerstonejs/jpeg-lossless-decoder-js@2.2.1': {}
 
-  '@cornerstonejs/labelmap-interpolation@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@cornerstonejs/labelmap-interpolation@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
-      '@cornerstonejs/core': 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools': 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@cornerstonejs/core': 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools': 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@itk-wasm/morphological-contour-interpolation': 1.1.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       itk-wasm: 1.0.0-b.165(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -14984,23 +14992,25 @@ snapshots:
       - debug
       - supports-color
 
-  '@cornerstonejs/metadata@5.24.0':
+  '@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)':
     dependencies:
       '@cornerstonejs/calculate-suv': 1.0.3
-      '@cornerstonejs/utils': 5.24.0
-      dcmjs: 0.52.0
+      '@cornerstonejs/utils': 5.27.2(loglevel@1.9.2)
+      '@dcmjs-org/core': 1.1.0
+      '@dcmjs-org/legacy': 1.1.0
       gl-matrix: 3.4.3
+      loglevel: 1.9.2
 
-  '@cornerstonejs/polymorphic-segmentation@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))':
+  '@cornerstonejs/polymorphic-segmentation@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))':
     dependencies:
-      '@cornerstonejs/core': 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools': 5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@cornerstonejs/core': 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools': 5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@icr/polyseg-wasm': 0.4.0
       '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
 
-  '@cornerstonejs/tools@5.24.0(@cornerstonejs/core@5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)':
+  '@cornerstonejs/tools@5.27.2(@cornerstonejs/core@5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)':
     dependencies:
-      '@cornerstonejs/core': 5.24.0(@cornerstonejs/metadata@5.24.0)(@cornerstonejs/utils@5.24.0)(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/core': 5.27.2(@cornerstonejs/metadata@5.27.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.27.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@types/d3-array': 3.2.1
       '@types/d3-interpolate': 3.0.4
@@ -15012,9 +15022,9 @@ snapshots:
       gl-matrix: 3.4.3
       lodash.get: 4.4.2
 
-  '@cornerstonejs/utils@5.24.0':
+  '@cornerstonejs/utils@5.27.2(loglevel@1.9.2)':
     dependencies:
-      dcmjs: 0.52.0
+      loglevel: 1.9.2
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
@@ -15468,6 +15478,11 @@ snapshots:
   '@dcmjs-org/imaging@1.1.0':
     dependencies:
       '@dcmjs-org/core': 1.1.0
+
+  '@dcmjs-org/legacy@1.1.0':
+    dependencies:
+      '@dcmjs-org/core': 1.1.0
+      pako: 2.1.0
 
   '@dcmjs-org/media@1.1.0':
     dependencies:
@@ -20693,16 +20708,6 @@ snapshots:
   dayjs@1.11.20: {}
 
   dcmjs@0.41.0:
-    dependencies:
-      '@babel/runtime-corejs3': 7.29.2
-      adm-zip: 0.6.1
-      gl-matrix: 3.4.4
-      lodash.clonedeep: 4.5.0
-      loglevel: 1.9.2
-      ndarray: 1.0.19
-      pako: 2.1.0
-
-  dcmjs@0.52.0:
     dependencies:
       '@babel/runtime-corejs3': 7.29.2
       adm-zip: 0.6.1
