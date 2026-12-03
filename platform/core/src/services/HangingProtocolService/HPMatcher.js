@@ -1,4 +1,5 @@
 import validate, { isOhifValidator } from './lib/validator';
+import { hpLog } from '../../logging';
 
 /**
  * Match a Metadata instance against rules using Validate.js for validation.
@@ -77,14 +78,15 @@ const match = (metadataInstance, rules = [], customAttributeRetrievalCallbacks, 
       errorMessages = ['Something went wrong during validation.', e];
     }
 
-    // TODO: move to a logger
-    // console.log(
-    //   'Test',
-    //   `${from}.${attribute}`,
-    //   readValues[attribute],
-    //   JSON.stringify(rule.constraint),
-    //   !errorMessages
-    // );
+    if (hpLog.getLevel() <= hpLog.levels.DEBUG) {
+      hpLog.debug(
+        'Test',
+        `${from}.${attribute}`,
+        readValues[attribute],
+        JSON.stringify(rule.constraint),
+        !errorMessages
+      );
+    }
 
     if (!errorMessages) {
       // If no errorMessages were returned, then validation passed.
