@@ -166,7 +166,7 @@ The viewer loads a module only when the URL asks for it, for example
 | `split/optional/usTimeClusters` | One display set for each ultrasound sweep. |
 | `split/optional/regularVolume` | The regular slices of a series with some irregular images become one volume. |
 | `split/optional/derivedObjectVersions` | One display set for each SR or SEG version, with `isLatestVersion`. |
-| `split/optional/dtiByDirection` | One display set for each b-value and gradient direction of a single-frame DTI series, for tests. A series of 33 directions gives 34 display sets. Needs a `@cornerstonejs/metadata` version with the file. |
+| `split/optional/dtiByDirection` | One display set for each b-value and gradient direction of a single-frame DTI series, for tests. A series of 33 directions at one b-value, with b=0 images, gives 34 display sets. Needs a `@cornerstonejs/metadata` version with the file. |
 
 `volumePositionOrder` and `byAcquisition` change different fields of
 `volume3d`, so a site can load both, in either order: one volume for each

@@ -81,9 +81,10 @@ window.config = {
         inheritsFrom: 'ohif.overlayItem',
         label: '',
         title: 'Series description',
-        condition: ({ referenceInstance }) =>
-          referenceInstance && referenceInstance.SeriesDescription,
-        contentF: ({ referenceInstance }) => referenceInstance.SeriesDescription,
+        condition: ({ displaySet, referenceInstance }) =>
+          displaySet?.SeriesDescription || referenceInstance?.SeriesDescription,
+        contentF: ({ displaySet, referenceInstance }) =>
+          displaySet?.SeriesDescription || referenceInstance?.SeriesDescription,
       },
     ],
     configuration: `
