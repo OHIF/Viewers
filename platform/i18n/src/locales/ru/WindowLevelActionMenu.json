@@ -1,5 +1,19 @@
 {
   "Back to Display Options": "Назад к настройкам отображения",
   "Modality Presets": "{{modality}} предустановок",
-  "Modality Window Presets": "{{modality}} предустановок окна"
+  "Modality Window Presets": "{{modality}} предустановок окна",
+  "Display Color bar": "Показать цветовую шкалу",
+  "Color LUT": "Цветовая таблица (LUT)",
+  "Preview in viewport": "Предпросмотр в окне просмотра",
+  "Grayscale": "Оттенки серого",
+  "Rendering Options": "Параметры рендеринга",
+  "Rendering Presets": "Предустановки рендеринга",
+  "Search all": "Поиск по всем",
+  "Quality": "Качество",
+  "Lighting": "Освещение",
+  "Shade": "Затенение",
+  "Ambient": "Фоновое",
+  "Diffuse": "Рассеянное",
+  "Specular": "Зеркальное",
+  "Shift": "Сдвиг"
 }
