@@ -31,6 +31,22 @@ import path from 'node:path';
  *
  * The order is dependencies first, so a package never reaches npm before the
  * packages it depends on.
+ *
+ * To add a package to the list:
+ * 1. Remove `private: true` from its package.json, and add its folder here,
+ *    after the packages it depends on. The two checks above fail until the
+ *    lists they compare agree. The version in its package.json does not
+ *    matter: the release writes the new version into it.
+ * 2. npm must hold the package before the merge, at any version, because a
+ *    trusted publisher can only be set on a package that exists. For a name
+ *    npm has never held, publish a first version by hand with `pnpm publish`.
+ * 3. On npmjs.com, set the trusted publisher of the package as for the
+ *    others: this repository, `release.yml` and the environment.
+ * 4. Merge within two days. npm drops a trusted publisher that goes unused.
+ *
+ * The merge then releases the next version, with the new package in it.
+ * scripts/release-mode.mjs says why npm lacking a new package does not start
+ * a recover.
  */
 export const PUBLISH_DIRS = [
   'platform/core',

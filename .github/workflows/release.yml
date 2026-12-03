@@ -168,6 +168,8 @@ jobs:
       #   recover  npm lacks the version the branch carries. Publish that
       #            version, and take no new one.
       #   none     Nothing to do.
+      # A package that was added to the published ones after the carried
+      # version is new, and npm lacking it is no reason to recover.
       # The script needs no install: it uses only what Node ships with.
       - name: Choose the mode
         id: mode
@@ -181,9 +183,26 @@ jobs:
             exit 0
           fi
 
+          # The tag of the version that the branch carries, such as
+          # v3.14.0-beta.122, and the commit it names. TAG_COMMIT is empty
+          # when there is no such tag.
+          VERSION="$(node -p "require('./platform/app/package.json').version")"
+          TAG="v${VERSION}"
+          TAG_COMMIT="$(git ls-remote origin "refs/tags/${TAG}" | cut -f1)"
+
+          # The script reads the package.json files of that commit, to tell a
+          # package that is new from one whose publish failed. So the commit
+          # is fetched into this checkout. Without a tag, the script counts no
+          # package as new.
+          TAG_ARGS=()
+          if [ -n "$TAG_COMMIT" ]; then
+            git fetch --no-tags --depth 1 origin "$TAG_COMMIT"
+            TAG_ARGS=(--tag-commit "$TAG_COMMIT")
+          fi
+
           # The mode goes to stdout, and the reason to stderr.
           REASON_FILE="$RUNNER_TEMP/release-mode-reason.txt"
-          if ! MODE="$(node scripts/release-mode.mjs --branch "$RELEASE_BRANCH" 2> "$REASON_FILE")"; then
+          if ! MODE="$(node scripts/release-mode.mjs --branch "$RELEASE_BRANCH" "${TAG_ARGS[@]}" 2> "$REASON_FILE")"; then
             echo "::error::$(cat "$REASON_FILE")"
             exit 1
           fi
@@ -206,10 +225,7 @@ jobs:
           # hold later changes: a merge that landed after the release that
           # failed. Built from the tip, those changes would go out under the
           # old version, next to packages npm already holds from the tag.
-          VERSION="$(node -p "require('./platform/app/package.json').version")"
-          TAG="v${VERSION}"
-          TAG_COMMIT="$(git ls-remote origin "refs/tags/${TAG}" | cut -f1)"
-
+          #
           # No tag means no release ever pushed this version: it was written
           # into the package.json files by hand. There is nothing to recover,
           # and a publish would put a version on npm that no tag names.
