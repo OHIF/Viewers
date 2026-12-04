@@ -42,13 +42,8 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-<<<<<<< HEAD
     "@cornerstonejs/adapters": "5.27.4",
     "@cornerstonejs/core": "5.27.4",
-=======
-    "@cornerstonejs/adapters": "5.27.2",
-    "@cornerstonejs/core": "5.27.2",
->>>>>>> 86078a3f7c (refactor(gpu): Remove mock GPU memory test file and update GPU memory facade to integrate with CS3D APIs, enhancing GPU memory management and UI controls)
     "@kitware/vtk.js": "36.4.1"
   },
   "devDependencies": {

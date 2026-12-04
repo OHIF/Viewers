@@ -38,17 +38,10 @@
     "@cornerstonejs/codec-libjpeg-turbo-8bit": "1.2.4",
     "@cornerstonejs/codec-openjpeg": "1.3.2",
     "@cornerstonejs/codec-openjph": "2.4.9",
-<<<<<<< HEAD
     "@cornerstonejs/core": "5.27.4",
     "@cornerstonejs/dicom-image-loader": "5.27.4",
     "@cornerstonejs/metadata": "5.27.4",
     "@cornerstonejs/utils": "5.27.4",
-=======
-    "@cornerstonejs/core": "5.27.2",
-    "@cornerstonejs/dicom-image-loader": "5.27.2",
-    "@cornerstonejs/metadata": "5.27.2",
-    "@cornerstonejs/utils": "5.27.2",
->>>>>>> 86078a3f7c (refactor(gpu): Remove mock GPU memory test file and update GPU memory facade to integrate with CS3D APIs, enhancing GPU memory management and UI controls)
     "cornerstone-math": "0.1.10",
     "dicom-parser": "1.8.21"
   },
