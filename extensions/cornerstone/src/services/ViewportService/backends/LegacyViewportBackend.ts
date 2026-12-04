@@ -15,6 +15,8 @@ import type { StackViewportData, VolumeViewportData } from '../../../types/Corne
 import type { IViewportBackend, StackMountContext, VolumeMountContext } from './IViewportBackend';
 import type { IViewportServiceInternals } from './IViewportServiceInternals';
 import { DataIdRegistry } from './dataIdRegistry';
+import { toStackLutProperties } from '../../../utils/presentations/lutPresentationProperties';
+import { getViewportAdapter } from '../adapter';
 
 // Mirrors WITH_ORIENTATION in CornerstoneViewportService (inlined to avoid a
 // value import that would create a backend -> service circular dependency).
@@ -229,23 +231,34 @@ export class LegacyViewportBackend implements IViewportBackend {
     }
   }
 
-  setLutPresentation(viewport: Types.IViewport, lutPresentation: LutPresentation): void {
-    if (!lutPresentation) {
+  setLutPresentation(
+    viewport: Types.IViewport,
+    lutPresentation: LutPresentation,
+    displaySetInstanceUIDs: string[]
+  ): void {
+    const properties = lutPresentation?.properties;
+    if (!properties) {
       return;
     }
 
-    const vp = viewport as Types.IStackViewport | Types.IVolumeViewport;
-    const { properties } = lutPresentation;
-    if (isVolumeViewportType(vp)) {
-      if (properties instanceof Map) {
-        properties.forEach((propertiesEntry, volumeId) => {
-          (vp as Types.IVolumeViewport).setProperties(propertiesEntry, volumeId);
-        });
-      } else {
-        vp.setProperties(properties);
-      }
-    } else {
-      vp.setProperties(properties);
+    if (isVolumeViewportType(viewport)) {
+      /** One layer per volume: apply each display set's appearance to its volume */
+      const volumeViewport = viewport as Types.IVolumeViewport;
+      const adapter = getViewportAdapter(viewport);
+      displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
+        const volumeId = adapter.getDataIdForDisplaySet(displaySetInstanceUID);
+        const displaySetProperties = properties[displaySetInstanceUID];
+        if (volumeId && displaySetProperties) {
+          volumeViewport.setProperties(displaySetProperties as Types.ViewportProperties, volumeId);
+        }
+      });
+      return;
+    }
+
+    /** A stack has one layer: the first display set */
+    const stackProperties = toStackLutProperties(properties[displaySetInstanceUIDs[0]]);
+    if (stackProperties) {
+      (viewport as Types.IStackViewport).setProperties(stackProperties as Types.ViewportProperties);
     }
   }
 

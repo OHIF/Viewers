@@ -630,33 +630,42 @@ export class NextViewportBackend implements IViewportBackend {
     }
   }
 
-  setLutPresentation(viewport: Types.IViewport, lutPresentation: LutPresentation): void {
-    if (!lutPresentation) {
+  setLutPresentation(
+    viewport: Types.IViewport,
+    lutPresentation: LutPresentation,
+    displaySetInstanceUIDs: string[]
+  ): void {
+    const properties = lutPresentation?.properties;
+    if (!properties) {
       return;
     }
-    const { properties } = lutPresentation;
-    // Native LUT presentation is the getDisplaySetPresentation shape (voiRange/
-    // colormap/invert), not a per-volumeId Map; a PLANAR_NEXT viewport applies it via
-    // setDisplaySetPresentation (it has no legacy setProperties).
-    if (!properties || properties instanceof Map) {
-      return;
-    }
+    /**
+     * A PLANAR_NEXT viewport keeps one presentation per display set binding, keyed by the
+     * display set UID, and applies it via setDisplaySetPresentation (it has no legacy
+     * setProperties). Only the keys a native binding understands are passed on.
+     */
     const nativeViewport = viewport as unknown as {
-      setDisplaySetPresentation: (props: Record<string, unknown>) => void;
+      setDisplaySetPresentation: (dataId: string, props: Record<string, unknown>) => void;
     };
-    const presentationProps: Record<string, unknown> = {};
-    if (properties.voiRange) {
-      presentationProps.voiRange = properties.voiRange;
-    }
-    if (properties.invert !== undefined) {
-      presentationProps.invert = properties.invert;
-    }
-    if (properties.colormap) {
-      presentationProps.colormap = properties.colormap;
-    }
-    if (Object.keys(presentationProps).length > 0) {
-      nativeViewport.setDisplaySetPresentation(presentationProps);
-    }
+    displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
+      const displaySetProperties = properties[displaySetInstanceUID];
+      if (!displaySetProperties) {
+        return;
+      }
+      const presentationProps: Record<string, unknown> = {};
+      if (displaySetProperties.voiRange) {
+        presentationProps.voiRange = displaySetProperties.voiRange;
+      }
+      if (displaySetProperties.invert !== undefined) {
+        presentationProps.invert = displaySetProperties.invert;
+      }
+      if (displaySetProperties.colormap) {
+        presentationProps.colormap = displaySetProperties.colormap;
+      }
+      if (Object.keys(presentationProps).length > 0) {
+        nativeViewport.setDisplaySetPresentation(displaySetInstanceUID, presentationProps);
+      }
+    });
   }
 
   registerDataId(viewportId: string, dataId: string, payload: DataIdPayload): void {

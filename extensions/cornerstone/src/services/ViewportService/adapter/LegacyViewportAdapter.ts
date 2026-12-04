@@ -173,16 +173,11 @@ export class LegacyViewportAdapter implements IViewportAdapter {
   // ---- data addressing ----
 
   getDataIdForDisplaySet(displaySetInstanceUID: string): string | undefined {
-    // Multi-volume viewports address a layer by the volumeId that embeds the
-    // display set UID; single-actor viewports (stack) address the active layer
+    // Multi-volume viewports address a layer by its volumeId,
+    // `${volumeLoaderSchema}:${displaySetInstanceUID}`; the scheme varies, so match the
+    // anchored suffix. Single-actor viewports (stack) address the active layer
     // implicitly (undefined).
-    if (typeof this.viewport.getAllVolumeIds !== 'function') {
-      return undefined;
-    }
-    const volumeIds = this.viewport.getAllVolumeIds() || [];
-    return volumeIds.length > 0
-      ? (volumeIds.find(id => id.includes(displaySetInstanceUID)) ?? undefined)
-      : undefined;
+    return this.getVolumeIds().find(id => id.endsWith(`:${displaySetInstanceUID}`));
   }
 
   getVolumeIds(): string[] {
