@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-cornerstone-dicom-rt",
-  "version": "3.14.0-beta.119",
+  "version": "3.14.0-beta.130",
   "private": true,
   "description": "DICOM RT read workflow",
   "author": "OHIF",
@@ -26,7 +26,9 @@
     "dev:dicom-seg": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
     "build:package-1": "pnpm run build",
-    "start": "pnpm run dev"
+    "start": "pnpm run dev",
+    "test:unit": "jest --watchAll",
+    "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
   },
   "peerDependencies": {
     "@ohif/core": "workspace:*",
@@ -34,14 +36,16 @@
     "@ohif/extension-default": "workspace:*",
     "@ohif/i18n": "workspace:*",
     "@ohif/ui-next": "workspace:*",
+    "dcmjs": "1.1.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-i18next": "12.3.1",
-    "react-router": "6.30.3",
-    "react-router-dom": "6.30.3"
+    "react-router": "7.18.7",
+    "react-router-dom": "7.18.7"
   },
   "dependencies": {
-    "@babel/runtime": "7.29.7"
+    "@babel/runtime": "7.29.7",
+    "@cornerstonejs/utils": "5.27.4"
   },
   "devDependencies": {
     "cross-env": "7.0.3"

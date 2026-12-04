@@ -291,6 +291,8 @@ const cornerstoneExtension: Types.Extensions.Extension = {
         exports: {
           toolNames,
           Enums: cs3DToolsEnums,
+          // Lets a mode leave out tools that do not support generic ("next") viewports.
+          isNextViewportsEnabled,
         },
       },
       {
@@ -348,3 +350,4 @@ export {
 // Export constants
 export { VOLUME_LOADER_SCHEME, DYNAMIC_VOLUME_LOADER_SCHEME } from './constants';
 export default cornerstoneExtension;
+export { extensionCornerstoneLog } from './log';

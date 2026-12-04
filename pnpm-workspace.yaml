@@ -74,8 +74,7 @@ overrides:
   # which commander 8 lacks. 12.1.0 is the version netlify-cli declares.
   'netlify-cli>commander': 12.1.0
   cross-env: 7.0.3
-  cross-spawn: 7.0.6
-  dcmjs: 0.52.0
+  cross-spawn: 7.1.2
   path-to-regexp: 0.1.13
   nth-check: 2.1.1
   trim-newlines: 5.0.0
@@ -96,7 +95,7 @@ overrides:
   lodash-es: 4.18.1
   diff: 5.2.2
   webpack: 5.105.0
-  tar: 7.5.22
+  tar: 8.0.2
   serialize-javascript: 7.0.4
   'svgo@>= 1.0.0 <2.8.4': 2.8.4
   'svgo@>=3.0.0 <3.3.5': 3.3.5
@@ -113,17 +112,14 @@ overrides:
   # tslib@2 that modern packages (e.g. react-remove-scroll) need for
   # __spreadArray.
   tslib: 2.8.1
-  'ws@>=7.0.0 <7.5.11': 7.5.11
-  'ws@>=8.0.0 <8.21.0': 8.21.0
+  'ws@>=7.0.0 <7.5.14': 7.5.14
+  'ws@>=8.0.0 <8.23.0': 8.23.0
   form-data: 4.0.6
   'minimatch@<3.1.4': 3.1.5
   'minimatch@>=10.0.0 <10.2.3': 10.2.5
   'picomatch@<2.3.2': 2.3.2
   'picomatch@>=4.0.0 <4.0.4': 4.0.4
-  # websocket-driver <0.7.5 reaches the tree only via platform/docs
-  # (@docusaurus/core > webpack-dev-server > sockjs > faye-websocket). 0.7.5
-  # patches GHSA-xv26-6w52-cph6 (message corruption via protocol length headers).
-  'websocket-driver@<0.7.5': 0.7.5
+  'websocket-driver@<0.8.2': 0.8.2
   'adm-zip@<0.6.1': 0.6.1
   'brace-expansion@<1.1.20': 1.1.20
   'brace-expansion@>=2.0.0 <2.1.6': 2.1.6
@@ -148,3 +144,6 @@ overrides:
   'follow-redirects@>=1.16.0 <1.16.2': 1.16.2
   'launch-editor@<2.14.2': 2.14.2
   'zod@>=4.0.0 <4.6.6': 4.6.6
+  'engine.io@<6.6.12': 6.6.13
+  'http-proxy-middleware@>=0.8.0 <2.0.12': 2.0.12
+  'webpack-dev-middleware@<7.4.6': 7.4.6

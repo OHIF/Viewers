@@ -222,6 +222,8 @@ test.describe('Drawn labelmap segmentation', () => {
     await activeViewport.normalizedDragAt(brushStroke);
 
     await expect(textBoxes, 'Expected no measurement before computing it').toHaveCount(0);
+    // The stats are recomputed in the background after painting, which replaces the measurement.
+    await getSegmentStats({ page, segmentIndex: 1 });
     await segment.stats.bidirectional.compute();
 
     // Drawn on the painted slice, with its length and width beside it.
