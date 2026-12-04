@@ -12,20 +12,30 @@ import {
 } from './gpuMemoryFacade';
 import type { GpuMemoryFailureDetail } from './gpuMemoryTypes';
 
+type ModalShowOptions = {
+  content: React.ComponentType;
+  contentProps?: Record<string, unknown>;
+  title?: string;
+  containerClassName?: string;
+};
+
 type UiModalService = {
-  show: (options: {
-    content: React.ComponentType;
-    contentProps?: Record<string, unknown>;
-    title?: string;
-    containerClassName?: string;
-  }) => void;
+  show: (options: ModalShowOptions) => void;
   hide: () => void;
+  setServiceImplementation?: (implementation: {
+    show?: (options: ModalShowOptions) => void;
+    hide?: () => void;
+    customComponent?: unknown;
+  }) => void;
 };
 
 let attached = false;
 let bannerRoot: Root | null = null;
 let bannerHost: HTMLDivElement | null = null;
 let lastShown: GpuMemoryFailureDetail | null = null;
+let modalReady = false;
+let queuedFailure: GpuMemoryFailureDetail | null = null;
+let unwrapSetImplementation: (() => void) | null = null;
 
 function ensureBannerHost(): HTMLDivElement {
   if (bannerHost && document.body.contains(bannerHost)) {
@@ -52,18 +62,84 @@ function hideBanner(): void {
   bannerRoot?.render(null);
 }
 
+/**
+ * Show the failure dialog. Modal-open is set by GpuMemoryFailureModal on mount,
+ * not here — so a no-op stub show cannot suppress the other-tab banner.
+ */
 function showFailureModal(
   uiModalService: UiModalService,
   detail: GpuMemoryFailureDetail
 ): void {
   lastShown = detail;
   hideBanner();
-  setGpuMemoryFailureModalOpen(true);
   uiModalService.show({
     title: 'GPU memory failure',
     content: GpuMemoryFailureModal as React.ComponentType,
     contentProps: { detail },
     containerClassName: 'max-w-lg',
+  });
+}
+
+/**
+ * ModalProvider registers show/hide in a mount effect after init. Hook
+ * setServiceImplementation so a restored crash (or an early failure event)
+ * waits for a real show before opening.
+ */
+function whenUiModalShowReady(uiModalService: UiModalService): Promise<void> {
+  if (modalReady) {
+    return Promise.resolve();
+  }
+
+  if (!uiModalService.setServiceImplementation) {
+    modalReady = true;
+    return Promise.resolve();
+  }
+
+  return new Promise(resolve => {
+    const previousSet = uiModalService.setServiceImplementation.bind(uiModalService);
+
+    const finish = () => {
+      modalReady = true;
+      unwrapSetImplementation?.();
+      unwrapSetImplementation = null;
+      resolve();
+    };
+
+    unwrapSetImplementation = () => {
+      uiModalService.setServiceImplementation = previousSet;
+    };
+
+    uiModalService.setServiceImplementation = implementation => {
+      previousSet(implementation);
+      if (implementation?.show) {
+        finish();
+      }
+    };
+  });
+}
+
+function flushQueuedFailure(uiModalService: UiModalService): void {
+  if (!queuedFailure) {
+    return;
+  }
+  const detail = queuedFailure;
+  queuedFailure = null;
+  showFailureModal(uiModalService, detail);
+}
+
+function showFailureWhenReady(
+  uiModalService: UiModalService,
+  detail: GpuMemoryFailureDetail
+): void {
+  if (modalReady) {
+    showFailureModal(uiModalService, detail);
+    return;
+  }
+
+  // Keep only the latest pending failure until the modal service is ready.
+  queuedFailure = detail;
+  void whenUiModalShowReady(uiModalService).then(() => {
+    flushQueuedFailure(uiModalService);
   });
 }
 
@@ -75,9 +151,11 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
     return () => undefined;
   }
   attached = true;
+  modalReady = false;
+  queuedFailure = null;
 
   const unsubFailure = subscribeGpuMemoryFailure(detail => {
-    showFailureModal(uiModalService, detail);
+    showFailureWhenReady(uiModalService, detail);
   });
 
   const unsubWebGL = subscribeWebGLAvailability(detail => {
@@ -99,12 +177,16 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
 
   const waiting = getLastGpuMemoryFailure();
   if (waiting) {
-    showFailureModal(uiModalService, waiting);
+    showFailureWhenReady(uiModalService, waiting);
   }
 
   return () => {
     unsubFailure();
     unsubWebGL();
+    unwrapSetImplementation?.();
+    unwrapSetImplementation = null;
+    queuedFailure = null;
+    modalReady = false;
     hideBanner();
     bannerRoot?.unmount();
     bannerRoot = null;
