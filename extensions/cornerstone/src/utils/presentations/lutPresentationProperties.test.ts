@@ -9,7 +9,6 @@ import {
   captureLutProperties,
   cleanLutProperties,
   getDefaultVolumeVOIRange,
-  getVolumeIdForDisplaySet,
   toStackLutProperties,
 } from './lutPresentationProperties';
 
@@ -65,12 +64,14 @@ const toPresentation = (properties: LutPresentation['properties']): LutPresentat
 });
 const noDefaultVOI = () => undefined;
 
-describe('getVolumeIdForDisplaySet', () => {
+describe('LegacyViewportAdapter.getDataIdForDisplaySet', () => {
   it('matches the volume id of the display set, whatever the loader scheme', () => {
-    const volumeIds = [`dynamicVolume:${CT}0`, `dynamicVolume:${CT}`];
+    const adapter = getViewportAdapter(
+      makeVolumeViewport({ [`dynamicVolume:${CT}0`]: {}, [`dynamicVolume:${CT}`]: {} })
+    );
 
-    expect(getVolumeIdForDisplaySet(volumeIds, CT)).toBe(`dynamicVolume:${CT}`);
-    expect(getVolumeIdForDisplaySet(volumeIds, PT)).toBeUndefined();
+    expect(adapter.getDataIdForDisplaySet(CT)).toBe(`dynamicVolume:${CT}`);
+    expect(adapter.getDataIdForDisplaySet(PT)).toBeUndefined();
   });
 });
 

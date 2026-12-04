@@ -8,18 +8,6 @@ import type {
 } from '../../services/ViewportService/adapter/IViewportAdapter';
 import type { LutPresentationProperties } from '../../types/Presentation';
 
-/**
- * The volume id a legacy volume viewport uses for a display set. Volume ids are built as
- * `${volumeLoaderSchema}:${displaySetInstanceUID}` (see CornerstoneCacheService), and the
- * scheme changes with the loader, so match on the `:${uid}` suffix only.
- */
-export function getVolumeIdForDisplaySet(
-  volumeIds: string[],
-  displaySetInstanceUID: string
-): string | undefined {
-  return volumeIds.find(volumeId => volumeId.endsWith(`:${displaySetInstanceUID}`));
-}
-
 const first = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
 
 /**
@@ -179,25 +167,19 @@ export function captureLutProperties(
   displaySetInstanceUIDs: string[],
   getDefaultVOIRange: (volumeId: string) => VOIRange | undefined = getDefaultVolumeVOIRange
 ): LutPresentationProperties {
-  const volumeIds = adapter.getVolumeIds();
+  const isLegacyVolume = adapter.getVolumeIds().length > 0;
   const properties: LutPresentationProperties = {};
 
   displaySetInstanceUIDs.forEach((displaySetInstanceUID, index) => {
-    let cleaned: ViewportPresentation | undefined;
-    if (volumeIds.length) {
-      const volumeId = getVolumeIdForDisplaySet(volumeIds, displaySetInstanceUID);
-      if (!volumeId) {
-        return;
-      }
-      cleaned = cleanLutProperties(adapter.getPresentation(volumeId), getDefaultVOIRange(volumeId));
-    } else {
-      /** A native binding is keyed by the display set UID; a legacy stack has no key */
-      const dataId = adapter.getDataIdForDisplaySet(displaySetInstanceUID);
-      if (dataId === undefined && index > 0) {
-        return;
-      }
-      cleaned = cleanLutProperties(adapter.getPresentation(dataId));
+    /** Legacy volume: its volume id; native: the display set UID; legacy stack: undefined */
+    const dataId = adapter.getDataIdForDisplaySet(displaySetInstanceUID);
+    if (dataId === undefined && (isLegacyVolume || index > 0)) {
+      return;
     }
+    const cleaned = cleanLutProperties(
+      adapter.getPresentation(dataId),
+      isLegacyVolume ? getDefaultVOIRange(dataId) : undefined
+    );
     if (cleaned) {
       properties[displaySetInstanceUID] = cleaned;
     }

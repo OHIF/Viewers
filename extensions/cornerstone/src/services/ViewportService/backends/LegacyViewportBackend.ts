@@ -15,10 +15,8 @@ import type { StackViewportData, VolumeViewportData } from '../../../types/Corne
 import type { IViewportBackend, StackMountContext, VolumeMountContext } from './IViewportBackend';
 import type { IViewportServiceInternals } from './IViewportServiceInternals';
 import { DataIdRegistry } from './dataIdRegistry';
-import {
-  toStackLutProperties,
-  getVolumeIdForDisplaySet,
-} from '../../../utils/presentations/lutPresentationProperties';
+import { toStackLutProperties } from '../../../utils/presentations/lutPresentationProperties';
+import { getViewportAdapter } from '../adapter';
 
 // Mirrors WITH_ORIENTATION in CornerstoneViewportService (inlined to avoid a
 // value import that would create a backend -> service circular dependency).
@@ -246,9 +244,9 @@ export class LegacyViewportBackend implements IViewportBackend {
     if (isVolumeViewportType(viewport)) {
       /** One layer per volume: apply each display set's appearance to its volume */
       const volumeViewport = viewport as Types.IVolumeViewport;
-      const volumeIds = volumeViewport.getAllVolumeIds() ?? [];
+      const adapter = getViewportAdapter(viewport);
       displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
-        const volumeId = getVolumeIdForDisplaySet(volumeIds, displaySetInstanceUID);
+        const volumeId = adapter.getDataIdForDisplaySet(displaySetInstanceUID);
         const displaySetProperties = properties[displaySetInstanceUID];
         if (volumeId && displaySetProperties) {
           volumeViewport.setProperties(displaySetProperties as Types.ViewportProperties, volumeId);
