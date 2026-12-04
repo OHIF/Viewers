@@ -32,6 +32,8 @@ interface WindowLevelHook {
   VOILUTFunction: string | undefined;
   /** True when a VOI LUT Sequence, not the window, maps the display. */
   voiLUTSequenceApplied: boolean;
+  /** The display set that the W/L controls act on (the top foreground layer of a fusion). */
+  activeDisplaySetInstanceUID: string | undefined;
 
   // Window level functions
   setWindowLevel: (preset: {
@@ -230,7 +232,7 @@ export function useViewportRendering(
   const { viewportDisplaySets, foregroundDisplaySets } = useViewportDisplaySets(viewportId);
   const { displaySetService } = servicesManager.services;
 
-  // Determine the active display set instance UID (internal only, not exposed)
+  // The display set that the W/L controls and the readout act on
   const activeDisplaySetInstanceUID = useMemo(() => {
     if (options?.displaySetInstanceUID) {
       return options.displaySetInstanceUID;
@@ -807,6 +809,7 @@ export function useViewportRendering(
     windowLevel: getWindowLevelReadout(voiRange, VOILUTFunction),
     VOILUTFunction,
     voiLUTSequenceApplied,
+    activeDisplaySetInstanceUID,
 
     // Colorbar functions
     hasColorbar,

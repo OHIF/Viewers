@@ -1,10 +1,11 @@
-import { Enums } from '@cornerstonejs/core';
+import { Enums, metaData } from '@cornerstonejs/core';
 import { legacyViewportOperations } from '../services/ViewportService/backends/LegacyViewportOperations';
 import { nextViewportOperations } from '../services/ViewportService/backends/NextViewportOperations';
 import {
   formatWindowLevel,
   getVOILUTFunction,
   getVOILUTLabel,
+  getVOIStep,
   getWindowLevelReadout,
 } from './voiLUTFunction';
 
@@ -16,8 +17,40 @@ describe('formatWindowLevel', () => {
     [10.25, 3.125, 0.25, '10.25', '3.125'], // slope 0.25: L in steps of 0.125
     [5.0123, 2.50456, 0.00369, '5.012', '2.504'], // PT SUV: step rounds to 0.004, half to 0.002
     [0.12345, 0.0678, undefined, '0.1235', '0.0678'], // float data with no slope
+    [5.0123, 3.00041, 2e-6, '5.0123', '3.00041'], // tiny step: keeps 6 decimals
   ])('W %s L %s with step %s reads W %s L %s', (w, l, step, width, center) => {
     expect(formatWindowLevel(w, l, step)).toEqual({ width, center });
+  });
+});
+
+describe('getVOIStep', () => {
+  const modules = {
+    ct: { modalityLutModule: { rescaleSlope: 1 }, imagePixelModule: { bitsAllocated: 16 } },
+    pt: {
+      modalityLutModule: { rescaleSlope: 0.5 },
+      imagePixelModule: { bitsAllocated: 16 },
+      scalingModule: { suvbw: 0.002 },
+    },
+    float: { imagePixelModule: { bitsAllocated: 32 } },
+  };
+  const data = [
+    { displaySetInstanceUID: 'CT', imageIds: ['ct'] },
+    { displaySetInstanceUID: 'PT', imageIds: ['pt'] },
+    { displaySetInstanceUID: 'FLOAT', imageIds: ['float'] },
+  ];
+
+  beforeEach(() => {
+    jest.spyOn(metaData, 'get').mockImplementation((type, imageId) => modules[imageId]?.[type]);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['PT', 0.001], // the fusion readout uses the PT layer, not data[0] (the CT)
+    ['CT', 1],
+    [undefined, 1], // no active layer: the first entry
+    ['FLOAT', undefined],
+  ])('layer %s has step %s', (uid, expected) => {
+    expect(getVOIStep(data, uid)).toBe(expected);
   });
 });
 

@@ -49,6 +49,8 @@ interface OverlayItemProps {
     VOILUTFunction?: string;
     /** True when a VOI LUT Sequence maps the display. */
     voiLUTSequenceApplied?: boolean;
+    /** The display set (layer) that the W/L values describe. */
+    displaySetInstanceUID?: string;
   };
   instanceNumber?: number;
   scale?: number;
@@ -86,8 +88,14 @@ function CustomizableViewportOverlay({
     windowLevel,
     VOILUTFunction,
     voiLUTSequenceApplied,
+    activeDisplaySetInstanceUID,
   } = useViewportRendering(viewportId);
-  const voi = { ...windowLevel, VOILUTFunction, voiLUTSequenceApplied };
+  const voi = {
+    ...windowLevel,
+    VOILUTFunction,
+    voiLUTSequenceApplied,
+    displaySetInstanceUID: activeDisplaySetInstanceUID,
+  };
   const { imageIndex } = imageSliceData;
 
   // Historical usage defined the overlays as separate items due to lack of
@@ -407,7 +415,8 @@ function OverlayItem(props) {
  * //
  */
 function VOIOverlayItem({ voi, customization, viewportData }: OverlayItemProps) {
-  const { windowWidth, windowCenter, VOILUTFunction, voiLUTSequenceApplied } = voi;
+  const { windowWidth, windowCenter, VOILUTFunction, voiLUTSequenceApplied, displaySetInstanceUID } =
+    voi;
   const { title } = customization;
   if (typeof windowCenter !== 'number' || typeof windowWidth !== 'number') {
     return null;
@@ -415,7 +424,7 @@ function VOIOverlayItem({ voi, customization, viewportData }: OverlayItemProps) 
   const label = getVOILUTLabel(VOILUTFunction, voiLUTSequenceApplied);
   const step = voiLUTSequenceApplied
     ? undefined
-    : getVOIStep(viewportData?.data?.[0]?.imageIds?.[0]);
+    : getVOIStep(viewportData?.data, displaySetInstanceUID);
   const { width, center } = formatWindowLevel(windowWidth, windowCenter, step);
 
   return (

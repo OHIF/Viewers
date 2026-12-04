@@ -24,12 +24,19 @@ export function getWindowLevelReadout(
 }
 
 /**
- * The step between two adjacent values of the displayed data: the RescaleSlope, times the
- * SUV factor for a PT image in SUV. Undefined for float data with no slope, which has no step.
+ * The step between two adjacent values of the layer that the W/L readout shows: the
+ * RescaleSlope, times the SUV factor for a PT image in SUV. Undefined for float data with
+ * no slope, which has no step, and when the layer has no imageId. The layer is the `data`
+ * entry of `displaySetInstanceUID` (for example the PT of a fusion), else the first entry.
  */
-export function getVOIStep(imageId?: string): number | undefined {
+export function getVOIStep(
+  data?: { displaySetInstanceUID?: string; imageIds?: string[] }[],
+  displaySetInstanceUID?: string
+): number | undefined {
+  const layer = data?.find(d => d.displaySetInstanceUID === displaySetInstanceUID) ?? data?.[0];
+  const imageId = layer?.imageIds?.[0];
   if (!imageId) {
-    return 1;
+    return undefined;
   }
   const { rescaleSlope } = metaData.get('modalityLutModule', imageId) || {};
   const { bitsAllocated } = metaData.get('imagePixelModule', imageId) || {};
@@ -51,10 +58,12 @@ function toRoundStep(step: number): number {
 
 function roundToStep(value: number, step: number): string {
   let decimals = 0;
-  while (
-    decimals < 10 &&
-    Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6
-  ) {
+  // Relative tolerance, so that a step of 1e-6 or less keeps its decimals.
+  while (decimals < 12) {
+    const scaled = step * 10 ** decimals;
+    if (Math.abs(scaled - Math.round(scaled)) <= 1e-6 * scaled) {
+      break;
+    }
     decimals++;
   }
   return String(Number((Math.round(value / step) * step).toFixed(decimals)));
@@ -73,8 +82,8 @@ export function formatWindowLevel(
 ): { width: string; center: string } {
   if (!step) {
     return {
-      width: String(utilities.roundNumberTrim(windowWidth, 3)),
-      center: String(utilities.roundNumberTrim(windowCenter, 3)),
+      width: utilities.roundNumberTrim(windowWidth, 3),
+      center: utilities.roundNumberTrim(windowCenter, 3),
     };
   }
   return {
@@ -94,7 +103,7 @@ export function getVOILUTLabel(
   if (voiLUTSequenceApplied) {
     return 'VOI LUT';
   }
-  switch (VOILUTFunction) {
+  switch (utilities.normalizeVOILUTFunction(VOILUTFunction)) {
     case Enums.VOILUTFunctionType.LINEAR_EXACT:
       return 'Exact';
     case Enums.VOILUTFunctionType.SAMPLED_SIGMOID:
