@@ -18,6 +18,8 @@ describe('formatWindowLevel', () => {
     [5.0123, 2.50456, 0.00369, '5.012', '2.504'], // PT SUV: step rounds to 0.004, half to 0.002
     [0.12345, 0.0678, undefined, '0.1235', '0.0678'], // float data with no slope
     [5.0123, 3.00041, 2e-6, '5.0123', '3.00041'], // tiny step: keeps 6 decimals
+    [400, 40, 0.3, '400', '40'], // an exact preset off the step grid stays exact
+    [5, 2.5, 0.0003, '5', '2.5'], // TMTV PT preset off the step grid
   ])('W %s L %s with step %s reads W %s L %s', (w, l, step, width, center) => {
     expect(formatWindowLevel(w, l, step)).toEqual({ width, center });
   });
@@ -30,6 +32,7 @@ describe('getVOIStep', () => {
       modalityLutModule: { rescaleSlope: 0.5 },
       imagePixelModule: { bitsAllocated: 16 },
       scalingModule: { suvbw: 0.002 },
+      generalSeriesModule: { modality: 'PT' },
     },
     float: { imagePixelModule: { bitsAllocated: 32 } },
   };

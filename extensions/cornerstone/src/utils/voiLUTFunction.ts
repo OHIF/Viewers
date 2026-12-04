@@ -40,7 +40,7 @@ export function getVOIStep(
   }
   const { rescaleSlope } = metaData.get('modalityLutModule', imageId) || {};
   const { bitsAllocated } = metaData.get('imagePixelModule', imageId) || {};
-  const { suvbw } = metaData.get('scalingModule', imageId) || {};
+  const { suvbw } = utilities.getScalingParameters(imageId);
   if (!rescaleSlope && bitsAllocated >= 32) {
     return undefined;
   }
@@ -65,6 +65,11 @@ function roundToStep(value: number, step: number): string {
       break;
     }
     decimals++;
+  }
+  // Keep an exact value that is off the step grid (a preset W 400 / L 40 with slope 0.3).
+  const exact = Number(value.toFixed(decimals));
+  if (Math.abs(exact - value) <= 1e-9 * Math.max(1, Math.abs(value))) {
+    return String(exact);
   }
   return String(Number((Math.round(value / step) * step).toFixed(decimals)));
 }
