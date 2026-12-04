@@ -157,6 +157,7 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   LUT Sequence. A LINEAR_EXACT window of W 400 / L 40 now reads W 400 / L 40, not
   W 401 / L 41. Code that converts between a range and a window must pass the VOI
   LUT Function as the third parameter of `toWindowLevel` and `toLowHighRange`.
-  `useViewportRendering` returns `VOILUTFunction` and `voiLUTSequenceApplied`.
+  `useViewportRendering` returns `VOILUTFunction`, `voiLUTSequenceApplied` and
+  `activeDisplaySetInstanceUID`.
 
 <DocCardList />

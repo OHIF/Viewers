@@ -128,8 +128,9 @@ export class LegacyViewportAdapter implements IViewportAdapter {
   }
 
   getVOILUTState(dataId?: string): { VOILUTFunction?: string; voiLUTSequenceApplied?: boolean } {
-    // Cornerstone3D #3190 gives the state before the first VOI_MODIFIED event. The volume
-    // getter takes a volume id; a display set UID falls back to the default volume.
+    // StackViewport / BaseVolumeViewport getVOILUTState give the state before the first
+    // VOI_MODIFIED event. The volume getter takes a volume id; a display set UID falls back
+    // to the default volume.
     const volumeId =
       dataId && this.viewport.getAllVolumeIds?.()?.includes(dataId) ? dataId : undefined;
     const state = this.viewport.getVOILUTState?.(volumeId);
