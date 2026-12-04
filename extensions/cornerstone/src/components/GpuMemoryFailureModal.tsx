@@ -32,6 +32,9 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
   const { t } = useTranslation('GpuMemoryFailureModal');
   const [detail, setDetail] = useState(initialDetail);
   const [countdown, setCountdown] = useState('');
+  const [webglBlocked, setWebglBlocked] = useState(
+    () => getGpuMemoryStatus().webglBlocked
+  );
 
   useEffect(() => {
     setGpuMemoryFailureModalOpen(true);
@@ -41,6 +44,7 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
   useEffect(() => {
     const update = () => {
       const status = getGpuMemoryStatus();
+      setWebglBlocked(status.webglBlocked);
       if (!status.webglBlocked) {
         setCountdown(
           detail.mustReload
@@ -81,10 +85,13 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
 
   useEffect(() => {
     return subscribeWebGLAvailability(({ blocked }) => {
+      setWebglBlocked(blocked);
       if (!blocked) {
         setDetail(prev => ({
           ...prev,
-          canCalibrate: canRunGpuMemoryCalibration(),
+          // Keep failure-time canCalibrate=false (e.g. noGpuSizeWorks); only
+          // refresh when the failure still allowed calibration.
+          canCalibrate: prev.canCalibrate && canRunGpuMemoryCalibration(),
           webglBlockedUntil: undefined,
         }));
       }
@@ -142,7 +149,7 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
         })
   );
 
-  const showCalibrate = canRunGpuMemoryCalibration();
+  const showCalibrate = detail.canCalibrate && !webglBlocked;
 
   const close = () => {
     acknowledgeGpuMemoryFailure();
