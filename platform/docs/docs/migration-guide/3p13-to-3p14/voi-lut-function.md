@@ -21,17 +21,17 @@ of Cornerstone3D ([cornerstonejs/cornerstone3D#2856](https://github.com/cornerst
 - A LINEAR_EXACT image with a window of W 400 / C 40 now reads `Exact W: 400 L: 40`.
   Before 3.14, the overlay showed `W: 401 L: 41`.
 - The overlay shows the W/L values with the precision of the input step. The
-  step is the RescaleSlope, times the SUV factor for a PT image in SUV, and 1
-  when the image has no slope. One input step changes W by one step and L by
+  step is the RescaleSlope, and 1 when the image has no slope. One input step changes W by one step and L by
   half a step. Thus W rounds to the step, and L rounds to half the step. The
   overlay removes trailing zeros.
   - A CT image (step 1) reads `W: 400 L: 40` or `W: 401 L: 40.5`. A drag to
     W 523.457 / L 61.228 reads `W: 523 L: 61`.
-  - A step with more than 4 decimals rounds to one significant digit. A PT
-    image with the step 0.00369 shows W in steps of 0.004 and L in steps of
-    0.002.
-  - Float data with no RescaleSlope, and an image that a VOI LUT Sequence
-    maps, use `utilities.roundNumberTrim(value, 3)` of Cornerstone3D.
+  - A step with more than 4 decimals rounds to one significant digit. A step
+    of 0.00369 shows W in steps of 0.004 and L in steps of 0.002.
+  - Float data with no RescaleSlope, a PT image in SUV, and an image that a VOI
+    LUT Sequence maps, use `utilities.roundNumberTrim(value, 3)` of
+    Cornerstone3D. A PT series often has a different RescaleSlope on each slice,
+    so the series has no single step.
 - A typed W/L preset on a LINEAR_EXACT image gives the exact range. For example,
   W 400 / C 40 gives -160..240, not -160..239.
 

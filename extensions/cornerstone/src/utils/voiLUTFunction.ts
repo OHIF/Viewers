@@ -25,9 +25,10 @@ export function getWindowLevelReadout(
 
 /**
  * The step between two adjacent values of the layer that the W/L readout shows: the
- * RescaleSlope, times the SUV factor for a PT image in SUV. Undefined for float data with
- * no slope, which has no step, and when the layer has no imageId. The layer is the `data`
- * entry of `displaySetInstanceUID` (for example the PT of a fusion), else the first entry.
+ * RescaleSlope. Undefined, so the readout uses 3 decimals, for float data with no slope,
+ * for a PT image in SUV (the RescaleSlope often differs per slice, so the series has no
+ * single step), and when the layer has no imageId. The layer is the `data` entry of
+ * `displaySetInstanceUID` (for example the PT of a fusion), else the first entry.
  */
 export function getVOIStep(
   data?: { displaySetInstanceUID?: string; imageIds?: string[] }[],
@@ -41,10 +42,10 @@ export function getVOIStep(
   const { rescaleSlope } = metaData.get('modalityLutModule', imageId) || {};
   const { bitsAllocated } = metaData.get('imagePixelModule', imageId) || {};
   const { suvbw } = utilities.getScalingParameters(imageId);
-  if (!rescaleSlope && bitsAllocated >= 32) {
+  if (suvbw || (!rescaleSlope && bitsAllocated >= 32)) {
     return undefined;
   }
-  return Math.abs(Number(rescaleSlope) || 1) * (Number(suvbw) || 1);
+  return Math.abs(Number(rescaleSlope) || 1);
 }
 
 /** The round value of a step: kept when it has up to 4 decimals, else one significant digit. */
