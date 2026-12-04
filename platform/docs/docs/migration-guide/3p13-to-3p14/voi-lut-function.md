@@ -18,7 +18,7 @@ of Cornerstone3D ([cornerstonejs/cornerstone3D#2856](https://github.com/cornerst
   - `Sigmoid W: 400 L: 40` for SIGMOID.
 - When a VOI LUT Sequence maps the display, the label is `VOI LUT`. The W/L
   values then do not describe the display.
-- A LINEAR_EXACT image with a window of W 400 / C 40 now reads `W: 400 L: 40`.
+- A LINEAR_EXACT image with a window of W 400 / C 40 now reads `Exact W: 400 L: 40`.
   Before 3.14, the overlay showed `W: 401 L: 41`.
 - The overlay shows the W/L values with the precision of the input step. The
   step is the RescaleSlope, times the SUV factor for a PT image in SUV, and 1
@@ -42,8 +42,10 @@ Function of the viewport as the third parameter:
 
 ```ts
 import { utilities } from '@cornerstonejs/core';
+import { getViewportAdapter } from '@ohif/extension-cornerstone';
 
-const { VOILUTFunction } = viewport.getProperties();
+// The adapter works for a legacy and a native viewport. dataId is optional.
+const { VOILUTFunction } = getViewportAdapter(viewport).getVOILUTState(dataId);
 const { windowWidth, windowCenter } = utilities.windowLevel.toWindowLevel(
   lower,
   upper,
@@ -75,6 +77,12 @@ OHIF code that already passes the function:
   Cornerstone3D, a legacy viewport reports the value only in the
   `VOI_MODIFIED` event.
 
-The `voi` property that the overlay items get also has the two values. A custom
+- `activeDisplaySetInstanceUID`: the display set that the W/L controls act on.
+  In a fusion viewport, this display set is the top foreground layer (for
+  example the PT).
+
+The `voi` property that the overlay items get also has the two VOI LUT values,
+and `displaySetInstanceUID` (the layer that the W/L values describe). The
+overlay takes the input step from that layer. A custom
 overlay item that inherits from `ohif.overlayItem.windowLevel` keeps its
 customization contract.
