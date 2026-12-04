@@ -365,6 +365,25 @@ phase applies, and both phases run before a mode opens a viewport.
 No preset tests the device. A preset is a set of values, and a real device may hold more or less
 than the preset states. A later pull request will add an automatic mode that probes the device.
 
+End users open **User Preferences → GPU** (a dedicated tab next to **General**). There they can
+pick a named preset (`low-tablet`, `low`, `medium`, or `high`) and a **memory limit** panel that
+matches auto-gpu-mode-behaviour-v6 §4: current limit and source, success buckets, highest
+success, last failure, fixed steps (128 MB–8 GB), optional free value (min 128 MB), hard-limit
+checkbox, CPU switch when needed, WebGL cooldown countdown, and reset to default. Named presets
+still live in `localStorage` and override deployer / URL values on reload; **Default** clears
+that preference.
+
+The GPU tab also has **Interactive 3D quality** controls for Target FPS / interactive LOD
+([Cornerstone3D #2922](https://github.com/cornerstonejs/cornerstone3D/pull/2922)): interactive
+reduction, Use Target FPS, and Target FPS (1–60, default 20). Choices are stored in
+`localStorage` (`user-preferred-interactive-fidelity`) but are **not applied** until #2922
+merges.
+
+The GPU tab also has **mock** simulate controls for the failure dialog
+([Cornerstone3D #3167](https://github.com/cornerstonejs/cornerstone3D/pull/3167)). Until that API
+ships, limits and failures use `gpuMemoryFacade`; they do not stress the real GPU. The failure
+modal reuses the same `GpuMemoryLimitControls` as the Preferences GPU tab.
+
 ```jsonc
 // platform/app/public/customizations/gpu/low-tablet.jsonc  ->  ?customization=gpu/low-tablet
 {
