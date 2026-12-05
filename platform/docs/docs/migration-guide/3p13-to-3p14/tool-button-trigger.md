@@ -18,6 +18,10 @@ In 3.14, `ToolButton` passes these props to its `<button>`:
 - `aria-*` and `data-*` attributes, except `data-cy`, which stays on the wrapper `span`
 - `type`, `onKeyDown` and `onPointerDown`
 
+When a popover closes, it returns the focus to its trigger, also after a mouse click on a
+menu item. The `ToolButton` tooltip therefore opens on focus only when the focus is
+keyboard focus (`:focus-visible`). Hover and Tab still show the tooltip.
+
 `ToolButton` does not pass other props, so the toolbar props that callers spread into
 it (`isLocked`, `onToggleLock`, `viewportId`, ...) do not reach the DOM.
 

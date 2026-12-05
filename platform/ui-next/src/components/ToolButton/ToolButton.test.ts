@@ -85,6 +85,34 @@ describe('ToolButton', () => {
     );
   });
 
+  it('opens its tooltip on keyboard focus only, not on a focus that follows a mouse action', async () => {
+    // jsdom has no focus-visible heuristic, so stub the :focus-visible match.
+    const realMatches = Element.prototype.matches;
+    let focusVisible = false;
+    const matchesSpy = jest.spyOn(Element.prototype, 'matches').mockImplementation(function (
+      this: Element,
+      selector: string
+    ) {
+      return selector === ':focus-visible' ? focusVisible : realMatches.call(this, selector);
+    });
+
+    try {
+      render(withTooltipProvider(createElement(ToolButton, { id: 'length', label: 'Length' })));
+      const button = screen.getByRole('button', { name: 'Length' });
+
+      // A popover returns the focus to its trigger after a mouse click on a menu item.
+      await act(async () => button.focus());
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      act(() => button.blur());
+      focusVisible = true;
+      await act(async () => button.focus());
+      expect(screen.getByRole('tooltip').textContent).toContain('Length');
+    } finally {
+      matchesSpy.mockRestore();
+    }
+  });
+
   it('does not put toolbar-only props on the DOM, and keeps data-cy on its wrapper', () => {
     const { container } = render(
       withTooltipProvider(

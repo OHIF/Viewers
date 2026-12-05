@@ -66,6 +66,19 @@ function getButtonDomProps(props: Record<string, unknown>) {
   );
 }
 
+/**
+ * Whether the focus came from the keyboard. A popover returns the focus to its trigger when it
+ * closes, also after a mouse click on a menu item; the tooltip should open only for keyboard focus.
+ */
+function isKeyboardFocus(element: Element): boolean {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    // An engine without :focus-visible keeps the default: open on every focus.
+    return true;
+  }
+}
+
 function ToolButton(props: ToolButtonProps) {
   const {
     id,
@@ -109,6 +122,12 @@ function ToolButton(props: ToolButtonProps) {
       <TooltipTrigger
         asChild
         className={cn(disabled && 'cursor-not-allowed')}
+        onFocus={event => {
+          // Radix opens the tooltip on focus unless the handler prevents it.
+          if (!isKeyboardFocus(event.target)) {
+            event.preventDefault();
+          }
+        }}
       >
         {/* TooltipTrigger is a span since a disabled button does not fire events and the tooltip
         will not show. */}
