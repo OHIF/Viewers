@@ -151,5 +151,9 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   Both are shared host packages, so a runtime plugin's peer ranges become `^7.0.0`.
   A plugin that uses only the hooks and components keeps working; one that uses
   `json` or `defer` must change.
+- **[ToolButton as a popover trigger](./tool-button-trigger.md)** — `ToolButton`
+  passes `ref`, `onClick`, and `aria-*` and `data-*` attributes to its `<button>`, so
+  it can be the direct child of `PopoverTrigger asChild`. The viewport corner menus no
+  longer have a wrapper `div` around the button.
 
 <DocCardList />

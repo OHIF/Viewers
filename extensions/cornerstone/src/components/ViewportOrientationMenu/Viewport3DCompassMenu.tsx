@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useSystem } from '@ohif/core';
 import {
   Button,
@@ -54,8 +54,6 @@ function Viewport3DCompassMenu({
   const { toolbarService } = servicesManager.services;
   const { IconContainer, className: iconClassName, containerProps } = useIconPresentation();
   const [spin, setSpin] = useState(0);
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const interactedOutsideRef = useRef(false);
 
   const changeSpin = (speed: number) => {
     commandsManager.runCommand('setViewport3DSpin', { viewportId, speed });
@@ -84,46 +82,29 @@ function Viewport3DCompassMenu({
       open={isOpen}
       onOpenChange={handleOpenChange}
     >
-      <PopoverTrigger
-        asChild
-        className="flex items-center justify-center"
-      >
-        <div ref={triggerRef}>
-          {IconContainer ? (
-            <IconContainer
-              disabled={disabled}
-              icon="OrientationSwitch"
-              label="3D orientation"
-              {...props}
-              {...containerProps}
-            >
-              {Icon}
-            </IconContainer>
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              aria-label="3D orientation"
-            >
-              {Icon}
-            </Button>
-          )}
-        </div>
+      <PopoverTrigger asChild>
+        {IconContainer ? (
+          <IconContainer
+            disabled={disabled}
+            icon="OrientationSwitch"
+            label="3D orientation"
+            {...props}
+            {...containerProps}
+          >
+            {Icon}
+          </IconContainer>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={disabled}
+            aria-label="3D orientation"
+          >
+            {Icon}
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent
-        onInteractOutside={() => {
-          interactedOutsideRef.current = true;
-        }}
-        // The trigger is a wrapper div that cannot take focus; return focus to its button,
-        // except after a click outside, where the focus stays where the user put it.
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          if (!interactedOutsideRef.current) {
-            triggerRef.current?.querySelector('button')?.focus();
-          }
-          interactedOutsideRef.current = false;
-        }}
         className="w-auto flex-shrink-0 rounded-lg border-0 bg-neutral-800 p-1 shadow-none"
         align={align}
         side={side}

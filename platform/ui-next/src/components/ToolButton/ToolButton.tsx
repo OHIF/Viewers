@@ -41,6 +41,29 @@ interface ToolButtonProps {
   onInteraction?: (details: { itemId: string; commands?: Record<string, unknown> }) => void;
   className?: string;
   children?: React.ReactNode;
+  /** Forwarded to the `<button>`, so a `PopoverTrigger asChild` can wrap a ToolButton. */
+  ref?: React.Ref<HTMLButtonElement>;
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
+  [key: `aria-${string}`]: unknown;
+  [key: `data-${string}`]: unknown;
+}
+
+/**
+ * The props, other than `aria-*` and `data-*`, that a Radix trigger (`PopoverTrigger asChild`,
+ * `DropdownMenuTrigger asChild`, ...) puts on its child. ToolButton passes them to its `<button>`.
+ * Other unknown props are not passed: toolbar callers spread their whole props object
+ * (`isLocked`, `onToggleLock`, ...), which are not valid DOM attributes.
+ */
+const triggerProps = new Set(['type', 'onKeyDown', 'onPointerDown']);
+
+function getButtonDomProps(props: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(props).filter(
+      ([key]) =>
+        ((key.startsWith('aria-') || key.startsWith('data-')) && key !== 'data-cy') ||
+        triggerProps.has(key)
+    )
+  );
 }
 
 function ToolButton(props: ToolButtonProps) {
@@ -58,7 +81,12 @@ function ToolButton(props: ToolButtonProps) {
     onInteraction,
     className,
     children,
+    ref,
+    onClick,
+    ...rest
   } = props;
+
+  const buttonDomProps = getButtonDomProps(rest);
 
   const { className: iconClassName } = useIconPresentation();
   const { buttonSizeClass, iconSizeClass } = sizeClasses[size] || sizeClasses.default;
@@ -91,15 +119,18 @@ function ToolButton(props: ToolButtonProps) {
           data-toggled={isToggled}
         >
           <Button
+            aria-label={defaultTooltip}
+            {...buttonDomProps}
+            ref={ref}
             className={buttonClasses}
-            onClick={() => {
+            onClick={event => {
               if (!disabled) {
                 onInteraction?.({ itemId: id, commands });
               }
+              onClick?.(event);
             }}
             variant="ghost"
             size="icon"
-            aria-label={defaultTooltip}
             disabled={disabled}
             name={id}
           >

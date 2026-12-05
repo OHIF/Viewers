@@ -116,32 +116,27 @@ function VolumeCroppingMenu({
       open={isOpen}
       onOpenChange={handleOpenChange}
     >
-      <PopoverTrigger
-        asChild
-        className="flex items-center justify-center"
-      >
-        <div>
-          {IconContainer ? (
-            <IconContainer
-              disabled={disabled}
-              icon="Crop"
-              aria-label={ariaLabel}
-              {...props}
-              {...containerProps}
-            >
-              {Icon}
-            </IconContainer>
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              aria-label={ariaLabel}
-            >
-              {Icon}
-            </Button>
-          )}
-        </div>
+      <PopoverTrigger asChild>
+        {IconContainer ? (
+          <IconContainer
+            disabled={disabled}
+            icon="Crop"
+            aria-label={ariaLabel}
+            {...props}
+            {...containerProps}
+          >
+            {Icon}
+          </IconContainer>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={disabled}
+            aria-label={ariaLabel}
+          >
+            {Icon}
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent
         className="flex w-[240px] flex-col gap-2 rounded p-2"
