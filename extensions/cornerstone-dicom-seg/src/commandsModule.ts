@@ -369,6 +369,10 @@ const commandsModule = ({
         console.warn('SEG download not started:', error);
         return;
       }
+      // The user can delete the segmentation while its source images load.
+      if (!segmentationService.getSegmentation(segmentationId)) {
+        return;
+      }
       const generatedSegmentation = actions.generateSegmentation({
         segmentationId,
       });
@@ -464,6 +468,10 @@ const commandsModule = ({
               .Labelmap,
             uiNotificationService
           );
+          // The user can delete the segmentation while its source images load.
+          if (!segmentationService.getSegmentation(segmentationId)) {
+            return;
+          }
         }
         const generatedDataAsync =
           (modality === 'SEG' && actions.generateSegmentation(args)) ||
