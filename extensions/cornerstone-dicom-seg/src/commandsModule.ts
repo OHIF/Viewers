@@ -358,11 +358,17 @@ const commandsModule = ({
      */
     downloadSegmentation: async ({ segmentationId }) => {
       const segmentationInOHIF = segmentationService.getSegmentation(segmentationId);
-      await loadReferencedImages(
-        cornerstoneToolsSegmentation.state.getSegmentation(segmentationId)?.representationData
-          .Labelmap,
-        uiNotificationService
-      );
+      try {
+        await loadReferencedImages(
+          cornerstoneToolsSegmentation.state.getSegmentation(segmentationId)?.representationData
+            .Labelmap,
+          uiNotificationService
+        );
+      } catch (error) {
+        // loadReferencedImages has told the user; the caller does not await this.
+        console.warn('SEG download not started:', error);
+        return;
+      }
       const generatedSegmentation = actions.generateSegmentation({
         segmentationId,
       });
