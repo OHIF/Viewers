@@ -43,6 +43,8 @@ type Props = {
   onInteractiveFidelityChange: (value: InteractiveFidelityPreference) => void;
   memoryLimitBytes: number;
   onMemoryLimitBytesChange: (bytes: number) => void;
+  memoryLimitHard: boolean;
+  onMemoryLimitHardChange: (hard: boolean) => void;
 };
 
 /**
@@ -55,6 +57,8 @@ function UserPreferencesGpuPanel({
   onInteractiveFidelityChange,
   memoryLimitBytes,
   onMemoryLimitBytesChange,
+  memoryLimitHard,
+  onMemoryLimitHardChange,
 }: Props) {
   const { t } = useTranslation('UserPreferencesModal');
   const [targetFpsDraft, setTargetFpsDraft] = useState(() =>
@@ -151,6 +155,8 @@ function UserPreferencesGpuPanel({
         showActions={false}
         value={memoryLimitBytes}
         onValueChange={onMemoryLimitBytesChange}
+        hard={memoryLimitHard}
+        onHardChange={onMemoryLimitHardChange}
         heading={
           <UserPreferencesModal.SubHeading>
             {t('GpuMemoryLimit', { defaultValue: 'Memory limit' })}
@@ -161,27 +167,35 @@ function UserPreferencesGpuPanel({
       <Separator />
 
       <div className="flex flex-col gap-3">
-        <div className="flex items-center space-x-14">
+        <div className="flex items-start space-x-14">
           <UserPreferencesModal.SubHeading>
             {t('Interactive3DQuality', { defaultValue: 'Interactive 3D quality' })}
           </UserPreferencesModal.SubHeading>
-          <label className="text-foreground flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={interactiveFidelity.targetFpsEnabled}
-              onCheckedChange={value =>
-                updateFidelity({
-                  targetFpsEnabled: value === true,
-                  // Keep interactive LOD on so off = fixed-factor path when CS3D #2922 lands.
-                  interactiveLod: true,
-                })
-              }
-            />
-            <span>
-              {t('UseTargetFps', {
-                defaultValue: 'Use Target FPS',
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <label className="text-foreground flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={interactiveFidelity.targetFpsEnabled}
+                onCheckedChange={value =>
+                  updateFidelity({
+                    targetFpsEnabled: value === true,
+                    // Keep interactive LOD on so off = fixed-factor path when CS3D #2922 lands.
+                    interactiveLod: true,
+                  })
+                }
+              />
+              <span>
+                {t('UseTargetFps', {
+                  defaultValue: 'Use Target FPS',
+                })}
+              </span>
+            </label>
+            <p className="text-muted-foreground text-sm">
+              {t('Interactive3DQualityDescription', {
+                defaultValue:
+                  'While you rotate or pan, the viewer can lower detail to keep this frame rate. Full detail returns when you stop.',
               })}
-            </span>
-          </label>
+            </p>
+          </div>
         </div>
 
         <div

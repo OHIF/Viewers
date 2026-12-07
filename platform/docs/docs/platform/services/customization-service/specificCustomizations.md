@@ -379,10 +379,11 @@ reduction, Use Target FPS, and Target FPS (1–60, default 20). Choices are stor
 `localStorage` (`user-preferred-interactive-fidelity`) but are **not applied** until #2922
 merges.
 
-The GPU tab also has **mock** simulate controls for the failure dialog
-([Cornerstone3D #3167](https://github.com/cornerstonejs/cornerstone3D/pull/3167)). Until that API
-ships, limits and failures use `gpuMemoryFacade`; they do not stress the real GPU. The failure
-modal reuses the same `GpuMemoryLimitControls` as the Preferences GPU tab.
+Memory limits and the GPU failure dialog call Cornerstone3D
+[#3167](https://github.com/cornerstonejs/cornerstone3D/pull/3167) APIs through
+`gpuMemoryFacade` (`setGpuMemoryLimit`, `resetGpuMemoryLimit`, failure events, WebGL wait,
+calibration). Preferences **Save** applies the drafted limit; **Reset** clears the user limit.
+The failure modal reuses the same `GpuMemoryLimitControls` as the Preferences GPU tab.
 
 ```jsonc
 // platform/app/public/customizations/gpu/low-tablet.jsonc  ->  ?customization=gpu/low-tablet

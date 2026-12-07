@@ -108,12 +108,14 @@ function resolveLocalizedLanguageName(
   languageValue: string
 ): string | null {
   try {
+    // Fake QA locales (e.g. test-LNG) are not BCP-47 tags; treat as a miss.
+    Intl.getCanonicalLocales(languageValue);
     const localized = displayNames.of(languageValue);
     if (localized && localized.toLowerCase() !== languageValue.toLowerCase()) {
       return localized.charAt(0).toUpperCase() + localized.slice(1);
     }
-  } catch (error) {
-    console.debug(`Unable to resolve display name for ${languageValue}`, error);
+  } catch {
+    // Invalid locale or DisplayNames miss — caller uses the static label.
   }
 
   return null;
@@ -175,6 +177,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
     memoryLimitBytes: nearestGpuMemoryLimitStep(
       getGpuMemoryStatus().limitBytes ?? DEFAULT_GPU_MEMORY_LIMIT_BYTES
     ),
+    memoryLimitHard: Boolean(getGpuMemoryStatus().hard),
   }));
 
   const onLanguageChangeHandler = (value: string) => {
@@ -204,6 +207,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
       gpuSettingsPreset: GPU_PRESET_DEFAULT_VALUE,
       interactiveFidelity: { ...DEFAULT_INTERACTIVE_FIDELITY },
       memoryLimitBytes: nearestGpuMemoryLimitStep(DEFAULT_GPU_MEMORY_LIMIT_BYTES),
+      memoryLimitHard: false,
     }));
 
     hotkeysManager.restoreDefaultBindings();
@@ -253,15 +257,12 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   );
 
   return (
-    <UserPreferencesModal aria-label={t('User preferences')}>
+    <UserPreferencesModal>
       <Tabs
         defaultValue="general"
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="mb-3 flex items-center justify-between gap-4 pr-8">
-          <h2 className="text-highlight text-xl font-normal leading-none tracking-tight">
-            {t('User preferences')}
-          </h2>
+        <div className="mb-3 flex items-center justify-end gap-4 pr-8">
           <TabsList>
             <TabsTrigger value="general">
               {t('TabGeneral', { defaultValue: 'General' })}
@@ -364,6 +365,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
               onMemoryLimitBytesChange={value =>
                 setState(s => ({ ...s, memoryLimitBytes: value }))
               }
+              memoryLimitHard={state.memoryLimitHard}
+              onMemoryLimitHardChange={value =>
+                setState(s => ({ ...s, memoryLimitHard: value }))
+              }
             />
           </TabsContent>
         </UserPreferencesModal.Body>
@@ -398,10 +403,13 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
               const currentGpuPreset =
                 customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
               const gpuPresetChanged = nextGpuPreset !== currentGpuPreset;
+              const priorStatus = getGpuMemoryStatus();
               const priorLimitBytes = nearestGpuMemoryLimitStep(
-                getGpuMemoryStatus().limitBytes ?? DEFAULT_GPU_MEMORY_LIMIT_BYTES
+                priorStatus.limitBytes ?? DEFAULT_GPU_MEMORY_LIMIT_BYTES
               );
-              const memoryLimitChanged = state.memoryLimitBytes !== priorLimitBytes;
+              const memoryLimitChanged =
+                state.memoryLimitBytes !== priorLimitBytes ||
+                state.memoryLimitHard !== Boolean(priorStatus.hard);
 
               if (languageChanged) {
                 i18n.changeLanguage(state.languageValue);
@@ -438,7 +446,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
               }
 
               if (memoryLimitChanged) {
-                applySuggestedGpuMemoryLimit(state.memoryLimitBytes, false);
+                applySuggestedGpuMemoryLimit(
+                  state.memoryLimitBytes,
+                  state.memoryLimitHard
+                );
               }
 
               // UI-only until CS3D #2922: persist Target FPS prefs; do not apply to CS3D yet.
@@ -466,9 +477,6 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
     </UserPreferencesModal>
   );
 }
-
-// Suppress the outer Modal DialogTitle; the title sits next to General/GPU tabs.
-UserPreferencesModalDefault.title = '';
 
 export default {
   'ohif.userPreferencesModal': UserPreferencesModalDefault,

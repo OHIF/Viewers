@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@ohif/ui-next';
+import {
+  Button,
+  Checkbox,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@ohif/ui-next';
 import {
   GPU_MEMORY_LIMIT_STEPS_BYTES,
   applySuggestedGpuMemoryLimit,
@@ -26,6 +34,10 @@ export type GpuMemoryLimitControlsProps = {
   value?: number;
   /** Called when the step Select changes (Preferences draft). */
   onValueChange?: (bytes: number) => void;
+  /** Controlled hard-limit flag (Preferences draft). */
+  hard?: boolean;
+  /** Called when the hard-limit checkbox changes (Preferences draft). */
+  onHardChange?: (hard: boolean) => void;
   /** Show CPU switch when status recommends it, or force when true. */
   forceShowCpu?: boolean;
   /** Apply then reload (failure dialog). Preferences leaves reload to Save. */
@@ -91,6 +103,8 @@ function GpuMemoryLimitControls({
   showActions = true,
   value,
   onValueChange,
+  hard: hardProp,
+  onHardChange,
   forceShowCpu = false,
   reloadOnApply = false,
   onApplied,
@@ -99,16 +113,19 @@ function GpuMemoryLimitControls({
 }: GpuMemoryLimitControlsProps) {
   const { t } = useTranslation('UserPreferencesModal');
   const controlled = value != null && typeof onValueChange === 'function';
+  const hardControlled = typeof onHardChange === 'function';
   const [status, setStatus] = useState<GpuMemoryStatus>(() => getGpuMemoryStatus());
   const [history, setHistory] = useState<GpuMemoryHistory>(() => getGpuMemoryHistory());
   const [stepBytes, setStepBytes] = useState(() =>
     nearestGpuMemoryLimitStep(initialLimitBytes(suggestedBytes))
   );
+  const [hardLocal, setHardLocal] = useState(() => Boolean(getGpuMemoryStatus().hard));
   const [countdown, setCountdown] = useState('');
 
   const currentStepBytes = controlled
     ? nearestGpuMemoryLimitStep(value)
     : stepBytes;
+  const hard = hardControlled ? Boolean(hardProp) : hardLocal;
 
   const setCurrentStepBytes = (bytes: number) => {
     if (controlled) {
@@ -118,12 +135,23 @@ function GpuMemoryLimitControls({
     setStepBytes(bytes);
   };
 
+  const setHard = (next: boolean) => {
+    if (hardControlled) {
+      onHardChange(next);
+      return;
+    }
+    setHardLocal(next);
+  };
+
   const refresh = () => {
     const next = getGpuMemoryStatus();
     setStatus(next);
     setHistory(getGpuMemoryHistory());
     if (!controlled && next.limitBytes != null) {
       setStepBytes(nearestGpuMemoryLimitStep(next.limitBytes));
+    }
+    if (!hardControlled) {
+      setHardLocal(Boolean(next.hard));
     }
   };
 
@@ -169,8 +197,8 @@ function GpuMemoryLimitControls({
   const buckets = bucketSummary(history);
 
   const apply = () => {
-    applySuggestedGpuMemoryLimit(currentStepBytes, false);
-    onApplied?.(currentStepBytes, false);
+    applySuggestedGpuMemoryLimit(currentStepBytes, hard);
+    onApplied?.(currentStepBytes, hard);
     refresh();
     if (reloadOnApply) {
       window.location.reload();
@@ -205,6 +233,16 @@ function GpuMemoryLimitControls({
         ))}
       </SelectContent>
     </Select>
+  );
+
+  const hardLimitCheckbox = (
+    <label className="text-foreground flex items-center gap-2 text-sm">
+      <Checkbox
+        checked={hard}
+        onCheckedChange={value => setHard(value === true)}
+      />
+      <span>{t('HardLimit', { defaultValue: 'Hard limit: never try above this' })}</span>
+    </label>
   );
 
   const limitActions = (
@@ -246,6 +284,7 @@ function GpuMemoryLimitControls({
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {heading}
         {limitSelect}
+        {hardLimitCheckbox}
         {showActions ? limitActions : null}
       </div>
 

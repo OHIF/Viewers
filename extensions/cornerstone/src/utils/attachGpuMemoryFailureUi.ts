@@ -22,6 +22,7 @@ type ModalShowOptions = {
 type UiModalService = {
   show: (options: ModalShowOptions) => void;
   hide: () => void;
+  hasShowImplementation?: () => boolean;
   setServiceImplementation?: (implementation: {
     show?: (options: ModalShowOptions) => void;
     hide?: () => void;
@@ -36,6 +37,7 @@ let lastShown: GpuMemoryFailureDetail | null = null;
 let modalReady = false;
 let queuedFailure: GpuMemoryFailureDetail | null = null;
 let unwrapSetImplementation: (() => void) | null = null;
+let readyPromise: Promise<void> | null = null;
 
 function ensureBannerHost(): HTMLDivElement {
   if (bannerHost && document.body.contains(bannerHost)) {
@@ -90,16 +92,21 @@ function whenUiModalShowReady(uiModalService: UiModalService): Promise<void> {
     return Promise.resolve();
   }
 
+  if (readyPromise) {
+    return readyPromise;
+  }
+
   if (!uiModalService.setServiceImplementation) {
     modalReady = true;
     return Promise.resolve();
   }
 
-  return new Promise(resolve => {
+  readyPromise = new Promise(resolve => {
     const previousSet = uiModalService.setServiceImplementation.bind(uiModalService);
 
     const finish = () => {
       modalReady = true;
+      readyPromise = null;
       unwrapSetImplementation?.();
       unwrapSetImplementation = null;
       resolve();
@@ -116,6 +123,8 @@ function whenUiModalShowReady(uiModalService: UiModalService): Promise<void> {
       }
     };
   });
+
+  return readyPromise;
 }
 
 function flushQueuedFailure(uiModalService: UiModalService): void {
@@ -127,11 +136,18 @@ function flushQueuedFailure(uiModalService: UiModalService): void {
   showFailureModal(uiModalService, detail);
 }
 
+function isUiModalShowBound(uiModalService: UiModalService): boolean {
+  return uiModalService.hasShowImplementation?.() === true;
+}
+
 function showFailureWhenReady(
   uiModalService: UiModalService,
   detail: GpuMemoryFailureDetail
 ): void {
-  if (modalReady) {
+  // ModalProvider may bind show after attach (child effects run before parent).
+  // Re-check at event time so we do not queue forever.
+  if (modalReady || isUiModalShowBound(uiModalService)) {
+    modalReady = true;
     showFailureModal(uiModalService, detail);
     return;
   }
@@ -151,8 +167,16 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
     return () => undefined;
   }
   attached = true;
-  modalReady = false;
+  modalReady = isUiModalShowBound(uiModalService);
   queuedFailure = null;
+
+  // Hook before ModalProvider's setServiceImplementation when attach runs first
+  // (Mode child effect before ModalProvider parent effect).
+  if (!modalReady) {
+    void whenUiModalShowReady(uiModalService).then(() => {
+      flushQueuedFailure(uiModalService);
+    });
+  }
 
   const unsubFailure = subscribeGpuMemoryFailure(detail => {
     showFailureWhenReady(uiModalService, detail);
@@ -185,6 +209,7 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
     unsubWebGL();
     unwrapSetImplementation?.();
     unwrapSetImplementation = null;
+    readyPromise = null;
     queuedFailure = null;
     modalReady = false;
     hideBanner();

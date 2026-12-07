@@ -16,6 +16,7 @@ class UIModalService {
   };
 
   readonly name = name;
+  private showBound = false;
 
   /**
    * Show a new UI modal;
@@ -60,6 +61,11 @@ class UIModalService {
     return serviceImplementation._customComponent;
   }
 
+  /** True after ModalProvider (or a test) has registered a real show(). */
+  hasShowImplementation() {
+    return this.showBound;
+  }
+
   /**
    *
    *
@@ -78,6 +84,7 @@ class UIModalService {
     }
     if (showImplementation) {
       serviceImplementation._show = showImplementation;
+      this.showBound = true;
     }
     if (customComponentImplementation) {
       serviceImplementation._customComponent = customComponentImplementation;

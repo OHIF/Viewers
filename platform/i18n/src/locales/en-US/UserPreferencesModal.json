@@ -14,6 +14,7 @@
   "SelectGpuPreset": "Select GPU preset",
   "GpuHardwareClass": "Hardware class",
   "Interactive3DQuality": "Interactive 3D quality",
+  "Interactive3DQualityDescription": "While you rotate or pan, the viewer can lower detail to keep this frame rate. Full detail returns when you stop.",
   "UseTargetFps": "Use Target FPS",
   "TargetFps": "Target FPS",
   "GpuMemoryLimit": "Memory limit",
