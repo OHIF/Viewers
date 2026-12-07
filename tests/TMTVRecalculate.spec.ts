@@ -14,7 +14,9 @@ type SuvStats = Record<'area' | 'mean' | 'max' | 'min' | 'stdDev', number>;
 // The half life of the study's radionuclide, in seconds, as the PET SUV panel shows it.
 const halfLife = 6586.2001953125;
 
-// App bug: Reload Data keeps the old SUV for a PT without PatientSex, and ignores Injection Time.
+// Expected to fail until https://github.com/OHIF/Viewers/issues/6529 and
+// https://github.com/OHIF/Viewers/issues/6530 are fixed: Reload Data keeps the old SUV for a PT
+// without PatientSex, and ignores Injection Time.
 test.fail(
   'should update SUV values correctly.',
   async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
