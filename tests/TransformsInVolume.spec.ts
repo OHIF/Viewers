@@ -1,11 +1,11 @@
 import {
   expect,
   getSettledViewportCanvasStats,
+  loadSeriesAndWaitForFirstImage,
   mirrorViewportCanvasStats,
+  switchLayout,
   test,
   visitStudy,
-  waitForRenderCycleForAction,
-  waitForViewportNotBlank,
 } from './utils';
 import {
   expectViewportChanged,
@@ -20,9 +20,6 @@ const AXIAL = 'mpr-axial';
 const SAGITTAL = 'mpr-sagittal';
 const CORONAL = 'mpr-coronal';
 
-// The first image of a series can take long to arrive while other tests load volumes.
-const SERIES_LOAD = { timeout: 30_000 };
-
 test.beforeEach(
   async ({ page, leftPanelPageObject, mainToolbarPageObject, viewportPageObject }) => {
     const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';
@@ -30,20 +27,16 @@ test.beforeEach(
     await visitStudy(page, studyInstanceUID, mode, 2000);
 
     // Load a fixed series, so the tests do not depend on which series opens first.
-    await leftPanelPageObject.loadSeriesByDescription(SERIES);
-    const { overlayText } = await viewportPageObject.active;
-    await expect(overlayText.bottomRight.instanceNumber).toContainText('(1/79)', SERIES_LOAD);
-    await waitForViewportNotBlank({ page, ...SERIES_LOAD });
+    await loadSeriesAndWaitForFirstImage({
+      page,
+      leftPanelPageObject,
+      viewportPageObject,
+      description: SERIES,
+      sliceCount: 79,
+    });
 
     // The axial pane is the active one when MPR opens, so the toolbar actions apply to it.
-    await waitForRenderCycleForAction(
-      page,
-      () => mainToolbarPageObject.layoutSelection.MPR.click(),
-      {
-        needsRenderTimeout: 20000,
-        renderedTimeout: 60000,
-      }
-    );
+    await switchLayout(page, () => mainToolbarPageObject.layoutSelection.MPR.click());
     await expect(viewportPageObject.panes).toHaveCount(3);
     const { orientationMarkers } = await viewportPageObject.getById(AXIAL);
     await expect(orientationMarkers.topMid).toHaveText('A');

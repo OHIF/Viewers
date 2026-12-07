@@ -1,13 +1,11 @@
-import type { Page } from '@playwright/test';
-
 import {
   compareViewportCanvasStats,
   expect,
   getSettledViewportCanvasStats,
+  loadSeriesAndWaitForFirstImage,
+  switchLayout,
   test,
   visitStudy,
-  waitForRenderCycleForAction,
-  waitForViewportNotBlank,
   withKeyHeld,
 } from './utils';
 import {
@@ -34,26 +32,19 @@ const MARKERS = {
 // Smallest share of grid cells that differ between two MPR planes (26 to 33% measured).
 const MIN_PLANE_DIFFERENCE = 0.05;
 
-async function switchLayout(page: Page, selectLayout: () => Promise<void>) {
-  await waitForRenderCycleForAction(page, selectLayout, {
-    needsRenderTimeout: 20000,
-    renderedTimeout: 60000,
-  });
-}
-
-// The first image of a series can take long to arrive while other tests load volumes.
-const SERIES_LOAD = { timeout: 30_000 };
-
 test.beforeEach(async ({ page, leftPanelPageObject, viewportPageObject }) => {
   const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';
   const mode = 'viewer';
   await visitStudy(page, studyInstanceUID, mode, 2000);
 
   // Load a fixed series, so the tests do not depend on which series opens first.
-  await leftPanelPageObject.loadSeriesByDescription(SERIES);
-  const { overlayText } = await viewportPageObject.active;
-  await expect(overlayText.bottomRight.instanceNumber).toContainText('(1/79)', SERIES_LOAD);
-  await waitForViewportNotBlank({ page, ...SERIES_LOAD });
+  await loadSeriesAndWaitForFirstImage({
+    page,
+    leftPanelPageObject,
+    viewportPageObject,
+    description: SERIES,
+    sliceCount: 79,
+  });
 });
 
 test('shows a different plane in each MPR pane', async ({

@@ -52,8 +52,10 @@ import {
   waitForViewportsRendered,
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
+  switchLayout,
   waitForPaintToSettle,
 } from './waitForViewportsRendered';
+import { loadSeriesAndWaitForFirstImage } from './loadSeriesAndWaitForFirstImage';
 import { waitForViewportNotBlank } from './waitForViewportNotBlank';
 import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
 import { readWhenSettled } from './readWhenSettled';
@@ -106,6 +108,8 @@ export {
   waitForViewportsRendered,
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
+  switchLayout,
+  loadSeriesAndWaitForFirstImage,
   waitForPaintToSettle,
   waitForViewportNotBlank,
   waitForAnnotationCompleted,

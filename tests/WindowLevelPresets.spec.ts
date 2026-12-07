@@ -1,15 +1,12 @@
 import {
   expect,
   getViewportCanvasStats,
+  loadSeriesAndWaitForFirstImage,
   readWhenSettled,
   test,
   visitStudy,
-  waitForViewportNotBlank,
 } from './utils';
 import { expectViewportChanged, expectViewportUnchanged } from './utils/assertions';
-
-// The first image of a series can take long to arrive while other tests load volumes.
-const SERIES_LOAD = { timeout: 30_000 };
 
 test.beforeEach(async ({ page, leftPanelPageObject, viewportPageObject }) => {
   const studyInstanceUID = '1.3.6.1.4.1.25403.345050719074.3824.20170125095438.5';
@@ -17,11 +14,15 @@ test.beforeEach(async ({ page, leftPanelPageObject, viewportPageObject }) => {
   await visitStudy(page, studyInstanceUID, mode, 2000);
 
   // Load a fixed series, so the tests do not depend on which series opens first.
-  await leftPanelPageObject.loadSeriesByDescription('Body 3.0 CE');
+  await loadSeriesAndWaitForFirstImage({
+    page,
+    leftPanelPageObject,
+    viewportPageObject,
+    description: 'Body 3.0 CE',
+    sliceCount: 120,
+  });
   const { overlayText } = await viewportPageObject.active;
-  await expect(overlayText.bottomRight.instanceNumber).toContainText('(1/120)', SERIES_LOAD);
   await expect(overlayText.bottomLeft.windowLevel).toHaveText('W:400L:40');
-  await waitForViewportNotBlank({ page, ...SERIES_LOAD });
 });
 
 test('applies a window level preset, and one click opens the menu again', async ({
