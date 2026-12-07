@@ -3,6 +3,8 @@ import {
   expect,
   visitStudy,
   getViewportCanvasStats,
+  recordViewportRenders,
+  waitForViewportNotBlank,
   waitForViewportsRendered,
   waitForViewportRenderCycle,
 } from './utils';
@@ -73,6 +75,45 @@ test.describe('Multiframe ultrasound rendering', () => {
     const lastFrameStats = await getViewportCanvasStats({ page });
     expect(lastFrameStats.nonBlackRatio).toBeGreaterThan(minimumNonBlackRatio);
     expect(lastFrameStats.digest).not.toBe(firstFrameStats.digest);
+  });
+});
+
+test.describe('Multiframe ultrasound scrolling while loading', () => {
+  test('should not render a black frame during a fast scroll while frames load', async ({
+    page,
+    viewportPageObject,
+  }) => {
+    // Open the study without the usual wait for the network to go idle, so the scroll starts
+    // while most of the 94 frames are still loading.
+    await page.goto(`/viewer/ohif?StudyInstanceUIDs=${usMultiframeStudyUID}`);
+    await expect(viewportPageObject.getNthLocator(0)).toBeVisible({ timeout: 60_000 });
+    const activeViewport = await viewportPageObject.active;
+    const instanceNumberOverlay = activeViewport.overlayText.bottomRight.instanceNumber;
+    await expect(instanceNumberOverlay).toContainText('(1/94)', { timeout: 60_000 });
+    await waitForViewportNotBlank({ page });
+
+    const loadedFrameCount = await page.evaluate(() => {
+      const { cornerstone, services } = window as any;
+      const viewport = services.cornerstoneViewportService.getCornerstoneViewport('default');
+      return viewport.getImageIds().filter(imageId => cornerstone.cache.getImage(imageId)).length;
+    });
+    expect(loadedFrameCount, 'Expected frames to still be loading').toBeLessThan(94);
+
+    // Keep the mouse below the cine bar, which shows at the top of an ultrasound viewport.
+    const point = { x: 0.5, y: 0.7 };
+    const recording = await recordViewportRenders({ page });
+    await activeViewport.normalizedWheelAt({ point, deltaY: 100, times: 100 });
+    await expect(instanceNumberOverlay).not.toContainText('(1/94)');
+    await activeViewport.normalizedWheelAt({ point, deltaY: -100, times: 100 });
+    await expect(instanceNumberOverlay).toContainText('(1/94)');
+    await waitForViewportsRendered(page);
+    const renders = await recording.stop();
+
+    expect(renders.length).toBeGreaterThanOrEqual(20);
+    const darkestFrame = Math.min(...renders.map(render => render.nonBlackRatio));
+    expect(darkestFrame).toBeGreaterThan(minimumNonBlackRatio);
+    const finalStats = await getViewportCanvasStats({ page });
+    expect(finalStats.nonBlackRatio).toBeGreaterThan(minimumNonBlackRatio);
   });
 });
 

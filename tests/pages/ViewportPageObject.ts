@@ -29,6 +29,12 @@ type NormalizedPathClickParams = {
   closePath?: boolean;
 };
 
+type NormalizedWheelParams = {
+  point: { x: number; y: number };
+  deltaY: number;
+  times?: number;
+};
+
 type NormalizedPathDragParams = {
   path: { x: number; y: number }[];
   config?: { button?: MouseButton; delay?: number; steps?: number };
@@ -38,6 +44,8 @@ export interface IOverlayText {
   locator: Locator;
   get windowLevel(): Locator;
   get instanceNumber(): Locator;
+  /** The zoom readout, e.g. 'Zoom:2.00x'. It shows once the image is zoomed. */
+  get zoom(): Locator;
 }
 function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
   const locator = viewport.getByTestId(id);
@@ -48,6 +56,9 @@ function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
     },
     get instanceNumber() {
       return locator.getByTitle('Instance Number');
+    },
+    get zoom() {
+      return locator.locator('.overlay-item', { hasText: 'Zoom:' });
     },
   };
 }
@@ -74,6 +85,8 @@ export interface IViewportPageObject {
   normalizedDragAt: (params: NormalizedDragParams) => Promise<void>;
   normalizedPathClickAt: (params: NormalizedPathClickParams) => Promise<void>;
   normalizedPathDragAt: (params: NormalizedPathDragParams) => Promise<void>;
+  /** Turns the mouse wheel over a point of the viewport, `times` times with no wait in between. */
+  normalizedWheelAt: (params: NormalizedWheelParams) => Promise<void>;
   orientationMarkers: {
     topMid: Locator;
     leftMid: Locator;
@@ -104,6 +117,14 @@ export interface IViewportPageObject {
       button: Locator;
       click: () => Promise<void>;
     };
+  };
+  /** The cine bar shown over the viewport. */
+  cinePlayer: {
+    playPause: Locator;
+    close: Locator;
+    fpsInput: Locator;
+    /** Types a frame rate in the FPS box and applies it. */
+    setFps: (fps: number) => Promise<void>;
   };
   pane: Locator;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
@@ -354,6 +375,21 @@ export class ViewportPageObject {
     };
   }
 
+  private getCinePlayer(viewport: Locator) {
+    const playPause = viewport.getByTestId('cine-player-play-pause');
+    // The FPS box has no test id; it is the only input in the bar that holds the play button.
+    const fpsInput = playPause.locator('xpath=..').locator('input');
+    return {
+      playPause,
+      close: viewport.getByTestId('cine-player-close'),
+      fpsInput,
+      setFps: async (fps: number) => {
+        await fpsInput.fill(String(fps));
+        await fpsInput.press('Enter');
+      },
+    };
+  }
+
   private getSvg(viewport: Locator, innerElement?: SvgInnerElement) {
     return viewport.locator(`svg.svg-layer${innerElement ? ` ${innerElement}` : ''}`);
   }
@@ -529,9 +565,20 @@ export class ViewportPageObject {
           steps: params.config?.steps,
         });
       },
+      normalizedWheelAt: async ({ point, deltaY, times = 1 }: NormalizedWheelParams) => {
+        const box = await viewport.boundingBox();
+        if (!box) {
+          throw new Error('Could not resolve the viewport bounding box for the wheel');
+        }
+        await this.page.mouse.move(box.x + box.width * point.x, box.y + box.height * point.y);
+        for (let i = 0; i < times; i++) {
+          await this.page.mouse.wheel(0, deltaY);
+        }
+      },
       orientationMarkers: this.getOrientationMarkers(viewport),
       overlayText: this.getOverlayText(viewport),
       overlayMenu: await this.getOverlayMenu(viewport),
+      cinePlayer: this.getCinePlayer(viewport),
       pane: viewport,
       getViewportType: async () => {
         const viewportId = await this.getViewportId(viewport);

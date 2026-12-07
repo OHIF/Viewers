@@ -50,6 +50,16 @@ export class MainToolbarPageObject {
           },
         };
       },
+      get frameView() {
+        const button = page.getByTestId('Frame View');
+        return {
+          button,
+          async click() {
+            await layoutSelection.click();
+            await button.click();
+          },
+        };
+      },
       get MPR() {
         const button = page.getByTestId('MPR');
         return {
