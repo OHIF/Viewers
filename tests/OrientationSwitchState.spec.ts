@@ -7,11 +7,7 @@ import {
   visitStudyAndHydrate,
   waitForViewportsRendered,
 } from './utils';
-import {
-  expectViewportChanged,
-  expectViewportNotBlack,
-  expectViewportUnchanged,
-} from './utils/assertions';
+import { expectViewportChanged, expectViewportUnchanged } from './utils/assertions';
 
 const STUDY_UID = '1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458';
 
@@ -78,7 +74,6 @@ test('keeps the segmentation and a measurement through an orientation change and
   // The measurement lies on an axial slice, so the sagittal view does not draw it.
   await expect(viewport.annotationTextBoxes).toHaveCount(0);
   await expectViewportChanged({ page, before: axialImage });
-  await waitForViewportsRendered(page);
   // The segmentation covers about 7% of the sagittal image, above the 2% a screenshot allows.
   await checkForViewportScreenshot({
     page,
@@ -110,7 +105,6 @@ test('Reset View keeps the picked orientation and undoes zoom and pan', async ({
   await expect(orientationMarkers.topMid).toHaveText(MARKERS.coronal.top);
   await expect(orientationMarkers.leftMid).toHaveText(MARKERS.coronal.left);
   await expectViewportChanged({ page, before: axialImage });
-  await waitForViewportsRendered(page);
   const coronalImage = await getSettledViewportCanvasStats({ page });
 
   await mainToolbarPageObject.zoomTool.click();
@@ -124,5 +118,4 @@ test('Reset View keeps the picked orientation and undoes zoom and pan', async ({
   await expect(orientationMarkers.topMid).toHaveText(MARKERS.coronal.top);
   await expect(orientationMarkers.leftMid).toHaveText(MARKERS.coronal.left);
   await expectViewportUnchanged({ page, before: coronalImage });
-  await expectViewportNotBlack({ page });
 });

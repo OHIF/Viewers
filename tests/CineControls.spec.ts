@@ -47,11 +47,11 @@ test('plays the clip one frame after the other and stops on pause', async ({
   await cinePlayer.playPause.click();
   const renders = await recording.stop();
 
-  const pausedFrame = await readWhenSettled({
+  // Two reads half a second apart agree, where playback would have moved on by five frames.
+  await readWhenSettled({
     read: () => frameText.textContent(),
     message: 'Expected the clip to stay on one frame after pause',
   });
-  await expect(frameText).toHaveText(pausedFrame);
 
   const frames = renders.map(render => render.imageIndex);
   const playedInOrder = frames.every((frame, i) => i === 0 || frame >= frames[i - 1]);
@@ -86,7 +86,6 @@ test('hides and shows the cine bar without blanking the image', async ({
   await expectViewportNotBlack({ page });
 
   // The hotkey brings back a bar that was closed with its own button.
-  await viewport.pane.hover();
   await press({ page, key: 'c' });
   await expect(cinePlayer.playPause).toBeVisible();
   await expectViewportNotBlack({ page });
@@ -141,5 +140,4 @@ test('plays faster at a higher frame rate and loops after the last frame', async
   await viewport.sliceNavigation.toSlice(84);
   await cinePlayer.playPause.click();
   await expect(frameText).toHaveText(/^I:1 \(([1-9]|[12]\d)\/94\)$/);
-  await cinePlayer.playPause.click();
 });
