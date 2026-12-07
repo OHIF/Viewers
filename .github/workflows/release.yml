@@ -186,6 +186,11 @@ jobs:
           # The tag of the version that the branch carries, such as
           # v3.14.0-beta.122, and the commit it names. TAG_COMMIT is empty
           # when there is no such tag.
+          #
+          # pipefail stops the step when `git ls-remote` fails. Without it,
+          # only the last command of a pipe counts: `cut` succeeds on no
+          # input, and a lookup that failed would read as "there is no tag".
+          set -o pipefail
           VERSION="$(node -p "require('./platform/app/package.json').version")"
           TAG="v${VERSION}"
           TAG_COMMIT="$(git ls-remote origin "refs/tags/${TAG}" | cut -f1)"
