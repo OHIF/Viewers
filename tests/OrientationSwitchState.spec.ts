@@ -74,7 +74,6 @@ test('keeps the segmentation and a measurement through an orientation change and
   // The measurement lies on an axial slice, so the sagittal view does not draw it.
   await expect(viewport.annotationTextBoxes).toHaveCount(0);
   await expectViewportChanged({ page, before: axialImage });
-  // The segmentation covers about 7% of the sagittal image, above the 2% a screenshot allows.
   await checkForViewportScreenshot({
     page,
     viewport,
@@ -87,8 +86,7 @@ test('keeps the segmentation and a measurement through an orientation change and
   await expect(orientationMarkers.leftMid).toHaveText(MARKERS.axial.left);
   await expect(viewport.annotationTextBoxes).toHaveText(measurementText);
   await expect.poll(readLineEnds).toEqual(lineEnds);
-  // The image and the segmentation drawn on it are the ones shown before the change. The
-  // segmentation covers about 4% of the grid cells, and the check allows 1% to differ.
+  // The image and the segmentation drawn on it are the ones shown before the change.
   await expectViewportUnchanged({ page, before: axialImage });
 });
 

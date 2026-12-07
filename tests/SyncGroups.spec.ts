@@ -9,8 +9,6 @@ import {
 } from './utils';
 import { expectViewportChanged } from './utils/assertions';
 
-// The slice position link (Image Slice Sync) has its own spec, ImageSliceSync.spec.ts.
-
 const INITIAL_WINDOW_LEVEL = { windowWidth: 400, windowCenter: 40 };
 
 // The pane the test drags in, and two panes on other rows and columns of the 4x4 Frame View.
