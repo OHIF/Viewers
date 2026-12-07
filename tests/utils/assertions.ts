@@ -109,9 +109,8 @@ export async function expectSegmentationLabels(
 }
 
 // The three viewport assertions below read the pixels on the viewport's canvas, so they check
-// what is drawn without a screenshot baseline. Measured on stack and MPR viewports: a canvas
-// that is drawn again without a change moves 0 grid cells, and the smallest real change (a
-// one-slice scroll) moves 19% of them.
+// what is drawn without a screenshot baseline. A canvas drawn again without a change moves 0
+// grid cells, and a one-slice scroll moves about 19% of them; the defaults sit between.
 
 // Asserts that the viewport shows an image, not a black or blank canvas.
 export async function expectViewportNotBlack({

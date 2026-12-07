@@ -10,8 +10,8 @@ import { waitForViewportNotBlank } from './waitForViewportNotBlank';
  *
  * @param description - The series description on the thumbnail.
  * @param sliceCount - Number of images in the series, as in the viewport's '(1/N)' text.
- * @param timeout - Milliseconds to wait for the first image (default 30000). It can take long
- *   to arrive while other tests load volumes.
+ * @param timeout - Milliseconds to wait for the first image (default 30000). The first image
+ *   of a series can take long to arrive.
  */
 export async function loadSeriesAndWaitForFirstImage({
   page,

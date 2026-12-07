@@ -29,7 +29,7 @@ const MARKERS = {
   coronal: { top: 'H', left: 'R' },
 };
 
-// Smallest share of grid cells that differ between two MPR planes (26 to 33% measured).
+// Smallest share of grid cells that differ between two MPR planes. They differ in 26 to 33%.
 const MIN_PLANE_DIFFERENCE = 0.05;
 
 test.beforeEach(async ({ page, leftPanelPageObject, viewportPageObject }) => {
