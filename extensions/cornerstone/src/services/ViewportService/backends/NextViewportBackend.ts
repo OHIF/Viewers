@@ -90,13 +90,21 @@ function pickNativeViewPresentation(viewState: Record<string, unknown>): Record<
  * windowing, which (unlike legacy StackViewport) is not auto-applied from
  * metadata. Returns undefined when the metadata has no usable window.
  */
-function getDefaultVoiRangeFromMetadata(
+export function getDefaultVoiRangeFromMetadata(
   imageId: string
 ): { lower: number; upper: number } | undefined {
   if (!imageId) {
     return;
   }
   const voiLutModule = metaData.get('voiLutModule', imageId);
+  // A VOI LUT Sequence applies over its own input range, as on a legacy stack.
+  const voiLUT = csUtils.normalizeVOILUTSequence(
+    voiLutModule?.voiLUTSequence,
+    metaData.get('imagePixelModule', imageId)?.pixelRepresentation
+  );
+  if (csUtils.isRenderableVOILUT(voiLUT)) {
+    return csUtils.getVOILUTSequenceRange(voiLUT);
+  }
   const wc = Array.isArray(voiLutModule?.windowCenter)
     ? voiLutModule.windowCenter[0]
     : voiLutModule?.windowCenter;
