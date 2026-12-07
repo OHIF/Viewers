@@ -1,27 +1,21 @@
-import type { Page } from '@playwright/test';
-
 import {
   expect,
   getSettledViewportCanvasStats,
+  loadSeriesAndWaitForFirstImage,
   readWhenSettled,
+  switchLayout,
   test,
   visitStudy,
-  waitForRenderCycleForAction,
-  waitForViewportNotBlank,
 } from './utils';
 import { expectViewportChanged } from './utils/assertions';
 
 // The slice position link (Image Slice Sync) has its own spec, ImageSliceSync.spec.ts.
 
-async function switchLayout(page: Page, selectLayout: () => Promise<void>) {
-  await waitForRenderCycleForAction(page, selectLayout, {
-    needsRenderTimeout: 20000,
-    renderedTimeout: 60000,
-  });
-}
+const INITIAL_WINDOW_LEVEL = { windowWidth: 400, windowCenter: 40 };
 
-// The first image of a series can take long to arrive while other tests load volumes.
-const SERIES_LOAD = { timeout: 30_000 };
+// The pane the test drags in, and two panes on other rows and columns of the 4x4 Frame View.
+const DRAGGED_PANE = 'custom_R0_C0';
+const SAMPLED_PANES = [DRAGGED_PANE, 'custom_R1_C1', 'custom_R3_C3'];
 
 test.beforeEach(async ({ page, leftPanelPageObject, viewportPageObject }) => {
   const studyInstanceUID = '1.3.6.1.4.1.25403.345050719074.3824.20170125095438.5';
@@ -29,10 +23,13 @@ test.beforeEach(async ({ page, leftPanelPageObject, viewportPageObject }) => {
   await visitStudy(page, studyInstanceUID, mode, 2000);
 
   // Load a fixed series, so the tests do not depend on which series opens first.
-  await leftPanelPageObject.loadSeriesByDescription('Body 3.0 CE');
-  const { overlayText } = await viewportPageObject.active;
-  await expect(overlayText.bottomRight.instanceNumber).toContainText('(1/120)', SERIES_LOAD);
-  await waitForViewportNotBlank({ page, ...SERIES_LOAD });
+  await loadSeriesAndWaitForFirstImage({
+    page,
+    leftPanelPageObject,
+    viewportPageObject,
+    description: 'Body 3.0 CE',
+    sliceCount: 120,
+  });
 });
 
 test('zooms and pans every Frame View pane together', async ({
@@ -42,44 +39,49 @@ test('zooms and pans every Frame View pane together', async ({
 }) => {
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.frameView.click());
   await expect(viewportPageObject.panes).toHaveCount(16);
+  const panes = await viewportPageObject.getAll();
+  const draggedPane = await viewportPageObject.getById(DRAGGED_PANE);
 
-  // The dragged pane, and two panes on other rows and columns of the 4x4 grid.
-  const draggedId = 'custom_R0_C0';
-  const viewportIds = [draggedId, 'custom_R1_C1', 'custom_R3_C3'];
-  const draggedPane = await viewportPageObject.getById(draggedId);
-  const readImages = async () => {
-    const images = [];
-    for (const viewportId of viewportIds) {
-      images.push(await getSettledViewportCanvasStats({ page, viewportId }));
-    }
-    return images;
-  };
-  const expectEveryImageChanged = async (before: Awaited<ReturnType<typeof readImages>>) => {
-    for (const [i, viewportId] of viewportIds.entries()) {
-      await expectViewportChanged({ page, viewportId, before: before[i] });
-    }
-  };
+  // The zoom text shows once a pane is zoomed.
+  for (const pane of panes) {
+    await expect(pane.overlayText.bottomLeft.zoom).toBeHidden();
+  }
+  const initialImages = [];
+  for (const viewportId of SAMPLED_PANES) {
+    initialImages.push(await getSettledViewportCanvasStats({ page, viewportId }));
+  }
 
-  const initialImages = await readImages();
   await mainToolbarPageObject.zoomTool.click();
   await draggedPane.normalizedDragAt({ start: { x: 0.5, y: 0.4 }, end: { x: 0.5, y: 0.5 } });
 
-  const zoomText = draggedPane.overlayText.bottomLeft.zoom;
-  await expect(zoomText).toBeVisible();
   const zoom = await readWhenSettled({
-    read: () => zoomText.textContent(),
-    message: 'Expected the zoom text to settle after the drag',
+    read: () => draggedPane.getZoom(),
+    message: 'Expected the zoom of the dragged pane to settle after the drag',
   });
-  expect(zoom).not.toBe('Zoom:1.00x');
-  for (const pane of await viewportPageObject.getAll()) {
-    await expect(pane.overlayText.bottomLeft.zoom).toHaveText(zoom);
+  expect(zoom, 'Expected the drag to zoom in').toBeGreaterThan(1.1);
+  // Every pane holds the zoom of the dragged pane, and shows it.
+  for (const pane of panes) {
+    await expect.poll(() => pane.getZoom()).toBeCloseTo(zoom, 3);
+    await expect(pane.overlayText.bottomLeft.zoom).toHaveText(`Zoom:${zoom.toFixed(2)}x`);
   }
-  await expectEveryImageChanged(initialImages);
+  for (const [i, viewportId] of SAMPLED_PANES.entries()) {
+    await expectViewportChanged({ page, viewportId, before: initialImages[i] });
+  }
 
-  const zoomedImages = await readImages();
+  const zoomedImages = [];
+  for (const viewportId of SAMPLED_PANES) {
+    zoomedImages.push(await getSettledViewportCanvasStats({ page, viewportId }));
+  }
   await mainToolbarPageObject.panTool.click();
   await draggedPane.normalizedDragAt({ start: { x: 0.5, y: 0.5 }, end: { x: 0.8, y: 0.5 } });
-  await expectEveryImageChanged(zoomedImages);
+
+  // The pan moved the image of each sampled pane, and left the zoom alone.
+  for (const [i, viewportId] of SAMPLED_PANES.entries()) {
+    await expectViewportChanged({ page, viewportId, before: zoomedImages[i] });
+  }
+  for (const pane of panes) {
+    await expect.poll(() => pane.getZoom()).toBeCloseTo(zoom, 3);
+  }
 });
 
 test('changes the window level of the three MPR panes together', async ({
@@ -93,8 +95,9 @@ test('changes the window level of the three MPR panes together', async ({
   const axial = await viewportPageObject.getById('mpr-axial');
   const sagittal = await viewportPageObject.getById('mpr-sagittal');
   const coronal = await viewportPageObject.getById('mpr-coronal');
-  const axialWindowLevel = axial.overlayText.bottomLeft.windowLevel;
-  for (const pane of [axial, sagittal, coronal]) {
+  const panes = [axial, sagittal, coronal];
+  for (const pane of panes) {
+    await expect.poll(() => pane.getWindowLevel()).toEqual(INITIAL_WINDOW_LEVEL);
     await expect(pane.overlayText.bottomLeft.windowLevel).toHaveText('W:400L:40');
   }
   const initialSagittal = await getSettledViewportCanvasStats({ page, viewportId: 'mpr-sagittal' });
@@ -102,14 +105,19 @@ test('changes the window level of the three MPR panes together', async ({
 
   // Window Level is the default tool, so a drag changes the window.
   await axial.normalizedDragAt({ start: { x: 0.5, y: 0.5 }, end: { x: 0.7, y: 0.3 } });
-  await expect(axialWindowLevel).not.toHaveText('W:400L:40');
+  await expect.poll(() => axial.getWindowLevel()).not.toEqual(INITIAL_WINDOW_LEVEL);
   const draggedWindowLevel = await readWhenSettled({
-    read: () => axialWindowLevel.textContent(),
-    message: 'Expected the window level text to settle after the drag',
+    read: () => axial.getWindowLevel(),
+    message: 'Expected the window level of the axial pane to settle after the drag',
   });
 
-  await expect(sagittal.overlayText.bottomLeft.windowLevel).toHaveText(draggedWindowLevel);
-  await expect(coronal.overlayText.bottomLeft.windowLevel).toHaveText(draggedWindowLevel);
+  // Every pane holds the window level of the dragged pane, and shows it.
+  const { windowWidth, windowCenter } = draggedWindowLevel;
+  const windowLevelText = `W:${windowWidth.toFixed(0)}L:${windowCenter.toFixed(0)}`;
+  for (const pane of panes) {
+    await expect.poll(() => pane.getWindowLevel()).toEqual(draggedWindowLevel);
+    await expect(pane.overlayText.bottomLeft.windowLevel).toHaveText(windowLevelText);
+  }
   await expectViewportChanged({ page, viewportId: 'mpr-sagittal', before: initialSagittal });
   await expectViewportChanged({ page, viewportId: 'mpr-coronal', before: initialCoronal });
 });

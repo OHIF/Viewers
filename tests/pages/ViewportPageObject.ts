@@ -129,6 +129,10 @@ export interface IViewportPageObject {
   pane: Locator;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
   getViewportType: () => Promise<string | undefined>;
+  /** The zoom Cornerstone holds for the viewport; 1 is the image fitted to the pane. */
+  getZoom: () => Promise<number>;
+  /** The window width and center Cornerstone applies to the viewport's image. */
+  getWindowLevel: () => Promise<{ windowWidth: number; windowCenter: number }>;
   /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
   getActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
@@ -587,6 +591,26 @@ export class ViewportPageObject {
             (services as any).cornerstoneViewportService.getCornerstoneViewport(viewportId)?.type,
           { viewportId, services: await this.page.evaluateHandle('window.services') }
         );
+      },
+      getZoom: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          viewportId =>
+            (window as any).services.cornerstoneViewportService
+              .getCornerstoneViewport(viewportId)
+              .getZoom(),
+          viewportId
+        );
+      },
+      getWindowLevel: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(viewportId => {
+          const { cornerstone, services } = window as any;
+          const { voiRange } = services.cornerstoneViewportService
+            .getCornerstoneViewport(viewportId)
+            .getProperties();
+          return cornerstone.utilities.windowLevel.toWindowLevel(voiRange.lower, voiRange.upper);
+        }, viewportId);
       },
       getActiveToolName: async () => {
         const viewportId = await this.getViewportId(viewport);

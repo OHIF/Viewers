@@ -42,6 +42,7 @@ import {
 } from './getViewportCanvasStats';
 import { navigateWithViewportArrow } from './navigateWithViewportArrow';
 import { recordViewportRenders } from './recordViewportRenders';
+import { getCachedImageCount } from './getCachedImageCount';
 import { contourShowOnlyNthSegment } from './contourShowOnlyNthSegment';
 import { visitStudyAndHydrate } from './visitStudyAndHydrate';
 import { forceViewportFidelity } from './forceViewportFidelity';
@@ -103,6 +104,7 @@ export {
   mirrorViewportCanvasStats,
   navigateWithViewportArrow,
   recordViewportRenders,
+  getCachedImageCount,
   contourShowOnlyNthSegment,
   visitStudyAndHydrate,
   forceViewportFidelity,

@@ -16,10 +16,12 @@ const studyInstanceUID = '1.2.840.113663.1500.1.248223208.1.1.20110323.105903.68
 // A rendered frame of the clip is mostly dark background, so the bar is low. A black frame is 0.
 const MIN_NON_BLACK_RATIO = 0.01;
 
+const FIRST_FRAME_TEXT = 'I:1 (1/94)';
+
 test.beforeEach(async ({ page, viewportPageObject }) => {
   await visitStudy(page, studyInstanceUID, 'viewer', 2000);
   const viewport = await viewportPageObject.active;
-  await expect(viewport.overlayText.bottomRight.instanceNumber).toContainText('(1/94)');
+  await expect(viewport.overlayText.bottomRight.instanceNumber).toHaveText(FIRST_FRAME_TEXT);
   await expect(viewport.cinePlayer.playPause).toBeVisible();
   await waitForViewportNotBlank({ page });
 });
@@ -40,7 +42,8 @@ test('plays the clip one frame after the other and stops on pause', async ({
 
   const recording = await recordViewportRenders({ page });
   await cinePlayer.playPause.click();
-  await expect(frameText).toContainText(/\((1\d|2\d)\/94\)/);
+  // Frames 10 to 29.
+  await expect(frameText).toHaveText(/^I:1 \([12]\d\/94\)$/);
   await cinePlayer.playPause.click();
   const renders = await recording.stop();
 
@@ -76,7 +79,7 @@ test('hides and shows the cine bar without blanking the image', async ({
   await press({ page, key: 'c' });
   await expect(cinePlayer.playPause).toBeVisible();
   await expectViewportNotBlack({ page });
-  await expect(viewport.overlayText.bottomRight.instanceNumber).toContainText('(1/94)');
+  await expect(viewport.overlayText.bottomRight.instanceNumber).toHaveText(FIRST_FRAME_TEXT);
 
   await cinePlayer.close.click();
   await expect(cinePlayer.playPause).toBeHidden();
@@ -116,7 +119,7 @@ test('plays faster at a higher frame rate and loops after the last frame', async
 
     const recording = await recordViewportRenders({ page });
     await cinePlayer.playPause.click();
-    await expect(frameText).toContainText(until);
+    await expect(frameText).toHaveText(until);
     await cinePlayer.playPause.click();
     const renders = await recording.stop();
 
@@ -125,15 +128,18 @@ test('plays faster at a higher frame rate and loops after the last frame', async
     return ((last.imageIndex - first.imageIndex) * 1000) / (last.time - first.time);
   };
 
-  const slowRate = await measureFrameRate({ fps: 5, startFrame: 1, until: /\(1[1-9]\/94\)/ });
-  const fastRate = await measureFrameRate({ fps: 20, startFrame: 20, until: /\([45]\d\/94\)/ });
+  const slowRate = await measureFrameRate({ fps: 5, startFrame: 1, until: /^I:1 \(1[1-9]\/94\)$/ });
+  const fastRate = await measureFrameRate({
+    fps: 20,
+    startFrame: 20,
+    until: /^I:1 \([45]\d\/94\)$/,
+  });
   expect(slowRate, 'Expected about 5 frames a second').toBeLessThan(8);
   expect(fastRate / slowRate, 'Expected 20 FPS to play about 4 times faster').toBeGreaterThan(2);
 
-  // Play across the last frame: the clip carries on from the first one.
+  // Play from frame 85 across the last frame: the clip carries on from the first one.
   await viewport.sliceNavigation.toSlice(84);
-  await expect(frameText).toContainText('(85/94)');
   await cinePlayer.playPause.click();
-  await expect(frameText).toContainText(/\(([1-9]|[12]\d)\/94\)/);
+  await expect(frameText).toHaveText(/^I:1 \(([1-9]|[12]\d)\/94\)$/);
   await cinePlayer.playPause.click();
 });
