@@ -151,8 +151,9 @@ function _updateMetadataForSeries(StudyInstanceUID, SeriesInstanceUID, metadata)
   instances.forEach(instance => {
     Object.keys(metadata).forEach(key => {
       // if metadata[key] is an object, we need to merge it with the existing
-      // metadata of the instance
-      if (typeof metadata[key] === 'object') {
+      // metadata of the instance. null is assigned as is: spreading it would give
+      // each instance its own {} and break series-level equality checks (SUV scaling)
+      if (metadata[key] !== null && typeof metadata[key] === 'object') {
         instance[key] = { ...instance[key], ...metadata[key] };
       }
       // otherwise, we just replace the existing metadata with the new one
