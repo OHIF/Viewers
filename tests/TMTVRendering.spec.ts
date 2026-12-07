@@ -9,8 +9,7 @@ test('should open the ten TMTV views.', async ({ page, viewportPageObject }) => 
   await expect(viewportPageObject.panes).toHaveCount(10);
 });
 
-// App bug: the views load zoomed to fit the CT or the PT, at random, so no baseline can hold.
-test.fixme('should render TMTV correctly.', async ({ page, viewportPageObject }) => {
+test('should render TMTV correctly.', async ({ page, viewportPageObject }) => {
   await visitStudy(page, studyInstanceUID, 'tmtv');
   await expect(viewportPageObject.panes).toHaveCount(10);
 
