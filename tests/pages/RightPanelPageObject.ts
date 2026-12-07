@@ -772,16 +772,20 @@ export class RightPanelPageObject {
   get petSUVPanel() {
     const page = this.page;
     const menuButton = page.getByTestId('petSUV-btn');
-    const reloadDataButton = page.getByTestId('pet-suv-reload-data');
+    const reloadDataButton = page.getByRole('button', { name: 'Reload Data' });
+    // A field's label is not tied to its input, so the input is found through the row they share
+    const getInput = (label: string) =>
+      page.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
 
     return {
       menuButton,
       select: async () => {
         await menuButton.click();
       },
-      weightInput: page.getByTestId('pet-suv-weight-input'),
-      totalDoseInput: page.getByTestId('pet-suv-total-dose-input'),
-      injectionTimeInput: page.getByTestId('pet-suv-injection-time-input'),
+      patientSexInput: getInput('Patient Sex'),
+      weightInput: getInput('Weight'),
+      totalDoseInput: getInput('Total Dose'),
+      injectionTimeInput: getInput('Injection Time'),
       reloadDataButton,
       /** Applies the edited patient data, which recomputes the SUV of the PT series. */
       reloadData: async () => {

@@ -189,7 +189,6 @@ export default function PanelPetSUV() {
                       });
                     }}
                     id="weight-input"
-                    data-cy="pet-suv-weight-input"
                   />
                 </InputRow>
 
@@ -206,7 +205,6 @@ export default function PanelPetSUV() {
                         },
                       });
                     }}
-                    data-cy="pet-suv-total-dose-input"
                   />
                 </InputRow>
 
@@ -240,7 +238,6 @@ export default function PanelPetSUV() {
                         },
                       });
                     }}
-                    data-cy="pet-suv-injection-time-input"
                   />
                 </InputRow>
 
@@ -257,7 +254,6 @@ export default function PanelPetSUV() {
                   size="sm"
                   className="self-end px-4"
                   onClick={updateMetadata}
-                  dataCY="pet-suv-reload-data"
                 >
                   {t('Reload Data')}
                 </Button>

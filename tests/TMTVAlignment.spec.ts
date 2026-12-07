@@ -36,7 +36,7 @@ const orientations = [
 test('PT should show slice closest to CT', async ({ page, viewportPageObject }) => {
   const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
   const mode = 'tmtv';
-  await visitStudy(page, studyInstanceUID, mode, 10000);
+  await visitStudy(page, studyInstanceUID, mode);
 
   for (const { ctViewportId, ptViewportId, startSliceIndex, slices } of orientations) {
     const ctViewport = await viewportPageObject.getById(ctViewportId);
@@ -44,7 +44,13 @@ test('PT should show slice closest to CT', async ({ page, viewportPageObject }) 
     const ctSlice = ctViewport.overlayText.bottomRight.instanceNumber;
     const ptSlice = ptViewport.overlayText.bottomRight.instanceNumber;
 
-    // The CT opens on either slice next to its center, so start from a known one
+    // The CT opens on either slice next to its center, with the PT on the slice nearest to it
+    const openingPairs = slices.slice(0, 2).map(({ ct, pt }) => `${ct} ${pt}`);
+    const getSlicePair = async () =>
+      `${await ctSlice.textContent()} ${await ptSlice.textContent()}`;
+    await expect.poll(getSlicePair).toMatch(new RegExp(`^(${openingPairs.join('|')})$`));
+
+    // Start from a known slice
     await ctViewport.sliceNavigation.toSlice(startSliceIndex);
 
     for (const [step, { ct, pt }] of slices.entries()) {
