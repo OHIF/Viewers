@@ -10,9 +10,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * The directories of the published packages. This is the only copy of the
- * list: publish-package.mjs publishes from it, and scripts/verify-tarballs.mjs
- * checks it.
+ * The file that holds the list of published packages, from the root of the
+ * repository. scripts/release-mode.mjs reads the copy of an older commit by
+ * this path, to see which packages were added or removed since.
+ */
+export const PUBLISH_DIRS_FILE = 'scripts/publish-dirs.json';
+
+/**
+ * The directories of the published packages, read from publish-dirs.json.
+ * That file is the only copy of the list: publish-package.mjs publishes from
+ * it, and scripts/verify-tarballs.mjs checks it. The list is a file of its
+ * own, and not a constant here, so that a script can read the list of another
+ * commit without running the code of that commit.
  *
  * Tiered publish surface: only the published SDK packages (the @ohif/* contract
  * surface that third-party plugin authors compile and run against,
@@ -22,6 +31,15 @@ import path from 'node:path';
  * workspace template. publish-version.mjs still stamps EVERY workspace package,
  * private ones included, so the versions stay in lockstep. Only the publish set
  * is narrowed here.
+ *
+ * Two entries are not part of the SDK set:
+ * - platform/app is @ohif/app, published as the prebuilt viewer: the built
+ *   dist folder, served as-is with a deployment's own app-config.js. It sits
+ *   outside the plugin contract.
+ * - platform/create-ohif is the scaffolder, published tooling alongside the
+ *   SDK set. It ships raw .mjs files and templates, with no dist UMD, so
+ *   verify-tarballs.mjs lists it under PUBLISHED_TOOLING (allowed non-private,
+ *   exempt from the SDK tarball assertions).
  *
  * Two checks keep the list honest:
  * - checkPublishListParity in scripts/verify-tarballs.mjs fails when the list
@@ -33,10 +51,10 @@ import path from 'node:path';
  * packages it depends on.
  *
  * To add a package to the list:
- * 1. Remove `private: true` from its package.json, and add its folder here,
- *    after the packages it depends on. The two checks above fail until the
- *    lists they compare agree. The version in its package.json does not
- *    matter: the release writes the new version into it.
+ * 1. Remove `private: true` from its package.json, and add its folder to
+ *    publish-dirs.json, after the packages it depends on. The two checks above
+ *    fail until the lists they compare agree. The version in its package.json
+ *    does not matter: the release writes the new version into it.
  * 2. npm must hold the package before the merge, at any version, because a
  *    trusted publisher can only be set on a package that exists. For a name
  *    npm has never held, publish a first version by hand with `pnpm publish`.
@@ -45,25 +63,14 @@ import path from 'node:path';
  * 4. Merge within two days. npm drops a trusted publisher that goes unused.
  *
  * The merge then releases the next version, with the new package in it.
- * scripts/release-mode.mjs says why npm lacking a new package does not start
- * a recover.
+ *
+ * Add or remove a package only while no version waits to be recovered: the
+ * latest Release run of the branch passed. scripts/release-mode.mjs says what
+ * goes wrong otherwise, and stops the run when it does.
  */
-export const PUBLISH_DIRS = [
-  'platform/core',
-  'platform/i18n',
-  'platform/ui-next',
-  'extensions/default',
-  'extensions/cornerstone',
-  // @ohif/app: published as the prebuilt viewer (the built dist folder,
-  // served as-is with a deployment's own app-config.js). It sits outside the
-  // plugin contract.
-  'platform/app',
-  // create-ohif scaffolder: published tooling alongside the SDK set. It ships
-  // raw .mjs files and templates, with no dist UMD, so verify-tarballs.mjs
-  // lists it under PUBLISHED_TOOLING (allowed non-private, exempt from the SDK
-  // tarball assertions).
-  'platform/create-ohif',
-];
+export const PUBLISH_DIRS = JSON.parse(
+  fs.readFileSync(new URL('./publish-dirs.json', import.meta.url), 'utf8')
+);
 
 /** The folders that hold workspace packages. */
 export const PACKAGE_ROOTS = ['platform', 'extensions', 'modes'];

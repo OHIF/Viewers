@@ -64,6 +64,27 @@
  * Without --tag-commit no package counts as new, so a doubt never turns a
  * recover into a release.
  *
+ * A removed package
+ *
+ * The opposite case: a change took a package off the list of published
+ * packages, scripts/publish-dirs.json, after the carried version was tagged.
+ * A folder that was renamed counts as removed too. Rule 1 no longer asks npm
+ * for the package, and no run publishes it: every run publishes the packages
+ * of the tip.
+ *
+ * With --tag-commit, the script compares the list of the tip with the copy
+ * of that file in the commit of the tag, and asks npm for each package that
+ * only the commit of the tag lists:
+ * - npm holds it at the carried version. Nothing is lost, and the reason says
+ *   which package is no longer published.
+ * - npm lacks it, because its publish failed. The carried version would stay
+ *   on npm without that package, and nothing would say so. This is an error,
+ *   whatever the mode. It says how to repair it: revert the change that
+ *   removed the package, and merge it again after the recover.
+ *
+ * A tag from before publish-dirs.json existed has no copy to compare, and
+ * then no package counts as removed.
+ *
  * Like workspace-packages.mjs, this uses only what Node ships with.
  */
 import { execFileSync } from 'node:child_process';
@@ -73,7 +94,11 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { compareVersions, isPrerelease, isVersion } from './version-utils.mjs';
-import { findUnpublished, readPublishablePackages } from './workspace-packages.mjs';
+import {
+  PUBLISH_DIRS_FILE,
+  findUnpublished,
+  readPublishablePackages,
+} from './workspace-packages.mjs';
 
 /** The subject publish-version.mjs gives every version commit. */
 export const VERSION_COMMIT_SUBJECT = 'chore(version): Update package versions';
@@ -157,19 +182,52 @@ function git(rootDir, ...args) {
 }
 
 /**
- * True when `tagCommit` holds the package of `dir` as a published one: its
- * package.json is there, and is not private.
+ * The package.json that `tagCommit` holds for the package of `dir`, parsed.
+ * Undefined when the commit has none.
  *
  * The commit must be in the checkout. git fails for one it cannot read, and
  * that stops the run.
  */
-function tagHoldsPackage(rootDir, tagCommit, dir) {
+function readTagManifest(rootDir, tagCommit, dir) {
   const manifestPath = `${dir}/package.json`;
   // ls-tree prints nothing for a file the commit lacks, and does not fail.
   if (!git(rootDir, 'ls-tree', tagCommit, '--', manifestPath)) {
-    return false;
+    return undefined;
   }
-  return !JSON.parse(git(rootDir, 'show', `${tagCommit}:${manifestPath}`)).private;
+  return JSON.parse(git(rootDir, 'show', `${tagCommit}:${manifestPath}`));
+}
+
+/**
+ * True when `tagCommit` holds the package of `dir` as a published one: its
+ * package.json is there, and is not private.
+ */
+function tagHoldsPackage(rootDir, tagCommit, dir) {
+  const manifest = readTagManifest(rootDir, tagCommit, dir);
+  return Boolean(manifest) && !manifest.private;
+}
+
+/**
+ * The packages that `tagCommit` publishes and the tip does not, as
+ * `{ name, version }`. `tipDirs` names the folders the tip publishes.
+ *
+ * It compares two copies of the list of published packages: the one of the
+ * commit, read with git, and the one of the tip. A commit from before the
+ * list was a file of its own has no copy, and then no package counts as
+ * removed.
+ */
+function findRemovedPackages(rootDir, tagCommit, tipDirs) {
+  // ls-tree prints nothing for a file the commit lacks, and does not fail.
+  if (!git(rootDir, 'ls-tree', tagCommit, '--', PUBLISH_DIRS_FILE)) {
+    return [];
+  }
+  const tagDirs = JSON.parse(git(rootDir, 'show', `${tagCommit}:${PUBLISH_DIRS_FILE}`));
+
+  return tagDirs
+    .filter(dir => !tipDirs.includes(dir))
+    .map(dir => {
+      const { name, version } = readTagManifest(rootDir, tagCommit, dir);
+      return { name, version };
+    });
 }
 
 /**
@@ -179,7 +237,7 @@ function tagHoldsPackage(rootDir, tagCommit, dir) {
  * @param {object} [options]
  * @param {string} [options.branch] The branch to decide for.
  * @param {string} [options.tagCommit] The commit of the carried version's tag.
- *   See "A new package" at the top of this file.
+ *   See "A new package" and "A removed package" at the top of this file.
  * @param {typeof fetch} [options.fetch] Reaches npm. Tests replace it.
  */
 export async function detectReleaseMode(rootDir = process.cwd(), options = {}) {
@@ -206,18 +264,40 @@ export async function detectReleaseMode(rootDir = process.cwd(), options = {}) {
   }
 
   const carriedVersion = versions[0];
+  // A workflow run names its branch. Outside one, ask git.
+  const branch =
+    options.branch ??
+    process.env.GITHUB_REF_NAME ??
+    git(rootDir, 'rev-parse', '--abbrev-ref', 'HEAD');
   const missing = await findUnpublished(packages, options);
   const result = chooseReleaseMode({
-    // A workflow run names its branch. Outside one, ask git.
-    branch:
-      options.branch ??
-      process.env.GITHUB_REF_NAME ??
-      git(rootDir, 'rev-parse', '--abbrev-ref', 'HEAD'),
+    branch,
     carriedVersion,
     versionTxt: fs.readFileSync(path.join(rootDir, 'version.txt'), 'utf8'),
     headSubject: git(rootDir, 'log', '-1', '--format=%s'),
     missing,
   });
+
+  // See "A removed package" at the top of this file.
+  const tipDirs = published.map(pkg => pkg.dir);
+  const removed = tagCommit ? findRemovedPackages(rootDir, tagCommit, tipDirs) : [];
+  if (removed.length) {
+    const lost = await findUnpublished(removed, options);
+    if (lost.length) {
+      throw new Error(
+        `npm lacks ${lost.length} package(s) that ${branch} no longer publishes: ` +
+          `${lost.join(', ')}. A change removed the package(s) from the published ones before ` +
+          'npm held that version of them, and no run publishes a package that was removed. To ' +
+          'finish: revert the change that removed the package(s). The run for that merge ' +
+          `recovers ${carriedVersion}. Then merge the change again.`
+      );
+    }
+    const removedNames = removed.map(pkg => `${pkg.name}@${pkg.version}`).join(', ');
+    result.reason +=
+      ` The package(s) no longer published: ${removedNames}. ` +
+      'npm holds that version of each, so nothing is lost.';
+  }
+
   if (!newPackages.length) {
     return result;
   }

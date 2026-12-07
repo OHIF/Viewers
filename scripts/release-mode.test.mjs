@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { VERSION_COMMIT_SUBJECT, chooseReleaseMode, detectReleaseMode } from './release-mode.mjs';
-import { PUBLISH_DIRS } from './workspace-packages.mjs';
+import { PUBLISH_DIRS, PUBLISH_DIRS_FILE } from './workspace-packages.mjs';
 
 const versionCommit = version => `${VERSION_COMMIT_SUBJECT} to ${version} [skip ci]`;
 
@@ -120,11 +120,14 @@ test('any other branch is an error', () => {
 //
 // Every test tells the same story, and changes one thing in it:
 // 1. 3.14.0-beta.122 is released. Its commit is the one the tag names.
-// 2. A later merge makes create-ohif a published package.
+// 2. A later merge changes which packages are published. It adds create-ohif,
+//    or it removes measurement-tracking.
 // 3. A run asks for the mode.
 
 const CARRIED_VERSION = '3.14.0-beta.122';
 const CREATE_OHIF_DIR = 'platform/create-ohif';
+// A package that is not in PUBLISH_DIRS, so the tip never publishes it.
+const MEASUREMENT_TRACKING_DIR = 'extensions/measurement-tracking';
 
 function runGit(repoDir, ...args) {
   const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.com'];
@@ -153,6 +156,12 @@ function writePackageJson(repoDir, packageDir, fields) {
   );
 }
 
+/** Writes the list of published packages, scripts/publish-dirs.json. */
+function writePublishDirs(repoDir, dirs) {
+  fs.mkdirSync(path.dirname(path.join(repoDir, PUBLISH_DIRS_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(repoDir, PUBLISH_DIRS_FILE), JSON.stringify(dirs, null, 2));
+}
+
 /**
  * Step 1 of the story: a repository with one commit, the release of
  * 3.14.0-beta.122. It holds every published package at that version.
@@ -162,23 +171,35 @@ function writePackageJson(repoDir, packageDir, fields) {
  *   'private'    its package.json, with `private: true`
  *   'absent'     nothing
  *
+ * With `measurementTracking: 'published'` the commit also publishes
+ * measurement-tracking, an eighth package that the tip does not publish.
+ *
+ * The commit holds the list of what it publishes, scripts/publish-dirs.json.
+ * `listFile: false` leaves that file out, as in a commit from before it
+ * existed.
+ *
  * Returns the folder of the repository, and the id of the commit.
  */
-function releasedRepo(t, { createOhif }) {
+function releasedRepo(t, { createOhif, measurementTracking = 'absent', listFile = true }) {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ohif-release-mode-'));
   t.after(() => fs.rmSync(repoDir, { recursive: true, force: true, maxRetries: 3 }));
   runGit(repoDir, 'init', '--quiet');
 
   fs.writeFileSync(path.join(repoDir, 'version.txt'), CARRIED_VERSION);
-  for (const packageDir of PUBLISH_DIRS) {
-    if (packageDir !== CREATE_OHIF_DIR) {
-      writePackageJson(repoDir, packageDir, { version: CARRIED_VERSION });
-    }
-  }
+  const publishedDirs = PUBLISH_DIRS.filter(dir => dir !== CREATE_OHIF_DIR);
   if (createOhif === 'published') {
-    writePackageJson(repoDir, CREATE_OHIF_DIR, { version: CARRIED_VERSION });
+    publishedDirs.push(CREATE_OHIF_DIR);
   } else if (createOhif === 'private') {
     writePackageJson(repoDir, CREATE_OHIF_DIR, { version: CARRIED_VERSION, private: true });
+  }
+  if (measurementTracking === 'published') {
+    publishedDirs.push(MEASUREMENT_TRACKING_DIR);
+  }
+  for (const packageDir of publishedDirs) {
+    writePackageJson(repoDir, packageDir, { version: CARRIED_VERSION });
+  }
+  if (listFile) {
+    writePublishDirs(repoDir, publishedDirs);
   }
 
   const tagCommit = commitAll(repoDir, versionCommit(CARRIED_VERSION));
@@ -188,7 +209,15 @@ function releasedRepo(t, { createOhif }) {
 /** Step 2 of the story: the merge that makes create-ohif a published package. */
 function mergeCreateOhif(repoDir, version = CARRIED_VERSION) {
   writePackageJson(repoDir, CREATE_OHIF_DIR, { version });
+  writePublishDirs(repoDir, PUBLISH_DIRS);
   commitAll(repoDir, 'feat(create-ohif): publish the scaffolder (#6600)');
+}
+
+/** Step 2 of the story: the merge that stops publishing measurement-tracking. */
+function mergeRemovalOfMeasurementTracking(repoDir) {
+  writePackageJson(repoDir, MEASUREMENT_TRACKING_DIR, { version: CARRIED_VERSION, private: true });
+  writePublishDirs(repoDir, PUBLISH_DIRS);
+  commitAll(repoDir, 'chore(measurement-tracking): stop publishing the extension (#6601)');
 }
 
 /** A stand-in for npm. It holds every package but the named ones. */
@@ -272,6 +301,81 @@ test('a recover with a new package beside it stops the run, and says what to do'
     assert.match(message, /revert the change that added the new package\(s\)/);
     return true;
   });
+});
+
+test('a removed package that npm holds is named in the reason, and stops nothing', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, {
+    createOhif: 'published',
+    measurementTracking: 'published',
+  });
+  mergeRemovalOfMeasurementTracking(repoDir);
+
+  const { mode, reason } = await detectReleaseMode(repoDir, {
+    branch: 'master',
+    tagCommit,
+    fetch: npmWithout(),
+  });
+
+  assert.equal(mode, 'release');
+  assert.match(
+    reason,
+    /The package\(s\) no longer published: @ohif\/measurement-tracking@3\.14\.0-beta\.122\./
+  );
+});
+
+test('a tag from before the list was a file is not checked for removed packages', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, {
+    createOhif: 'published',
+    measurementTracking: 'published',
+    listFile: false,
+  });
+  mergeRemovalOfMeasurementTracking(repoDir);
+
+  const { mode, reason } = await detectReleaseMode(repoDir, {
+    branch: 'master',
+    tagCommit,
+    fetch: npmWithout('@ohif/measurement-tracking'),
+  });
+
+  assert.equal(mode, 'release');
+  assert.doesNotMatch(reason, /no longer published/);
+});
+
+test('a removed package that npm lacks stops the run, and says what to do', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, {
+    createOhif: 'published',
+    measurementTracking: 'published',
+  });
+  mergeRemovalOfMeasurementTracking(repoDir);
+
+  const run = detectReleaseMode(repoDir, {
+    branch: 'master',
+    tagCommit,
+    fetch: npmWithout('@ohif/measurement-tracking'),
+  });
+
+  await assert.rejects(run, ({ message }) => {
+    assert.match(message, /npm lacks 1 package\(s\) that master no longer publishes: /);
+    assert.match(message, /: @ohif\/measurement-tracking@3\.14\.0-beta\.122\./);
+    assert.match(message, /revert the change that removed the package\(s\)/);
+    return true;
+  });
+});
+
+test('a removed package that npm lacks stops the run, also when a recover is needed', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, {
+    createOhif: 'published',
+    measurementTracking: 'published',
+  });
+  mergeRemovalOfMeasurementTracking(repoDir);
+
+  const run = detectReleaseMode(repoDir, {
+    branch: 'master',
+    tagCommit,
+    fetch: npmWithout('@ohif/measurement-tracking', '@ohif/core'),
+  });
+
+  await assert.rejects(run, /that master no longer publishes: @ohif\/measurement-tracking@/);
 });
 
 test('a commit that git cannot read stops the run', async t => {
