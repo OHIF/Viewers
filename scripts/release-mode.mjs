@@ -55,6 +55,12 @@
  * every package carries one version. It is published with the next version
  * that is released, which the release writes into its package.json.
  *
+ * One case is an error: a version waits to be recovered, and a package was
+ * added before the recover ran. The recover builds the commit of the tag,
+ * which lacks the new package, so it could not finish. The error says how to
+ * repair it: revert the change that added the package, and merge it again
+ * after the recover.
+ *
  * Without --tag-commit no package counts as new, so a doubt never turns a
  * recover into a release.
  *
@@ -199,23 +205,39 @@ export async function detectReleaseMode(rootDir = process.cwd(), options = {}) {
     );
   }
 
+  const carriedVersion = versions[0];
+  const missing = await findUnpublished(packages, options);
   const result = chooseReleaseMode({
     // A workflow run names its branch. Outside one, ask git.
     branch:
       options.branch ??
       process.env.GITHUB_REF_NAME ??
       git(rootDir, 'rev-parse', '--abbrev-ref', 'HEAD'),
-    carriedVersion: versions[0],
+    carriedVersion,
     versionTxt: fs.readFileSync(path.join(rootDir, 'version.txt'), 'utf8'),
     headSubject: git(rootDir, 'log', '-1', '--format=%s'),
-    missing: await findUnpublished(packages, options),
+    missing,
   });
-  if (newPackages.length) {
-    const names = newPackages.map(pkg => pkg.name).join(', ');
-    result.reason +=
-      ` The new package(s) not part of ${versions[0]}: ${names}. ` +
-      'Each new package is published with the next version that is released.';
+  if (!newPackages.length) {
+    return result;
   }
+
+  const names = newPackages.map(pkg => pkg.name).join(', ');
+  const newNames = `The new package(s) not part of ${carriedVersion}: ${names}.`;
+  // A recover builds the commit of the tag, which has no new package, and
+  // publish-package.mjs wants a tarball for every published package of the
+  // tip. So this recover could not finish. The run stops here, before a build,
+  // and says how to repair it.
+  if (result.mode === 'recover') {
+    throw new Error(
+      `npm lacks ${missing.length} package(s) of ${carriedVersion}: ${missing.join(', ')}. ` +
+        `That version must be recovered first, and a recover cannot publish a new package. ` +
+        `${newNames} To finish: revert the change that added the new package(s). The run for ` +
+        `that merge recovers ${carriedVersion}. Then merge the change again.`
+    );
+  }
+  result.reason +=
+    ` ${newNames} ` + 'Each new package is published with the next version that is released.';
   return result;
 }
 

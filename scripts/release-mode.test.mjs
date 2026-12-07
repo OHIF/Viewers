@@ -155,10 +155,12 @@ function writePackageJson(repoDir, packageDir, fields) {
 
 /**
  * Step 1 of the story: a repository with one commit, the release of
- * 3.14.0-beta.122. It holds every published package at that version, but for
- * create-ohif. `createOhif` says what the commit holds of that one:
- *   'private'  its package.json, with `private: true`
- *   'absent'   nothing
+ * 3.14.0-beta.122. It holds every published package at that version.
+ * create-ohif is the one that varies. `createOhif` says what the commit holds
+ * of it:
+ *   'published'  its package.json, like the others
+ *   'private'    its package.json, with `private: true`
+ *   'absent'     nothing
  *
  * Returns the folder of the repository, and the id of the commit.
  */
@@ -173,7 +175,9 @@ function releasedRepo(t, { createOhif }) {
       writePackageJson(repoDir, packageDir, { version: CARRIED_VERSION });
     }
   }
-  if (createOhif === 'private') {
+  if (createOhif === 'published') {
+    writePackageJson(repoDir, CREATE_OHIF_DIR, { version: CARRIED_VERSION });
+  } else if (createOhif === 'private') {
     writePackageJson(repoDir, CREATE_OHIF_DIR, { version: CARRIED_VERSION, private: true });
   }
 
@@ -236,14 +240,13 @@ test('a package folder that the tag lacks is new, whatever version it holds', as
   assert.match(reason, /The new package\(s\) not part of 3\.14\.0-beta\.122: create-ohif\./);
 });
 
-test('a package of the tag that npm lacks is a recover, also beside a new package', async t => {
-  const { repoDir, tagCommit } = releasedRepo(t, { createOhif: 'private' });
-  mergeCreateOhif(repoDir);
+test('a package of the tag that npm lacks is a recover', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, { createOhif: 'published' });
 
   const { mode, reason } = await detectReleaseMode(repoDir, {
     branch: 'master',
     tagCommit,
-    fetch: npmWithout('create-ohif', '@ohif/core'),
+    fetch: npmWithout('@ohif/core'),
   });
 
   assert.equal(mode, 'recover');
@@ -251,7 +254,24 @@ test('a package of the tag that npm lacks is a recover, also beside a new packag
     reason,
     /npm lacks 1 package\(s\) of 3\.14\.0-beta\.122.*: @ohif\/core@3\.14\.0-beta\.122\./
   );
-  assert.match(reason, /The new package\(s\) not part of 3\.14\.0-beta\.122: create-ohif\./);
+});
+
+test('a recover with a new package beside it stops the run, and says what to do', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, { createOhif: 'private' });
+  mergeCreateOhif(repoDir);
+
+  const run = detectReleaseMode(repoDir, {
+    branch: 'master',
+    tagCommit,
+    fetch: npmWithout('create-ohif', '@ohif/core'),
+  });
+
+  await assert.rejects(run, ({ message }) => {
+    assert.match(message, /npm lacks 1 package\(s\) of 3\.14\.0-beta\.122: @ohif\/core@/);
+    assert.match(message, /The new package\(s\) not part of 3\.14\.0-beta\.122: create-ohif\./);
+    assert.match(message, /revert the change that added the new package\(s\)/);
+    return true;
+  });
 });
 
 test('a commit that git cannot read stops the run', async t => {
