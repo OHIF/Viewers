@@ -223,10 +223,13 @@ class MetadataProvider {
         const windowCenter = Array.isArray(WindowCenter) ? WindowCenter : [WindowCenter];
         const windowWidth = Array.isArray(WindowWidth) ? WindowWidth : [WindowWidth];
 
+        // shortcut: LUT Data sent as a BulkDataURI is not fetched. Cornerstone3D
+        // skips that item and applies the window; fetch it when a server needs it.
         metadata = {
           windowCenter: toNumber(windowCenter),
           windowWidth: toNumber(windowWidth),
           voiLUTFunction: VOILUTFunction,
+          voiLUTSequence: instance.VOILUTSequence,
         };
 
         break;
