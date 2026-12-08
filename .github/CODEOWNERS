@@ -59,11 +59,13 @@
 # Add `package.json` (no leading slash) here to change that decision.
 
 # ── Release pipeline ──────────────────────────────────────────────────────────
-# OHIF does not release from GitHub Actions: CircleCI publishes to npm with
-# NPM_TOKEN, pushes the Docker images, and runs the versioning scripts below. A
-# change to any of these changes what runs with those credentials, and the
-# review before merge is the only check on it. netlify.toml is here for the same
-# reason — it sets the command Netlify runs in its own build context.
+# A release runs in .github/workflows/release.yml, which the /.github/ rule
+# above covers. That workflow runs the scripts below: they set the version and
+# upload the packages to npm. A change to any of them changes what runs with
+# the rights of a release, so a code owner reviews it before merge.
+#
+# /.circleci/ and netlify.toml are here for the same reason: each sets what
+# another service runs, with the rights that service holds.
 #
 # These do NOT belong in the `gate` list above: none of them runs on the
 # self-hosted box.
