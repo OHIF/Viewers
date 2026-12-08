@@ -96,13 +96,24 @@ export function shouldPromoteLatest(currentLatest, version) {
   return isPrerelease(currentLatest) && compareVersions(version, currentLatest) > 0;
 }
 
-function pnpmPublish(tarballPath, { tag, dryRun, rootDir }) {
-  // --no-git-checks: pnpm would otherwise refuse any branch but master or main.
+/**
+ * The arguments of `pnpm publish` for one tarball.
+ *
+ * - --no-git-checks: pnpm would otherwise refuse any branch but master or main.
+ * - --provenance: every upload must carry provenance. Without the flag, pnpm
+ *   decides by itself whether to add it, and an upload can succeed without it.
+ *   With the flag, an upload that cannot carry provenance fails.
+ * - A dry run uploads nothing, and the job that runs it holds no identity
+ *   token to make provenance from. So it does not ask for provenance.
+ */
+export function pnpmPublishArgs(tarballPath, { tag, dryRun }) {
   const args = ['publish', tarballPath, '--tag', tag, '--access', 'public', '--no-git-checks'];
-  if (dryRun) {
-    args.push('--dry-run');
-  }
-  runPnpm(args, { cwd: rootDir, capture: false });
+  args.push(dryRun ? '--dry-run' : '--provenance');
+  return args;
+}
+
+function pnpmPublish(tarballPath, { tag, dryRun, rootDir }) {
+  runPnpm(pnpmPublishArgs(tarballPath, { tag, dryRun }), { cwd: rootDir, capture: false });
 }
 
 async function promoteLatest(name, version, { dryRun, rootDir }) {

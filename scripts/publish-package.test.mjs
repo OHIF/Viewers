@@ -5,7 +5,12 @@ import path from 'node:path';
 import test, { afterEach, beforeEach, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { checkTag, publishPackages, shouldPromoteLatest } from '../publish-package.mjs';
+import {
+  checkTag,
+  pnpmPublishArgs,
+  publishPackages,
+  shouldPromoteLatest,
+} from '../publish-package.mjs';
 import { TARBALL_LIST, packPackages } from './pack-packages.mjs';
 import { readPublishablePackages } from './workspace-packages.mjs';
 
@@ -230,6 +235,18 @@ test('tarballs of another version stop the release before any upload', async t =
     /but the workspace carries/
   );
   assert.equal(npm.calls.publish.length, 0);
+});
+
+test('a real upload asks for provenance', () => {
+  const args = pnpmPublishArgs('core.tgz', { tag: 'beta', dryRun: false });
+  assert.ok(args.includes('--provenance'));
+  assert.ok(!args.includes('--dry-run'));
+});
+
+test('a dry run asks for no provenance', () => {
+  const args = pnpmPublishArgs('core.tgz', { tag: 'beta', dryRun: true });
+  assert.ok(args.includes('--dry-run'));
+  assert.ok(!args.includes('--provenance'));
 });
 
 test('checkTag keeps prereleases off latest, and stable versions on it', () => {
