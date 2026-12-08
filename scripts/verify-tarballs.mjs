@@ -7,13 +7,13 @@
 //      package under extensions/, modes/, platform/ must carry private:true
 //      (platform/app excepted -- see note on SKIP_DIRS).
 //   2. Published-package check: for every published package, assert the
-//      tarball is of this release and names this repository (npm needs that to
-//      accept its provenance). With --tarballs, also assert that @ohif/app
-//      holds a built viewer.
+//      tarball is of this release, names this repository (npm needs that to
+//      accept its provenance), and has its workspace: specifiers rewritten.
+//      With --tarballs, also assert that @ohif/app holds a built viewer.
 //   3. Pack check: for each SDK package, assert the tarball honors the
 //      plugin/package contract: dist UMD present, entry-point fields resolve to
-//      packed files, workspace: specifiers rewritten, publishConfig overrides
-//      consumed, no react/react-dom bundled.
+//      packed files, publishConfig overrides consumed, no react/react-dom
+//      bundled.
 //
 // The tarballs come from scripts/pack-packages.mjs, which runs `pnpm pack`
 // (the same manifest transforms as `pnpm publish`) once per package:
@@ -270,7 +270,19 @@ function verifyPublishedTarball(pkg, tarball, { requireBuiltViewer }) {
     );
   }
 
-  // (c) @ohif/app is the prebuilt viewer, so its tarball holds the built dist.
+  // (c) workspace: specifiers must have been rewritten to concrete versions.
+  // npm cannot install a package that still names one. @ohif/app is outside
+  // the SDK set, and its dependencies hold such specifiers.
+  const depSections = JSON.stringify({
+    dependencies: packed.dependencies || {},
+    peerDependencies: packed.peerDependencies || {},
+    optionalDependencies: packed.optionalDependencies || {},
+  });
+  if (depSections.includes('workspace:')) {
+    fail(name, "packed dependencies still contain 'workspace:' specifiers");
+  }
+
+  // (d) @ohif/app is the prebuilt viewer, so its tarball holds the built dist.
   // The package has no build of its own in the pack step: it packs whatever
   // platform/app/dist holds, and an app build that did not run leaves it empty.
   // Checked for a folder of tarballs, which is a release. The pull request
@@ -330,17 +342,7 @@ function verifyTarball(pkg, tgzPath) {
     }
   }
 
-  // (c) workspace: specifiers must have been rewritten to concrete versions.
-  const depSections = JSON.stringify({
-    dependencies: packed.dependencies || {},
-    peerDependencies: packed.peerDependencies || {},
-    optionalDependencies: packed.optionalDependencies || {},
-  });
-  if (depSections.includes('workspace:')) {
-    fail(name, "packed dependencies still contain 'workspace:' specifiers");
-  }
-
-  // (d) plugin-discovery keywords.
+  // (c) plugin-discovery keywords.
   if (isExtension && !(packed.keywords || []).includes('ohif-extension')) {
     fail(name, "keywords missing 'ohif-extension'");
   }
@@ -348,7 +350,7 @@ function verifyTarball(pkg, tgzPath) {
     fail(name, "keywords missing 'ohif-mode'");
   }
 
-  // (e) publishConfig overrides consumed by pnpm; access is public.
+  // (d) publishConfig overrides consumed by pnpm; access is public.
   const packedPublishConfig = packed.publishConfig || {};
   for (const field of ['main', 'module', 'types', 'exports']) {
     if (field in packedPublishConfig) {
@@ -359,7 +361,7 @@ function verifyTarball(pkg, tgzPath) {
     fail(name, "packed publishConfig.access is not 'public'");
   }
 
-  // (f) tarball ships a dist UMD bundle and the source entry point.
+  // (e) tarball ships a dist UMD bundle and the source entry point.
   if (!entries.some(entry => /^dist\/.*\.umd\.js$/.test(entry))) {
     fail(name, 'tarball contains no dist/*.umd.js bundle');
   }
@@ -368,7 +370,7 @@ function verifyTarball(pkg, tgzPath) {
     fail(name, `source entry '${srcEntry}' missing from tarball`);
   }
 
-  // (g) React-singleton guard: no react/react-dom code bundled into the UMD
+  // (f) React-singleton guard: no react/react-dom code bundled into the UMD
   // output (regression test for the externals contract).
   //
   // One exemption: `react/compiler-runtime`. The React Compiler imports it from
@@ -432,10 +434,10 @@ function verifyTarball(pkg, tgzPath) {
       );
     }
   }
-  // (g2) Same guard against the bundle text, so it also covers tarballs that
+  // (f2) Same guard against the bundle text, so it also covers tarballs that
   // ship no sourcemap. CI's shared QUICK_BUILD=true turns devtool off for the
   // package builds, so NPM_PUBLISH tarballs (and, before this check, the PR
-  // gate's) carried no maps and (g) had nothing to inspect -- which is how
+  // gate's) carried no maps and (f) had nothing to inspect -- which is how
   // @ohif/core 3.14.0-beta.36 shipped with a full copy of React inside.
   // Markers are string literals that survive minification and appear only in
   // React itself, never in the compiler-runtime shim or in code that merely
@@ -472,7 +474,7 @@ function verifyTarball(pkg, tgzPath) {
       `scanned ${bundlesScanned} bundle(s) for React markers`
   );
 
-  // (h) No published SDK package may peer-depend on the legacy @ohif/ui: the
+  // (g) No published SDK package may peer-depend on the legacy @ohif/ui: the
   // host never provides it to plugins (it is absent from hostSharedPackages).
   // Originally a regression test for extensions/cornerstone, which declared it.
   if ('@ohif/ui' in (packed.peerDependencies || {})) {
