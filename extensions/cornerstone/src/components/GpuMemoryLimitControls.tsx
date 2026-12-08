@@ -155,8 +155,9 @@ function GpuMemoryLimitControls({
     }
   };
 
+  // Poll CS3D status/history. Initial values come from useState lazy inits;
+  // avoid synchronous setState in the effect body (react-hooks/set-state-in-effect).
   useEffect(() => {
-    refresh();
     const timer = setInterval(() => {
       const next = getGpuMemoryStatus();
       setStatus(next);
@@ -186,12 +187,6 @@ function GpuMemoryLimitControls({
     }, 1000);
     return () => clearInterval(timer);
   }, [t]);
-
-  useEffect(() => {
-    if (!controlled && suggestedBytes != null) {
-      setStepBytes(nearestGpuMemoryLimitStep(suggestedBytes));
-    }
-  }, [suggestedBytes, controlled]);
 
   const showCpu = forceShowCpu || status.cpuRecommended || status.noGpuSizeWorks;
   const buckets = bucketSummary(history);

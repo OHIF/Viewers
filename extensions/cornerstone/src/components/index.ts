@@ -15,6 +15,5 @@ export {
   default as GpuMemoryLimitControls,
   nearestGpuMemoryLimitStep,
 } from './GpuMemoryLimitControls';
-export { default as WebGLBlockedBanner } from './WebGLBlockedBanner';
 
 export { DicomUpload };

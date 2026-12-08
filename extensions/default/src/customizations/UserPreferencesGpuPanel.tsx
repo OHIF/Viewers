@@ -64,15 +64,18 @@ function UserPreferencesGpuPanel({
   const [targetFpsDraft, setTargetFpsDraft] = useState(() =>
     String(interactiveFidelity.targetFps)
   );
+  // Keep the draft in sync when Save/Reset updates the preference without an effect
+  // (avoids react-hooks/set-state-in-effect).
+  const [syncedTargetFps, setSyncedTargetFps] = useState(interactiveFidelity.targetFps);
+  if (interactiveFidelity.targetFps !== syncedTargetFps) {
+    setSyncedTargetFps(interactiveFidelity.targetFps);
+    setTargetFpsDraft(String(interactiveFidelity.targetFps));
+  }
   const [showCpu, setShowCpu] = useState(() => {
     const status = getGpuMemoryStatus();
     return status.cpuRecommended || status.noGpuSizeWorks;
   });
   const gpuPresetOptions = getGpuPresetOptions();
-
-  useEffect(() => {
-    setTargetFpsDraft(String(interactiveFidelity.targetFps));
-  }, [interactiveFidelity.targetFps]);
 
   useEffect(() => {
     const timer = setInterval(() => {

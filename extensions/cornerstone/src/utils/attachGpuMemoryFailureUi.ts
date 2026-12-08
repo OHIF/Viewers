@@ -1,7 +1,5 @@
 import React from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import GpuMemoryFailureModal from '../components/GpuMemoryFailureModal';
-import WebGLBlockedBanner from '../components/WebGLBlockedBanner';
 import {
   getLastGpuMemoryFailure,
   isGpuMemoryFailureModalOpen,
@@ -30,38 +28,66 @@ type UiModalService = {
   }) => void;
 };
 
+type UiNotificationService = {
+  show: (notification: {
+    id?: string;
+    title: string;
+    message: string;
+    type?: 'success' | 'error' | 'info' | 'warning' | 'loading';
+    position?: string;
+    autoClose?: boolean;
+    duration?: number;
+    action?: { label: string; onClick: () => void };
+  }) => string | void;
+  hide: (id: string) => void;
+};
+
+const WEBGL_BLOCKED_BANNER_ID = 'ohif-webgl-blocked-banner';
+
 let attached = false;
-let bannerRoot: Root | null = null;
-let bannerHost: HTMLDivElement | null = null;
+let bannerNotificationId: string | null = null;
 let lastShown: GpuMemoryFailureDetail | null = null;
 let modalReady = false;
 let queuedFailure: GpuMemoryFailureDetail | null = null;
 let unwrapSetImplementation: (() => void) | null = null;
 let readyPromise: Promise<void> | null = null;
 
-function ensureBannerHost(): HTMLDivElement {
-  if (bannerHost && document.body.contains(bannerHost)) {
-    return bannerHost;
+function showBanner(uiNotificationService: UiNotificationService | undefined, until?: number): void {
+  if (!uiNotificationService?.show) {
+    return;
   }
-  bannerHost = document.createElement('div');
-  bannerHost.id = 'ohif-webgl-blocked-banner';
-  document.body.appendChild(bannerHost);
-  bannerRoot = createRoot(bannerHost);
-  return bannerHost;
+
+  const untilText = until ? new Date(until).toLocaleTimeString() : 'WebGL is available';
+
+  // Dismiss any previous banner before showing an updated countdown.
+  if (bannerNotificationId) {
+    uiNotificationService.hide(bannerNotificationId);
+    bannerNotificationId = null;
+  }
+
+  const id = uiNotificationService.show({
+    id: WEBGL_BLOCKED_BANNER_ID,
+    title: 'WebGL blocked',
+    message: `Another tab of this site had a GPU failure. Large loads wait until ${untilText}.`,
+    type: 'warning',
+    position: 'bottom-right',
+    autoClose: false,
+    action: {
+      label: 'Dismiss',
+      onClick: () => hideBanner(uiNotificationService),
+    },
+  });
+
+  bannerNotificationId = typeof id === 'string' ? id : WEBGL_BLOCKED_BANNER_ID;
 }
 
-function showBanner(until?: number): void {
-  ensureBannerHost();
-  bannerRoot?.render(
-    React.createElement(WebGLBlockedBanner, {
-      until,
-      onDismiss: hideBanner,
-    })
-  );
-}
-
-function hideBanner(): void {
-  bannerRoot?.render(null);
+function hideBanner(uiNotificationService: UiNotificationService | undefined): void {
+  if (!uiNotificationService?.hide || !bannerNotificationId) {
+    bannerNotificationId = null;
+    return;
+  }
+  uiNotificationService.hide(bannerNotificationId);
+  bannerNotificationId = null;
 }
 
 /**
@@ -70,10 +96,11 @@ function hideBanner(): void {
  */
 function showFailureModal(
   uiModalService: UiModalService,
+  uiNotificationService: UiNotificationService | undefined,
   detail: GpuMemoryFailureDetail
 ): void {
   lastShown = detail;
-  hideBanner();
+  hideBanner(uiNotificationService);
   uiModalService.show({
     title: 'GPU memory failure',
     content: GpuMemoryFailureModal as React.ComponentType,
@@ -127,13 +154,16 @@ function whenUiModalShowReady(uiModalService: UiModalService): Promise<void> {
   return readyPromise;
 }
 
-function flushQueuedFailure(uiModalService: UiModalService): void {
+function flushQueuedFailure(
+  uiModalService: UiModalService,
+  uiNotificationService: UiNotificationService | undefined
+): void {
   if (!queuedFailure) {
     return;
   }
   const detail = queuedFailure;
   queuedFailure = null;
-  showFailureModal(uiModalService, detail);
+  showFailureModal(uiModalService, uiNotificationService, detail);
 }
 
 function isUiModalShowBound(uiModalService: UiModalService): boolean {
@@ -142,27 +172,32 @@ function isUiModalShowBound(uiModalService: UiModalService): boolean {
 
 function showFailureWhenReady(
   uiModalService: UiModalService,
+  uiNotificationService: UiNotificationService | undefined,
   detail: GpuMemoryFailureDetail
 ): void {
   // ModalProvider may bind show after attach (child effects run before parent).
   // Re-check at event time so we do not queue forever.
   if (modalReady || isUiModalShowBound(uiModalService)) {
     modalReady = true;
-    showFailureModal(uiModalService, detail);
+    showFailureModal(uiModalService, uiNotificationService, detail);
     return;
   }
 
   // Keep only the latest pending failure until the modal service is ready.
   queuedFailure = detail;
   void whenUiModalShowReady(uiModalService).then(() => {
-    flushQueuedFailure(uiModalService);
+    flushQueuedFailure(uiModalService, uiNotificationService);
   });
 }
 
 /**
- * Wire CS3D GPU memory failure UI to uiModalService. Call once from cornerstone init.
+ * Wire CS3D GPU memory failure UI to uiModalService / uiNotificationService.
+ * Call once from cornerstone init.
  */
-export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => void {
+export function attachGpuMemoryFailureUi(
+  uiModalService: UiModalService,
+  uiNotificationService?: UiNotificationService
+): () => void {
   if (attached || !uiModalService) {
     return () => undefined;
   }
@@ -174,22 +209,22 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
   // (Mode child effect before ModalProvider parent effect).
   if (!modalReady) {
     void whenUiModalShowReady(uiModalService).then(() => {
-      flushQueuedFailure(uiModalService);
+      flushQueuedFailure(uiModalService, uiNotificationService);
     });
   }
 
   const unsubFailure = subscribeGpuMemoryFailure(detail => {
-    showFailureWhenReady(uiModalService, detail);
+    showFailureWhenReady(uiModalService, uiNotificationService, detail);
   });
 
   const unsubWebGL = subscribeWebGLAvailability(detail => {
     if (detail.blocked && detail.sourceTab === 'other' && !isGpuMemoryFailureModalOpen()) {
-      showBanner(detail.until);
+      showBanner(uiNotificationService, detail.until);
       return;
     }
 
     if (!detail.blocked) {
-      hideBanner();
+      hideBanner(uiNotificationService);
 
       if (lastShown?.mustReload && isGpuMemoryFailureModalOpen()) {
         void whenWebGLAvailable().then(() => {
@@ -201,7 +236,7 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
 
   const waiting = getLastGpuMemoryFailure();
   if (waiting) {
-    showFailureWhenReady(uiModalService, waiting);
+    showFailureWhenReady(uiModalService, uiNotificationService, waiting);
   }
 
   return () => {
@@ -212,11 +247,7 @@ export function attachGpuMemoryFailureUi(uiModalService: UiModalService): () => 
     readyPromise = null;
     queuedFailure = null;
     modalReady = false;
-    hideBanner();
-    bannerRoot?.unmount();
-    bannerRoot = null;
-    bannerHost?.remove();
-    bannerHost = null;
+    hideBanner(uiNotificationService);
     attached = false;
     lastShown = null;
     setGpuMemoryFailureModalOpen(false);

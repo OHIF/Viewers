@@ -171,7 +171,7 @@ export default async function init({
   initGpuSettingsPreset({ customizationService, appConfig });
   initInteractiveFidelity();
 
-  attachGpuMemoryFailureUi(uiModalService);
+  attachGpuMemoryFailureUi(uiModalService, uiNotificationService);
 
   toolbarService.registerEventForToolbarUpdate(colorbarService, [
     colorbarService.EVENTS.STATE_CHANGED,
