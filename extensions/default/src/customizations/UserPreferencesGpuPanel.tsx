@@ -178,7 +178,7 @@ function UserPreferencesGpuPanel({
                 onCheckedChange={value =>
                   updateFidelity({
                     targetFpsEnabled: value === true,
-                    // Keep interactive LOD on so off = fixed-factor path when CS3D #2922 lands.
+                    // Keep interactive LOD on so off = fixed sample-distance factor path.
                     interactiveLod: true,
                   })
                 }

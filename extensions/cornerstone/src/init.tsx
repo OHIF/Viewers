@@ -40,6 +40,7 @@ import initContextMenu from './initContextMenu';
 import initDoubleClick from './initDoubleClick';
 import initViewTiming from './utils/initViewTiming';
 import initGpuSettingsPreset from './utils/initGpuSettingsPreset';
+import initInteractiveFidelity from './utils/initInteractiveFidelity';
 import { attachGpuMemoryFailureUi } from './utils/attachGpuMemoryFailureUi';
 import { colormaps } from './utils/colormaps';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
@@ -168,6 +169,7 @@ export default async function init({
   } = servicesManager.services;
 
   initGpuSettingsPreset({ customizationService, appConfig });
+  initInteractiveFidelity();
 
   attachGpuMemoryFailureUi(uiModalService);
 

@@ -18,6 +18,7 @@ import i18n from '@ohif/i18n';
 import {
   DEFAULT_INTERACTIVE_FIDELITY,
   GPU_SETTINGS_PRESET_CUSTOMIZATION_ID,
+  applyInteractiveFidelityPreference,
   applySuggestedGpuMemoryLimit,
   getGpuMemoryStatus,
   isUserSelectableGpuSettingsPreset,
@@ -452,8 +453,8 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
                 );
               }
 
-              // UI-only until CS3D #2922: persist Target FPS prefs; do not apply to CS3D yet.
               writeInteractiveFidelityPreference(state.interactiveFidelity);
+              applyInteractiveFidelityPreference(state.interactiveFidelity);
 
               if (
                 languageChanged ||

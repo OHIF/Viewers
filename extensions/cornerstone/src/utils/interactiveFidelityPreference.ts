@@ -1,7 +1,16 @@
 /**
  * User preference for interactive 3D quality / Target FPS (CS3D #2922).
- * UI + localStorage only until that PR merges; no Cornerstone apply yet.
+ * Persisted in localStorage and applied to Cornerstone3D (legacy VolumeViewport3D).
  */
+
+import {
+  getConfiguration,
+  getRenderingEngines,
+  setConfiguration,
+  setLossyDownsampling,
+  setVolume3DTargetFps,
+  setVolume3DTargetFpsEnabled,
+} from '@cornerstonejs/core';
 
 export const INTERACTIVE_FIDELITY_STORAGE_KEY = 'user-preferred-interactive-fidelity';
 
@@ -83,5 +92,57 @@ export function writeInteractiveFidelityPreference(
     localStorage.setItem(INTERACTIVE_FIDELITY_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore quota / private-mode failures.
+  }
+}
+
+function applyInteractiveFidelityToViewport(
+  preference: InteractiveFidelityPreference,
+  viewportId: string
+): void {
+  // No-ops for stack / MPR / Generic 3D; only legacy VolumeViewport3D is updated.
+  setVolume3DTargetFps(viewportId, preference.targetFps);
+  setVolume3DTargetFpsEnabled(viewportId, preference.targetFpsEnabled);
+}
+
+function applyInteractiveFidelityGlobals(preference: InteractiveFidelityPreference): void {
+  setLossyDownsampling({ interactive: preference.interactiveLod });
+
+  const config = getConfiguration();
+  setConfiguration({
+    ...config,
+    rendering: {
+      ...config.rendering,
+      volumeRendering: {
+        ...config.rendering?.volumeRendering,
+        interactiveTargetFps: preference.targetFps,
+      },
+    },
+  });
+}
+
+/**
+ * Apply preference to CS3D.
+ * - With `viewportId`: Target FPS APIs only (safe on ELEMENT_ENABLED for any viewport type).
+ * - Without: global interactive LOD / Target FPS config, then per-viewport APIs for current engines.
+ */
+export function applyInteractiveFidelityPreference(
+  preference: Partial<InteractiveFidelityPreference> | null | undefined,
+  viewportId?: string
+): void {
+  const normalized = normalizeInteractiveFidelityPreference(preference);
+
+  if (viewportId) {
+    applyInteractiveFidelityToViewport(normalized, viewportId);
+    return;
+  }
+
+  applyInteractiveFidelityGlobals(normalized);
+
+  for (const engine of getRenderingEngines() ?? []) {
+    for (const viewport of engine.getViewports() ?? []) {
+      if (viewport?.id) {
+        applyInteractiveFidelityToViewport(normalized, viewport.id);
+      }
+    }
   }
 }

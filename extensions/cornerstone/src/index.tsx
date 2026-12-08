@@ -363,6 +363,7 @@ export {
   INTERACTIVE_FIDELITY_STORAGE_KEY,
   INTERACTIVE_FIDELITY_TARGET_FPS_MAX,
   INTERACTIVE_FIDELITY_TARGET_FPS_MIN,
+  applyInteractiveFidelityPreference,
   clampTargetFps,
   normalizeInteractiveFidelityPreference,
   readInteractiveFidelityPreference,
