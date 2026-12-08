@@ -85,6 +85,54 @@ function pickNativeViewPresentation(viewState: Record<string, unknown>): Record<
 }
 
 /**
+ * Derives the first VOI range of a native viewport from the metadata of one
+ * image, in the order of a legacy StackViewport: the input range of a usable
+ * VOI LUT Sequence, then the first WindowCenter/WindowWidth pair.
+ *
+ * A PT with SUV factors gets no range. Only the loaded image tells if the data
+ * is prescaled, so Cornerstone3D chooses: 0..5 for a prescaled PT, else the
+ * window.
+ *
+ * The range stays for the whole stack, so the W/L readout agrees with the
+ * display after a scroll. Remove this seed when generic viewports send
+ * VOI_MODIFIED for a change of the default VOI.
+ *
+ * @returns the range, or undefined when Cornerstone3D must choose
+ */
+export function getDefaultVoiRangeFromMetadata(
+  imageId: string
+): { lower: number; upper: number } | undefined {
+  if (!imageId) {
+    return;
+  }
+  if (
+    metaData.get('generalSeriesModule', imageId)?.modality === 'PT' &&
+    metaData.get('scalingModule', imageId)?.suvbw
+  ) {
+    return;
+  }
+  const voiLutModule = metaData.get('voiLutModule', imageId);
+  // A VOI LUT Sequence applies over its own input range, as on a legacy stack.
+  const voiLUT = csUtils.normalizeVOILUTSequence(
+    voiLutModule?.voiLUTSequence,
+    metaData.get('imagePixelModule', imageId)?.pixelRepresentation
+  );
+  if (csUtils.isRenderableVOILUT(voiLUT)) {
+    return csUtils.getVOILUTSequenceRange(voiLUT);
+  }
+  const wc = Array.isArray(voiLutModule?.windowCenter)
+    ? voiLutModule.windowCenter[0]
+    : voiLutModule?.windowCenter;
+  const ww = Array.isArray(voiLutModule?.windowWidth)
+    ? voiLutModule.windowWidth[0]
+    : voiLutModule?.windowWidth;
+  if (wc == null || ww == null) {
+    return;
+  }
+  return csUtils.windowLevel.toLowHighRange(ww, wc, voiLutModule.voiLUTFunction);
+}
+
+/**
  * Native GenericViewport ("next") backend. Selected when `appConfig.useNextViewports`
  * is on. Routes the mount by the bound data shape (native stack and volume content
  * both report a single PLANAR_NEXT type, so the legacy runtime-type checks cannot
@@ -214,6 +262,17 @@ export class NextViewportBackend implements IViewportBackend {
         ...(stackRenderBackend ? { renderBackend: stackRenderBackend } : {}),
       },
     });
+
+    // Native viewports are presentation-driven and do NOT auto-derive a default
+    // window/level from the image's DICOM VOI metadata the way legacy StackViewport
+    // does, so without this the image renders with a raw/full-range VOI (too dark).
+    // When no explicit VOI is provided, seed it from the voiLutModule metadata.
+    if (!properties.voiRange) {
+      const defaultVoi = getDefaultVoiRangeFromMetadata(imageIds[initialImageIndex] ?? imageIds[0]);
+      if (defaultVoi) {
+        properties.voiRange = defaultVoi;
+      }
+    }
 
     const presentationProps: Record<string, unknown> = {};
     if (properties.voiRange) {
