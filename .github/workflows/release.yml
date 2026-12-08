@@ -345,7 +345,10 @@ jobs:
             # write it. The commit.txt in the repository is not that commit: a
             # version commit holds the package.json files and version.txt
             # only, so the file there still names a commit from long ago.
-            git rev-parse HEAD > commit.txt
+            #
+            # printf writes the 40 characters and no line break after them,
+            # as version.mjs does. The build reads the file as it is.
+            printf '%s' "$(git rev-parse HEAD)" > commit.txt
           fi
 
       # @ohif/app is published as the built viewer: platform/app/dist.
