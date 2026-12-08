@@ -197,7 +197,17 @@ export async function publishPackages({
         } catch (error) {
           // An upload can reach npm and its answer get lost. Ask npm before the
           // next attempt, which would otherwise fail on a version that exists.
-          if (!dryRun && (await published(name, version))) {
+          // When npm cannot be asked, go on as if it lacks the version. npm
+          // refuses a version it holds, so another attempt does no harm.
+          let npmHoldsIt = false;
+          if (!dryRun) {
+            try {
+              npmHoldsIt = await published(name, version);
+            } catch (checkError) {
+              console.error(`Could not ask npm whether it holds ${id}: ${checkError.message}`);
+            }
+          }
+          if (npmHoldsIt) {
             break;
           }
           if (attempt === MAX_ATTEMPTS) {

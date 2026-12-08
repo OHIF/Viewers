@@ -164,6 +164,51 @@ test('an upload that reached npm, though its answer was lost, is not sent again'
   assert.deepEqual(result.failed, []);
 });
 
+// npm answers the question before the upload of @ohif/core, and none after it.
+function npmCannotBeAskedAfterTheUpload(npm) {
+  const published = npm.deps.published;
+  let asked = 0;
+  npm.deps.published = async name => {
+    if (name === '@ohif/core' && ++asked > 1) {
+      throw new Error('npm answered 503');
+    }
+    return published(name);
+  };
+}
+
+const uploadsOfCore = npm => npm.calls.publish.filter(call => call.name === '@ohif/core');
+
+test('an upload is tried again when npm cannot be asked whether it arrived', async t => {
+  const npm = fakeNpm({ failing: { '@ohif/core': 1 } });
+  npmCannotBeAskedAfterTheUpload(npm);
+
+  const result = await run(t, npm);
+  assert.equal(uploadsOfCore(npm).length, 2);
+  assert.ok(result.published.includes(idOf('@ohif/core')));
+  assert.deepEqual(result.failed, []);
+  assert.ok(
+    printed().some(line =>
+      line.includes(`Could not ask npm whether it holds ${idOf('@ohif/core')}`)
+    ),
+    'the question that failed is printed'
+  );
+});
+
+test('the error of the upload is reported, also when npm cannot be asked', async t => {
+  const npm = fakeNpm({ failing: { '@ohif/core': 99 } });
+  npmCannotBeAskedAfterTheUpload(npm);
+
+  const result = await run(t, npm);
+  assert.equal(uploadsOfCore(npm).length, 3);
+  assert.deepEqual(result.failed, [idOf('@ohif/core')]);
+  assert.ok(
+    printed().some(line =>
+      line.includes(`Failed to publish ${idOf('@ohif/core')}: upload of @ohif/core failed`)
+    ),
+    'the failure names the error of the upload, not of the question'
+  );
+});
+
 test('a dry run goes through every step, and says so to each one', async t => {
   const npm = fakeNpm();
   const result = await run(t, npm, { dryRun: true });
