@@ -60,10 +60,10 @@ on:
   # 3.13.17-rc.1, fails in the pull request, and not after the merge.
   #
   # A rehearsal runs the pull request's own copy of this file and of the
-  # scripts, which is its purpose. So it runs only for a branch of this
+  # scripts, which is its purpose. So it is meant for a branch of this
   # repository, which someone with write access pushed. A pull request from a
-  # fork gets no rehearsal: its change runs once it is reviewed and merged, as
-  # in the `gate` job of playwright.yml.
+  # fork is given no rehearsal: its change runs once it is reviewed and merged,
+  # as in the `gate` job of playwright.yml.
   pull_request:
     branches:
       - master
@@ -116,7 +116,11 @@ jobs:
     name: Decide what to do
     # Only this repository releases, and only from these branches. A fork also
     # gets pushes to its master, and a run by hand can name any branch. A
-    # rehearsal runs only for a pull request from a branch of this repository.
+    # rehearsal is meant for a pull request from a branch of this repository.
+    #
+    # This condition says which runs are wanted. It is not what protects the
+    # release: that is the work of the repository's settings, and of the
+    # rights each job holds.
     if: >-
       github.repository == 'OHIF/Viewers' && (
         (github.event_name == 'pull_request' &&
@@ -596,8 +600,9 @@ jobs:
     needs: plan
     if: github.event_name == 'pull_request' || inputs.dry_run == true
     # The same two rights as `github-release`. GitHub refuses the call when
-    # the job that calls holds less than github-release.yml asks for. A dry
-    # run uses neither right.
+    # the job that calls holds less than github-release.yml asks for. The job
+    # holds them for that reason only. In a dry run the script creates
+    # nothing.
     permissions:
       contents: write
       issues: write
