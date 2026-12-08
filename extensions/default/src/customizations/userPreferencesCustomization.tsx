@@ -258,7 +258,9 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   );
 
   return (
-    <UserPreferencesModal>
+    <UserPreferencesModal
+      aria-label={t('User preferences', { defaultValue: 'User preferences' })}
+    >
       <Tabs
         defaultValue="general"
         className="flex min-h-0 flex-1 flex-col"
