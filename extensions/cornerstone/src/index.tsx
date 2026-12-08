@@ -156,7 +156,8 @@ const cornerstoneExtension: Types.Extensions.Extension = {
 
     // Configure the interleaved/HTJ2K loader
     imageRetrieveMetadataProvider.clear();
-    // Volumes load every 64th image first and copy it to the empty frames around it, then refine.
+    // Volumes load the middle and last images, then every 64th image, and copy each image to the
+    // empty frames around it, then refine.
     // The data source `volumeRetrieveOptions` can name another ProgressiveRetrieveImages stage set
     // (for example 'interleavedRetrieveStages', the 3.13 default) or give a `{ stages }` object.
     const volumeOptions = sourceConfig.volumeRetrieveOptions ?? 'coarseInterleavedRetrieveStages';
