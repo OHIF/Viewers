@@ -32,6 +32,25 @@ test('isVersion accepts versions, and nothing else', () => {
   }
 });
 
+test('isVersion refuses what npm refuses', () => {
+  const leadingZeros = ['3.13.017', '03.13.17', '3.14.0-beta.01'];
+  const emptyPrereleaseParts = ['3.14.0-', '3.14.0-.', '3.14.0-beta..1', '3.14.0-beta.'];
+  for (const text of [...leadingZeros, ...emptyPrereleaseParts]) {
+    assert.equal(isVersion(text), false, text);
+  }
+});
+
+test('isVersion takes every form of prerelease that npm takes', () => {
+  // A zero alone, a word that starts with digits, and a word with a hyphen.
+  for (const version of ['3.14.0-0', '3.14.0-beta.0', '3.14.0-0a.1', '3.14.0-alpha-1.x']) {
+    assert.equal(isVersion(version), true, version);
+  }
+});
+
+test('isVersion refuses build metadata, which npm drops', () => {
+  assert.equal(isVersion('3.13.17+build.5'), false);
+});
+
 test('isPrerelease tells a beta from a stable version', () => {
   assert.equal(isPrerelease('3.14.0-beta.118'), true);
   assert.equal(isPrerelease('3.14.0-rc.1'), true);

@@ -7,7 +7,17 @@
  * dependencies.
  */
 
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+// The pattern of semver.org for a version, without build metadata such as
+// '+build.5'. npm drops build metadata, so npm would hold another version
+// than the one a release names.
+//
+// A number has no leading zero: '0' and '17', not '017'.
+const NUMBER = '0|[1-9]\\d*';
+// One part of a prerelease, such as 'beta' and '118' in 'beta.118'. It is a
+// number, or a word that holds a letter or a hyphen. It is never empty.
+const PRERELEASE_PART = `(?:${NUMBER}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const PRERELEASE = `${PRERELEASE_PART}(?:\\.${PRERELEASE_PART})*`;
+const SEMVER = new RegExp(`^(${NUMBER})\\.(${NUMBER})\\.(${NUMBER})(?:-(${PRERELEASE}))?$`);
 
 function parseVersion(version) {
   const match = SEMVER.exec(version);
