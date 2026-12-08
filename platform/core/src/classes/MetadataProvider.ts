@@ -223,8 +223,8 @@ class MetadataProvider {
         const windowCenter = Array.isArray(WindowCenter) ? WindowCenter : [WindowCenter];
         const windowWidth = Array.isArray(WindowWidth) ? WindowWidth : [WindowWidth];
 
-        // shortcut: LUT Data as InlineBinary or BulkDataURI is not decoded. Cornerstone3D
-        // skips that item and applies the window; decode it when a server needs it.
+        // shortcut: LUT Data as a BulkDataURI is not fetched. Cornerstone3D skips that
+        // item, and uses the next usable item or the window. Fetch it when a server needs it.
         metadata = {
           windowCenter: toNumber(windowCenter),
           windowWidth: toNumber(windowWidth),
