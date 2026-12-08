@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-cornerstone-dicom-sr",
-  "version": "3.14.0-beta.122",
+  "version": "3.14.0-beta.130",
   "private": true,
   "description": "OHIF extension for an SR Cornerstone Viewport",
   "author": "OHIF",
@@ -33,20 +33,21 @@
     "@ohif/core": "workspace:*",
     "@ohif/extension-cornerstone": "workspace:*",
     "@ohif/ui-next": "workspace:*",
-    "dcmjs": "0.52.0",
     "dicom-parser": "1.8.21",
     "hammerjs": "2.0.8",
     "react": "19.2.7"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/adapters": "5.24.0",
-    "@cornerstonejs/core": "5.24.0",
-    "@cornerstonejs/tools": "5.24.0",
+    "@cornerstonejs/adapters": "5.27.4",
+    "@cornerstonejs/core": "5.27.4",
+    "@cornerstonejs/tools": "5.27.4",
+    "@cornerstonejs/utils": "5.27.4",
     "classnames": "2.5.1"
   },
   "devDependencies": {
-    "cross-env": "7.0.3"
+    "cross-env": "7.0.3",
+    "dcmjs": "1.1.0"
   },
   "keywords": [
     "ohif-extension"

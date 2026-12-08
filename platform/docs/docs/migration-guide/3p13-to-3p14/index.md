@@ -111,7 +111,8 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   `@cornerstonejs/metadata` are an opt-in customization, off by default. With the rules on, a
   SOP class handler of another extension runs only when it declares `handlerNames` and
   `extendDisplaySet`, and a rule names it. Otherwise its series shows as an unsupported display
-  set.
+  set. Also with the rules off, the viewport overlay now shows the series description of the
+  display set, as the thumbnail does, and not only the description of the instance.
 
 - **[Build tooling](./build-tooling.md)** — the `.webpack/` config directories
   are renamed `.rspack/`, and the app's production build and every dev server run
@@ -135,10 +136,20 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   `regex: /hospital\.com/` has its `configUrl` refused after the upgrade, and the
   viewer starts with its built-in configuration.
 
+- **[dcmjs 1.0](./dcmjs-1.md)** — OHIF moves from `dcmjs` 0.52 to `dcmjs`
+  1.1.0, and keeps `import 'dcmjs'`. The
+  host still shares `dcmjs` with runtime plugins, but its major version changes
+  from 0 to 1. Instance metadata has the dcmjs 1.0 shapes.
+
 - **[3D viewport orientation menu](./volume3d-orientation.md)** — a volume3d viewport
   shows a compass in the orientation menu. The Axial, Sagittal, and Coronal items are not
   in the menu of a volume3d viewport, so the menu does not change a 3D viewport to a 2D
-  viewport. An orientation cube shows in the 3D viewport of the basic and longitudinal
-  modes.
+  viewport.
+
+- **[React Router 7](./react-router-7.md)** — `react-router` and `react-router-dom`
+  move from 6.30.3 to 7.18.7, because React Router 6 no longer gets security fixes.
+  Both are shared host packages, so a runtime plugin's peer ranges become `^7.0.0`.
+  A plugin that uses only the hooks and components keeps working; one that uses
+  `json` or `defer` must change.
 
 <DocCardList />
