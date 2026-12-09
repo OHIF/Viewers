@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test, { afterEach, beforeEach, mock } from 'node:test';
+import test, { after, afterEach, beforeEach, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -15,9 +15,32 @@ import { TARBALL_LIST, packPackages } from './pack-packages.mjs';
 import { readPublishablePackages } from './workspace-packages.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const workspace = readPublishablePackages(repoRoot);
-const ids = workspace.map(pkg => `${pkg.name}@${pkg.version}`);
-const idOf = name => ids.find(id => id.startsWith(`${name}@`));
+
+// The tests publish a workspace of their own, and not this checkout. It holds
+// the published packages of the checkout, by name and in publish order, and
+// every one carries BETA_VERSION. The checkout itself carries a beta version on
+// master and a stable version on a release branch, and the tests publish with
+// the "beta" tag, which fits a beta version only.
+const BETA_VERSION = '3.14.0-beta.7';
+
+function makeBetaWorkspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ohif-publish-workspace-'));
+  for (const { dir, name } of readPublishablePackages(repoRoot)) {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, dir, 'package.json'),
+      JSON.stringify({ name, version: BETA_VERSION }, null, 2) + '\n'
+    );
+  }
+  return root;
+}
+
+const workspaceRoot = makeBetaWorkspace();
+after(() => fs.rmSync(workspaceRoot, { recursive: true, force: true }));
+
+const workspace = readPublishablePackages(workspaceRoot);
+const idOf = name => `${name}@${BETA_VERSION}`;
+const ids = workspace.map(pkg => idOf(pkg.name));
 
 // publishPackages prints what it does, and some tests make an upload fail on
 // purpose. Left alone, a run where every test passes shows lines such as
@@ -44,11 +67,11 @@ function fakePack(packageDir, outDir) {
   return { name: manifest.name, version: manifest.version, filename };
 }
 
-// A folder of tarballs for the versions this checkout carries.
+// A folder of tarballs of the test workspace.
 function makeTarballs(t) {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ohif-publish-')), 'tarballs');
   t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
-  packPackages(dir, { rootDir: repoRoot, pack: fakePack });
+  packPackages(dir, { rootDir: workspaceRoot, pack: fakePack });
   return dir;
 }
 
@@ -87,7 +110,7 @@ const run = (t, npm, options = {}) =>
   publishPackages({
     tarballsDir: makeTarballs(t),
     tag: 'beta',
-    rootDir: repoRoot,
+    rootDir: workspaceRoot,
     deps: npm.deps,
     ...options,
   });
@@ -258,7 +281,7 @@ test('a published package without a tarball stops the release before any upload'
 
   const npm = fakeNpm();
   await assert.rejects(
-    publishPackages({ tarballsDir, tag: 'beta', rootDir: repoRoot, deps: npm.deps }),
+    publishPackages({ tarballsDir, tag: 'beta', rootDir: workspaceRoot, deps: npm.deps }),
     /@ohif\/i18n has no tarball/
   );
   assert.equal(npm.calls.publish.length, 0);
@@ -276,7 +299,7 @@ test('tarballs of another version stop the release before any upload', async t =
 
   const npm = fakeNpm();
   await assert.rejects(
-    publishPackages({ tarballsDir, tag: 'beta', rootDir: repoRoot, deps: npm.deps }),
+    publishPackages({ tarballsDir, tag: 'beta', rootDir: workspaceRoot, deps: npm.deps }),
     /but the workspace carries/
   );
   assert.equal(npm.calls.publish.length, 0);
