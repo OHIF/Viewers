@@ -103,7 +103,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           RadionuclideTotalDose: radiopharmaceuticalInfo.RadionuclideTotalDose,
           RadionuclideHalfLife: radiopharmaceuticalInfo.RadionuclideHalfLife,
           RadiopharmaceuticalStartTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartTime,
-          RadiopharmaceuticalStartDateTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
+          RadiopharmaceuticalStartDateTime:
+            radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
         },
       };
 
@@ -279,6 +280,9 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       const annotationUID = selectedAnnotationUIDs[0];
 
       const annotation = csTools.annotation.state.getAnnotation(annotationUID);
+      // Update the annotation to the new start slice to preserve delete functionality
+      const currentId = viewport?.getCurrentImageId?.();
+      annotation.metadata.referencedImageId = currentId;
 
       // set the current focal point
       annotation.data.startCoordinate = focalPoint;
