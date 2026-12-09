@@ -127,6 +127,8 @@ export interface IViewportPageObject {
     setFps: (fps: number) => Promise<void>;
   };
   pane: Locator;
+  /** The id of the Cornerstone viewport shown in the pane, e.g. 'default' or 'mpr-axial'. */
+  getViewportId: () => Promise<string>;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
   getViewportType: () => Promise<string | undefined>;
   /** The zoom Cornerstone holds for the viewport; 1 is the image fitted to the pane. */
@@ -390,8 +392,6 @@ export class ViewportPageObject {
       setFps: async (fps: number) => {
         await fpsInput.fill(String(fps));
         await fpsInput.press('Enter');
-      },
-    };
         // The cine bar hands a new frame rate to the cine service after a short delay.
         const viewportId = await this.getViewportId(viewport);
         await this.page.waitForFunction(
@@ -399,6 +399,8 @@ export class ViewportPageObject {
             (window as any).services.cineService.getState().cines[viewportId]?.frameRate === fps,
           { viewportId, fps }
         );
+      },
+    };
   }
 
   private getSvg(viewport: Locator, innerElement?: SvgInnerElement) {
@@ -591,6 +593,7 @@ export class ViewportPageObject {
       overlayMenu: await this.getOverlayMenu(viewport),
       cinePlayer: this.getCinePlayer(viewport),
       pane: viewport,
+      getViewportId: () => this.getViewportId(viewport),
       getViewportType: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(

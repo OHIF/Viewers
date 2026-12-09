@@ -29,8 +29,9 @@ export async function loadSeriesAndWaitForFirstImage({
   timeout?: number;
 }) {
   await leftPanelPageObject.loadSeriesByDescription(description);
-  const { overlayText } = await viewportPageObject.active;
+  const viewport = await viewportPageObject.active;
   const firstImageText = `I:1 (1/${sliceCount})`;
-  await expect(overlayText.bottomRight.instanceNumber).toHaveText(firstImageText, { timeout });
-  await waitForViewportNotBlank({ page, timeout });
+  const instanceText = viewport.overlayText.bottomRight.instanceNumber;
+  await expect(instanceText).toHaveText(firstImageText, { timeout });
+  await waitForViewportNotBlank({ page, viewportId: await viewport.getViewportId(), timeout });
 }
