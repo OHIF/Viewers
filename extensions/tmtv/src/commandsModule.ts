@@ -103,8 +103,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           RadionuclideTotalDose: radiopharmaceuticalInfo.RadionuclideTotalDose,
           RadionuclideHalfLife: radiopharmaceuticalInfo.RadionuclideHalfLife,
           RadiopharmaceuticalStartTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartTime,
-          RadiopharmaceuticalStartDateTime:
-            radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
+          RadiopharmaceuticalStartDateTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
         },
       };
 
