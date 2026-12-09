@@ -34,6 +34,8 @@
  * 3. Docker Hub holds the image of this version already: `skip`.
  *    A pipeline that is run again would build the images again, and would
  *    move `latest-beta` or `latest` back to this version.
+ *    When Docker Hub cannot be asked, that is an error, and no images are
+ *    built: it may hold the image. The job is then run again.
  * 4. Otherwise: `build`.
  *
  * --minutes sets the time limit, 30 without it. --remote and --image name
@@ -68,8 +70,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  * @param {string} facts.commit The commit this pipeline runs for.
  * @param {string} [facts.releasedCommit] The commit that the tag of the
  *   version released. Undefined when the tag's commit has no parent.
- * @param {boolean} facts.hubHoldsImage True when Docker Hub holds the image of
- *   the version.
+ * @param {boolean} [facts.hubHoldsImage] True when Docker Hub holds the image
+ *   of the version. Not read when the tag is the release of another commit.
  * @param {string} [facts.image] The name of the image.
  * @returns {{ action: 'build' | 'skip', reason: string }}
  */
@@ -188,14 +190,24 @@ export function readReleasedCommit(remote, tag, rootDir = process.cwd()) {
  * True when Docker Hub holds the image under this tag, false when it does not.
  *
  * Docker Hub answers 404 for a tag it does not hold. Any other answer but 200
- * says nothing about the tag, so it is tried again and then thrown.
+ * says nothing about the tag, so it is tried again and then thrown. Without
+ * other options that is five tries, 30 seconds apart.
  *
  * @param {string} image Such as ohif/app.
  * @param {string} tag Such as v3.14.0-beta.132.
- * @param {{ fetch?: typeof fetch, retries?: number, retryDelayMs?: number }} [options]
+ * @param {object} [options]
+ * @param {typeof fetch} [options.fetch] Reaches Docker Hub. Tests replace it.
+ * @param {number} [options.retries] How many times Docker Hub is asked.
+ * @param {number} [options.retryDelayMs] The time between two tries.
+ * @param {(line: string) => void} [options.log]
  */
 export async function dockerHubHoldsImage(image, tag, options = {}) {
-  const { fetch: fetchImpl = fetch, retries = 3, retryDelayMs = 5000 } = options;
+  const {
+    fetch: fetchImpl = fetch,
+    retries = 5,
+    retryDelayMs = 30_000,
+    log = console.error,
+  } = options;
   const url = `${DOCKER_HUB}/${image}/tags/${tag}`;
   let lastProblem;
 
@@ -212,6 +224,7 @@ export async function dockerHubHoldsImage(image, tag, options = {}) {
     } catch (error) {
       lastProblem = error.message;
     }
+    log(`Could not ask Docker Hub, try ${attempt} of ${retries}: ${lastProblem}.`);
     if (attempt < retries) {
       await wait(retryDelayMs);
     }
@@ -242,7 +255,6 @@ export async function detectImageAction(options) {
     remote = GITHUB_REMOTE,
     image = DOCKER_IMAGE,
     rootDir = process.cwd(),
-    log = console.error,
   } = options;
 
   if (!isVersion(version)) {
@@ -256,17 +268,27 @@ export async function detectImageAction(options) {
   const tag = `v${version}`;
   await waitForTag(tag, { ...options, tagIsPushed: () => tagIsOnRemote(remote, tag, rootDir) });
   const releasedCommit = readReleasedCommit(remote, tag, rootDir);
+  const facts = { version, commit, releasedCommit, image };
 
-  // When Docker Hub cannot be asked, go on as if it lacks the image. On a
-  // first run it does lack it, and then the images must be built.
-  let hubHoldsImage = false;
+  // The release of another commit is skipped whatever Docker Hub holds, so
+  // the decision is made here, and Docker Hub is not asked.
+  if (releasedCommit !== commit) {
+    return chooseImageAction(facts);
+  }
+
+  let hubHoldsImage;
   try {
     hubHoldsImage = await dockerHubHoldsImage(image, tag, options);
   } catch (error) {
-    log(`${error.message} This run goes on as if Docker Hub lacks the image.`);
+    // Docker Hub may hold the image. Images that are built again would move
+    // `latest-beta` or `latest` back to this version, so none are built.
+    throw new Error(
+      `${error.message} So no images are built: Docker Hub may hold them already. ` +
+        'Run this job again.'
+    );
   }
 
-  return chooseImageAction({ version, commit, releasedCommit, hubHoldsImage, image });
+  return chooseImageAction({ ...facts, hubHoldsImage });
 }
 
 // Runs only when this file is the script, not when a test imports it.

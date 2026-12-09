@@ -105,7 +105,10 @@ test('the error for no tag says the job stays red after a recover', async () => 
     sleep: async () => {},
     log: quiet,
   });
-  await assert.rejects(waiting, /took no new one: this job stays red, and nothing needs to be done/);
+  await assert.rejects(
+    waiting,
+    /took no new one: this job stays red, and nothing needs to be done/
+  );
 });
 
 test('a look that fails counts as no tag yet, and the wait goes on', async () => {
@@ -147,9 +150,7 @@ function dockerHubAnswering(status) {
 test('Docker Hub answering 200 holds the image', async () => {
   const { urls, fetch } = dockerHubAnswering(200);
   assert.equal(await dockerHubHoldsImage('ohif/app', TAG, { fetch }), true);
-  assert.deepEqual(urls, [
-    'https://hub.docker.com/v2/repositories/ohif/app/tags/v3.14.0-beta.132',
-  ]);
+  assert.deepEqual(urls, ['https://hub.docker.com/v2/repositories/ohif/app/tags/v3.14.0-beta.132']);
 });
 
 test('Docker Hub answering 404 lacks the image', async () => {
@@ -159,11 +160,31 @@ test('Docker Hub answering 404 lacks the image', async () => {
 
 test('any other answer of Docker Hub is asked again, then thrown', async () => {
   const { urls, fetch } = dockerHubAnswering(429);
+  const lines = [];
   await assert.rejects(
-    dockerHubHoldsImage('ohif/app', TAG, { fetch, retries: 3, retryDelayMs: 0 }),
+    dockerHubHoldsImage('ohif/app', TAG, {
+      fetch,
+      retries: 3,
+      retryDelayMs: 0,
+      log: line => lines.push(line),
+    }),
     /Cannot tell whether Docker Hub holds ohif\/app:v3\.14\.0-beta\.132: Docker Hub answered 429/
   );
   assert.equal(urls.length, 3);
+  assert.deepEqual(lines, [
+    'Could not ask Docker Hub, try 1 of 3: Docker Hub answered 429.',
+    'Could not ask Docker Hub, try 2 of 3: Docker Hub answered 429.',
+    'Could not ask Docker Hub, try 3 of 3: Docker Hub answered 429.',
+  ]);
+});
+
+test('Docker Hub is asked five times before the script gives up', async () => {
+  const { urls, fetch } = dockerHubAnswering(503);
+  await assert.rejects(
+    dockerHubHoldsImage('ohif/app', TAG, { fetch, retryDelayMs: 0, log: quiet }),
+    /Docker Hub answered 503/
+  );
+  assert.equal(urls.length, 5);
 });
 
 // --- git ---
@@ -291,24 +312,49 @@ test('a pipeline that is run again, after its images were pushed, is skipped', a
   assert.equal(action, 'skip');
 });
 
-test('the images are built when Docker Hub cannot be asked', async t => {
+test('no images are built when Docker Hub cannot be asked', async t => {
   const { githubDir, merge } = githubWithOneMerge(t);
   const checkoutDir = checkoutOfPipeline(t, githubDir);
   releaseTip(githubDir);
 
-  const lines = [];
-  const { action } = await detectImageAction({
+  const decision = detectImageAction({
     version: VERSION,
     commit: merge,
     remote: githubDir,
     rootDir: checkoutDir,
     fetch: dockerHubAnswering(503).fetch,
     retryDelayMs: 0,
-    sleep: async () => {},
-    log: line => lines.push(line),
+    ...noWaiting,
   });
-  assert.equal(action, 'build');
-  assert.match(lines.at(-1), /Docker Hub answered 503\. This run goes on as if Docker Hub lacks/);
+
+  await assert.rejects(decision, ({ message }) => {
+    assert.match(message, /Cannot tell whether Docker Hub holds ohif\/app:v3\.14\.0-beta\.132/);
+    assert.match(message, /Docker Hub answered 503\./);
+    assert.match(message, /So no images are built: Docker Hub may hold them already\./);
+    assert.match(message, /Run this job again\.$/);
+    return true;
+  });
+});
+
+test('Docker Hub is not asked about the release of another commit', async t => {
+  const { githubDir, merge: firstMerge } = githubWithOneMerge(t);
+  const checkoutDir = checkoutOfPipeline(t, githubDir);
+  commitChange(githubDir, 'feat(toolbar): a second change (#6501)');
+  releaseTip(githubDir);
+
+  // A Docker Hub that cannot be asked stops nothing here.
+  const dockerHub = dockerHubAnswering(503);
+  const { action } = await detectImageAction({
+    version: VERSION,
+    commit: firstMerge,
+    remote: githubDir,
+    rootDir: checkoutDir,
+    fetch: dockerHub.fetch,
+    ...noWaiting,
+  });
+
+  assert.equal(action, 'skip');
+  assert.deepEqual(dockerHub.urls, []);
 });
 
 test('a version that is not a version is refused before any wait', async () => {
