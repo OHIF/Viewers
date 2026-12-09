@@ -45,6 +45,7 @@ function makeWorkspace(t) {
   git('config', 'user.name', 'test');
   git('config', 'user.email', 'test@example.com');
   git('config', 'commit.gpgsign', 'false');
+  git('config', 'tag.gpgSign', 'false');
   git('add', '.');
   git('commit', '--quiet', '-m', 'start');
   return { root, git };

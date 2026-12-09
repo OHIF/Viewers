@@ -209,7 +209,7 @@ function checkoutOfPipeline(t, githubDir) {
 /** What the release workflow pushes: the version commit on the tip, and its tag. */
 function releaseTip(githubDir) {
   commitChange(githubDir, `chore(version): Update package versions to ${VERSION} [skip ci]`);
-  runGit(githubDir, 'tag', TAG);
+  runGit(githubDir, 'tag', '--no-sign', TAG);
 }
 
 test('a tag is not on GitHub before the release, and is there after it', t => {
