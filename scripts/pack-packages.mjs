@@ -46,7 +46,8 @@ export function fileIntegrity(filePath) {
 }
 
 /**
- * Runs pnpm, and throws when it fails.
+ * Runs pnpm, and throws when it fails. The error carries everything pnpm
+ * printed, when `capture` is true: npm's answer to an upload is in there.
  *
  * @param {string[]} args
  * @param {object} [options]
@@ -68,7 +69,11 @@ export function runPnpm(args, { cwd, capture = true } = {}) {
         })
       : spawnSync('pnpm', args, options);
   if (result.status !== 0) {
-    const detail = (result.stderr || result.stdout || String(result.error || '')).trim();
+    const detail =
+      [result.stdout, result.stderr]
+        .map(text => (text || '').trim())
+        .filter(Boolean)
+        .join('\n') || String(result.error || '');
     throw new Error(`pnpm ${args[0]} failed${detail ? `: ${detail}` : ` (exit ${result.status})`}`);
   }
   return result.stdout;
