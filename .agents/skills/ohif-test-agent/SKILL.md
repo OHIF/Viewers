@@ -250,7 +250,9 @@ Reach for the cheapest *faithful* signal, in this order:
    correct and required.** A painted pixel exposes no element or attribute to read. Capture
    a viewport pane with `checkForViewportScreenshot`, or the whole grid with
    `checkForGridScreenshot` — this is the right tool, not a last resort, whenever what
-   you're verifying is the rendered canvas itself.
+   you're verifying is the rendered canvas itself. The exception is a check of whether the
+   image renders, changed or came back, which needs no baseline: read the canvas pixels with
+   `expectViewportNotBlack` / `expectViewportChanged` / `expectViewportUnchanged`.
 3. **Never substitute a service/state read for a render assertion.** Reading a service's
    state (any `window.services...`) asserts the *data model*, not the pixels the user sees —
    it passes even when rendering is broken. `page.evaluate(() => window.services...)` is an
