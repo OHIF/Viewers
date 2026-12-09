@@ -24,7 +24,7 @@ export const recordViewportRenders = async ({
   page,
   viewportId = 'default',
 }: RecordViewportRendersParams): Promise<{ stop: () => Promise<ViewportRender[]> }> => {
-  await page.evaluate(viewportId => {
+  const recorder = await page.evaluateHandle(viewportId => {
     const { services, cornerstone } = window as any;
     const viewport = services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
     if (!viewport) {
@@ -65,13 +65,19 @@ export const recordViewportRenders = async ({
 
     const { IMAGE_RENDERED } = cornerstone.Enums.Events;
     viewport.element.addEventListener(IMAGE_RENDERED, onImageRendered);
-    (window as any).__stopViewportRenderRecording = () => {
-      viewport.element.removeEventListener(IMAGE_RENDERED, onImageRendered);
-      return renders;
+    return {
+      stop: () => {
+        viewport.element.removeEventListener(IMAGE_RENDERED, onImageRendered);
+        return renders;
+      },
     };
   }, viewportId);
 
   return {
-    stop: () => page.evaluate(() => (window as any).__stopViewportRenderRecording()),
+    stop: async () => {
+      const renders = await recorder.evaluate(({ stop }) => stop());
+      await recorder.dispose();
+      return renders;
+    },
   };
 };

@@ -111,9 +111,10 @@ export const getViewportCanvasStats = async ({
 export const getSettledViewportCanvasStats = ({
   page,
   viewportId = 'default',
+  gridSize,
 }: GetViewportCanvasStatsParams): Promise<ViewportCanvasStats> =>
   readWhenSettled({
-    read: () => getViewportCanvasStats({ page, viewportId }),
+    read: () => getViewportCanvasStats({ page, viewportId, gridSize }),
     message: `Expected the image in viewport ${viewportId} to settle`,
   });
 
