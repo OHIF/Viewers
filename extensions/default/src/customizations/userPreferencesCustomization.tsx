@@ -126,6 +126,10 @@ function resolveGpuPresetSelectValue(customizationService: {
   getValue: (id: string) => unknown;
 }): string {
   const current = customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
+  // CS3D `auto` (and unset) map to the Preferences Default option.
+  if (current === 'auto' || current == null || current === '') {
+    return GPU_PRESET_DEFAULT_VALUE;
+  }
   if (typeof current === 'string' && current.length > 0) {
     return current;
   }
@@ -394,18 +398,24 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
           <FooterAction.Primary
             onClick={() => {
               const languageChanged = state.languageValue !== currentLanguage.value;
+              // Preferences Default persists CS3D `auto` so the memory-limit budget applies
+              // and survives reload (overrides config bootstrap named presets).
               const nextGpuPreset =
                 state.gpuSettingsPreset === GPU_PRESET_DEFAULT_VALUE
-                  ? null
+                  ? 'auto'
                   : isUserSelectableGpuSettingsPreset(state.gpuSettingsPreset)
                     ? state.gpuSettingsPreset
                     : typeof state.gpuSettingsPreset === 'string' &&
                         state.gpuSettingsPreset.length > 0
                       ? state.gpuSettingsPreset
-                      : null;
+                      : 'auto';
               const currentGpuPreset =
                 customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
-              const gpuPresetChanged = nextGpuPreset !== currentGpuPreset;
+              const normalizedCurrentGpuPreset =
+                currentGpuPreset === 'auto' || currentGpuPreset == null || currentGpuPreset === ''
+                  ? 'auto'
+                  : currentGpuPreset;
+              const gpuPresetChanged = nextGpuPreset !== normalizedCurrentGpuPreset;
               const priorStatus = getGpuMemoryStatus();
               const priorLimitBytes = nearestGpuMemoryLimitStep(
                 priorStatus.limitBytes ?? DEFAULT_GPU_MEMORY_LIMIT_BYTES

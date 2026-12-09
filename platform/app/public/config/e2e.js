@@ -40,7 +40,8 @@ window.config = {
   // Add some customizations to the default e2e datasource
   customizationService: {
     // A `?customization=gpu/<preset>` URL module applies after this block, so it wins.
-    bootstrap: { 'cornerstone.gpuSettingsPreset': 'medium' },
+    // null → CS3D `auto` (memory-limit budget). Named presets via URL or Preferences.
+    bootstrap: { 'cornerstone.gpuSettingsPreset': null },
     global: [
       '@ohif/extension-default.customizationModule.datasources',
       '@ohif/extension-default.customizationModule.helloPage',

@@ -27,9 +27,10 @@ import {
 const GPU_PRESET_DEFAULT_VALUE = 'default';
 
 function getGpuPresetOptions() {
+  // `auto` is the CS3D automatic preset; Preferences shows it as Default.
   return [
     { value: GPU_PRESET_DEFAULT_VALUE, labelKey: 'GpuPresetDefault' },
-    ...USER_SELECTABLE_GPU_SETTINGS_PRESETS.map(value => ({
+    ...USER_SELECTABLE_GPU_SETTINGS_PRESETS.filter(value => value !== 'auto').map(value => ({
       value,
       labelKey: `GpuPreset.${value}`,
     })),

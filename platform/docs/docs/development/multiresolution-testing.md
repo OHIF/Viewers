@@ -52,8 +52,8 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   bundled deployment configs.
 - The deployer can select a GPU settings preset with the `cornerstone.gpuSettingsPreset`
   customization.
-- A developer build uses the `medium` preset, unless a `?customization=gpu/<preset>` URL
-  selects a different preset.
+- A developer build uses CS3D `auto` (Preferences memory-limit budget) by default, unless a
+  `?customization=gpu/<preset>` URL or a stored Preferences preset selects a named preset.
 - With final downsampling off, the texture is the full-resolution texture, as before this
   work. Two other changes reach every build, also a build with final downsampling off:
   - The MPR load order changes. The coarse stages load first, and they copy early images
@@ -71,8 +71,10 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   A comment in each file shows how to turn it on, and lists the options.
 - The other bundled configs do not set `lossyDownsampling`, and have no comment.
 - `config/dev.js`, `config/netlify.js` and `config/e2e.js` set
-  `cornerstone.gpuSettingsPreset: 'medium'` in the `bootstrap` phase of `customizationService`.
-  A URL module applies its `bootstrap` phase after the app config, so the URL preset wins.
+  `cornerstone.gpuSettingsPreset: null` in the `bootstrap` phase of `customizationService`
+  (CS3D `auto` / Preferences memory-limit budget). A URL module
+  (`?customization=gpu/<preset>`) applies its `bootstrap` phase after the app config, so the
+  URL preset wins.
 - The cornerstone extension (`index.tsx`) sets `coarseInterleavedRetrieveStages` as the
   retrieve stages of a volume, and `hps/mpr.ts` sets no `imageLoadStrategy`. Interleaved
   loading stays on, so the label shows during the load.

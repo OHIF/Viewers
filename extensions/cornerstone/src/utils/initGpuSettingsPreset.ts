@@ -14,7 +14,7 @@ import {
  *   `appConfig.lossyDownsampling.final`.
  * - When User Preferences has stored a preset in localStorage, that value
  *   overrides bootstrap / URL / config customizations so the choice sticks
- *   after reload (for example over `medium` in `config/dev.js`).
+ *   after reload. Preferences **Default** stores `auto` (memory-limit budget).
  *
  * A volume viewport reads the preset when it adds its actor, so call this
  * before a mode opens a viewport. The `bootstrap` and `global` phases of a
