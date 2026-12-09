@@ -141,9 +141,12 @@ export async function waitForTag(tag, options) {
     if (waitedSeconds >= limitSeconds) {
       throw new Error(
         `No tag ${tag} on GitHub after ${minutes} minute(s), so no images are built. The ` +
-          'release workflow on GitHub pushes that tag when it takes the version. Look at its ' +
-          'run for this commit: it failed before the push, or it published an earlier version ' +
-          'that npm lacked and took no new one. Once the tag is there, run this job again.'
+          'release workflow on GitHub pushes that tag when it takes the version. Its run for this ' +
+          'commit says which of two things happened. (1) It failed before the push: once the ' +
+          'tag is there, run this job again. (2) It published an earlier version that npm ' +
+          'lacked, and took no new one: this job stays red, and nothing needs to be done. This ' +
+          'commit is released with the next release, and the pipeline of that release builds ' +
+          'the images.'
       );
     }
 

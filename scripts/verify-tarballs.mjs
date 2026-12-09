@@ -436,7 +436,7 @@ function verifyTarball(pkg, tgzPath) {
   }
   // (f2) Same guard against the bundle text, so it also covers tarballs that
   // ship no sourcemap. CI's shared QUICK_BUILD=true turns devtool off for the
-  // package builds, so NPM_PUBLISH tarballs (and, before this check, the PR
+  // package builds, so released tarballs (and, before this check, the PR
   // gate's) carried no maps and (f) had nothing to inspect -- which is how
   // @ohif/core 3.14.0-beta.36 shipped with a full copy of React inside.
   // Markers are string literals that survive minification and appear only in

@@ -88,6 +88,26 @@ test('no tag within the time limit is an error that names the tag and the limit'
   assert.equal(sleeps.length, (2 * 60) / POLL_SECONDS);
 });
 
+test('the error for no tag says what to do in each of its two cases', async () => {
+  const waiting = waitForTag(TAG, {
+    tagIsPushed: () => false,
+    minutes: 1,
+    sleep: async () => {},
+    log: quiet,
+  });
+  await assert.rejects(waiting, /\(1\) It failed before the push: once the tag is there, run/);
+});
+
+test('the error for no tag says the job stays red after a recover', async () => {
+  const waiting = waitForTag(TAG, {
+    tagIsPushed: () => false,
+    minutes: 1,
+    sleep: async () => {},
+    log: quiet,
+  });
+  await assert.rejects(waiting, /took no new one: this job stays red, and nothing needs to be done/);
+});
+
 test('a look that fails counts as no tag yet, and the wait goes on', async () => {
   const laterLooks = tagThereFromLook(2);
   let looks = 0;
