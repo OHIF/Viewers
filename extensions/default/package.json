@@ -4,7 +4,11 @@
   "description": "Common/default features and functionality for basic image viewing",
   "author": "OHIF Core Team",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/default"
+  },
   "main": "dist/ohif-extension-default.umd.js",
   "module": "src/index.ts",
   "engines": {
