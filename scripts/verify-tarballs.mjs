@@ -523,11 +523,15 @@ function main() {
   checkPublishListParity(packages);
 
   const byDir = new Map(packages.map(pkg => [pkg.relDir, pkg]));
+  const failuresBeforeLoad = failures.length;
   const tarballs = loadTarballs(values.tarballs);
+  const tarballsLoaded = failures.length === failuresBeforeLoad;
   const sdkPackages = packages.filter(pkg => SDK_PUBLISHED.includes(pkg.manifest.name));
 
-  // Every published package has a tarball in the folder.
-  if (tarballs.length > 0) {
+  // Every published package has a tarball in the folder. When the tarballs
+  // could not be loaded, the failure of the load names the cause, and this
+  // check would only repeat it for every package.
+  if (tarballsLoaded) {
     const packedDirs = new Set(tarballs.map(tarball => tarball.dir));
     for (const dir of PUBLISH_DIRS) {
       if (!packedDirs.has(dir)) {
