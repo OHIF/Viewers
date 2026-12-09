@@ -35,7 +35,10 @@ import {
 } from './scripts/workspace-packages.mjs';
 
 const MAX_ATTEMPTS = 3;
-const RETRY_DELAY_MS = 10_000;
+// The time between two attempts. Before each new attempt the script asks npm
+// whether it holds the version, and npm can take a moment to show a version it
+// has just received. The wait gives npm that time.
+const RETRY_DELAY_MS = 30_000;
 
 /**
  * Packages whose `latest` dist-tag follows the betas until they have a stable

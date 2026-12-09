@@ -159,6 +159,15 @@ test('tries an upload three times before it gives up', async t => {
   assert.equal(npm.calls.sleep, 2);
 });
 
+test('waits 30 seconds before it tries an upload again', async t => {
+  const npm = fakeNpm({ failing: { '@ohif/core': 1 } });
+  const waits = [];
+  npm.deps.sleep = async ms => waits.push(ms);
+
+  await run(t, npm);
+  assert.deepEqual(waits, [30_000]);
+});
+
 test('an upload that fails once and then works is published', async t => {
   const npm = fakeNpm({ failing: { '@ohif/core': 1 } });
   const result = await run(t, npm);
