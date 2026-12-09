@@ -87,8 +87,9 @@ export function setVersions(version, rootDir = process.cwd()) {
 /**
  * Commits the given files as the version commit, and tags it `v<version>`.
  *
- * Only those files are staged, so the commit holds exactly the version bump and
- * never sweeps in other changes or generated files of the worktree.
+ * Only those files are committed, so the commit holds exactly the version bump
+ * and never sweeps in other changes or generated files of the worktree. A file
+ * that was staged before stays staged.
  *
  * @returns {string} The name of the tag.
  */
@@ -108,7 +109,7 @@ export function commitAndTag(version, files, rootDir = process.cwd()) {
   }
 
   git('add', '--', ...files);
-  git('commit', '-m', versionCommitMessage(version));
+  git('commit', '--only', '-m', versionCommitMessage(version), '--', ...files);
   git('tag', tag);
   return tag;
 }

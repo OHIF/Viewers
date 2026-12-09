@@ -110,6 +110,26 @@ test('commitAndTag commits only the version files, and tags the commit', t => {
   assert.match(git('status', '--porcelain'), /\?\? notes\.txt/);
 });
 
+test('commitAndTag leaves a file that was staged before out of the version commit', t => {
+  const { root, git } = makeWorkspace(t);
+  // A developer staged a file of their own, and then ran the script.
+  fs.writeFileSync(path.join(root, 'notes.txt'), 'unrelated');
+  git('add', 'notes.txt');
+
+  commitAndTag('1.1.0', setVersions('1.1.0', root), root);
+
+  const committed = git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort();
+  assert.deepEqual(committed, [
+    'extensions/default/package.json',
+    'modes/basic/package.json',
+    'package.json',
+    'platform/core/package.json',
+    'version.txt',
+  ]);
+  // The file is still staged, as the developer left it.
+  assert.equal(git('status', '--porcelain').trim(), 'A  notes.txt');
+});
+
 test('the version commit message is one release-mode.mjs recognizes, and skips CI', () => {
   const message = versionCommitMessage('3.14.0-beta.119');
   assert.ok(message.startsWith(VERSION_COMMIT_SUBJECT));
