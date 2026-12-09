@@ -94,7 +94,7 @@ on:
 # A dry run is in a group of its own, so it never takes the place of a release
 # that waits. A rehearsal or a dry run that is out of date is cancelled.
 concurrency:
-  group: release-${{ github.ref }}${{ inputs.dry_run && '-dry-run' || '' }}
+  group: release${{ inputs.dry_run && '-dry-run' || '' }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
 
 # Each job names the rights it needs. A job that names none gets none.
