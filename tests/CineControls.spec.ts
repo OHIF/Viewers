@@ -54,8 +54,11 @@ test('plays the clip one frame after the other and stops on pause', async ({
   });
 
   const frames = renders.map(render => render.imageIndex);
-  const playedInOrder = frames.every((frame, i) => i === 0 || frame >= frames[i - 1]);
-  expect(playedInOrder, `Expected the frames to play in order, got ${frames}`).toBe(true);
+  // A frame can render more than once, so a step is the same frame or the next one.
+  const skippedNoFrame = frames.every(
+    (frame, i) => i === 0 || [0, 1].includes(frame - frames[i - 1])
+  );
+  expect(skippedNoFrame, `Expected each frame in turn, got ${frames}`).toBe(true);
   expect(new Set(frames).size).toBeGreaterThanOrEqual(9);
   const darkestFrame = Math.min(...renders.map(render => render.nonBlackRatio));
   expect(darkestFrame, 'Expected no black frame while playing').toBeGreaterThan(
@@ -112,8 +115,6 @@ test('plays faster at a higher frame rate and loops after the last frame', async
   }) => {
     await cinePlayer.setFps(fps);
     await expect(cinePlayer.fpsInput).toHaveValue(String(fps));
-    // The cine bar applies a new frame rate after a short delay. The jump to the start frame
-    // takes longer than that.
     await viewport.sliceNavigation.toSlice(startFrame - 1);
 
     const recording = await recordViewportRenders({ page });

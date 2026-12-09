@@ -123,7 +123,7 @@ export interface IViewportPageObject {
     playPause: Locator;
     close: Locator;
     fpsInput: Locator;
-    /** Types a frame rate in the FPS box and applies it. */
+    /** Types a frame rate in the FPS box and waits until the cine player plays at it. */
     setFps: (fps: number) => Promise<void>;
   };
   pane: Locator;
@@ -392,6 +392,13 @@ export class ViewportPageObject {
         await fpsInput.press('Enter');
       },
     };
+        // The cine bar hands a new frame rate to the cine service after a short delay.
+        const viewportId = await this.getViewportId(viewport);
+        await this.page.waitForFunction(
+          ({ viewportId, fps }) =>
+            (window as any).services.cineService.getState().cines[viewportId]?.frameRate === fps,
+          { viewportId, fps }
+        );
   }
 
   private getSvg(viewport: Locator, innerElement?: SvgInnerElement) {
