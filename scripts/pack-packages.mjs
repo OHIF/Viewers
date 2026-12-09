@@ -57,10 +57,12 @@ export function fileIntegrity(filePath) {
  */
 export function runPnpm(args, { cwd, capture = true } = {}) {
   const options = { cwd, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit' };
-  // On Windows pnpm is a .cmd file, which only a shell can start.
+  // On Windows pnpm is a .cmd file, which only a shell can start. The shell
+  // reads the command as one line of text, so every argument is quoted: a
+  // space, & or ^ in a folder name then stays part of the name.
   const result =
     process.platform === 'win32'
-      ? spawnSync(['pnpm', ...args.map(arg => (/\s/.test(arg) ? `"${arg}"` : arg))].join(' '), {
+      ? spawnSync(['pnpm', ...args.map(arg => `"${arg}"`)].join(' '), {
           ...options,
           shell: true,
         })
