@@ -483,13 +483,8 @@ workflows:
           filters:
             branches:
               only: master
-      # - HOLD_FOR_APPROVAL:
-      #     type: approval
-      #     requires:
-      #       - BUILD
       - WAIT_FOR_RELEASE_TAG:
           requires:
-            # - HOLD_FOR_APPROVAL
             - BUILD
       - DOCKER_BETA_PUBLISH:
           requires:
@@ -508,13 +503,22 @@ workflows:
           filters:
             branches:
               only: /^release\/.*/
-      - HOLD_FOR_APPROVAL:
+      # This step approves nothing. A release of release/* is approved on
+      # GitHub: the `publish` job of .github/workflows/release.yml waits
+      # there, in the environment npm-release. CircleCI cannot see that
+      # approval, so a person starts the Docker images here.
+      #
+      # Approve the release on GitHub first, then this step. The tag of the
+      # release is then on GitHub, and WAIT_FOR_RELEASE_TAG finds it at once.
+      # In the other order, WAIT_FOR_RELEASE_TAG waits 30 minutes for the tag
+      # and then fails: approve the release on GitHub, and run that job again.
+      - START_DOCKER_IMAGES:
           type: approval
           requires:
             - BUILD
       - WAIT_FOR_RELEASE_TAG:
           requires:
-            - HOLD_FOR_APPROVAL
+            - START_DOCKER_IMAGES
       - DOCKER_RELEASE_PUBLISH:
           requires:
             - WAIT_FOR_RELEASE_TAG

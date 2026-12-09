@@ -23,8 +23,8 @@
  * The rules, in order:
  *
  * 1. No tag appears within the time limit: an error, and no images.
- *    The release workflow failed before its push, or it published an earlier
- *    version that npm lacked and took no new one.
+ *    The release workflow failed before its push, or it waits for an approval,
+ *    or it published an earlier version that npm lacked and took no new one.
  * 2. The tag is the release of another commit: `skip`.
  *    A version commit sits directly on the commit it releases, so the parent
  *    of the tag's commit names that commit. When two changes land close
@@ -144,11 +144,12 @@ export async function waitForTag(tag, options) {
       throw new Error(
         `No tag ${tag} on GitHub after ${minutes} minute(s), so no images are built. The ` +
           'release workflow on GitHub pushes that tag when it takes the version. Its run for this ' +
-          'commit says which of two things happened. (1) It failed before the push: once the ' +
-          'tag is there, run this job again. (2) It published an earlier version that npm ' +
-          'lacked, and took no new one: this job stays red, and nothing needs to be done. This ' +
-          'commit is released with the next release, and the pipeline of that release builds ' +
-          'the images.'
+          'commit says which of three things happened. (1) It failed before the push: once the ' +
+          'tag is there, run this job again. (2) It waits for an approval, as a release of a ' +
+          'release/* branch does: approve the release on GitHub, then run this job again. ' +
+          '(3) It published an earlier version that npm lacked, and took no new one: this job ' +
+          'stays red, and nothing needs to be done. This commit is released with the next ' +
+          'release, and the pipeline of that release builds the images.'
       );
     }
 

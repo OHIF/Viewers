@@ -88,26 +88,28 @@ test('no tag within the time limit is an error that names the tag and the limit'
   assert.equal(sleeps.length, (2 * 60) / POLL_SECONDS);
 });
 
-test('the error for no tag says what to do in each of its two cases', async () => {
-  const waiting = waitForTag(TAG, {
-    tagIsPushed: () => false,
-    minutes: 1,
-    sleep: async () => {},
-    log: quiet,
-  });
-  await assert.rejects(waiting, /\(1\) It failed before the push: once the tag is there, run/);
+/** A wait of one minute in which the tag never appears. */
+const waitWithoutTag = () =>
+  waitForTag(TAG, { tagIsPushed: () => false, minutes: 1, sleep: async () => {}, log: quiet });
+
+test('the error for no tag says to run the job again after a release that failed', async () => {
+  await assert.rejects(
+    waitWithoutTag(),
+    /\(1\) It failed before the push: once the tag is there, run this job again\./
+  );
+});
+
+test('the error for no tag says to approve the release on GitHub first', async () => {
+  await assert.rejects(
+    waitWithoutTag(),
+    /\(2\) It waits for an approval, as a release of a release\/\* branch does: approve the release on GitHub, then run this job again\./
+  );
 });
 
 test('the error for no tag says the job stays red after a recover', async () => {
-  const waiting = waitForTag(TAG, {
-    tagIsPushed: () => false,
-    minutes: 1,
-    sleep: async () => {},
-    log: quiet,
-  });
   await assert.rejects(
-    waiting,
-    /took no new one: this job stays red, and nothing needs to be done/
+    waitWithoutTag(),
+    /\(3\) It published an earlier version that npm lacked, and took no new one: this job stays red, and nothing needs to be done\./
   );
 });
 
