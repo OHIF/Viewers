@@ -115,6 +115,7 @@ export const sopClassDictionary = {
   GenericImplantTemplateStorage: '1.2.840.10008.5.1.4.43.1',
   ImplantAssemblyTemplateStorage: '1.2.840.10008.5.1.4.44.1',
   ImplantTemplateGroupStorage: '1.2.840.10008.5.1.4.45.1',
+  WideFieldOphthalmicPhotographyStereographicProjectionImageStorage: '1.2.840.10008.5.1.4.1.1.77.1.5.5',
 };
 
 export default sopClassDictionary;
