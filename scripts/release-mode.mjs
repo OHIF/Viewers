@@ -50,10 +50,18 @@
  * The tag of the carried version tells the two apart. --tag-commit names the
  * commit of that tag, such as the commit of v3.14.0-beta.122:
  *   node scripts/release-mode.mjs --tag-commit 69691fd1c68d2f7add70454d224c661cb8b6d3fe
- * A package counts as new when that commit does not hold it, or holds it as
- * private. A new package is left out of rule 1, and out of the check that
- * every package carries one version. It is published with the next version
- * that is released, which the release writes into its package.json.
+ * A package counts as new when that commit:
+ * - does not hold it,
+ * - holds it as private, or
+ * - does not name it in its list of published packages,
+ *   scripts/publish-dirs.json. A release packs what the list names, so the
+ *   package was not part of that version, whatever its package.json says.
+ *   A commit from before the list existed has no list, and then the first
+ *   two cases decide.
+ *
+ * A new package is left out of rule 1, and out of the check that every
+ * package carries one version. It is published with the next version that is
+ * released, which the release writes into its package.json.
  *
  * One case is an error: a version waits to be recovered, and a package was
  * added before the recover ran. The recover builds the commit of the tag,
@@ -198,30 +206,37 @@ function readTagManifest(rootDir, tagCommit, dir) {
 }
 
 /**
- * True when `tagCommit` holds the package of `dir` as a published one: its
- * package.json is there, and is not private.
+ * The folders that `tagCommit` publishes: its copy of the list of published
+ * packages, read with git. Undefined for a commit from before the list was a
+ * file of its own.
  */
-function tagHoldsPackage(rootDir, tagCommit, dir) {
+function readTagPublishDirs(rootDir, tagCommit) {
+  // ls-tree prints nothing for a file the commit lacks, and does not fail.
+  if (!git(rootDir, 'ls-tree', tagCommit, '--', PUBLISH_DIRS_FILE)) {
+    return undefined;
+  }
+  return JSON.parse(git(rootDir, 'show', `${tagCommit}:${PUBLISH_DIRS_FILE}`));
+}
+
+/**
+ * True when `tagCommit` holds the package of `dir` as a published one: its
+ * list names the folder, and its package.json is there and is not private.
+ * `tagDirs` is that list. Without one, the package.json decides alone.
+ */
+function tagHoldsPackage(rootDir, tagCommit, dir, tagDirs) {
+  if (tagDirs && !tagDirs.includes(dir)) {
+    return false;
+  }
   const manifest = readTagManifest(rootDir, tagCommit, dir);
   return Boolean(manifest) && !manifest.private;
 }
 
 /**
  * The packages that `tagCommit` publishes and the tip does not, as
- * `{ name, version }`. `tipDirs` names the folders the tip publishes.
- *
- * It compares two copies of the list of published packages: the one of the
- * commit, read with git, and the one of the tip. A commit from before the
- * list was a file of its own has no copy, and then no package counts as
- * removed.
+ * `{ name, version }`. `tagDirs` and `tipDirs` name the folders that each of
+ * the two publishes.
  */
-function findRemovedPackages(rootDir, tagCommit, tipDirs) {
-  // ls-tree prints nothing for a file the commit lacks, and does not fail.
-  if (!git(rootDir, 'ls-tree', tagCommit, '--', PUBLISH_DIRS_FILE)) {
-    return [];
-  }
-  const tagDirs = JSON.parse(git(rootDir, 'show', `${tagCommit}:${PUBLISH_DIRS_FILE}`));
-
+function findRemovedPackages(rootDir, tagCommit, tagDirs, tipDirs) {
   return tagDirs
     .filter(dir => !tipDirs.includes(dir))
     .map(dir => {
@@ -243,8 +258,11 @@ function findRemovedPackages(rootDir, tagCommit, tipDirs) {
 export async function detectReleaseMode(rootDir = process.cwd(), options = {}) {
   const { tagCommit } = options;
   const published = readPublishablePackages(rootDir);
+  // The list of the tag's commit. There is none without --tag-commit, and none
+  // for a commit from before the list was a file of its own.
+  const tagDirs = tagCommit ? readTagPublishDirs(rootDir, tagCommit) : undefined;
   const newPackages = tagCommit
-    ? published.filter(pkg => !tagHoldsPackage(rootDir, tagCommit, pkg.dir))
+    ? published.filter(pkg => !tagHoldsPackage(rootDir, tagCommit, pkg.dir, tagDirs))
     : [];
   // The packages of the carried version.
   const packages = published.filter(pkg => !newPackages.includes(pkg));
@@ -278,9 +296,10 @@ export async function detectReleaseMode(rootDir = process.cwd(), options = {}) {
     missing,
   });
 
-  // See "A removed package" at the top of this file.
+  // See "A removed package" at the top of this file. Without a list of the
+  // tag's commit, no package counts as removed.
   const tipDirs = published.map(pkg => pkg.dir);
-  const removed = tagCommit ? findRemovedPackages(rootDir, tagCommit, tipDirs) : [];
+  const removed = tagDirs ? findRemovedPackages(rootDir, tagCommit, tagDirs, tipDirs) : [];
   if (removed.length) {
     const lost = await findUnpublished(removed, options);
     if (lost.length) {

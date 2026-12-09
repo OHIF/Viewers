@@ -169,6 +169,8 @@ function writePublishDirs(repoDir, dirs) {
  * of it:
  *   'published'  its package.json, like the others
  *   'private'    its package.json, with `private: true`
+ *   'unlisted'   its package.json, like the others, while the list of what
+ *                the commit publishes does not name it
  *   'absent'     nothing
  *
  * With `measurementTracking: 'published'` the commit also publishes
@@ -191,6 +193,8 @@ function releasedRepo(t, { createOhif, measurementTracking = 'absent', listFile 
     publishedDirs.push(CREATE_OHIF_DIR);
   } else if (createOhif === 'private') {
     writePackageJson(repoDir, CREATE_OHIF_DIR, { version: CARRIED_VERSION, private: true });
+  } else if (createOhif === 'unlisted') {
+    writePackageJson(repoDir, CREATE_OHIF_DIR, { version: CARRIED_VERSION });
   }
   if (measurementTracking === 'published') {
     publishedDirs.push(MEASUREMENT_TRACKING_DIR);
@@ -258,6 +262,20 @@ test('a package that was private at the tag is new, and is no reason to recover'
 test('a package folder that the tag lacks is new, whatever version it holds', async t => {
   const { repoDir, tagCommit } = releasedRepo(t, { createOhif: 'absent' });
   mergeCreateOhif(repoDir, '0.0.1');
+
+  const { mode, reason } = await detectReleaseMode(repoDir, {
+    branch: 'master',
+    tagCommit,
+    fetch: npmWithout('create-ohif'),
+  });
+
+  assert.equal(mode, 'release');
+  assert.match(reason, /The new package\(s\) not part of 3\.14\.0-beta\.122: create-ohif\./);
+});
+
+test('a package that the tag held, and did not list, is new', async t => {
+  const { repoDir, tagCommit } = releasedRepo(t, { createOhif: 'unlisted' });
+  mergeCreateOhif(repoDir);
 
   const { mode, reason } = await detectReleaseMode(repoDir, {
     branch: 'master',
