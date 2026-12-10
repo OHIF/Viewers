@@ -1,10 +1,14 @@
 {
   "name": "@ohif/core",
-  "version": "3.14.0-beta.130",
+  "version": "3.14.0-beta.133",
   "description": "Generic business logic for web-based medical imaging applications",
   "author": "OHIF Core Team",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "platform/core"
+  },
   "main": "dist/ohif-core.umd.js",
   "module": "src/index.ts",
   "types": "src/types/index.ts",
