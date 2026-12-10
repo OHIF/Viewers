@@ -52,6 +52,12 @@ import {
 import { waitForViewportNotBlank } from './waitForViewportNotBlank';
 import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
 import { readWhenSettled } from './readWhenSettled';
+import {
+  expectNoUncaughtErrors,
+  recordUncaughtErrors,
+  stopRecordingUncaughtErrors,
+  type UncaughtErrorRecorder,
+} from './uncaughtErrors';
 
 export {
   visitStudy,
@@ -102,6 +108,10 @@ export {
   waitForViewportNotBlank,
   waitForAnnotationCompleted,
   readWhenSettled,
+  expectNoUncaughtErrors,
+  recordUncaughtErrors,
+  stopRecordingUncaughtErrors,
+  type UncaughtErrorRecorder,
   press,
   withKeyHeld,
   test,
