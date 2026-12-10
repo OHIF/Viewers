@@ -124,8 +124,11 @@ export interface IViewportAdapter {
 
   /**
    * The VOI LUT Function in effect for a binding (application value, else file
-   * value), and whether a VOI LUT Sequence maps the display. Legacy viewports
-   * have no getter for the sequence state, so `voiLUTSequenceApplied` is undefined there.
+   * value), and whether a VOI LUT Sequence maps the display. A legacy viewport
+   * reads the `getVOILUTState` of the Cornerstone3D viewport; there `dataId` selects a
+   * volume only when it is a volume id, else the default volume. A native viewport
+   * takes the display set UID. `voiLUTSequenceApplied` is undefined only when the
+   * Cornerstone3D viewport has no getter.
    */
   getVOILUTState(dataId?: string): { VOILUTFunction?: string; voiLUTSequenceApplied?: boolean };
 
