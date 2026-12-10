@@ -112,16 +112,6 @@ jobs:
           name: 'Build the OHIF Viewer'
           command: pnpm run build
           no_output_timeout: 45m
-      - run:
-          name: 'Upload SourceMaps, Send Deploy Notification'
-          command: |
-            # export FILE_1=$(find ./build/static/js -type f -name "2.*.js" -exec basename {} \;)
-            # export FILE_MAIN=$(find ./build/static/js -type f -name "main.*.js" -exec basename {} \;)
-            # export FILE_RUNTIME_MAIN=$(find ./build/static/js -type f -name "runtime~main.*.js" -exec basename {} \;)
-            # curl https://api.rollbar.com/api/1/sourcemap -F source_map=@build/static/js/$FILE_1.map -F access_token=$ROLLBAR_TOKEN -F version=$CIRCLE_SHA1 -F minified_url=https://$GOOGLE_STORAGE_BUCKET/static/js/$FILE_1
-            # curl https://api.rollbar.com/api/1/sourcemap -F source_map=@build/static/js/$FILE_MAIN.map -F access_token=$ROLLBAR_TOKEN -F version=$CIRCLE_SHA1 -F minified_url=https://$GOOGLE_STORAGE_BUCKET/static/js/$FILE_MAIN
-            # curl https://api.rollbar.com/api/1/sourcemap -F source_map=@build/static/js/$FILE_RUNTIME_MAIN.map -F access_token=$ROLLBAR_TOKEN -F version=$CIRCLE_SHA1 -F minified_url=https://$GOOGLE_STORAGE_BUCKET/static/js/$FILE_RUNTIME_MAIN
-            curl --request POST https://api.rollbar.com/api/1/deploy/ -F access_token=$ROLLBAR_TOKEN -F environment=$GOOGLE_STORAGE_BUCKET -F revision=$CIRCLE_SHA1 -F local_username=CircleCI
       # Persist :+1:
       - persist_to_workspace:
           root: ~/repo
@@ -152,14 +142,15 @@ jobs:
           name: Apply the CS3D_REF of the pull request
           command: bash .scripts/ci/cs3d-apply-ref.sh
           no_output_timeout: 30m
-      # No git identity or NPM token here: this job only builds the packages for
-      # PRs and never pushes or publishes. Keep publish credentials in NPM_PUBLISH
-      # so third-party build code on PR branches never runs with them on disk.
+      # No git identity or NPM token here, on purpose. This job runs the build
+      # of a pull request, which is code that nobody has reviewed yet. With no
+      # token, that code cannot publish or push. Only the release workflow on
+      # GitHub, .github/workflows/release.yml, publishes.
       - run:
           name: build half of the packages (to avoid out of memory in circleci)
           # QUICK_BUILD=false (overriding the job default) so the package builds
           # emit sourcemaps and verify-tarballs' React-singleton guard can
-          # inspect them. NPM_PUBLISH keeps the quick build: published tarballs
+          # inspect them. A release keeps the quick build: published tarballs
           # carry no maps, and the guard's bundle-text markers cover that path.
           command: |
             QUICK_BUILD=false pnpm run build:package-all
@@ -167,87 +158,50 @@ jobs:
           name: build the other half of the packages
           command: |
             QUICK_BUILD=false pnpm run build:package-all-1
-      # Same tarball-contract gate as NPM_PUBLISH, so PRs that regress the
+      # Same tarball-contract gate as a release, so PRs that regress the
       # published-package contract fail here instead of on release day.
       - run:
           name: Verify published-package contract (pack dry-run)
           command: |
             node scripts/verify-tarballs.mjs
 
-  NPM_PUBLISH:
+  # npm is published by the release workflow on GitHub,
+  # .github/workflows/release.yml, and not by CircleCI. That workflow takes the
+  # new version, and pushes the version commit and its tag before it publishes.
+  #
+  # This job waits for that tag, so the Docker jobs after it build images only
+  # for a version that was released. scripts/wait-for-release-tag.mjs holds the
+  # rules, and explains them:
+  #   build  The release of this commit is tagged. Build its images.
+  #   skip   This pipeline builds no images.
+  # It fails when no tag appears within its time limit.
+  WAIT_FOR_RELEASE_TAG:
     <<: *defaults
-    resource_class: large
+    resource_class: small
     steps:
-      - install_pnpm
-      # Checkout code and ALL Git Tags
       - checkout
+      # After the checkout, on purpose. version.txt of the commit names the
+      # version the branch carries. BUILD wrote the next version to its copy,
+      # and that copy replaces the one of the commit here.
       - attach_workspace:
           at: ~/repo
       - run:
-          name: Install Dependencies
-          command: pnpm install --frozen-lockfile
-      - run:
-          name: Avoid hosts unknown for github
+          name: Wait for the tag of the release
           command: |
-            rm -rf ~/.ssh
-            mkdir ~/.ssh/
-            echo -e "Host github.com\n\tStrictHostKeyChecking no\n" > ~/.ssh/config
-            git config --global user.email "danny.ri.brown+ohif-bot@gmail.com"
-            git config --global user.name "ohif-bot"
-      - run:
-          name: Authenticate with NPM registry
-          # Write the auth token to npm's per-user config (~/.npmrc), not the
-          # repo root. publish-package.mjs chdir's into each package dir to run
-          # `pnpm publish`, and npm only reads the project .npmrc from that dir
-          # plus the user .npmrc from $HOME -- it never sees ~/repo/.npmrc, so a
-          # root-level token yields ENEEDAUTH. Using ~/.npmrc also avoids
-          # clobbering the committed workspace-config .npmrc (node-linker=hoisted).
-          command: echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
-      - run:
-          name: build half of the packages (to avoid out of memory in circleci)
-          command: |
-            pnpm run build:package-all
-      - run:
-          name: build the other half of the packages
-          command: |
-            pnpm run build:package-all-1
-      # Fail-fast gate: verify every published SDK tarball honors the package
-      # contract before any version bump or upload happens. The extra
-      # `pnpm publish --dry-run` exercises the real publish code path (tarball
-      # staging without upload) under the exact flags publish-package.mjs uses,
-      # on one representative package from the published SDK set (the
-      # app-only extensions such as dicom-pdf are private and no longer
-      # publishable, so the probe runs in extensions/default).
-      - run:
-          name: Verify published-package contract (pack dry-run)
-          command: |
-            node scripts/verify-tarballs.mjs
-            cd extensions/default && pnpm publish --dry-run --no-git-checks --tag beta
-      - run:
-          name: increase min time out
-          command: |
-            npm config set fetch-retry-mintimeout 20000
-      - run:
-          name: increase max time out
-          command: |
-            npm config set fetch-retry-maxtimeout 120000
-      - run:
-          name: publish package versions
-          command: |
-            node ./publish-version.mjs
-      - run:
-          name: Re-assert the NPM auth token before publishing
-          # Write the auth token to npm's per-user config (~/.npmrc), not the
-          # repo root. publish-package.mjs chdir's into each package dir to run
-          # `pnpm publish`, and npm only reads the project .npmrc from that dir
-          # plus the user .npmrc from $HOME -- it never sees ~/repo/.npmrc, so a
-          # root-level token yields ENEEDAUTH. Using ~/.npmrc also avoids
-          # clobbering the committed workspace-config .npmrc (node-linker=hoisted).
-          command: echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
-      - run:
-          name: publish package dist
-          command: |
-            node ./publish-package.mjs
+            VERSION="$(cat version.txt)"
+            ACTION="$(node scripts/wait-for-release-tag.mjs --version "$VERSION" --commit "$CIRCLE_SHA1")"
+            if [ "$ACTION" != 'build' ]; then
+              echo "No images are built for ${VERSION}. The lines above say why."
+              exit 0
+            fi
+
+            # The version commit holds the version in every package.json. This
+            # checkout is the commit before it, so the same script writes the
+            # same versions here. Nothing is committed.
+            node ./publish-version.mjs --no-commit
+
+            # The Docker jobs build only when this file is there.
+            cp version.txt images-to-build.txt
       - persist_to_workspace:
           root: ~/repo
           paths:
@@ -264,16 +218,12 @@ jobs:
       - run:
           name: Build Docker image for amd64
           command: |
-            # This file will exist if a new version was published by
-            # our command in the previous job.
-            if [[ ! -e version.txt ]]; then
+            # WAIT_FOR_RELEASE_TAG writes this file when the images of this
+            # release are to be built.
+            if [[ ! -e images-to-build.txt ]]; then
+              echo "No images to build. The job WAIT_FOR_RELEASE_TAG says why."
               exit 0
             else
-              # Restore the committed .npmrc (pnpm workspace config such as
-              # node-linker=hoisted). NPM_PUBLISH overwrote it with a publish
-              # auth token, but the Dockerfile COPYs .npmrc for the in-image
-              # pnpm install, so it needs the config file present and token-free.
-              git checkout -- .npmrc
               # Set our version number using vars
               export IMAGE_VERSION=$(cat version.txt)
               export IMAGE_VERSION_FULL=v$IMAGE_VERSION
@@ -301,16 +251,12 @@ jobs:
       - run:
           name: Build Docker image for arm64 (Release)
           command: |
-            # This file will exist if a new version was published by
-            # our command in the previous job.
-            if [[ ! -e version.txt ]]; then
+            # WAIT_FOR_RELEASE_TAG writes this file when the images of this
+            # release are to be built.
+            if [[ ! -e images-to-build.txt ]]; then
+              echo "No images to build. The job WAIT_FOR_RELEASE_TAG says why."
               exit 0
             else
-              # Restore the committed .npmrc (pnpm workspace config such as
-              # node-linker=hoisted). NPM_PUBLISH overwrote it with a publish
-              # auth token, but the Dockerfile COPYs .npmrc for the in-image
-              # pnpm install, so it needs the config file present and token-free.
-              git checkout -- .npmrc
               # Set our version number using vars
               export IMAGE_VERSION=$(cat version.txt)
               export IMAGE_VERSION_FULL=v$IMAGE_VERSION
@@ -340,18 +286,13 @@ jobs:
           command: |
             echo $(ls -l)
 
-            # This file will exist if a new version was published by
-            # our command in the previous job.
-            if [[ ! -e version.txt ]]; then
-              echo "don't have version txt"
+            # WAIT_FOR_RELEASE_TAG writes this file when the images of this
+            # release are to be built.
+            if [[ ! -e images-to-build.txt ]]; then
+              echo "No images to build. The job WAIT_FOR_RELEASE_TAG says why."
               exit 0
             else
               echo "Building and pushing Docker image from the master branch (beta releases)"
-              # Restore the committed .npmrc (pnpm workspace config such as
-              # node-linker=hoisted). NPM_PUBLISH overwrote it with a publish
-              # auth token, but the Dockerfile COPYs .npmrc for the in-image
-              # pnpm install, so it needs the config file present and token-free.
-              git checkout -- .npmrc
 
               # Set our version number using vars
               export IMAGE_VERSION=$(cat version.txt)
@@ -378,18 +319,13 @@ jobs:
           command: |
             echo $(ls -l)
 
-            # This file will exist if a new version was published by
-            # our command in the previous job.
-            if [[ ! -e version.txt ]]; then
-              echo "don't have version txt"
+            # WAIT_FOR_RELEASE_TAG writes this file when the images of this
+            # release are to be built.
+            if [[ ! -e images-to-build.txt ]]; then
+              echo "No images to build. The job WAIT_FOR_RELEASE_TAG says why."
               exit 0
             else
               echo "Building and pushing ARM64 Docker image from the master branch (beta releases)"
-              # Restore the committed .npmrc (pnpm workspace config such as
-              # node-linker=hoisted). NPM_PUBLISH overwrote it with a publish
-              # auth token, but the Dockerfile COPYs .npmrc for the in-image
-              # pnpm install, so it needs the config file present and token-free.
-              git checkout -- .npmrc
               # Set our version number using vars
               export IMAGE_VERSION=$(cat version.txt)
               export IMAGE_VERSION_FULL=v$IMAGE_VERSION
@@ -461,13 +397,13 @@ jobs:
       - run:
           name: Create and push multi-architecture manifest (Release)
           command: |
-            # This file will exist if a new version was published by
-            # our command in the previous job.
-            if [[ ! -e version.txt ]]; then
+            # WAIT_FOR_RELEASE_TAG writes this file when the images of this
+            # release are to be built.
+            if [[ ! -e images-to-build.txt ]]; then
+              echo "No images to build. The job WAIT_FOR_RELEASE_TAG says why."
               exit 0
             else
               echo "Building and pushing multi-architecture manifest from the master branch (release releases)"
-              rm -f ./.npmrc
               # Set our version number using vars
               export IMAGE_VERSION=$(cat version.txt)
               export IMAGE_VERSION_FULL=v$IMAGE_VERSION
@@ -501,13 +437,13 @@ jobs:
           command: |
             echo $(ls -l)
 
-            # This file will exist if a new version was published by
-            # our command in the previous job.
-            if [[ ! -e version.txt ]]; then
+            # WAIT_FOR_RELEASE_TAG writes this file when the images of this
+            # release are to be built.
+            if [[ ! -e images-to-build.txt ]]; then
+              echo "No images to build. The job WAIT_FOR_RELEASE_TAG says why."
               exit 0
             else
               echo "Building and pushing multi-architecture manifest from the master branch (beta releases)"
-              rm -f ./.npmrc
               # Set our version number using vars
               export IMAGE_VERSION=$(cat version.txt)
               export IMAGE_VERSION_FULL=v$IMAGE_VERSION
@@ -547,17 +483,12 @@ workflows:
           filters:
             branches:
               only: master
-      # - HOLD_FOR_APPROVAL:
-      #     type: approval
-      #     requires:
-      #       - BUILD
-      - NPM_PUBLISH:
+      - WAIT_FOR_RELEASE_TAG:
           requires:
-            # - HOLD_FOR_APPROVAL
             - BUILD
       - DOCKER_BETA_PUBLISH:
           requires:
-            - NPM_PUBLISH
+            - WAIT_FOR_RELEASE_TAG
       - DOCKER_BETA_PUBLISH_ARM:
           requires:
             - DOCKER_BETA_PUBLISH
@@ -572,16 +503,25 @@ workflows:
           filters:
             branches:
               only: /^release\/.*/
-      - HOLD_FOR_APPROVAL:
+      # This step approves nothing. A release of release/* is approved on
+      # GitHub: the `publish` job of .github/workflows/release.yml waits
+      # there, in the environment npm-release. CircleCI cannot see that
+      # approval, so a person starts the Docker images here.
+      #
+      # Approve the release on GitHub first, then this step. The tag of the
+      # release is then on GitHub, and WAIT_FOR_RELEASE_TAG finds it at once.
+      # In the other order, WAIT_FOR_RELEASE_TAG waits 30 minutes for the tag
+      # and then fails: approve the release on GitHub, and run that job again.
+      - START_DOCKER_IMAGES:
           type: approval
           requires:
             - BUILD
-      - NPM_PUBLISH:
+      - WAIT_FOR_RELEASE_TAG:
           requires:
-            - HOLD_FOR_APPROVAL
+            - START_DOCKER_IMAGES
       - DOCKER_RELEASE_PUBLISH:
           requires:
-            - NPM_PUBLISH
+            - WAIT_FOR_RELEASE_TAG
       - DOCKER_RELEASE_PUBLISH_ARM:
           requires:
             - DOCKER_RELEASE_PUBLISH
