@@ -1,4 +1,5 @@
 import React from 'react';
+import { setGpuFailureErrorBoundarySuppress } from '@ohif/ui-next';
 import GpuMemoryFailureModal from '../components/GpuMemoryFailureModal';
 import {
   getLastGpuMemoryFailure,
@@ -100,6 +101,8 @@ function showFailureModal(
   detail: GpuMemoryFailureDetail
 ): void {
   lastShown = detail;
+  // Suppress the generic ErrorBoundary toast before React mounts the modal.
+  setGpuFailureErrorBoundarySuppress(true);
   hideBanner(uiNotificationService);
   uiModalService.show({
     title: 'GPU memory failure',
@@ -214,6 +217,8 @@ export function attachGpuMemoryFailureUi(
   }
 
   const unsubFailure = subscribeGpuMemoryFailure(detail => {
+    // Before the modal mounts — covers the race with window error/rejection.
+    setGpuFailureErrorBoundarySuppress(true);
     showFailureWhenReady(uiModalService, uiNotificationService, detail);
   });
 
@@ -236,6 +241,7 @@ export function attachGpuMemoryFailureUi(
 
   const waiting = getLastGpuMemoryFailure();
   if (waiting) {
+    setGpuFailureErrorBoundarySuppress(true);
     showFailureWhenReady(uiModalService, uiNotificationService, waiting);
   }
 
@@ -251,6 +257,7 @@ export function attachGpuMemoryFailureUi(
     attached = false;
     lastShown = null;
     setGpuMemoryFailureModalOpen(false);
+    setGpuFailureErrorBoundarySuppress(false);
   };
 }
 

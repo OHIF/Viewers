@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@ohif/ui-next';
+import { Button, setGpuFailureErrorBoundarySuppress } from '@ohif/ui-next';
 import {
   acknowledgeGpuMemoryFailure,
   canRunGpuMemoryCalibration,
@@ -70,6 +70,7 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
 
   useEffect(() => {
     setGpuMemoryFailureModalOpen(true);
+    setGpuFailureErrorBoundarySuppress(true);
     return () => {
       const controller = calibrationAbortRef.current;
       if (controller && !controller.signal.aborted) {
@@ -77,6 +78,7 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
       }
       calibrationAbortRef.current = null;
       setGpuMemoryFailureModalOpen(false);
+      setGpuFailureErrorBoundarySuppress(false);
     };
   }, []);
 
