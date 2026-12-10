@@ -433,6 +433,7 @@ the groups `SP-FORM`, `SP-PIPE`, `SP-EXPR`, `SP-DEPLOY`, and `SP-SRV`.
 | `SP-SAFE-3` | `DisplaySetService.test.ts`, the run-time part of `split rule errors` |
 | `SP-SAFE-7` | `compileSplitRules.test.ts` ("a rule that does not compile is reported, not dropped") and `DisplaySetService.test.ts`, the compile part of `split rule errors` |
 | `SP-SAFE-6` | *Deferred* — §6 item 9 |
-| `SP-DESC-4`, `SP-FIX-3` | *Pending* — a Playwright test that loads a split rule module and checks the new items in the study browser |
+| `SP-FIX-3` (viewport overlay) | `extensions/cornerstone/src/customizations/viewportOverlayCustomization.test.ts` |
+| `SP-DESC-4`, `SP-FIX-3` (study browser) | *Pending* — a Playwright test that loads a split rule module and checks the new items in the study browser |
 | `SP-SUM` | See §8 of the [series context](./series-context.md) specification |
 | The implementation requirements | See §4 of the [implementation specification](./implementation.md) |
