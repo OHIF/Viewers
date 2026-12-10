@@ -81,9 +81,8 @@ window.config = {
         inheritsFrom: 'ohif.overlayItem',
         label: '',
         title: 'Series description',
-        condition: ({ referenceInstance }) =>
-          referenceInstance && referenceInstance.SeriesDescription,
-        contentF: ({ referenceInstance }) => referenceInstance.SeriesDescription,
+        contentF: ({ displaySet, referenceInstance }) =>
+          displaySet?.SeriesDescription || referenceInstance?.SeriesDescription,
       },
     ],
     configuration: `
@@ -1086,6 +1085,24 @@ window.config = {
     {
       customOnDropHandler: {
         $set: customOnDropHandler
+      },
+    },
+  ],
+};
+  `,
+  },
+  {
+    id: 'viewportGrid.emptyViewport',
+    description:
+      'Component rendered by the viewport grid for a viewport that has no display set. It receives the same props as other viewport components (viewportId, viewportOptions, displaySets, ...). The default renders an empty element.',
+    default: 'EmptyViewport (renders an empty div)',
+    configuration: `
+window.config = {
+  // rest of window config
+  customizationService: [
+    {
+      'viewportGrid.emptyViewport': {
+        $set: CustomEmptyViewport,
       },
     },
   ],

@@ -90,7 +90,11 @@ export default function constructSR(metadata, { SeriesDescription, SeriesNumber 
           value: ConceptName.CodeValue,
           schemeDesignator: ConceptName.CodingSchemeDesignator,
         }),
-        value: MeasuredValue.NumericValue,
+        value: Number(
+          Array.isArray(MeasuredValue.NumericValue)
+            ? MeasuredValue.NumericValue[0]
+            : MeasuredValue.NumericValue
+        ),
         unit: new dcmjs.sr.coding.CodedConcept({
           value: MeasuredValueUnits.CodeValue,
           meaning: MeasuredValueUnits.CodeMeaning,
