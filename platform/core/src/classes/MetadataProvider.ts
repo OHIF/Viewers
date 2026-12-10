@@ -2,14 +2,14 @@ import queryString from 'query-string';
 import dicomParser from 'dicom-parser';
 import { utilities } from '@cornerstonejs/core';
 import { utilities as csMetadataUtilities } from '@cornerstonejs/metadata';
+import { asArray } from '@cornerstonejs/utils';
 import { baseImageURIForMetadata } from '../utils/imageIdToURI';
 import DicomMetadataStore from '../services/DicomMetadataStore';
 import fetchPaletteColorLookupTableData from '../utils/metadataProvider/fetchPaletteColorLookupTableData';
 import toNumber from '../utils/toNumber';
-import combineFrameInstance from '../utils/combineFrameInstance';
 
 const { calibratedPixelSpacingMetadataProvider, getPixelSpacingInformation } = utilities;
-const { getUriModule } = csMetadataUtilities;
+const { getUriModule, combineFrameInstance, dicomSplit } = csMetadataUtilities;
 
 class MetadataProvider {
   private readonly imageURIToUIDs: Map<string, any> = new Map();
@@ -62,7 +62,14 @@ class MetadataProvider {
       return;
     }
 
-    const result = (frameNumber && combineFrameInstance(frameNumber, instance)) || instance;
+    let result = instance;
+    if (frameNumber) {
+      if (instance.NumberOfFrames >= 2) {
+        // isDisplaySetReconstructable reads ImageType[2] on the root instance.
+        instance.ImageType = dicomSplit(instance.ImageType);
+      }
+      result = combineFrameInstance(frameNumber, instance);
+    }
 
     // We reassign the imageId on the instance because multiframe images processed
     // through combineFrameInstance will mistakenly get the first imageId.
@@ -205,7 +212,12 @@ class MetadataProvider {
         break;
       case WADO_IMAGE_LOADER_TAGS.VOI_LUT_MODULE:
         const { WindowCenter, WindowWidth, VOILUTFunction } = instance;
-        if (WindowCenter == null || WindowWidth == null) {
+        if (
+          WindowCenter == null ||
+          WindowWidth == null ||
+          WindowCenter.length === 0 ||
+          WindowWidth.length === 0
+        ) {
           return;
         }
         const windowCenter = Array.isArray(WindowCenter) ? WindowCenter : [WindowCenter];
@@ -408,31 +420,33 @@ class MetadataProvider {
         break;
       case WADO_IMAGE_LOADER_TAGS.CALIBRATION_MODULE:
         // No regions: return nothing, so a later provider (for example the ECG one) can answer
-        if (!instance.SequenceOfUltrasoundRegions) {
+        if (!asArray(instance.SequenceOfUltrasoundRegions ?? []).length) {
           return;
         }
         // map the DICOM tags to the cornerstone tags since cornerstone tags
         // are camelCase and instance tags are all caps
         metadata = {
-          sequenceOfUltrasoundRegions: instance.SequenceOfUltrasoundRegions?.map(region => {
-            return {
-              regionSpatialFormat: region.RegionSpatialFormat,
-              regionDataType: region.RegionDataType,
-              regionFlags: region.RegionFlags,
-              regionLocationMinX0: region.RegionLocationMinX0,
-              regionLocationMinY0: region.RegionLocationMinY0,
-              regionLocationMaxX1: region.RegionLocationMaxX1,
-              regionLocationMaxY1: region.RegionLocationMaxY1,
-              referencePixelX0: region.ReferencePixelX0,
-              referencePixelY0: region.ReferencePixelY0,
-              referencePixelPhysicalValueX: region.ReferencePixelPhysicalValueX,
-              referencePixelPhysicalValueY: region.ReferencePixelPhysicalValueY,
-              physicalUnitsXDirection: region.PhysicalUnitsXDirection,
-              physicalUnitsYDirection: region.PhysicalUnitsYDirection,
-              physicalDeltaX: region.PhysicalDeltaX,
-              physicalDeltaY: region.PhysicalDeltaY,
-            };
-          }),
+          sequenceOfUltrasoundRegions:
+            instance.SequenceOfUltrasoundRegions &&
+            asArray(instance.SequenceOfUltrasoundRegions).map(region => {
+              return {
+                regionSpatialFormat: region.RegionSpatialFormat,
+                regionDataType: region.RegionDataType,
+                regionFlags: region.RegionFlags,
+                regionLocationMinX0: region.RegionLocationMinX0,
+                regionLocationMinY0: region.RegionLocationMinY0,
+                regionLocationMaxX1: region.RegionLocationMaxX1,
+                regionLocationMaxY1: region.RegionLocationMaxY1,
+                referencePixelX0: region.ReferencePixelX0,
+                referencePixelY0: region.ReferencePixelY0,
+                referencePixelPhysicalValueX: region.ReferencePixelPhysicalValueX,
+                referencePixelPhysicalValueY: region.ReferencePixelPhysicalValueY,
+                physicalUnitsXDirection: region.PhysicalUnitsXDirection,
+                physicalUnitsYDirection: region.PhysicalUnitsYDirection,
+                physicalDeltaX: region.PhysicalDeltaX,
+                physicalDeltaY: region.PhysicalDeltaY,
+              };
+            }),
         };
         break;
 
@@ -560,7 +574,7 @@ const WADO_IMAGE_LOADER = {
     let isDefaultValueSetForRowCosine = false;
     let isDefaultValueSetForColumnCosine = false;
     let imageOrientationPatient;
-    if (PixelSpacing) {
+    if (PixelSpacing?.length) {
       [rowPixelSpacing, columnPixelSpacing] = PixelSpacing;
       const calibratedPixelSpacing = utilities.calibratedPixelSpacingMetadataProvider.get(
         'calibratedPixelSpacing',
@@ -597,8 +611,9 @@ const WADO_IMAGE_LOADER = {
       isDefaultValueSetForColumnCosine = true;
     }
 
-    const imagePositionPatient = toNumber(ImagePositionPatient) || [0, 0, 0];
-    if (!ImagePositionPatient) {
+    const imagePositionPatient =
+      (ImagePositionPatient?.length && toNumber(ImagePositionPatient)) || [0, 0, 0];
+    if (!ImagePositionPatient?.length) {
       usingDefaultValues = true;
     }
 

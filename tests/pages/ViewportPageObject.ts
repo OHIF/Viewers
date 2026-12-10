@@ -99,16 +99,24 @@ export interface IViewportPageObject {
       button: Locator;
       click: () => Promise<void>;
     };
+    volumeCropping: {
+      button: Locator;
+      click: () => Promise<void>;
+    };
   };
   pane: Locator;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
   getViewportType: () => Promise<string | undefined>;
   /** Digest of the pixels painted on this viewport's canvas; changes when the frame changes. */
   getCanvasDigest: () => Promise<number>;
+  /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
+  getActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
   getSvgAnnotationStatTextLines: (uid: string) => Locator;
   /** The text box of each annotation drawn in the viewport. */
   annotationTextBoxes: Locator;
+  /** Every shape drawn for annotations in the viewport: outlines, handles, lines and text boxes. */
+  annotationShapes: Locator;
   /** The two axes of each bidirectional measurement drawn in the viewport. */
   bidirectionalAxes: Locator;
   navigationArrows: {
@@ -322,6 +330,15 @@ export class ViewportPageObject {
           },
         };
       },
+      get volumeCropping() {
+        const button = viewport.getByTestId('volumeCroppingMenu-btn');
+        return {
+          button,
+          async click() {
+            await button.click();
+          },
+        };
+      },
     };
   }
 
@@ -516,6 +533,14 @@ export class ViewportPageObject {
         const viewportId = await this.getViewportId(viewport);
         return (await getViewportCanvasStats({ page: this.page, viewportId })).digest;
       },
+      getActiveToolName: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          ({ services, viewportId }) =>
+            (services as any).toolGroupService.getActiveToolForViewport(viewportId),
+          { viewportId, services: await this.page.evaluateHandle('window.services') }
+        );
+      },
       svg: (innerElement?: SvgInnerElement) => {
         return this.getSvg(viewport, innerElement);
       },
@@ -523,6 +548,9 @@ export class ViewportPageObject {
         return this.getSvg(viewport).locator(`g[data-annotation-uid="${uid}"]`).locator('tspan');
       },
       annotationTextBoxes: this.getSvg(viewport).locator('g[data-annotation-uid] > text'),
+      annotationShapes: this.getSvg(viewport).locator(
+        ':is(circle, ellipse, rect, line, polyline, path, text):not(defs *)'
+      ),
       bidirectionalAxes: this.getSvg(viewport).locator(
         'line[data-id$="-line-1"], line[data-id$="-line-2"]'
       ),
@@ -536,6 +564,31 @@ export class ViewportPageObject {
   get active(): Promise<IViewportPageObject> {
     const viewport = this.page.locator('[data-cy="viewport-pane"][data-is-active="true"]');
     return this.viewportPageObjectFactory(viewport);
+  }
+
+  /**
+   * Waits until the active viewport has a display set with image ids.
+   *
+   * A display set does not get `imageIds` when it is made: `makeImageSetDisplaySet`
+   * computes the ids but does not store them. `CornerstoneCacheService` sets
+   * `displaySet.imageIds` only when the viewport component mounts and builds its
+   * viewport data. The order is:
+   *
+   * 1. The hanging protocol puts the display set UID in the viewport grid state.
+   * 2. The viewport component mounts and calls `createViewportData` (async).
+   * 3. `CornerstoneCacheService` sets `displaySet.imageIds`.
+   *
+   * Between steps 1 and 3, "Add segmentation" throws in `createAndCacheDerivedImages`,
+   * because `_createSegmentationForDisplaySet` reads the undefined `imageIds`. A wait on
+   * the UID alone stops at step 1, so this wait also checks `imageIds`.
+   */
+  async waitForActiveDisplaySet(): Promise<void> {
+    await this.page.waitForFunction(() => {
+      const services = (window as any).services;
+      const state = services?.viewportGridService?.getState();
+      const uid = state?.viewports.get(state.activeViewportId)?.displaySetInstanceUIDs?.[0];
+      return !!uid && !!services.displaySetService.getDisplaySetByUID(uid)?.imageIds?.length;
+    });
   }
 
   get crosshairs() {

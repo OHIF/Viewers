@@ -65,3 +65,4 @@ const testExtension: Types.Extensions.Extension = {
 };
 
 export default testExtension;
+export { extensionTestLog } from './log';

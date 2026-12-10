@@ -1,0 +1,9 @@
+[
+  "platform/core",
+  "platform/i18n",
+  "platform/ui-next",
+  "extensions/default",
+  "extensions/cornerstone",
+  "platform/app",
+  "platform/create-ohif"
+]
