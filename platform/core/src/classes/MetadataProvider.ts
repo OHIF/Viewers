@@ -286,6 +286,8 @@ class MetadataProvider {
         break;
       case WADO_IMAGE_LOADER_TAGS.OVERLAY_PLANE_MODULE:
         const overlays = [];
+        // dcmjs 1.x puts each overlay group in an OverlaySequence item, with `group` ("6002").
+        const overlayItems = asArray(instance.OverlaySequence ?? []);
 
         for (let overlayGroup = 0x00; overlayGroup <= 0x1e; overlayGroup += 0x02) {
           let groupStr = `60${overlayGroup.toString(16)}`;
@@ -294,8 +296,21 @@ class MetadataProvider {
             groupStr = `600${overlayGroup.toString(16)}`;
           }
 
+          const overlayItem = overlayItems.find(
+            item => String(item?.group).toUpperCase() === groupStr.toUpperCase()
+          );
+
+          // The hex tag first (dcmjs < 0.50, and the 1.x alias), then the OverlaySequence item.
+          // dcmjs 0.50 to 0.52 names 60xx tags by keyword (OverlayData, OverlayRows, ...) and
+          // keeps one overlay under them, maybe with attributes of different groups; it is read
+          // as group 6000.
+          const getValue = (tag: string, keyword: string) =>
+            instance[tag] ??
+            overlayItem?.[keyword] ??
+            (overlayGroup === 0x00 ? instance[keyword] : undefined);
+
           const OverlayDataTag = `${groupStr}3000`;
-          const OverlayData = instance[OverlayDataTag];
+          const OverlayData = getValue(OverlayDataTag, 'OverlayData');
 
           if (!OverlayData) {
             continue;
@@ -303,31 +318,33 @@ class MetadataProvider {
 
           const OverlayRowsTag = `${groupStr}0010`;
           const OverlayColumnsTag = `${groupStr}0011`;
-          const OverlayType = `${groupStr}0040`;
+          const OverlayTypeTag = `${groupStr}0040`;
           const OverlayOriginTag = `${groupStr}0050`;
           const OverlayDescriptionTag = `${groupStr}0022`;
           const OverlayLabelTag = `${groupStr}1500`;
           const ROIAreaTag = `${groupStr}1301`;
           const ROIMeanTag = `${groupStr}1302`;
           const ROIStandardDeviationTag = `${groupStr}1303`;
-          const OverlayOrigin = instance[OverlayOriginTag];
+          const OverlayOrigin = getValue(OverlayOriginTag, 'OverlayOrigin');
+          const OverlayRows = getValue(OverlayRowsTag, 'OverlayRows');
+          const OverlayColumns = getValue(OverlayColumnsTag, 'OverlayColumns');
 
           let rows = 0;
-          if (instance[OverlayRowsTag] instanceof Array) {
+          if (OverlayRows instanceof Array) {
             // The DICOM VR for overlay rows is US (unsigned short).
-            const rowsInt16Array = new Uint16Array(instance[OverlayRowsTag][0]);
+            const rowsInt16Array = new Uint16Array(OverlayRows[0]);
             rows = rowsInt16Array[0];
           } else {
-            rows = instance[OverlayRowsTag];
+            rows = OverlayRows;
           }
 
           let columns = 0;
-          if (instance[OverlayColumnsTag] instanceof Array) {
+          if (OverlayColumns instanceof Array) {
             // The DICOM VR for overlay columns is US (unsigned short).
-            const columnsInt16Array = new Uint16Array(instance[OverlayColumnsTag][0]);
+            const columnsInt16Array = new Uint16Array(OverlayColumns[0]);
             columns = columnsInt16Array[0];
           } else {
-            columns = instance[OverlayColumnsTag];
+            columns = OverlayColumns;
           }
 
           let x = 0;
@@ -345,15 +362,15 @@ class MetadataProvider {
           const overlay = {
             rows: rows,
             columns: columns,
-            type: instance[OverlayType],
+            type: getValue(OverlayTypeTag, 'OverlayType'),
             x,
             y,
             pixelData: OverlayData,
-            description: instance[OverlayDescriptionTag],
-            label: instance[OverlayLabelTag],
-            roiArea: instance[ROIAreaTag],
-            roiMean: instance[ROIMeanTag],
-            roiStandardDeviation: instance[ROIStandardDeviationTag],
+            description: getValue(OverlayDescriptionTag, 'OverlayDescription'),
+            label: getValue(OverlayLabelTag, 'OverlayLabel'),
+            roiArea: getValue(ROIAreaTag, 'ROIArea'),
+            roiMean: getValue(ROIMeanTag, 'ROIMean'),
+            roiStandardDeviation: getValue(ROIStandardDeviationTag, 'ROIStandardDeviation'),
           };
 
           overlays.push(overlay);
