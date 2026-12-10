@@ -98,11 +98,12 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   lists them.
 
 - **[Multi-resolution volumes and Cornerstone3D 5.17](./multi-resolution-volumes.md)** —
-  every volume loads with `coarseInterleavedRetrieveStages`, and the `mpr` protocol no longer
-  sets `imageLoadStrategy: 'nth'`. The data source `volumeRetrieveOptions` and a copy of `mpr`
-  with `nth` restore the 3.13 load. The Cornerstone3D "Transient Low Fidelity" label shows
-  while a volume loads, until the OHIF indicator
-  ([#6413](https://github.com/OHIF/Viewers/pull/6413)) replaces it. Cornerstone3D 5.17 makes
+  every volume of a protocol without an `imageLoadStrategy` loads with
+  `coarseInterleavedRetrieveStages`, and the `mpr` protocol and the other volume protocols of
+  the cornerstone extension no longer set an `imageLoadStrategy`. The data source
+  `volumeRetrieveOptions` and a copy of a protocol with its 3.13 strategy restore the 3.13
+  load. OHIF turns off the Cornerstone3D "Transient Low Fidelity" label, and an OHIF indicator
+  in the top-right action corner shows the fidelity. Cornerstone3D 5.17 makes
   `volume.vtkOpenGLTexture` a getter that can return `undefined`, and removes
   `RenderingCapabilities.webgl2`; use `volume.modified()` in place of the per-frame
   texture updates. The developer configs select the `medium` GPU settings preset.
@@ -151,5 +152,13 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   Both are shared host packages, so a runtime plugin's peer ranges become `^7.0.0`.
   A plugin that uses only the hooks and components keeps working; one that uses
   `json` or `defer` must change.
+
+- **[VOI LUT Function](./voi-lut-function.md)** — the window level overlay shows
+  `Exact`, `Sigmoid` or `VOI LUT` before `W:` for a non-linear function or a VOI
+  LUT Sequence. A LINEAR_EXACT window of W 400 / L 40 now reads W 400 / L 40, not
+  W 401 / L 41. Code that converts between a range and a window must pass the VOI
+  LUT Function as the third parameter of `toWindowLevel` and `toLowHighRange`.
+  `useViewportRendering` returns `VOILUTFunction`, `voiLUTSequenceApplied` and
+  `activeDisplaySetInstanceUID`.
 
 <DocCardList />
