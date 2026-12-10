@@ -9,7 +9,6 @@ export const mprAnd3DVolumeViewport = {
   availableTo: {},
   editableBy: {},
   protocolMatchingRules: [],
-  imageLoadStrategy: 'interleaveCenter',
   displaySetSelectors: {
     activeDisplaySet: {
       seriesMatchingRules: [

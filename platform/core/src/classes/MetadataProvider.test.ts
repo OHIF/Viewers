@@ -1,4 +1,5 @@
 import metadataProvider from './MetadataProvider';
+import DicomMetadataStore from '../services/DicomMetadataStore';
 
 beforeEach(() => {
   (
@@ -80,6 +81,41 @@ describe('MetadataProvider', () => {
     });
   });
 
+  // The user experience must have this: the frames of a US or XA cine with no
+  // position stay distinct, so an RTSTRUCT contour shows on its own frame (#5811).
+  it('gives [0, 0, frameNumber] to a frame of a multi-frame image with no position', () => {
+    const imageId = 'blob:http://localhost/cine-no-position';
+    const instance = { NumberOfFrames: 3, Modality: 'US' };
+    jest.spyOn(DicomMetadataStore, 'getInstance').mockReturnValue(instance);
+    metadataProvider.addImageIdToUIDs(imageId, {
+      StudyInstanceUID: 'study-cine',
+      SeriesInstanceUID: 'series-cine',
+      SOPInstanceUID: 'sop-cine',
+      frameNumber: '2',
+    });
+
+    expect(metadataProvider.get('imagePlaneModule', imageId).imagePositionPatient).toEqual([
+      0, 0, 2,
+    ]);
+  });
+
+  // The API must do this: the module gives the window and the VOI LUT Sequence
+  // together, because this provider hides the image loader provider.
+  it('gives the VOI LUT Sequence with the window in the VOI LUT module', () => {
+    const VOILUTSequence = [{ LUTDescriptor: [4, 0, 16], LUTData: [0, 1, 2, 3] }];
+    const voiLut = metadataProvider.getTagFromInstance('voiLutModule', {
+      WindowCenter: 40,
+      WindowWidth: 400,
+      VOILUTSequence,
+    });
+
+    expect(voiLut).toMatchObject({
+      windowCenter: [40],
+      windowWidth: [400],
+      voiLUTSequence: VOILUTSequence,
+    });
+  });
+
   describe('the module a UID belongs to', () => {
     const instance = {
       SOPInstanceUID: 'sop-general-image',
@@ -148,6 +184,94 @@ describe('MetadataProvider', () => {
         sliceLocation: -12.5,
         spacingBetweenSlices: 0.6,
       });
+    });
+  });
+
+  describe('the overlay plane module', () => {
+    it('reads an overlay that dcmjs named by keyword', () => {
+      // What dcmjs >= 0.50 makes of group 6000 in DICOMweb metadata.
+      const instance = {
+        OverlayRows: 512,
+        OverlayColumns: 256,
+        OverlayType: 'G',
+        OverlayOrigin: [1, 1],
+        OverlayBitsAllocated: 1,
+        OverlayBitPosition: 0,
+        OverlayData: { BulkDataURI: 'http://localhost/bulk/overlay-6000' },
+      };
+
+      const { overlays } = metadataProvider.getTagFromInstance('overlayPlaneModule', instance);
+
+      expect(overlays).toHaveLength(1);
+      expect(overlays[0]).toMatchObject({
+        rows: 512,
+        columns: 256,
+        type: 'G',
+        x: 1,
+        y: 1,
+        pixelData: { BulkDataURI: 'http://localhost/bulk/overlay-6000' },
+      });
+    });
+
+    it('reads each overlay group of the dcmjs 1.x OverlaySequence', () => {
+      // A copy of a dcmjs 1.x dataset: the items, without the non-enumerable hex aliases.
+      const instance = {
+        OverlaySequence: [
+          {
+            group: '6000',
+            OverlayRows: 512,
+            OverlayColumns: 256,
+            OverlayType: 'G',
+            OverlayOrigin: [1, 1],
+            OverlayData: { BulkDataURI: 'http://localhost/bulk/overlay-6000' },
+          },
+          {
+            group: '6002',
+            OverlayRows: 64,
+            OverlayColumns: 32,
+            OverlayType: 'R',
+            OverlayOrigin: [5, 7],
+            OverlayData: { BulkDataURI: 'http://localhost/bulk/overlay-6002' },
+          },
+        ],
+      };
+
+      const { overlays } = metadataProvider.getTagFromInstance('overlayPlaneModule', instance);
+
+      expect(overlays).toMatchObject([
+        { rows: 512, columns: 256, type: 'G', x: 1, y: 1 },
+        {
+          rows: 64,
+          columns: 32,
+          type: 'R',
+          x: 5,
+          y: 7,
+          pixelData: { BulkDataURI: 'http://localhost/bulk/overlay-6002' },
+        },
+      ]);
+    });
+
+    it('reads overlays that dcmjs kept under their tag', () => {
+      // dcmjs < 0.50 keeps the hex tag as the key.
+      const instance = {
+        '60000010': 512,
+        '60000011': 256,
+        '60000040': 'G',
+        '60000050': [1, 1],
+        '60003000': { BulkDataURI: 'http://localhost/bulk/overlay-6000' },
+        '60020010': 64,
+        '60020011': 32,
+        '60020040': 'R',
+        '60020050': [5, 7],
+        '60023000': { BulkDataURI: 'http://localhost/bulk/overlay-6002' },
+      };
+
+      const { overlays } = metadataProvider.getTagFromInstance('overlayPlaneModule', instance);
+
+      expect(overlays).toMatchObject([
+        { rows: 512, columns: 256, type: 'G', x: 1, y: 1 },
+        { rows: 64, columns: 32, type: 'R', x: 5, y: 7 },
+      ]);
     });
   });
 });

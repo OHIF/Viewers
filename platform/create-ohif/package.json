@@ -1,11 +1,15 @@
 {
   "name": "create-ohif",
-  "version": "3.14.0-beta.117",
+  "version": "3.14.0-beta.136",
   "description": "Scaffold OHIF Viewer extensions and modes",
   "type": "module",
   "license": "MIT",
   "author": "OHIF",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "platform/create-ohif"
+  },
   "keywords": [
     "ohif",
     "create",

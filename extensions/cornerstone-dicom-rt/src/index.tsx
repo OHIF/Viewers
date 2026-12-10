@@ -61,3 +61,4 @@ const extension: Types.Extensions.Extension = {
 };
 
 export default extension;
+export { extensionCornerstoneDicomRtLog } from './log';
