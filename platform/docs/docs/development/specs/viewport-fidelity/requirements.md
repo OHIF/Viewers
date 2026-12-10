@@ -111,7 +111,9 @@ incomplete load, an irreversibly lossy decode, or a display issue.
 **Display issue.** A case where the system cannot apply the metadata of an image, so the image
 does not show as its metadata specifies. Examples: the metadata gives a VOI LUT function that the
 system does not know, so the system uses a linear function; the rows or the columns of the
-decoded image do not agree with the metadata. Waiting does not fix a display issue.
+decoded image do not agree with the metadata. Waiting does not fix a display issue. An image that
+has a window and a VOI LUT Sequence with no usable item, and that shows with the window, has no
+display issue, because DICOM lets the system apply the window or the sequence.
 
 **Lossy display.** A viewport state in which a fidelity difference exists. Every fidelity
 difference is a lossy display, whatever its dimension or cause.

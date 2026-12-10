@@ -99,6 +99,23 @@ describe('MetadataProvider', () => {
     ]);
   });
 
+  // The API must do this: the module gives the window and the VOI LUT Sequence
+  // together, because this provider hides the image loader provider.
+  it('gives the VOI LUT Sequence with the window in the VOI LUT module', () => {
+    const VOILUTSequence = [{ LUTDescriptor: [4, 0, 16], LUTData: [0, 1, 2, 3] }];
+    const voiLut = metadataProvider.getTagFromInstance('voiLutModule', {
+      WindowCenter: 40,
+      WindowWidth: 400,
+      VOILUTSequence,
+    });
+
+    expect(voiLut).toMatchObject({
+      windowCenter: [40],
+      windowWidth: [400],
+      voiLUTSequence: VOILUTSequence,
+    });
+  });
+
   describe('the module a UID belongs to', () => {
     const instance = {
       SOPInstanceUID: 'sop-general-image',
