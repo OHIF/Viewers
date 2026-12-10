@@ -17,6 +17,8 @@
   "ReloadWithLimit": "Reload with {{size}}",
   "ReloadWithCpu": "Reload with CPU rendering",
   "RunCalibration": "Run calibration",
+  "CancelCalibration": "Cancel calibration",
+  "Calibrating": "Calibration in progress…",
   "CalibrationConfirm": "The calibration allocates GPU memory until the GPU fails. The browser then blocks WebGL for this site for about two minutes, in every tab. Run it?",
   "Reload": "Reload",
   "Dismiss": "Dismiss"

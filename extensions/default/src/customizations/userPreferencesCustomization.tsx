@@ -148,15 +148,18 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
     hotkeysModule.defaults.hotkeyBindings
   ) as HotkeyDefinitions;
 
+  // Do not depend on fallbackHotkeyDefinitions: it is a new object every render.
   useEffect(() => {
     if (!Object.keys(hotkeyDefaults).length) {
       hotkeysManager.setDefaultHotKeys(hotkeysModule.defaults.hotkeyBindings);
     }
 
     if (!Object.keys(hotkeyDefinitions).length) {
-      hotkeysManager.setHotkeys(fallbackHotkeyDefinitions);
+      hotkeysManager.setHotkeys(
+        hotkeysManager.getValidHotkeyDefinitions(hotkeysModule.defaults.hotkeyBindings)
+      );
     }
-  }, [hotkeysManager, hotkeyDefaults, hotkeyDefinitions, fallbackHotkeyDefinitions]);
+  }, [hotkeysManager, hotkeyDefaults, hotkeyDefinitions]);
 
   const resolvedHotkeyDefaults = Object.keys(hotkeyDefaults).length
     ? (hotkeyDefaults as HotkeyDefinitions)

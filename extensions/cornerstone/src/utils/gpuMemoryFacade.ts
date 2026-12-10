@@ -108,8 +108,26 @@ export function requestCpuRendering(): void {
   setRenderBackend('cpu');
 }
 
-export async function runGpuMemoryCalibration(): Promise<GpuMemoryCalibrationResult> {
-  return csRunGpuMemoryCalibration();
+/**
+ * Options forwarded to CS3D `runGpuMemoryCalibration`.
+ * `signal` is supported from CS3D #3237; older cores ignore unknown fields at runtime.
+ */
+export type RunGpuMemoryCalibrationOptions = {
+  startBytes?: number;
+  stepBytes?: number;
+  maxBytes?: number;
+  signal?: AbortSignal;
+};
+
+export async function runGpuMemoryCalibration(
+  options?: RunGpuMemoryCalibrationOptions
+): Promise<GpuMemoryCalibrationResult> {
+  // Cast: published @cornerstonejs/core typings may lag behind #3237 (`signal` / `maxBytes`).
+  return (
+    csRunGpuMemoryCalibration as (
+      opts?: RunGpuMemoryCalibrationOptions
+    ) => Promise<GpuMemoryCalibrationResult>
+  )(options);
 }
 
 export function canRunGpuMemoryCalibration(): boolean {

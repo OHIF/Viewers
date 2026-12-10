@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@ohif/ui-next';
 import {
@@ -24,76 +24,122 @@ function timesLabel(count: number, t: (key: string, opts?: object) => string): s
     : t('NTimes', { count, defaultValue: `${count} times` });
 }
 
+function isAbortError(error: unknown): boolean {
+  if (error == null) {
+    return false;
+  }
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+    return error.name === 'AbortError';
+  }
+  if (error instanceof Error) {
+    return error.name === 'AbortError' || /cancel/i.test(error.message);
+  }
+  return false;
+}
+
 /**
  * GPU memory failure dialog (CS3D #3167). Shares limit controls with
  * Preferences → GPU (auto-gpu-mode-behaviour-v6 §4).
  */
 function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
   const { t } = useTranslation('GpuMemoryFailureModal');
+  const tRef = useRef(t);
+  tRef.current = t;
   const [detail, setDetail] = useState(initialDetail);
+  const mustReloadRef = useRef(detail.mustReload);
+  mustReloadRef.current = detail.mustReload;
   const [countdown, setCountdown] = useState('');
   const [webglBlocked, setWebglBlocked] = useState(
     () => getGpuMemoryStatus().webglBlocked
   );
+  const [calibrating, setCalibrating] = useState(false);
+  const calibrationAbortRef = useRef<AbortController | null>(null);
+
+  const abortCalibration = (reason?: Error) => {
+    const controller = calibrationAbortRef.current;
+    if (!controller || controller.signal.aborted) {
+      return;
+    }
+    controller.abort(
+      reason ??
+        new Error(
+          t('CancelCalibration', { defaultValue: 'Cancel calibration' })
+        )
+    );
+  };
 
   useEffect(() => {
     setGpuMemoryFailureModalOpen(true);
-    return () => setGpuMemoryFailureModalOpen(false);
+    return () => {
+      const controller = calibrationAbortRef.current;
+      if (controller && !controller.signal.aborted) {
+        controller.abort();
+      }
+      calibrationAbortRef.current = null;
+      setGpuMemoryFailureModalOpen(false);
+    };
   }, []);
 
+  // Poll WebGL block / countdown. Read t and mustReload via refs so identity
+  // changes cannot re-arm the effect; bail out when values are unchanged.
   useEffect(() => {
     const update = () => {
+      const translate = tRef.current;
+      const mustReload = mustReloadRef.current;
       const status = getGpuMemoryStatus();
-      setWebglBlocked(status.webglBlocked);
+      setWebglBlocked(prev => (prev === status.webglBlocked ? prev : status.webglBlocked));
       if (!status.webglBlocked) {
-        setCountdown(
-          detail.mustReload
-            ? t('WebGLAvailableMustReload', {
-                defaultValue:
-                  'WebGL is available. This page must reload to draw again.',
-              })
-            : ''
-        );
+        const text = mustReload
+          ? translate('WebGLAvailableMustReload', {
+              defaultValue:
+                'WebGL is available. This page must reload to draw again.',
+            })
+          : '';
+        setCountdown(prev => (prev === text ? prev : text));
         return;
       }
 
       const until = status.webglBlockedUntil;
       if (until == null) {
-        setCountdown(
-          t('WebGLBlockedAWhile', {
-            defaultValue: 'The browser blocks WebGL for this site for a while.',
-          })
-        );
+        const text = translate('WebGLBlockedAWhile', {
+          defaultValue: 'The browser blocks WebGL for this site for a while.',
+        });
+        setCountdown(prev => (prev === text ? prev : text));
         return;
       }
 
       const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
       const mm = Math.floor(seconds / 60);
       const ss = String(seconds % 60).padStart(2, '0');
-      setCountdown(
-        t('WebGLBlockedCountdown', {
-          time: `${mm}:${ss}`,
-          defaultValue: `The browser blocks WebGL for this site for ${mm}:${ss}.`,
-        })
-      );
+      const text = translate('WebGLBlockedCountdown', {
+        time: `${mm}:${ss}`,
+        defaultValue: `The browser blocks WebGL for this site for ${mm}:${ss}.`,
+      });
+      setCountdown(prev => (prev === text ? prev : text));
     };
 
     update();
     const timer = setInterval(update, 1000);
     return () => clearInterval(timer);
-  }, [detail.mustReload, t]);
+  }, []);
 
   useEffect(() => {
     return subscribeWebGLAvailability(({ blocked }) => {
-      setWebglBlocked(blocked);
+      setWebglBlocked(prev => (prev === blocked ? prev : blocked));
       if (!blocked) {
-        setDetail(prev => ({
-          ...prev,
-          // Keep failure-time canCalibrate=false (e.g. noGpuSizeWorks); only
-          // refresh when the failure still allowed calibration.
-          canCalibrate: prev.canCalibrate && canRunGpuMemoryCalibration(),
-          webglBlockedUntil: undefined,
-        }));
+        setDetail(prev => {
+          const canCalibrate = prev.canCalibrate && canRunGpuMemoryCalibration();
+          if (canCalibrate === prev.canCalibrate && prev.webglBlockedUntil === undefined) {
+            return prev;
+          }
+          return {
+            ...prev,
+            // Keep failure-time canCalibrate=false (e.g. noGpuSizeWorks); only
+            // refresh when the failure still allowed calibration.
+            canCalibrate,
+            webglBlockedUntil: undefined,
+          };
+        });
       }
     });
   }, []);
@@ -149,14 +195,21 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
         })
   );
 
+  // Calibration starts a WebGL wait, so webglBlocked becomes true mid-run.
+  // Keep the calibrate row visible via `calibrating`, not only showCalibrate.
   const showCalibrate = detail.canCalibrate && !webglBlocked;
+  const showCalibrateRow = showCalibrate || calibrating;
 
   const close = () => {
+    abortCalibration();
     acknowledgeGpuMemoryFailure();
     hide?.();
   };
 
   const onCalibrate = () => {
+    if (calibrating) {
+      return;
+    }
     const ok = window.confirm(
       t('CalibrationConfirm', {
         defaultValue:
@@ -166,16 +219,42 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
     if (!ok) {
       return;
     }
-    hide?.();
-    runGpuMemoryCalibration().catch(error => {
-      console.warn('[GpuMemoryFailureModal] calibration failed', error);
-    });
+
+    const controller = new AbortController();
+    calibrationAbortRef.current = controller;
+    setCalibrating(true);
+
+    runGpuMemoryCalibration({ signal: controller.signal })
+      .catch(error => {
+        if (!isAbortError(error)) {
+          console.warn('[GpuMemoryFailureModal] calibration failed', error);
+        }
+      })
+      .finally(() => {
+        if (calibrationAbortRef.current === controller) {
+          calibrationAbortRef.current = null;
+        }
+        setCalibrating(false);
+      });
+  };
+
+  const onCancelCalibration = () => {
+    abortCalibration(
+      new Error(
+        t('CancelCalibration', { defaultValue: 'Cancel calibration' })
+      )
+    );
   };
 
   return (
     <div className="flex max-w-lg flex-col gap-3 p-1 text-sm">
       <p className="text-foreground whitespace-pre-line">{lines.join('\n')}</p>
       {countdown ? <p className="text-foreground font-semibold">{countdown}</p> : null}
+      {calibrating ? (
+        <p className="text-foreground font-semibold">
+          {t('Calibrating', { defaultValue: 'Calibration in progress…' })}
+        </p>
+      ) : null}
 
       <GpuMemoryLimitControls
         suggestedBytes={detail.suggestedBytes}
@@ -185,14 +264,24 @@ function GpuMemoryFailureModal({ detail: initialDetail, hide }: Props) {
       />
 
       <div className="flex flex-wrap justify-end gap-2">
-        {showCalibrate ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={onCalibrate}
-          >
-            {t('RunCalibration', { defaultValue: 'Run calibration' })}
-          </Button>
+        {showCalibrateRow ? (
+          calibrating ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onCancelCalibration}
+            >
+              {t('CancelCalibration', { defaultValue: 'Cancel calibration' })}
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onCalibrate}
+            >
+              {t('RunCalibration', { defaultValue: 'Run calibration' })}
+            </Button>
+          )
         ) : null}
         {detail.mustReload ? (
           <Button

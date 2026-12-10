@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -89,6 +89,30 @@ function bucketSummary(history: GpuMemoryHistory): string {
     .join(', ');
 }
 
+/** Bail out of poll setState when UI-relevant status fields are unchanged. */
+function sameGpuMemoryStatus(a: GpuMemoryStatus, b: GpuMemoryStatus): boolean {
+  return (
+    a.limitBytes === b.limitBytes &&
+    a.source === b.source &&
+    a.hard === b.hard &&
+    a.cpuRecommended === b.cpuRecommended &&
+    a.noGpuSizeWorks === b.noGpuSizeWorks &&
+    a.webglBlocked === b.webglBlocked &&
+    a.webglBlockedUntil === b.webglBlockedUntil
+  );
+}
+
+/** Bail out of poll setState when UI-relevant history fields are unchanged. */
+function sameGpuMemoryHistory(a: GpuMemoryHistory, b: GpuMemoryHistory): boolean {
+  return (
+    a.largestLoad?.bytes === b.largestLoad?.bytes &&
+    a.largestLoad?.successes === b.largestLoad?.successes &&
+    a.lastFailure?.kind === b.lastFailure?.kind &&
+    a.lastFailure?.failedBytes === b.lastFailure?.failedBytes &&
+    bucketSummary(a) === bucketSummary(b)
+  );
+}
+
 /**
  * Shared memory-limit controls for Preferences → GPU and the failure dialog
  * (auto-gpu-mode-behaviour-v6 §4 / CS3D #3167).
@@ -112,6 +136,8 @@ function GpuMemoryLimitControls({
   className,
 }: GpuMemoryLimitControlsProps) {
   const { t } = useTranslation('UserPreferencesModal');
+  const tRef = useRef(t);
+  tRef.current = t;
   const controlled = value != null && typeof onValueChange === 'function';
   const hardControlled = typeof onHardChange === 'function';
   const [status, setStatus] = useState<GpuMemoryStatus>(() => getGpuMemoryStatus());
@@ -145,8 +171,9 @@ function GpuMemoryLimitControls({
 
   const refresh = () => {
     const next = getGpuMemoryStatus();
-    setStatus(next);
-    setHistory(getGpuMemoryHistory());
+    setStatus(prev => (sameGpuMemoryStatus(prev, next) ? prev : next));
+    const nextHistory = getGpuMemoryHistory();
+    setHistory(prev => (sameGpuMemoryHistory(prev, nextHistory) ? prev : nextHistory));
     if (!controlled && next.limitBytes != null) {
       setStepBytes(nearestGpuMemoryLimitStep(next.limitBytes));
     }
@@ -157,36 +184,37 @@ function GpuMemoryLimitControls({
 
   // Poll CS3D status/history. Initial values come from useState lazy inits;
   // avoid synchronous setState in the effect body (react-hooks/set-state-in-effect).
+  // Read t via ref so translation identity cannot re-arm this effect.
   useEffect(() => {
     const timer = setInterval(() => {
+      const translate = tRef.current;
       const next = getGpuMemoryStatus();
-      setStatus(next);
-      setHistory(getGpuMemoryHistory());
+      setStatus(prev => (sameGpuMemoryStatus(prev, next) ? prev : next));
+      const nextHistory = getGpuMemoryHistory();
+      setHistory(prev => (sameGpuMemoryHistory(prev, nextHistory) ? prev : nextHistory));
       if (!next.webglBlocked) {
-        setCountdown('');
+        setCountdown(prev => (prev === '' ? prev : ''));
         return;
       }
       const until = next.webglBlockedUntil;
       if (until == null) {
-        setCountdown(
-          t('WebGLBlockedAWhile', {
-            defaultValue: 'The browser blocks WebGL for this site for a while.',
-          })
-        );
+        const text = translate('WebGLBlockedAWhile', {
+          defaultValue: 'The browser blocks WebGL for this site for a while.',
+        });
+        setCountdown(prev => (prev === text ? prev : text));
         return;
       }
       const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
       const mm = Math.floor(seconds / 60);
       const ss = String(seconds % 60).padStart(2, '0');
-      setCountdown(
-        t('WebGLBlockedCountdown', {
-          time: `${mm}:${ss}`,
-          defaultValue: `The browser blocks WebGL for this site for ${mm}:${ss}. After a GPU failure, rendering waits about two minutes.`,
-        })
-      );
+      const text = translate('WebGLBlockedCountdown', {
+        time: `${mm}:${ss}`,
+        defaultValue: `The browser blocks WebGL for this site for ${mm}:${ss}. After a GPU failure, rendering waits about two minutes.`,
+      });
+      setCountdown(prev => (prev === text ? prev : text));
     }, 1000);
     return () => clearInterval(timer);
-  }, [t]);
+  }, []);
 
   const showCpu = forceShowCpu || status.cpuRecommended || status.noGpuSizeWorks;
   const buckets = bucketSummary(history);
