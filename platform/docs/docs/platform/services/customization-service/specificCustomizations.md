@@ -370,7 +370,7 @@ Preferences memory limit as `textureMemoryBytes`. Developer configs (`dev.js`, `
 URL module or a stored preference selects a named preset.
 
 End users open **User Preferences → GPU** (a dedicated tab next to **General**). There they can
-pick **Default** (persists CS3D `auto`, so the memory-limit budget applies) or a named preset
+pick **Automatic** (persists CS3D `auto`, so the memory-limit budget applies) or a named preset
 (`low-tablet`, `low`, `medium`, or `high`), plus a **memory limit** panel that matches
 auto-gpu-mode-behaviour-v6 §4: current limit and source, success buckets, highest success, last
 failure, fixed steps (128 MB–8 GB), hard-limit checkbox, CPU switch when needed, WebGL cooldown
@@ -402,7 +402,7 @@ The shipped files, one for each preset:
 
 | Value | Texture edge | Texture memory | Use |
 | ----- | ------------ | -------------- | --- |
-| `gpu/auto` | (probed) | Preferences / device memory limit | Automatic budget; same as Preferences **Default**. |
+| `gpu/auto` | (probed) | Preferences / device memory limit | Automatic budget; same as Preferences **Automatic**. |
 | `gpu/low-tablet` | 256 | 1 GB | Almost every volume reduces, so the reduction is easy to see. |
 | `gpu/low` | 256 | 2 GB | A weak integrated GPU. The same edge as `low-tablet`, with more memory. |
 | `gpu/medium` | 2048 | 8 GB | A device of the middle class. |

@@ -24,10 +24,10 @@ import {
   UserPreferencesModal,
 } from '@ohif/ui-next';
 
-const GPU_PRESET_DEFAULT_VALUE = 'default';
+const GPU_PRESET_DEFAULT_VALUE = 'auto';
 
 function getGpuPresetOptions() {
-  // `auto` is the CS3D automatic preset; Preferences shows it as Default.
+  // CS3D `auto`; Preferences labels it Automatic (GpuPresetDefault).
   return [
     { value: GPU_PRESET_DEFAULT_VALUE, labelKey: 'GpuPresetDefault' },
     ...USER_SELECTABLE_GPU_SETTINGS_PRESETS.filter(value => value !== 'auto').map(value => ({

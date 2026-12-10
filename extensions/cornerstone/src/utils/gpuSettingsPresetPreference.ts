@@ -1,7 +1,7 @@
 /**
  * User preference for `cornerstone.gpuSettingsPreset`, stored in localStorage.
  * A stored value overrides bootstrap / URL / config customizations on reload
- * (see `initGpuSettingsPreset`). Preferences **Default** persists `auto` so
+ * (see `initGpuSettingsPreset`). Preferences **Automatic** persists `auto` so
  * the memory-limit budget applies; named presets remain fixed overrides.
  */
 
@@ -11,7 +11,7 @@ export const GPU_SETTINGS_PRESET_STORAGE_KEY = 'user-preferred-gpu-settings-pres
 
 /**
  * Presets that may be persisted from User Preferences.
- * UI shows Default for `auto` (not a separate Auto row). Excludes test-only
+ * UI shows Automatic for `auto` (not a separate Auto row). Excludes test-only
  * `high-texture-4096`.
  */
 export const USER_SELECTABLE_GPU_SETTINGS_PRESETS = [

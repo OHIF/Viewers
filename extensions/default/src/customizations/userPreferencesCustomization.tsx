@@ -126,7 +126,7 @@ function resolveGpuPresetSelectValue(customizationService: {
   getValue: (id: string) => unknown;
 }): string {
   const current = customizationService?.getValue?.(GPU_SETTINGS_PRESET_CUSTOMIZATION_ID) ?? null;
-  // CS3D `auto` (and unset) map to the Preferences Default option.
+  // CS3D `auto` (and unset) map to the Preferences Automatic option.
   if (current === 'auto' || current == null || current === '') {
     return GPU_PRESET_DEFAULT_VALUE;
   }
@@ -270,9 +270,9 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
     >
       <Tabs
         defaultValue="general"
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 flex-col"
       >
-        <div className="mb-3 flex items-center justify-end gap-4 pr-8">
+        <div className="mb-2 flex items-center justify-end gap-4 pr-8">
           <TabsList>
             <TabsTrigger value="general">
               {t('TabGeneral', { defaultValue: 'General' })}
@@ -281,8 +281,11 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
           </TabsList>
         </div>
 
-        <UserPreferencesModal.Body>
-          <TabsContent value="general">
+        <UserPreferencesModal.Body className="flex-none overflow-y-visible">
+          <TabsContent
+            value="general"
+            className="mt-0"
+          >
             <div className="mb-3 flex items-center space-x-14">
               <UserPreferencesModal.SubHeading>{t('Language')}</UserPreferencesModal.SubHeading>
               <Select
@@ -361,7 +364,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
             )}
           </TabsContent>
 
-          <TabsContent value="gpu">
+          <TabsContent
+            value="gpu"
+            className="mt-0 max-h-[calc(80vh-12rem)] overflow-y-auto"
+          >
             <UserPreferencesGpuPanel
               gpuSettingsPreset={state.gpuSettingsPreset}
               onGpuSettingsPresetChange={value =>
@@ -401,7 +407,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
           <FooterAction.Primary
             onClick={() => {
               const languageChanged = state.languageValue !== currentLanguage.value;
-              // Preferences Default persists CS3D `auto` so the memory-limit budget applies
+              // Preferences Automatic is CS3D `auto` so the memory-limit budget applies
               // and survives reload (overrides config bootstrap named presets).
               const nextGpuPreset =
                 state.gpuSettingsPreset === GPU_PRESET_DEFAULT_VALUE

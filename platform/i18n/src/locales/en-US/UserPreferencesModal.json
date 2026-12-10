@@ -18,7 +18,7 @@
   "UseTargetFps": "Use Target FPS",
   "TargetFps": "Target FPS",
   "GpuMemoryLimit": "Memory limit",
-  "GpuPresetDefault": "Default",
+  "GpuPresetDefault": "Automatic",
   "GpuPreset.low-tablet": "Low tablet",
   "GpuPreset.low": "Low",
   "GpuPreset.medium": "Medium",
