@@ -1,16 +1,12 @@
-import type { JSHandle } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 
 import type { IViewportPageObject } from './pages/ViewportPageObject';
 import {
   addOHIFGlobalCustomizations,
   drawFreehandContour,
   expect,
-  expectNoUncaughtErrors,
-  getSvgAttribute,
-  recordUncaughtErrors,
-  stopRecordingUncaughtErrors,
+  readWhenSettled,
   test,
-  type UncaughtErrorRecorder,
   visitStudy,
   waitForViewportsRendered,
 } from './utils';
@@ -164,14 +160,7 @@ test('should allow contours to be edited when panelSegmentation.disableEditing i
 test.describe('Sculptor on a locked contour segment', () => {
   // Regression tests for https://github.com/OHIF/Viewers/issues/6516.
 
-  // Started at the end of beforeEach, once the page has navigated (navigating
-  // discards the recorder) and the contour is drawn. Each worker has its own copy
-  // and runs one test at a time, so tests never share it.
-  let uncaughtErrors: JSHandle<UncaughtErrorRecorder> | undefined;
-
-  // Presses inside the contour and drags out across its top edge. The sculptor
-  // cursor is small (at most 1/24 of the viewport), so the stroke has to cross the
-  // contour line to move it.
+  // Presses inside the contour and drags out across its top edge, past the small sculptor cursor.
   const sculpt = (viewport: IViewportPageObject) =>
     viewport.normalizedPathDragAt({
       path: [
@@ -180,8 +169,15 @@ test.describe('Sculptor on a locked contour segment', () => {
       ],
     });
 
-  // Draws a single contour rather than using the RTSTRUCT above: the sculptor would
-  // pick one of its other segments' contours instead, even when they are hidden.
+  // Reads the path's `d` once two reads 250ms apart agree.
+  const settledPathD = (path: Locator) =>
+    readWhenSettled({
+      read: () => path.getAttribute('d'),
+      interval: 250,
+      message: 'Expected the contour path to stop changing',
+    });
+
+  // One drawn contour, not the RTSTRUCT above: the sculptor picks its hidden segments' contours.
   test.beforeEach(async ({ page, rightPanelPageObject, viewportPageObject }) => {
     const sculptStudyInstanceUID = '1.3.12.2.1107.5.2.32.35162.30000015050317233592200000046';
     await visitStudy(page, sculptStudyInstanceUID, 'segmentation', 2000);
@@ -205,32 +201,22 @@ test.describe('Sculptor on a locked contour segment', () => {
       ],
     });
     await expect(viewport.svg('path'), 'Expected exactly one contour path').toHaveCount(1);
-
-    uncaughtErrors = await recordUncaughtErrors(page);
-  });
-
-  test.afterEach(async () => {
-    // Nothing to stop if beforeEach failed before recording started.
-    if (uncaughtErrors) {
-      await stopRecordingUncaughtErrors(uncaughtErrors);
-      uncaughtErrors = undefined;
-    }
   });
 
   test('should ignore the sculptor on a locked contour segment without throwing', async ({
+    page,
     rightPanelPageObject,
     viewportPageObject,
   }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
     const segmentationPanel = rightPanelPageObject.contourSegmentationPanel;
     const segment0 = segmentationPanel.panel.nthSegment(0);
     const viewport = await viewportPageObject.active;
+    const path = viewport.svg('path');
 
-    const originalPathD = await getSvgAttribute({
-      viewportPageObject,
-      svgInnerElement: 'path',
-      attributeName: 'd',
-    });
-    expect(originalPathD, 'Expected a visible SVG path for the contour').not.toBeNull();
+    const originalPathD = await settledPathD(path);
 
     await segment0.actions.toggleLock();
     await expectRowLocked(segment0);
@@ -239,66 +225,57 @@ test.describe('Sculptor on a locked contour segment', () => {
     await segmentationPanel.tools.sculptor.click();
     await sculpt(viewport);
 
-    await expectNoUncaughtErrors(
-      uncaughtErrors,
-      'Expected the sculptor to raise no uncaught errors'
-    );
     expect(
-      await getSvgAttribute({ viewportPageObject, svgInnerElement: 'path', attributeName: 'd' }),
+      await settledPathD(path),
       'Expected the locked contour to be unchanged by the sculptor'
     ).toBe(originalPathD);
+    expect(pageErrors, 'Expected the sculptor to raise no uncaught errors').toEqual([]);
 
-    // Unlocked, the same stroke must change the contour: proves the stroke above
-    // reached the contour, and was refused only because it was locked.
+    // Unlocked, the same stroke changes the contour, so the stroke above did reach it.
     await segment0.actions.toggleLock();
     await expectRowUnlocked(segment0);
     await sculpt(viewport);
 
-    expect(
-      await getSvgAttribute({ viewportPageObject, svgInnerElement: 'path', attributeName: 'd' }),
+    await expect(
+      path,
       'Expected the unlocked contour to be changed by the sculptor'
-    ).not.toBe(originalPathD);
+    ).not.toHaveAttribute('d', originalPathD);
   });
 
   test('should not resume sculpting a contour segment that was locked after it was sculpted', async ({
+    page,
     rightPanelPageObject,
     viewportPageObject,
   }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
     const segmentationPanel = rightPanelPageObject.contourSegmentationPanel;
     const segment0 = segmentationPanel.panel.nthSegment(0);
     const viewport = await viewportPageObject.active;
+    const path = viewport.svg('path');
 
-    const originalPathD = await getSvgAttribute({
-      viewportPageObject,
-      svgInnerElement: 'path',
-      attributeName: 'd',
-    });
+    const originalPathD = await settledPathD(path);
 
     // Sculpt the unlocked contour, so the sculptor remembers it as the last one edited.
     await segmentationPanel.tools.sculptor.click();
     await sculpt(viewport);
 
-    const sculptedPathD = await getSvgAttribute({
-      viewportPageObject,
-      svgInnerElement: 'path',
-      attributeName: 'd',
-    });
-    expect(sculptedPathD, 'Expected the unlocked contour to be changed by the sculptor').not.toBe(
-      originalPathD
-    );
+    await expect(
+      path,
+      'Expected the unlocked contour to be changed by the sculptor'
+    ).not.toHaveAttribute('d', originalPathD);
+    const sculptedPathD = await settledPathD(path);
 
     await segment0.actions.toggleLock();
     await expectRowLocked(segment0);
 
     await sculpt(viewport);
 
-    await expectNoUncaughtErrors(
-      uncaughtErrors,
-      'Expected the sculptor to raise no uncaught errors'
-    );
     expect(
-      await getSvgAttribute({ viewportPageObject, svgInnerElement: 'path', attributeName: 'd' }),
+      await settledPathD(path),
       'Expected the locked contour to be unchanged by the sculptor'
     ).toBe(sculptedPathD);
+    expect(pageErrors, 'Expected the sculptor to raise no uncaught errors').toEqual([]);
   });
 });
