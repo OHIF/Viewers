@@ -14,8 +14,9 @@
  *   package.json under extensions/, platform/ and modes/ at the tagged commit)
  *   are on npm at that version. A package npm has never had is skipped with a
  *   warning, so one that has never been published does not block every release.
- *   The release workflow runs this script after it has uploaded the packages,
- *   so the wait is short: it covers the time npm takes to show a new version.
+ *   The release workflow runs this script after it has uploaded the packages.
+ *   npm can take minutes to list a version it has received: eight minutes for
+ *   @ohif/app, the largest package, on 2026-12-09. The wait is sized for that.
  * - A prerelease version (e.g. a beta) is marked as a pre-release and is never
  *   "Latest". A stable version is marked "Latest" only if it is the highest
  *   stable version among all tags, so a 3.12.x patch never takes Latest from 3.13.x.
@@ -33,12 +34,14 @@
  *   GITHUB_TOKEN          token with contents: write and issues: write
  *                         (read is enough for --dry-run)
  *   GITHUB_REPOSITORY     owner/repo, defaults to OHIF/Viewers
- *   NPM_WAIT_MINUTES      how long to wait for npm, defaults to 5
+ *   NPM_WAIT_MINUTES      how long to wait for npm, defaults to 30
  *   NPM_POLL_SECONDS      how often to check npm, defaults to 30
  */
 
 import { execFileSync } from 'child_process';
 import fs from 'fs';
+
+import { isPublished } from '../scripts/workspace-packages.mjs';
 
 const TAG_PATTERN = /^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 const PACKAGE_JSON_PATTERN = /^(extensions|platform|modes)\/[^/]+\/package\.json$/;
@@ -50,7 +53,7 @@ const tag = args.find(arg => !arg.startsWith('--'));
 
 const repository = process.env.GITHUB_REPOSITORY || 'OHIF/Viewers';
 const token = process.env.GITHUB_TOKEN;
-const npmWaitMinutes = Number(process.env.NPM_WAIT_MINUTES || 5);
+const npmWaitMinutes = Number(process.env.NPM_WAIT_MINUTES || 30);
 const npmPollSeconds = Number(process.env.NPM_POLL_SECONDS || 30);
 
 function git(...gitArgs) {
@@ -134,11 +137,10 @@ function getPublicPackages() {
     .map(packageJson => packageJson.name);
 }
 
-// Returns the HTTP status for a package (or one version of it) on npm, or null
-// when npm could not be reached.
-async function npmStatus(packageName, version) {
-  const packagePath = packageName.replace('/', '%2F');
-  const url = `https://registry.npmjs.org/${packagePath}${version ? `/${version}` : ''}`;
+// Returns the HTTP status for a package name on npm, or null when npm could not
+// be reached.
+async function npmPackageStatus(packageName) {
+  const url = `https://registry.npmjs.org/${packageName.replace('/', '%2F')}`;
   try {
     // A time limit, so one stuck request cannot hold up the wait's deadline.
     const response = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(30_000) });
@@ -149,11 +151,23 @@ async function npmStatus(packageName, version) {
   }
 }
 
+// True when npm lists the version, false when it does not, and null when npm
+// could not be asked. The release scripts ask the same question, with the
+// same function, before they upload a package.
+async function npmListsVersion(packageName, version) {
+  try {
+    return await isPublished(packageName, version);
+  } catch (error) {
+    console.warn(error.message);
+    return null;
+  }
+}
+
 // The public packages npm has had at least once. A package that has never been
 // published would otherwise make every release wait and then fail.
 async function getPackagesToWaitFor() {
   const packages = getPublicPackages();
-  const statuses = await Promise.all(packages.map(name => npmStatus(name)));
+  const statuses = await Promise.all(packages.map(name => npmPackageStatus(name)));
   const neverPublished = packages.filter((_, index) => statuses[index] === 404);
   if (neverPublished.length) {
     console.warn(`Not waiting for packages npm has never had: ${neverPublished.join(', ')}`);
@@ -166,8 +180,8 @@ async function waitForNpm(version) {
   const deadline = Date.now() + npmWaitMinutes * 60_000;
 
   while (true) {
-    const statuses = await Promise.all(packages.map(name => npmStatus(name, version)));
-    const missing = packages.filter((_, index) => statuses[index] !== 200);
+    const listed = await Promise.all(packages.map(name => npmListsVersion(name, version)));
+    const missing = packages.filter((_, index) => listed[index] !== true);
     if (!missing.length) {
       console.log(`All ${packages.length} packages are on npm at ${version}.`);
       return;
@@ -178,7 +192,9 @@ async function waitForNpm(version) {
     }
     if (Date.now() >= deadline) {
       throw new Error(
-        `Gave up after ${npmWaitMinutes} minutes. Not on npm at ${version}: ${missing.join(', ')}`
+        `Gave up after ${npmWaitMinutes} minutes. npm does not list ${version} of: ` +
+          `${missing.join(', ')}. npm can take minutes to list a version it has received. ` +
+          'Once npm lists them, run this workflow again for the tag.'
       );
     }
     console.log(`Waiting for ${missing.length} package(s) on npm: ${missing.join(', ')}`);

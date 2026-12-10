@@ -64,8 +64,9 @@ jobs:
   create-github-release:
     name: Create the GitHub Release
     runs-on: ubuntu-latest
-    # The script waits up to 5 minutes for npm to show the packages.
-    timeout-minutes: 15
+    # The script waits up to 30 minutes for npm to list the packages: npm can
+    # take minutes to list a version it has received.
+    timeout-minutes: 40
     # A workflow that calls this one must give its calling job the same two
     # rights. A called workflow gets no more than its caller holds.
     permissions:

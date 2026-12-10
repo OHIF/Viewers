@@ -13,6 +13,10 @@
  * - npm holds this version already: skip it. So a release that stopped halfway
  *   can run again, and it uploads only what is missing.
  * - Otherwise upload the tarball with `pnpm publish`.
+ * - npm refuses the upload as a duplicate: it holds the version. npm can take
+ *   minutes to list a version it has received, so the question before the
+ *   upload can say "not held" of a version that is. The refusal comes from
+ *   the part of npm that holds the versions, and it is final.
  *
  * Every package is tried, also after one fails, so one broken package does not
  * hide the state of the others. The script then names every failure and exits
@@ -115,8 +119,35 @@ export function pnpmPublishArgs(tarballPath, { tag, dryRun }) {
   return args;
 }
 
+/**
+ * True when npm refused an upload because it holds the version already.
+ *
+ * What pnpm printed on 2026-12-09, for an upload of a version npm held:
+ *
+ *   Error: ERR_PNPM_FAILED_TO_PUBLISH
+ *
+ *     × Failed to publish package create-ohif@3.14.0-beta.132 (status 403 Forbidden):
+ *     {"success":false,"error":"You cannot publish over the previously published versions: 3.14.0-beta.132."}
+ *
+ * The sentence is npm's. An older registry answers 409 with the code
+ * EPUBLISHCONFLICT instead; both are taken.
+ */
+export function isVersionConflict(message) {
+  const text = String(message ?? '');
+  return (
+    /cannot publish over (the )?previously published version/i.test(text) ||
+    text.includes('EPUBLISHCONFLICT')
+  );
+}
+
 function pnpmPublish(tarballPath, { tag, dryRun, rootDir }) {
-  runPnpm(pnpmPublishArgs(tarballPath, { tag, dryRun }), { cwd: rootDir, capture: false });
+  // What pnpm prints is kept, and printed once pnpm is done, which takes
+  // seconds: so the error of a failed upload carries npm's answer, which
+  // isVersionConflict reads.
+  const output = runPnpm(pnpmPublishArgs(tarballPath, { tag, dryRun }), { cwd: rootDir });
+  if (output.trim()) {
+    console.log(output.trim());
+  }
 }
 
 async function promoteLatest(name, version, { dryRun, rootDir }) {
@@ -193,15 +224,26 @@ export async function publishPackages({
       console.log(
         `${dryRun ? 'Dry run: publishing' : 'Publishing'} ${id} with the "${tag}" tag...`
       );
+      let outcome = 'published';
       for (let attempt = 1; ; attempt++) {
         try {
           publish(tarballPath, { tag, dryRun, rootDir });
           break;
         } catch (error) {
+          // npm refused a version it holds. On the first attempt, it held the
+          // version before this run, and had not listed it yet. After a failed
+          // attempt, it is that upload, whose answer was lost.
+          if (!dryRun && isVersionConflict(error.message)) {
+            console.log(`npm holds ${id} already: it refused the upload as a duplicate.`);
+            if (attempt === 1) {
+              outcome = 'skipped';
+            }
+            break;
+          }
           // An upload can reach npm and its answer get lost. Ask npm before the
-          // next attempt, which would otherwise fail on a version that exists.
-          // When npm cannot be asked, go on as if it lacks the version. npm
-          // refuses a version it holds, so another attempt does no harm.
+          // next attempt: when npm lists the version, no upload is needed. When
+          // npm cannot be asked, go on as if it lacks the version. npm refuses
+          // a version it holds, so another attempt does no harm.
           let npmHoldsIt = false;
           if (!dryRun) {
             try {
@@ -220,7 +262,7 @@ export async function publishPackages({
           await sleep(RETRY_DELAY_MS);
         }
       }
-      result.published.push(id);
+      result[outcome].push(id);
     } catch (error) {
       annotate('error', `Failed to publish ${id}: ${error.message}`);
       result.failed.push(id);

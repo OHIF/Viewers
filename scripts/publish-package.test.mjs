@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   checkTag,
+  isVersionConflict,
   pnpmPublishArgs,
   publishPackages,
   shouldPromoteLatest,
@@ -55,6 +56,8 @@ afterEach(() => mock.restoreAll());
 
 // The lines the script printed as errors and warnings, in this test so far.
 const printed = () => console.error.mock.calls.map(call => call.arguments.join(' '));
+// The plain lines it printed.
+const logged = () => console.log.mock.calls.map(call => call.arguments.join(' '));
 
 // Stands in for `pnpm pack`, as in pack-packages.test.mjs.
 function fakePack(packageDir, outDir) {
@@ -239,6 +242,63 @@ test('the error of the upload is reported, also when npm cannot be asked', async
     ),
     'the failure names the error of the upload, not of the question'
   );
+});
+
+// What pnpm printed on 2026-12-09 for an upload of a version npm held, as
+// runPnpm passes it on, with the names of the test workspace.
+const REFUSED_AS_DUPLICATE =
+  'pnpm publish failed: Error: ERR_PNPM_FAILED_TO_PUBLISH\n\n' +
+  `  × Failed to publish package @ohif/core@${BETA_VERSION} (status 403 Forbidden): ` +
+  '{"success":false,"error":"You cannot publish over the previously published versions: ' +
+  `${BETA_VERSION}."}`;
+
+// Uploads of @ohif/core answer as given, in turn: an Error to throw, or
+// nothing for an upload that works. npm lists no version of it at any point.
+function npmAnswersUploadsOfCore(npm, answers) {
+  const publish = npm.deps.publish;
+  npm.deps.publish = (tarballPath, options) => {
+    if (!tarballPath.includes('ohif-core-')) {
+      return publish(tarballPath, options);
+    }
+    npm.calls.publish.push({ name: '@ohif/core', tarballPath, ...options });
+    const answer = answers.shift();
+    if (answer) {
+      throw answer;
+    }
+  };
+}
+
+test('a version npm refuses as a duplicate is held, though npm lists it nowhere', async t => {
+  const npm = fakeNpm();
+  npmAnswersUploadsOfCore(npm, [new Error(REFUSED_AS_DUPLICATE)]);
+
+  const result = await run(t, npm);
+  assert.equal(uploadsOfCore(npm).length, 1);
+  assert.deepEqual(result.skipped, [idOf('@ohif/core')]);
+  assert.deepEqual(result.failed, []);
+  assert.equal(npm.calls.sleep, 0);
+  assert.ok(
+    logged().some(line => line.includes(`npm holds ${idOf('@ohif/core')} already`)),
+    'the refusal is printed as npm holding the version'
+  );
+});
+
+test('an upload whose answer was lost, and that npm then refuses as a duplicate, is published', async t => {
+  const npm = fakeNpm();
+  npmAnswersUploadsOfCore(npm, [new Error('socket hang up'), new Error(REFUSED_AS_DUPLICATE)]);
+
+  const result = await run(t, npm);
+  assert.equal(uploadsOfCore(npm).length, 2);
+  assert.ok(result.published.includes(idOf('@ohif/core')));
+  assert.deepEqual(result.skipped, []);
+  assert.deepEqual(result.failed, []);
+});
+
+test("isVersionConflict knows npm's refusal of a duplicate, and nothing else", () => {
+  assert.equal(isVersionConflict(REFUSED_AS_DUPLICATE), true);
+  assert.equal(isVersionConflict('pnpm publish failed: 409 Conflict EPUBLISHCONFLICT'), true);
+  assert.equal(isVersionConflict('pnpm publish failed: socket hang up'), false);
+  assert.equal(isVersionConflict('pnpm publish failed: 403 Forbidden'), false);
 });
 
 test('a dry run goes through every step, and says so to each one', async t => {
