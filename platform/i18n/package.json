@@ -1,10 +1,14 @@
 {
   "name": "@ohif/i18n",
-  "version": "3.14.0-beta.122",
+  "version": "3.14.0-beta.134",
   "description": "Internationalization library for The OHIF Viewer",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "platform/i18n"
+  },
   "main": "dist/ohif-i18n.umd.js",
   "module": "src/index.js",
   "engines": {

@@ -1,6 +1,6 @@
 {
   "name": "@ohif/mode-ultrasound-pleura-bline",
-  "version": "3.14.0-beta.122",
+  "version": "3.14.0-beta.134",
   "private": true,
   "description": "Allows users to annotate ultrasound images with pleura B-line annotations.",
   "author": "OHIF",
@@ -30,8 +30,8 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/core": "5.24.0",
-    "@cornerstonejs/tools": "5.24.0",
+    "@cornerstonejs/core": "5.29.0",
+    "@cornerstonejs/tools": "5.29.0",
     "@ohif/core": "workspace:*",
     "@ohif/extension-cornerstone-dicom-sr": "workspace:*",
     "@ohif/extension-ultrasound-pleura-bline": "workspace:*",

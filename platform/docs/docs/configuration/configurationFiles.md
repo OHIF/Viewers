@@ -590,12 +590,12 @@ Two caveats for runtime plugins:
 
 ### Shared host packages
 
-The host assigns its singleton copies of 16 packages to `window`, keyed by
+The host assigns its singleton copies of 19 packages to `window`, keyed by
 full package name, just before it loads the first runtime plugin; runtime
 plugin builds externalize them instead of bundling their own copies: `react`,
 `react-dom`, `react/jsx-runtime`, `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`,
 `@ohif/extension-default`, `@ohif/extension-cornerstone`, `@cornerstonejs/core`,
-`@cornerstonejs/tools`, `dcmjs`, `gl-matrix`, `react-router`, `react-router-dom`,
+`@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata`, `dcmjs`, `loglevel`, `gl-matrix`, `react-router`, `react-router-dom`,
 `i18next`, `react-i18next`. `@ohif/ui` is NOT shared: it is legacy and a
 forbidden import for runtime plugins (use `@ohif/ui-next`).
 
@@ -610,16 +610,22 @@ packages, and get the host's copies when they load:
 | Package | Version |
 | --- | --- |
 | `react`, `react-dom` | 19 |
-| `react-router`, `react-router-dom` | 6 |
+| `react-router`, `react-router-dom` | 7 |
 | `i18next` | 19 |
 | `react-i18next` | 12 |
-| `@cornerstonejs/core`, `@cornerstonejs/tools` | 5 |
-| `dcmjs` | 0.52 |
+| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 5 |
+| `dcmjs` | 1 |
+| `loglevel` | 1 |
 | `gl-matrix` | 3 |
 
 Set your plugin's peer ranges to match. A new major version of any of these
-(for `dcmjs`, a new 0.x minor) is a breaking change for runtime plugins and is
-listed in the migration guide.
+is a breaking change for runtime plugins and is listed in the migration guide.
+The shared `dcmjs` is `dcmjs` 1.1.0, a wrapper of `@dcmjs-org/dcmjs`.
+The shared `loglevel` holds the loggers of OHIF, Cornerstone3D and dcmjs, so a
+plugin logger that uses it follows the same root level. In `loglevel` 1.x, a
+change of the root level does not update a logger that already exists. Call
+`rootLog.rebuild()` after `rootLog.setLevel(...)`. A logger that has its own
+level keeps that level.
 
 Every extension and mode built into the viewer is also shared on `window`
 under its package name once it has loaded (the whole module, named exports
@@ -630,7 +636,7 @@ import one from a runtime plugin, also list it by name in `extensions`. See
 
 Any other package that a plugin build leaves out has no global, and is
 `undefined` in a runtime plugin: `vtk.js`, the `@cornerstonejs/*` packages other
-than `core` and `tools`, and an `@ohif/*` package that is not compiled into the
+than `core`, `tools`, `utils` and `metadata`, and an `@ohif/*` package that is not compiled into the
 viewer. A fork that builds its own viewer can share more of them. See
 [Sharing more libraries from a fork](../deployment/runtime-plugins.md#sharing-more-libraries-from-a-fork).
 

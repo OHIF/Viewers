@@ -1,4 +1,5 @@
 import metadataProvider from './MetadataProvider';
+import DicomMetadataStore from '../services/DicomMetadataStore';
 
 beforeEach(() => {
   (
@@ -77,6 +78,41 @@ describe('MetadataProvider', () => {
       SeriesInstanceUID: 'series-frame',
       SOPInstanceUID: 'sop-frame',
       frameNumber: '3',
+    });
+  });
+
+  // The user experience must have this: the frames of a US or XA cine with no
+  // position stay distinct, so an RTSTRUCT contour shows on its own frame (#5811).
+  it('gives [0, 0, frameNumber] to a frame of a multi-frame image with no position', () => {
+    const imageId = 'blob:http://localhost/cine-no-position';
+    const instance = { NumberOfFrames: 3, Modality: 'US' };
+    jest.spyOn(DicomMetadataStore, 'getInstance').mockReturnValue(instance);
+    metadataProvider.addImageIdToUIDs(imageId, {
+      StudyInstanceUID: 'study-cine',
+      SeriesInstanceUID: 'series-cine',
+      SOPInstanceUID: 'sop-cine',
+      frameNumber: '2',
+    });
+
+    expect(metadataProvider.get('imagePlaneModule', imageId).imagePositionPatient).toEqual([
+      0, 0, 2,
+    ]);
+  });
+
+  // The API must do this: the module gives the window and the VOI LUT Sequence
+  // together, because this provider hides the image loader provider.
+  it('gives the VOI LUT Sequence with the window in the VOI LUT module', () => {
+    const VOILUTSequence = [{ LUTDescriptor: [4, 0, 16], LUTData: [0, 1, 2, 3] }];
+    const voiLut = metadataProvider.getTagFromInstance('voiLutModule', {
+      WindowCenter: 40,
+      WindowWidth: 400,
+      VOILUTSequence,
+    });
+
+    expect(voiLut).toMatchObject({
+      windowCenter: [40],
+      windowWidth: [400],
+      voiLUTSequence: VOILUTSequence,
     });
   });
 

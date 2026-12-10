@@ -1,9 +1,23 @@
+import { ohifLog } from './logging';
+
+// The getters return the current loglevel method, so a level change applies,
+// and the browser shows the line of the caller.
 const log = {
-  error: console.error,
-  warn: console.warn,
-  info: console.log,
-  trace: console.trace,
-  debug: console.debug,
+  get error() {
+    return ohifLog.error;
+  },
+  get warn() {
+    return ohifLog.warn;
+  },
+  get info() {
+    return ohifLog.info;
+  },
+  get trace() {
+    return ohifLog.trace;
+  },
+  get debug() {
+    return ohifLog.debug;
+  },
   time: key => {
     log.timingKeys[key] = true;
     console.time(key);
