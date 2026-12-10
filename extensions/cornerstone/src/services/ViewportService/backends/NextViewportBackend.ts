@@ -85,18 +85,41 @@ function pickNativeViewPresentation(viewState: Record<string, unknown>): Record<
 }
 
 /**
- * Derives a default VOI window/level range from an image's DICOM voiLutModule
- * metadata (first WindowCenter/WindowWidth pair). Used to seed native viewport
- * windowing, which (unlike legacy StackViewport) is not auto-applied from
- * metadata. Returns undefined when the metadata has no usable window.
+ * Derives the first VOI range of a native viewport from the metadata of one
+ * image, in the order of a legacy StackViewport: the input range of a usable
+ * VOI LUT Sequence, then the first WindowCenter/WindowWidth pair.
+ *
+ * A PT with SUV factors gets no range. Only the loaded image tells if the data
+ * is prescaled, so Cornerstone3D chooses: 0..5 for a prescaled PT, else the
+ * window.
+ *
+ * The range stays for the whole stack, so the W/L readout agrees with the
+ * display after a scroll. Remove this seed when generic viewports send
+ * VOI_MODIFIED for a change of the default VOI.
+ *
+ * @returns the range, or undefined when Cornerstone3D must choose
  */
-function getDefaultVoiRangeFromMetadata(
+export function getDefaultVoiRangeFromMetadata(
   imageId: string
 ): { lower: number; upper: number } | undefined {
   if (!imageId) {
     return;
   }
+  if (
+    metaData.get('generalSeriesModule', imageId)?.modality === 'PT' &&
+    metaData.get('scalingModule', imageId)?.suvbw
+  ) {
+    return;
+  }
   const voiLutModule = metaData.get('voiLutModule', imageId);
+  // A VOI LUT Sequence applies over its own input range, as on a legacy stack.
+  const voiLUT = csUtils.normalizeVOILUTSequence(
+    voiLutModule?.voiLUTSequence,
+    metaData.get('imagePixelModule', imageId)?.pixelRepresentation
+  );
+  if (csUtils.isRenderableVOILUT(voiLUT)) {
+    return csUtils.getVOILUTSequenceRange(voiLUT);
+  }
   const wc = Array.isArray(voiLutModule?.windowCenter)
     ? voiLutModule.windowCenter[0]
     : voiLutModule?.windowCenter;
@@ -106,7 +129,7 @@ function getDefaultVoiRangeFromMetadata(
   if (wc == null || ww == null) {
     return;
   }
-  return csUtils.windowLevel.toLowHighRange(ww, wc);
+  return csUtils.windowLevel.toLowHighRange(ww, wc, voiLutModule.voiLUTFunction);
 }
 
 /**
@@ -525,15 +548,17 @@ export class NextViewportBackend implements IViewportBackend {
           presentationProps.colormap = props.colormap;
         }
         // Slab/blend for projection viewports (e.g. the TMTV MIP pane: blendMode
-        // 'MIP' + slabThickness 'fullVolume'). The native volume-slice render path
-        // maps blendMode -> reslice SlabType (MAX/MIN/MEAN) and applies the slab
-        // thickness on the reslice mapper; without them the mapper renders a single
-        // slice instead of a projection. 3D volume rendering derives its look from
-        // the preset, not a slab, so this is planar-only. blendMode was already
-        // normalized from the HP string ('MIP') to a BlendModes enum by
+        // 'MIP' + slabThickness 'fullVolume'). blendMode is per-display-set data
+        // presentation for both paths: the native volume-slice render path maps it
+        // to the reslice SlabType (MAX/MIN/MEAN), and the native 3D render path
+        // applies it as the volume mapper blend mode (e.g. a full-volume MIP).
+        // slabThickness stays planar-only: the planar reslice mapper needs it to
+        // render a projection instead of a single slice, while a 3D ray cast
+        // already traverses the whole volume. blendMode was already normalized
+        // from the HP string ('MIP') to a BlendModes enum by
         // ViewportInfo.mapDisplaySetOptions, and slabThickness was resolved to a
         // number by _getSlabThickness ('fullVolume' -> volume diagonal).
-        if (!is3D && volumeInput.blendMode !== undefined) {
+        if (volumeInput.blendMode !== undefined) {
           presentationProps.blendMode = volumeInput.blendMode;
         }
         if (!is3D && volumeInput.slabThickness !== undefined) {

@@ -28,6 +28,10 @@ type LegacyViewport = {
   getCamera?: () => Record<string, unknown> | undefined;
   setCamera?: (patch: Record<string, unknown>) => void;
   getAllVolumeIds?: () => string[];
+  getVOILUTState?: (volumeId?: string) => {
+    VOILUTFunction: string;
+    voiLUTSequenceApplied: boolean;
+  };
   getImageData?: (volumeId?: string) => {
     imageData?: { get: (key: string) => { voxelManager?: unknown } | undefined };
   };
@@ -121,6 +125,22 @@ export class LegacyViewportAdapter implements IViewportAdapter {
     // Legacy getProperties always returns the applied VOI; there is no separate
     // computed-default accessor.
     return undefined;
+  }
+
+  getVOILUTState(dataId?: string): { VOILUTFunction?: string; voiLUTSequenceApplied?: boolean } {
+    // StackViewport / BaseVolumeViewport getVOILUTState give the state before the first
+    // VOI_MODIFIED event. The volume getter takes a volume id; a display set UID falls back
+    // to the default volume.
+    const volumeId =
+      dataId && this.viewport.getAllVolumeIds?.()?.includes(dataId) ? dataId : undefined;
+    const state = this.viewport.getVOILUTState?.(volumeId);
+    if (state) {
+      return state;
+    }
+    const VOILUTFunction =
+      this.getPresentation(dataId).VOILUTFunction ??
+      this.viewport.getProperties?.()?.VOILUTFunction;
+    return { VOILUTFunction: VOILUTFunction as string | undefined };
   }
 
   getColormap(displaySetInstanceUID: string): ViewportColormap | undefined {

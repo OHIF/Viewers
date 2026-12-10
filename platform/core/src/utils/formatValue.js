@@ -10,6 +10,10 @@ export default function formatValue(value) {
     return value;
   }
 
+  if (Array.isArray(value)) {
+    return value.length === 1 ? formatValue(value[0]) : null;
+  }
+
   if (typeof value === 'object' && typeof value.Alphabetic === 'string') {
     return value.Alphabetic;
   }

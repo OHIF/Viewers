@@ -13,6 +13,7 @@ import {
 } from '@ohif/ui-next';
 
 import DicomTagTable from './DicomTagTable';
+import getDatasetEntries from './getDatasetEntries';
 import './DicomTagBrowser.css';
 
 export type Row = {
@@ -322,18 +323,18 @@ function getSortedTags(metadata) {
   return tagList;
 }
 
-function getRows(metadata, depth = 0) {
+export function getRows(metadata, depth = 0) {
   // Tag, Type, Value, Keyword
 
   if (!metadata) {
     return [];
   }
 
-  const keywords = Object.keys(metadata);
+  const entries = getDatasetEntries(metadata);
 
   const rows = [];
-  for (let i = 0; i < keywords.length; i++) {
-    let keyword = keywords[i];
+  for (const entry of entries) {
+    let [keyword, value] = entry as [string, any];
 
     if (keyword === '_vrMap') {
       continue;
@@ -341,7 +342,16 @@ function getRows(metadata, depth = 0) {
 
     const tagInfo = nameMap[keyword];
 
-    let value = metadata[keyword];
+    // dcmjs 1.x keeps each overlay group (60xx) as an item with `group`; show the group's tags.
+    if (keyword === 'OverlaySequence' && !tagInfo) {
+      toArray(value).forEach(item => {
+        const group = String(item?.group ?? '6000').toUpperCase();
+        getRows(item, depth).forEach(row => {
+          rows.push({ ...row, tag: `(${group}${row.tag.slice(5)}` });
+        });
+      });
+      continue;
+    }
 
     if (tagInfo && tagInfo.vr === 'SQ') {
       const sequenceAsArray = toArray(value);
@@ -375,9 +385,11 @@ function getRows(metadata, depth = 0) {
       continue;
     }
 
-    if (Array.isArray(value)) {
-      if (value.length > 0 && typeof value[0] != 'object') {
+    if (Array.isArray(value) && value.length > 0) {
+      if (typeof value[0] != 'object') {
         value = value.join('\\');
+      } else if (value[0]?.Alphabetic !== undefined) {
+        value = value.map(name => name?.Alphabetic ?? '').join('\\');
       }
     }
 
@@ -386,7 +398,8 @@ function getRows(metadata, depth = 0) {
     }
 
     if (typeof value !== 'string') {
-      if (value === null) {
+      // dcmjs 1.x gives an empty VM 1-n element as [].
+      if (value === null || (Array.isArray(value) && !value.length)) {
         value = ' ';
       } else {
         if (typeof value === 'object') {
