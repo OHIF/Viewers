@@ -122,33 +122,41 @@ test('should rescale the SUV values when Weight and Total Dose change', async ({
   await expectSuvScaledBy(factor);
 });
 
-// Expected to fail until https://github.com/OHIF/Viewers/issues/6529 is fixed: Reload Data keeps
-// the old SUV for a PT without Patient Sex.
-test.fail(
-  'should rescale the SUV values when Weight changes and Patient Sex is empty',
-  async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
-    const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
-    const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
+// Reload Data keeps the old SUV for a PT without Patient Sex.
+test('should rescale the SUV values when Weight changes and Patient Sex is empty', async ({
+  page,
+  mainToolbarPageObject,
+  rightPanelPageObject,
+  viewportPageObject,
+}) => {
+  const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
+  const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
 
-    await petSUVPanel.weightInput.fill('31');
-    await petSUVPanel.reloadData();
-    await expectSuvScaledBy(31 / 6);
-  }
-);
+  await petSUVPanel.weightInput.fill('31');
+  await petSUVPanel.reloadData();
 
-// Expected to fail until https://github.com/OHIF/Viewers/issues/6530 is fixed: Reload Data
-// ignores a changed Injection Time.
-test.fail(
-  'should rescale the SUV values when Injection Time changes',
-  async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
-    const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
-    const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
+  // Expected to fail until https://github.com/OHIF/Viewers/issues/6529 is fixed
+  test.fail();
+  await expectSuvScaledBy(31 / 6);
+});
 
-    await petSUVPanel.patientSexInput.fill('M');
+// Reload Data ignores a changed Injection Time.
+test('should rescale the SUV values when Injection Time changes', async ({
+  page,
+  mainToolbarPageObject,
+  rightPanelPageObject,
+  viewportPageObject,
+}) => {
+  const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
+  const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
 
-    // Change injection time to 4 h 54 min earlier; the dose decays for that much longer
-    await petSUVPanel.injectionTimeInput.fill('060000');
-    await petSUVPanel.reloadData();
-    await expectSuvScaledBy(2 ** ((4 * 3600 + 54 * 60) / halfLife));
-  }
-);
+  await petSUVPanel.patientSexInput.fill('M');
+
+  // Change injection time to 4 h 54 min earlier; the dose decays for that much longer
+  await petSUVPanel.injectionTimeInput.fill('060000');
+  await petSUVPanel.reloadData();
+
+  // Expected to fail until https://github.com/OHIF/Viewers/issues/6530 is fixed
+  test.fail();
+  await expectSuvScaledBy(2 ** ((4 * 3600 + 54 * 60) / halfLife));
+});
