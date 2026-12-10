@@ -165,6 +165,30 @@ describe('classification', () => {
     ).toBe(false);
   });
 
+  describe('isInAcquisitionPlane on a native volume', () => {
+    const axialCt = {
+      direction: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      dimensions: [512, 512, 100],
+      spacing: [0.7, 0.7, 2],
+    } as unknown as ReturnType<typeof cache.getVolume>;
+
+    beforeEach(() => jest.spyOn(cache, 'getVolume').mockReturnValue(axialCt));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('tests the geometry, so axial on an axial CT counts', () => {
+      const axialOn = (viewPlaneNormal: number[]) =>
+        getViewportAdapter(
+          makeNextViewport({
+            getViewState: jest.fn().mockReturnValue({ orientation: OrientationAxis.AXIAL }),
+            getViewReference: jest.fn().mockReturnValue({ volumeId: 'ct', viewPlaneNormal }),
+          })
+        ).isInAcquisitionPlane();
+
+      expect(axialOn([0, 0, 1])).toBe(true);
+      expect(axialOn([1, 0, 0])).toBe(false);
+    });
+  });
+
   it('hasContent: legacy via actors, native via content mode', () => {
     expect(getViewportAdapter(makeLegacyStackViewport()).hasContent()).toBe(true);
     expect(
@@ -269,6 +293,25 @@ describe('per-display-set appearance', () => {
         makeNextViewport({ getDefaultVOIRange: jest.fn().mockReturnValue({ lower: 1, upper: 2 }) })
       ).getDefaultVOIRange('ds-1')
     ).toEqual({ lower: 1, upper: 2 });
+  });
+
+  it('getVOILUTState: legacy reads getProperties; native reads the source binding state', () => {
+    const legacy = makeLegacyStackViewport({
+      getProperties: jest.fn().mockReturnValue({ VOILUTFunction: 'LINEAR_EXACT' }),
+    });
+    expect(getViewportAdapter(legacy).getVOILUTState()).toEqual({ VOILUTFunction: 'LINEAR_EXACT' });
+
+    const state = { VOILUTFunction: 'LINEAR_EXACT', voiLUTSequenceApplied: true };
+    // Cornerstone3D with a legacy getVOILUTState: the sequence state comes before any event.
+    const legacyWithGetter = makeLegacyStackViewport({
+      getVOILUTState: jest.fn().mockReturnValue(state),
+    });
+    expect(getViewportAdapter(legacyWithGetter).getVOILUTState('ds-uid')).toEqual(state);
+    expect(legacyWithGetter.getVOILUTState).toHaveBeenCalledWith(undefined);
+
+    const next = makeNextViewport({ getVOILUTState: jest.fn().mockReturnValue(state) });
+    expect(getViewportAdapter(next).getVOILUTState()).toEqual(state);
+    expect(next.getVOILUTState).toHaveBeenCalledWith('source-uid');
   });
 
   it('getColormap: legacy stack properties / legacy volume actor lookup / native presentation', () => {

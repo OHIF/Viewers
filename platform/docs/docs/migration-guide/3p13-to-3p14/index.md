@@ -11,6 +11,10 @@ import DocCardList from '@theme/DocCardList';
 
 This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
 
+- **[Display set storage](./display-set-store.md)** — display sets now live in
+  the `@cornerstonejs/metadata` typed metadata cache.
+  `DisplaySetService.getDisplaySetCache()` is deprecated and returns a
+  read-only snapshot.
 - **[React 19](./react-19.md)** — the monorepo moves to **React 19.2.7**.
   `@ohif/ui-next` now declares react/react-dom as `peerDependencies`, so
   consuming applications must supply React 19, and extensions and modes require
@@ -31,6 +35,11 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   throwing, and no longer takes a component-name argument. Callers that wrapped
   it in `try/catch` should check for `undefined`; callers that require the
   provider should assert for themselves.
+
+- **[4D segmentation](./segmentation-4d.md)** — a labelmap of a 4D series can
+  apply to all time points or to each time point. `SEGMENTATION_DATA_MODIFIED`
+  has the time point in `dimensionGroupNumber`, and fires on each change of
+  time point.
 
 - **[Viewport element hooks](./use-viewport-refs.md)** — `useViewportRef` and
   `useViewportRefs` are replaced by `useViewportElement` for readers and
@@ -87,5 +96,69 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   change (`@ohif/hpMammo` with no `PatientOrientation`, a text `numImageFrames`, and the
   `OneOrMoreSeries` weight of `@ohif/mnGrid`, `@ohif/mnGrid8` and `@ohif/hpScale`); the page
   lists them.
+
+- **[Multi-resolution volumes and Cornerstone3D 5.17](./multi-resolution-volumes.md)** —
+  every volume of a protocol without an `imageLoadStrategy` loads with
+  `coarseInterleavedRetrieveStages`, and the `mpr` protocol and the other volume protocols of
+  the cornerstone extension no longer set an `imageLoadStrategy`. The data source
+  `volumeRetrieveOptions` and a copy of a protocol with its 3.13 strategy restore the 3.13
+  load. OHIF turns off the Cornerstone3D "Transient Low Fidelity" label, and an OHIF indicator
+  in the top-right action corner shows the fidelity. Cornerstone3D 5.17 makes
+  `volume.vtkOpenGLTexture` a getter that can return `undefined`, and removes
+  `RenderingCapabilities.webgl2`; use `volume.modified()` in place of the per-frame
+  texture updates. The developer configs select the `medium` GPU settings preset.
+
+- **[Display set split rules](./display-set-split-rules.md)** — the split rules of
+  `@cornerstonejs/metadata` are an opt-in customization, off by default. With the rules on, a
+  SOP class handler of another extension runs only when it declares `handlerNames` and
+  `extendDisplaySet`, and a rule names it. Otherwise its series shows as an unsupported display
+  set. Also with the rules off, the viewport overlay now shows the series description of the
+  display set, as the thumbnail does, and not only the description of the instance.
+
+- **[Build tooling](./build-tooling.md)** — the `.webpack/` config directories
+  are renamed `.rspack/`, and the app's production build and every dev server run
+  through one root `rsbuild.config.ts`. `webpack.pwa.js`, `rspack serve` and
+  `build:legacy` are gone; `dev:fast` is now an alias of `dev`.
+
+- **[OHIF CLI removal](./cli-removal.md)** — `platform/cli` and the root `cli`
+  script are gone. Each CLI command maps to a replacement: `pnpm create ohif` to
+  scaffold, `pnpm run plugin` or `platform/app/pluginConfig.json` to add, link or
+  remove plugins, and `create-ohif migrate` to port a CLI-era package.
+
+- **[Published packages](./published-packages.md)** — npm releases narrow to
+  `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`, `@ohif/extension-default`,
+  `@ohif/extension-cornerstone`, `create-ohif` and `@ohif/app`. The
+  other extensions and modes, and `@ohif/ui`, are no longer published; their
+  3.13.x releases stay on npm.
+
+- **[Dynamic config URLs](./dynamic-config.md)** — `dangerouslyUseDynamicConfig`
+  now requires an `origins` list or a `regex` that starts with `^`, and checks
+  the absolute URL the browser will fetch. A deployment with `regex: /.*/` or
+  `regex: /hospital\.com/` has its `configUrl` refused after the upgrade, and the
+  viewer starts with its built-in configuration.
+
+- **[dcmjs 1.0](./dcmjs-1.md)** — OHIF moves from `dcmjs` 0.52 to `dcmjs`
+  1.1.0, and keeps `import 'dcmjs'`. The
+  host still shares `dcmjs` with runtime plugins, but its major version changes
+  from 0 to 1. Instance metadata has the dcmjs 1.0 shapes.
+
+- **[3D viewport orientation menu](./volume3d-orientation.md)** — a volume3d viewport
+  shows a compass in the orientation menu. The Axial, Sagittal, and Coronal items are not
+  in the menu of a volume3d viewport, so the menu does not change a 3D viewport to a 2D
+  viewport.
+
+- **[React Router 7](./react-router-7.md)** — `react-router` and `react-router-dom`
+  move from 6.30.3 to 7.18.7, because React Router 6 no longer gets security fixes.
+  Both are shared host packages, so a runtime plugin's peer ranges become `^7.0.0`.
+  A plugin that uses only the hooks and components keeps working; one that uses
+  `json` or `defer` must change.
+
+- **[VOI LUT Function](./voi-lut-function.md)** — the window level overlay shows
+  `Exact`, `Sigmoid` or `VOI LUT` before `W:` for a non-linear function or a VOI
+  LUT Sequence. A LINEAR_EXACT window of W 400 / L 40 now reads W 400 / L 40, not
+  W 401 / L 41. Code that converts between a range and a window must pass the VOI
+  LUT Function as the third parameter of `toWindowLevel` and `toLowHighRange`.
+  `useViewportRendering` returns `VOILUTFunction`, `voiLUTSequenceApplied` and
+  `activeDisplaySetInstanceUID`.
 
 <DocCardList />
