@@ -145,10 +145,7 @@ describe('MetadataProvider', () => {
   });
 
   describe('the Image Plane module of an instance with empty values', () => {
-    // A topogram or scout often sends SliceThickness, SliceLocation and
-    // SpacingBetweenSlices with no value. Cornerstone derives the z-spacing of a
-    // single-image volume with `if (sliceThickness) return sliceThickness`, so an
-    // empty array there blanked the viewport once the series became a volume.
+    // A scout often sends these tags empty; `[]` became the z-spacing of its volume.
     const instance = {
       SOPInstanceUID: 'sop-topogram',
       Rows: 512,
@@ -156,9 +153,11 @@ describe('MetadataProvider', () => {
       PixelSpacing: [2, 2],
       ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
       ImagePositionPatient: [0, 0, 0],
+      // dcmjs 0.x and DICOM JSON
       SliceThickness: [],
-      SliceLocation: [],
-      SpacingBetweenSlices: [],
+      // dcmjs 1.x
+      SliceLocation: null,
+      SpacingBetweenSlices: '',
     };
 
     it('reports the empty single-valued attributes as absent', () => {
@@ -173,7 +172,7 @@ describe('MetadataProvider', () => {
       const imagePlane = metadataProvider.getTagFromInstance('imagePlaneModule', {
         ...instance,
         SliceThickness: ['0.6'],
-        SliceLocation: '-12.5',
+        SliceLocation: '0',
         SpacingBetweenSlices: 0.6,
       });
 
@@ -181,7 +180,7 @@ describe('MetadataProvider', () => {
         rows: 512,
         columns: 512,
         sliceThickness: 0.6,
-        sliceLocation: -12.5,
+        sliceLocation: 0,
         spacingBetweenSlices: 0.6,
       });
     });

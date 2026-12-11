@@ -2,12 +2,11 @@ import queryString from 'query-string';
 import dicomParser from 'dicom-parser';
 import { utilities } from '@cornerstonejs/core';
 import { utilities as csMetadataUtilities } from '@cornerstonejs/metadata';
-import { asArray } from '@cornerstonejs/utils';
+import { asArray, toFiniteFirst } from '@cornerstonejs/utils';
 import { baseImageURIForMetadata } from '../utils/imageIdToURI';
 import DicomMetadataStore from '../services/DicomMetadataStore';
 import fetchPaletteColorLookupTableData from '../utils/metadataProvider/fetchPaletteColorLookupTableData';
 import toNumber from '../utils/toNumber';
-import toScalarNumber from '../utils/toScalarNumber';
 
 const { calibratedPixelSpacingMetadataProvider, getPixelSpacingInformation } = utilities;
 const { getUriModule, combineFrameInstance, dicomSplit } = csMetadataUtilities;
@@ -638,24 +637,20 @@ const WADO_IMAGE_LOADER = {
       usingDefaultValues = true;
     }
 
-    // The single-valued attributes go through `toScalarNumber`, which reports a tag
-    // that was sent empty as absent instead of as `[]`. `[]` is truthy, so consumers
-    // guarding with `if (value)` took it for a measurement: an empty
-    // `SliceThickness` became the z-spacing of a single-image volume and blanked the
-    // viewport. The multi-valued ones below keep `toNumber`.
+    // Empty single values (`[]`, `null`, `''`) become undefined: `[]` is truthy and blanked scouts.
     return {
       frameOfReferenceUID: instance.FrameOfReferenceUID,
-      rows: toScalarNumber(instance.Rows),
-      columns: toScalarNumber(instance.Columns),
-      spacingBetweenSlices: toScalarNumber(instance.SpacingBetweenSlices),
+      rows: toFiniteFirst(instance.Rows),
+      columns: toFiniteFirst(instance.Columns),
+      spacingBetweenSlices: toFiniteFirst(instance.SpacingBetweenSlices),
       imageOrientationPatient,
       rowCosines,
       isDefaultValueSetForRowCosine,
       columnCosines,
       isDefaultValueSetForColumnCosine,
       imagePositionPatient,
-      sliceThickness: toScalarNumber(instance.SliceThickness),
-      sliceLocation: toScalarNumber(instance.SliceLocation),
+      sliceThickness: toFiniteFirst(instance.SliceThickness),
+      sliceLocation: toFiniteFirst(instance.SliceLocation),
       pixelSpacing: toNumber(PixelSpacing || 1),
       rowPixelSpacing: rowPixelSpacing ? toNumber(rowPixelSpacing) : null,
       columnPixelSpacing: columnPixelSpacing ? toNumber(columnPixelSpacing) : null,
