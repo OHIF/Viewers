@@ -14,7 +14,10 @@ const mockSegmentation = {
 const mockSegmentationService = {
   EVENTS: { SEGMENTATION_MODIFIED },
   getSegmentation: jest.fn(() => mockSegmentation),
-  addOrUpdateSegmentation: jest.fn(),
+  // The real service broadcasts SEGMENTATION_MODIFIED synchronously on an update.
+  addOrUpdateSegmentation: jest.fn(({ segmentationId }) =>
+    mockListeners.get(SEGMENTATION_MODIFIED)?.forEach(callback => callback({ segmentationId }))
+  ),
   subscribe: jest.fn((event: string, callback: (evt) => void) => {
     if (!mockListeners.has(event)) {
       mockListeners.set(event, new Set());

@@ -11,10 +11,7 @@ interface CustomSegmentStatisticsHeaderProps {
   segmentIndex: number;
 }
 
-/**
- * Reads the stats this header shows from the segmentation service. The values
- * live outside React, so the header keeps a copy in state (see below).
- */
+/** Reads the stats and the bidirectional visibility that the header shows. */
 function getHeaderStats(segmentationService, segmentationId: string, segmentIndex: number) {
   const segment = segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
   const namedStats = segment?.cachedStats?.namedStats;
@@ -30,7 +27,15 @@ function getHeaderStats(segmentationService, segmentationId: string, segmentInde
 }
 
 /**
- * Custom header component for segment statistics
+ * Custom header component for segment statistics.
+ *
+ * The stats and the annotation visibility live in the segmentation service and
+ * in cornerstone, outside React, and the props stay the same while the hover
+ * card is open. A read during render would keep the values from the moment the
+ * card opened. So the header keeps a copy in state and refreshes it on
+ * SEGMENTATION_MODIFIED for its segmentation (for example after "Compute Largest
+ * Bidirectional" or a visibility toggle). The state is read once per mount: a
+ * host that changes the props must remount the header (give it a new key).
  */
 export const CustomSegmentStatisticsHeader = ({
   segmentationId,
@@ -40,10 +45,6 @@ export const CustomSegmentStatisticsHeader = ({
   const { segmentationService } = servicesManager.services;
   const { t } = useTranslation('SegmentationPanel');
 
-  // The props never change while the card is open, so reading the service
-  // during render would show the values from the moment the card opened.
-  // Keep them in state and refresh them when the segmentation is modified,
-  // e.g. after "Compute Largest Bidirectional" or a visibility toggle.
   const [headerStats, setHeaderStats] = useState(() =>
     getHeaderStats(segmentationService, segmentationId, segmentIndex)
   );
@@ -128,11 +129,8 @@ export const CustomSegmentStatisticsHeader = ({
                     !isVisible
                   );
 
-                  segmentationService.addOrUpdateSegmentation({
-                    segmentationId,
-                    segmentIndex,
-                  });
-                  setHeaderStats(getHeaderStats(segmentationService, segmentationId, segmentIndex));
+                  // Broadcasts SEGMENTATION_MODIFIED, which refreshes this header and the panel.
+                  segmentationService.addOrUpdateSegmentation({ segmentationId });
                 }}
               >
                 {isVisible ? (
