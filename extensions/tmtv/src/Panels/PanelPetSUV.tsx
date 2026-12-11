@@ -3,6 +3,7 @@ import { DicomMetadataStore } from '@ohif/core';
 import { useTranslation } from 'react-i18next';
 import { Button, Input, Label, PanelSection } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core/src';
+import syncStartDateTime from '../utils/syncStartDateTime';
 
 const DEFAULT_MEATADATA = {
   PatientWeight: null,
@@ -235,6 +236,11 @@ export default function PanelPetSUV() {
                       handleMetadataChange({
                         RadiopharmaceuticalInformationSequence: {
                           RadiopharmaceuticalStartTime: e.target.value,
+                          RadiopharmaceuticalStartDateTime: syncStartDateTime(
+                            metadata.RadiopharmaceuticalInformationSequence
+                              .RadiopharmaceuticalStartDateTime,
+                            e.target.value
+                          ),
                         },
                       });
                     }}
