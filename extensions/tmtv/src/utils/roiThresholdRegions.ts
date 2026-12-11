@@ -49,11 +49,13 @@ export function getROIThresholdRegions(annotations, volume: VolumeGeometry): ROI
     const center = isCircle
       ? vec3.clone(points[0] as vec3)
       : vec3.lerp(vec3.create(), points[0] as vec3, points[3] as vec3, 0.5);
+    // The depths are relative to points[0], so start from the plane of points[0].
+    const centerDepth = getDepth(center as Types.Point3, points[0], viewPlaneNormal);
     const planePoint = vec3.scaleAndAdd(
       vec3.create(),
       center,
       viewPlaneNormal as vec3,
-      (startDepth + endDepth) / 2
+      (startDepth + endDepth) / 2 - centerDepth
     ) as Types.Point3;
 
     // The handles can sit at different depths after a start or end change, so measure

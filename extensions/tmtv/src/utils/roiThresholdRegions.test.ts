@@ -65,6 +65,18 @@ describe('getROIThresholdRegions', () => {
     expect(voxels.length).toBe(5 * 25);
   });
 
+  it('keeps the start and end slices when a corner handle is at another depth', () => {
+    const points = rectangle([10, 10, 4], [1, 0, 0], [0, 1, 0], 2);
+    // A drag of the opposite corner on the end slice moves that handle to z = 12 mm.
+    points[3][2] = 12;
+    const voxels = collect({
+      metadata: { toolName: 'RectangleROIStartEndThreshold', viewPlaneNormal: AXIAL },
+      data: { startCoordinate: 4, endCoordinate: 12, handles: { points } },
+    });
+
+    expect(slicesOf(voxels)).toEqual([2, 3, 4, 5, 6]);
+  });
+
   it('supports the CircleROIStartEndThreshold tool', () => {
     const voxels = collect({
       metadata: { toolName: 'CircleROIStartEndThreshold', viewPlaneNormal: AXIAL },
