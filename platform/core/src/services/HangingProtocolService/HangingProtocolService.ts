@@ -12,6 +12,7 @@ import numberOfDisplaySetsWithImages from './custom-attribute/numberOfDisplaySet
 import seriesDescriptionsFromDisplaySets from './custom-attribute/seriesDescriptionsFromDisplaySets';
 import uuidv4 from '../../utils/uuidv4';
 import { getUniqueAttributeFromList } from './lib/getUniqueAttributeFromList';
+import { hpLog } from '../../logging';
 
 type Protocol = HangingProtocol.Protocol | HangingProtocol.ProtocolGenerator;
 
@@ -65,6 +66,7 @@ export default class HangingProtocolService extends PubSubService {
   customViewportSettings = [];
   displaySets: DisplaySet[] = [];
   activeStudy: StudyMetadata;
+  /** @deprecated Set the level of the `ohif.core.services.HangingProtocolService` logger. */
   debugLogging: false;
 
   customAttributeRetrievalCallbacks = {
@@ -294,7 +296,7 @@ export default class HangingProtocolService extends PubSubService {
       return this.protocol;
     }
 
-    let protocol = this.protocols.get(protocolId);
+    let protocol = this._getCustomizedProtocol(protocolId) ?? this.protocols.get(protocolId);
     if (!protocol && caseInsensitive) {
       const lowerCaseId = protocolId.toLowerCase();
       for (const [key] of this.protocols) {
@@ -315,13 +317,28 @@ export default class HangingProtocolService extends PubSubService {
 
         return generatedProtocol;
       } catch (error) {
-        console.warn(
-          `Error while executing protocol generator for protocol ${protocolId}: ${error}`
-        );
+        hpLog.warn(`Error while executing protocol generator for protocol ${protocolId}: ${error}`);
       }
     } else {
       return this._validateProtocol(protocol);
     }
+  }
+
+  /**
+   * The `hangingProtocols.<id>` customization defines the protocol with that id.
+   * Thus a JSONC customization can add a protocol, or change one with `$set` or
+   * `$merge`. The order of precedence:
+   * 1. A global or mode customization.
+   * 2. A protocol that `addProtocol` registered.
+   * 3. A default customization, for example the built-in `@ohif/mnGrid`.
+   */
+  private _getCustomizedProtocol(protocolId: string): HangingProtocol.Protocol | undefined {
+    const { customizationService } = this._servicesManager.services;
+    const customizationId = `hangingProtocols.${protocolId}`;
+    if (this.protocols.has(protocolId) && !customizationService.hasCustomization(customizationId)) {
+      return;
+    }
+    return customizationService.getCustomization(customizationId) as HangingProtocol.Protocol;
   }
 
   /**
@@ -335,7 +352,7 @@ export default class HangingProtocolService extends PubSubService {
    */
   public addProtocol(protocolId: string, protocol: Protocol): void {
     if (this.protocols.has(protocolId)) {
-      console.warn(`A protocol with id ${protocolId} already exists. It will be overwritten.`);
+      hpLog.warn(`A protocol with id ${protocolId} already exists. It will be overwritten.`);
     }
 
     if (!(protocol instanceof Function)) {
@@ -367,7 +384,7 @@ export default class HangingProtocolService extends PubSubService {
   public setActiveProtocolIds(protocolId?: string[] | string): void {
     if (!protocolId || !protocolId.length) {
       this.activeProtocolIds = null;
-      console.log('No active protocols, setting all to active');
+      hpLog.debug('No active protocols, setting all to active');
       return;
     }
     if (typeof protocolId === 'string') {
@@ -535,7 +552,7 @@ export default class HangingProtocolService extends PubSubService {
     // if loader successfully re-arranged the data with the custom strategy
     // and returned the new props, then broadcast them
     if (!loadedData) {
-      console.warn('Not able to load data with custom strategy');
+      hpLog.warn('Not able to load data with custom strategy');
       return false;
     }
 
@@ -549,7 +566,7 @@ export default class HangingProtocolService extends PubSubService {
     const { stages } = protocol;
 
     if (!stages) {
-      console.warn('Protocol has not stages:', protocol.id, protocol);
+      hpLog.warn('Protocol has not stages:', protocol.id, protocol);
       return;
     }
 
@@ -558,7 +575,7 @@ export default class HangingProtocolService extends PubSubService {
       selector.id = id;
       const { seriesMatchingRules } = selector;
       if (!seriesMatchingRules) {
-        console.warn('Selector has no series matching rules', protocol.id, id);
+        hpLog.warn('Selector has no series matching rules', protocol.id, id);
         return;
       }
     }
@@ -906,10 +923,10 @@ export default class HangingProtocolService extends PubSubService {
     options = {} as HangingProtocol.SetProtocolOptions,
     errorCallback = null
   ): void {
-    const foundProtocol = this.protocols.get(protocolId);
+    const foundProtocol = this._getCustomizedProtocol(protocolId) ?? this.protocols.get(protocolId);
 
     if (!foundProtocol) {
-      console.warn(
+      hpLog.warn(
         `ProtocolEngine::setProtocol - Protocol with id ${protocolId} not found - you should register it first via addProtocol`
       );
       return;
@@ -924,7 +941,7 @@ export default class HangingProtocolService extends PubSubService {
 
       this._setProtocol(protocol, options);
     } catch (error) {
-      console.log(error);
+      hpLog.warn(error);
 
       if (errorCallback) {
         errorCallback(error);
@@ -947,7 +964,7 @@ export default class HangingProtocolService extends PubSubService {
     for (const dsName of displaySetSelectorsMatched) {
       const displaySetSelector = displaySetSelectors[dsName];
       if (!displaySetSelector) {
-        console.warn('No display set selector for', dsName);
+        hpLog.warn('No display set selector for', dsName);
         return false;
       }
       const { bestMatch } = this._matchImages(displaySetSelector);
@@ -997,24 +1014,27 @@ export default class HangingProtocolService extends PubSubService {
     });
   }
 
+  /**
+   * Returns the index of the stage that `options` asks for. When `options` gives
+   * no stage, or the stage it gives is `disabled` for this study, returns the
+   * first `enabled` stage, or else the first `passive` stage.
+   */
   private _findStageIndex(options = null as HangingProtocol.SetProtocolOptions): number | void {
     const stageId = options?.stageId;
     const protocol = this.protocol;
     const stages = protocol.stages;
 
-    if (stageId) {
-      for (let i = 0; i < stages.length; i++) {
-        const stage = stages[i];
-        if (stage.id === stageId && stage.status !== 'disabled') {
-          return i;
-        }
-      }
-      return;
+    const requestedIndex = stageId
+      ? stages.findIndex(stage => stage.id === stageId)
+      : options?.stageIndex;
+    const requested = stages[requestedIndex ?? -1];
+    if (requested && requested.status !== 'disabled') {
+      return requestedIndex;
     }
-
-    const stageIndex = options?.stageIndex;
-    if (stageIndex !== undefined) {
-      return stages[stageIndex]?.status !== 'disabled' ? stageIndex : undefined;
+    if (requested) {
+      hpLog.warn(
+        `Stage ${requested.id ?? requestedIndex} of ${protocol.id} is disabled for this study, so the first applicable stage opens`
+      );
     }
 
     let firstNotDisabled: number;
@@ -1068,7 +1088,7 @@ export default class HangingProtocolService extends PubSubService {
 
       const stage = this._findStageIndex(options);
       if (stage === undefined) {
-        throw new Error(`Can't find applicable stage ${protocol.id} ${options?.stageIndex}`);
+        throw new Error(`Protocol ${protocol.id} has no applicable stage for this study`);
       }
       this.stageIndex = stage as number;
 
@@ -1078,7 +1098,7 @@ export default class HangingProtocolService extends PubSubService {
 
       this._updateViewports(options);
     } catch (error) {
-      console.log(error);
+      hpLog.debug(error);
       Object.assign(this, old);
       throw new Error(error);
     }
@@ -1102,16 +1122,17 @@ export default class HangingProtocolService extends PubSubService {
     }
   }
 
-  public getStageIndex(protocolId: string, options): number {
+  /**
+   * Returns the index of the given stageId or stageIndex.  With neither, returns
+   * undefined, so that setProtocol opens the first applicable stage.
+   */
+  public getStageIndex(protocolId: string, options): number | undefined {
     const protocol = this.getProtocolById(protocolId);
     const { stageId, stageIndex } = options;
     if (stageId !== undefined) {
       return protocol.stages.findIndex(it => it.id === stageId);
     }
-    if (stageIndex !== undefined) {
-      return stageIndex;
-    }
-    return 0;
+    return stageIndex;
   }
 
   /**
@@ -1150,7 +1171,7 @@ export default class HangingProtocolService extends PubSubService {
     options
   ): HangingProtocol.ViewportMatchDetails {
     if (this.protocol.id !== protocolId) {
-      console.warn('setting protocol');
+      hpLog.debug('setting protocol');
       this.protocol = this.getProtocolById(protocolId);
       this.stageIndex = 0;
     }
@@ -1204,7 +1225,7 @@ export default class HangingProtocolService extends PubSubService {
       !stageModel.viewports ||
       !stageModel.viewports.length
     ) {
-      console.log('Stage cannot be applied', stageModel);
+      hpLog.debug('Stage cannot be applied', stageModel);
       return;
     }
 
@@ -1213,7 +1234,7 @@ export default class HangingProtocolService extends PubSubService {
     // If no such layout properties exist, stop here.
     const layoutProps = stageModel.viewportStructure.properties;
     if (!layoutProps) {
-      console.log('No viewportStructure.properties in', stageModel);
+      hpLog.warn('No viewportStructure.properties in', stageModel);
       return;
     }
 
@@ -1264,7 +1285,7 @@ export default class HangingProtocolService extends PubSubService {
         ) {
           matchedViewports++;
         } else {
-          console.log('Adding an empty set of display sets for mapping purposes');
+          hpLog.debug('Adding an empty set of display sets for mapping purposes');
           matchDetails.displaySetsInfo = viewport.displaySets.map(it => ({
             displaySetOptions: it,
           }));
@@ -1348,7 +1369,7 @@ export default class HangingProtocolService extends PubSubService {
       const displaySetSelector = displaySetSelectors[displaySetId];
 
       if (!displaySetSelector) {
-        console.warn('No display set selector for', displaySetId);
+        hpLog.warn('No display set selector for', displaySetId);
         continue;
       }
       const { bestMatch, matchingScores } = this._matchImages(displaySetSelector);
@@ -1368,7 +1389,8 @@ export default class HangingProtocolService extends PubSubService {
     viewport.displaySets.forEach(displaySetOptions => {
       const { id, matchedDisplaySetsIndex = 0 } = displaySetOptions;
       const reuseDisplaySetUIDs =
-        id && displaySetSelectorMap[`${activeStudyUID}:${id}:${matchedDisplaySetsIndex || 0}`];
+        id &&
+        displaySetSelectorMap[this.getDisplaySetSelectorMapKey(activeStudyUID, displaySetOptions)];
       const viewportDisplaySetMain = this.displaySetMatchDetails.get(id);
 
       const viewportDisplaySet = this.findDeduplicatedMatchDetails(
@@ -1404,7 +1426,7 @@ export default class HangingProtocolService extends PubSubService {
 
         displaySetsInfo.push(displaySetInfo);
       } else {
-        console.warn(
+        hpLog.warn(
           `
              The hanging protocol viewport is requesting to display ${id} displaySet that is not
              matched based on the provided criteria (e.g. matching rules).
@@ -1477,7 +1499,11 @@ export default class HangingProtocolService extends PubSubService {
     // only match the required rules
     const requiredRules = seriesMatchingRules.filter(rule => rule.required);
     if (requiredRules.length) {
-      const matched = this.protocolEngine.findMatch(displaySet, requiredRules);
+      const matched = this.protocolEngine.findMatch(
+        displaySet,
+        requiredRules,
+        this._getSeriesMatchOptions(displaySet)
+      );
 
       if (!matched || matched.score === 0) {
         throw new Error(
@@ -1485,6 +1511,45 @@ export default class HangingProtocolService extends PubSubService {
         );
       }
     }
+  }
+
+  /**
+   * Returns the displaySetSelectorMap key that remembers the user's display set
+   * for the given viewport display set options of the active protocol.  It uses
+   * the selector's `selectorMapId` when set, so that stages using different
+   * selectors for the same viewport share the user's choice.
+   */
+  public getDisplaySetSelectorMapKey(
+    studyInstanceUID: string,
+    displaySetOptions: HangingProtocol.DisplaySetOptions
+  ): string {
+    const { id, matchedDisplaySetsIndex } = displaySetOptions;
+    const mapId = this.protocol?.displaySetSelectors?.[id]?.selectorMapId ?? id;
+    return `${studyInstanceUID}:${mapId}:${matchedDisplaySetsIndex || 0}`;
+  }
+
+  /** Returns the supported display sets of the given study. */
+  private _getStudyDisplaySets(studyInstanceUID: string): DisplaySet[] {
+    return this.displaySets.filter(
+      it => it.StudyInstanceUID === studyInstanceUID && !it?.unsupported
+    );
+  }
+
+  /**
+   * Returns the options that series matching rules get.  Both the series
+   * matching and the validation of the required series rules use it, so that a
+   * custom attribute or a `from` rule gets the same data in both.
+   */
+  private _getSeriesMatchOptions(
+    displaySet: DisplaySet,
+    studyDisplaySets = this._getStudyDisplaySets(displaySet.StudyInstanceUID)
+  ) {
+    return {
+      studies: this.studies,
+      instance: displaySet.images?.[0],
+      displaySetMatchDetails: this.displaySetMatchDetails,
+      displaySets: studyDisplaySets,
+    };
   }
 
   _validateOptions(options: HangingProtocol.SetProtocolOptions): void {
@@ -1516,7 +1581,7 @@ export default class HangingProtocolService extends PubSubService {
     const matchingScores = [];
     let highestSeriesMatchingScore = 0;
 
-    console.log('ProtocolEngine::matchImages', studyMatchingRules, seriesMatchingRules);
+    hpLog.debug('ProtocolEngine::matchImages', studyMatchingRules, seriesMatchingRules);
     const matchActiveOnly = this.protocol.numberOfPriorsReferenced === -1;
     this.studies.forEach((study, studyInstanceUIDsIndex) => {
       // Skip non-active if active only
@@ -1524,9 +1589,7 @@ export default class HangingProtocolService extends PubSubService {
         return;
       }
 
-      const studyDisplaySets = this.displaySets.filter(
-        it => it.StudyInstanceUID === study.StudyInstanceUID && !it?.unsupported
-      );
+      const studyDisplaySets = this._getStudyDisplaySets(study.StudyInstanceUID);
 
       const studyMatchDetails = this.protocolEngine.findMatch(study, studyMatchingRules, {
         studies: this.studies,
@@ -1547,13 +1610,7 @@ export default class HangingProtocolService extends PubSubService {
         const seriesMatchDetails = this.protocolEngine.findMatch(
           displaySet,
           seriesMatchingRules,
-          // Todo: why we have images here since the matching type does not have it
-          {
-            studies: this.studies,
-            instance: displaySet.images?.[0],
-            displaySetMatchDetails: this.displaySetMatchDetails,
-            displaySets: studyDisplaySets,
-          }
+          this._getSeriesMatchOptions(displaySet, studyDisplaySets)
         );
 
         // Prevent bestMatch from being updated if the matchDetails' required attribute check has failed
@@ -1597,7 +1654,7 @@ export default class HangingProtocolService extends PubSubService {
     });
 
     if (matchingScores.length === 0) {
-      console.log('No match found', id);
+      hpLog.debug('No match found', id);
     }
 
     // Sort the matchingScores
@@ -1616,7 +1673,7 @@ export default class HangingProtocolService extends PubSubService {
 
     const bestMatch = matchingScores[0];
 
-    console.log('ProtocolEngine::matchImages bestMatch', bestMatch, matchingScores);
+    hpLog.debug('ProtocolEngine::matchImages bestMatch', bestMatch, matchingScores);
 
     return {
       bestMatch,
@@ -1703,13 +1760,12 @@ export default class HangingProtocolService extends PubSubService {
     return true;
   }
 
-  /** Set this.debugLogging to true to show debug level logging - needed
-   * to be able to figure out why hanging protocols are or are not applying.
+  /**
+   * Logs at the debug level of the `ohif.core.services.HangingProtocolService`
+   * logger, which shows why a hanging protocol applies or does not apply.
    */
   debug(...args): void {
-    if (this.debugLogging) {
-      console.log(...args);
-    }
+    hpLog.debug(...args);
   }
 
   _copyProtocol(protocol: Protocol) {

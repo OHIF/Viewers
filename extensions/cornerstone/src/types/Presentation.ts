@@ -1,5 +1,6 @@
 import type { Types } from '@cornerstonejs/core';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import type { ViewportPresentation } from '../services/ViewportService/adapter/IViewportAdapter';
 
 /**
  * Represents a position presentation in a viewport. This is basically
@@ -22,15 +23,20 @@ export type PositionPresentation = {
 };
 
 /**
- * Represents a LUT presentation in a viewport, and is really related
- * to displaySets and not the viewport itself. So that is why it can
- * be an object with volumeId keys, or a single object with the properties
- * itself
+ * The explicit appearance (window level, invert, colormap...) of each display set in a
+ * viewport, keyed by displaySetInstanceUID. Stack, volume and native viewports all save
+ * and read this one shape, so a display set keeps its appearance when it moves between
+ * viewport types. Computed values (a window derived from the image) are left out.
+ */
+export type LutPresentationProperties = Record<string, ViewportPresentation>;
+
+/**
+ * Represents a LUT presentation in a viewport. It is related to display sets rather
+ * than to the viewport itself, so its properties are keyed by display set.
  */
 export interface LutPresentation {
   viewportType: string;
-  // either a single object with the properties itself or a map of properties with volumeId keys
-  properties: Record<string, Types.ViewportProperties> | Types.ViewportProperties;
+  properties: LutPresentationProperties;
 }
 
 /**
