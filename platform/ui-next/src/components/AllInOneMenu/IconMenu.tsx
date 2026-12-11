@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import OutsideClickHandler from 'react-outside-click-handler';
+import React, { useEffect, useRef, useState } from 'react';
 import { MenuProps } from './Menu';
 import classNames from 'classnames';
 import { AllInOneMenu } from '..';
@@ -40,13 +39,40 @@ export default function IconMenu({
 }: IconMenuProps) {
   const [isMenuVisible, setIsMenuVisible] = useState(false);
 
+  const containerRef = useRef<HTMLDivElement>(null);
+
   const toggleMenuVisibility = () => setIsMenuVisible(isVisible => !isVisible);
 
+  // Replaces OutsideClickHandler from 'react-outside-click-handler', since this
+  // was the only place that library was used.
+  useEffect(() => {
+    if (!isMenuVisible) {
+      return;
+    }
+
+    let pressStartedOutside = false;
+    const isOutside = (event: MouseEvent) => !containerRef.current?.contains(event.target as Node);
+
+    const handleMouseDown = (event: MouseEvent) => {
+      pressStartedOutside = isOutside(event);
+    };
+    const handleMouseUp = (event: MouseEvent) => {
+      if (pressStartedOutside && isOutside(event)) {
+        setIsMenuVisible(false);
+      }
+      pressStartedOutside = false;
+    };
+
+    document.addEventListener('mousedown', handleMouseDown, true);
+    document.addEventListener('mouseup', handleMouseUp, true);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown, true);
+      document.removeEventListener('mouseup', handleMouseUp, true);
+    };
+  }, [isMenuVisible]);
+
   return (
-    <OutsideClickHandler
-      onOutsideClick={toggleMenuVisibility}
-      disabled={!isMenuVisible}
-    >
+    <div ref={containerRef}>
       <div className="relative">
         <div
           className={iconClassName}
@@ -78,6 +104,6 @@ export default function IconMenu({
           {children}
         </AllInOneMenu.Menu>
       </div>
-    </OutsideClickHandler>
+    </div>
   );
 }

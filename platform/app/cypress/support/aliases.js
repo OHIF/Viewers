@@ -71,7 +71,7 @@ export function initStudyListAliasesOnDesktop() {
   cy.get('[data-cy="study-list-results"] > tr').as('searchResult2');
 
   // We can't use data attributes (e.g. data--cy) for these since
-  // they are using third party libraries (i.e. react-dates, react-select)
+  // they are using third party libraries (i.e. react-select)
   cy.get('[data-cy="input-date-range-start"').as('studyListStartDate');
   cy.get('[data-cy="input-date-range-end"').as('studyListEndDate');
   cy.get('#input-modalities').as('modalities');
