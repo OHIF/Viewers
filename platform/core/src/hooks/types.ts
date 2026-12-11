@@ -1,3 +1,5 @@
+import { ButtonProps } from '../types';
+
 export interface ToolbarButtonActions {
   // Lock/Unlock actions
   lockItem: (itemId: string, viewportId?: string) => void;
@@ -21,7 +23,15 @@ export interface ToolbarButtonActions {
   evaluateButtonForViewport: (itemId: string, viewportId?: string) => any;
 }
 
+export type ToolbarButtonType = {
+  id: string;
+  Component: React.ComponentType<any>;
+  componentProps: {
+    id: string;
+  } & ButtonProps &
+    Record<string, unknown>;
+};
 export interface ToolbarHookReturn extends ToolbarButtonActions {
-  toolbarButtons: any[]; // The display representation of toolbar buttons
+  toolbarButtons: ToolbarButtonType[]; // The display representation of toolbar buttons
   onInteraction: (args: any) => void;
 }

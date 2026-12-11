@@ -66,6 +66,7 @@ class UIModalService {
    * @param {*} {
    *   hide: hideImplementation,
    *   show: showImplementation,
+   *   customComponent: customComponentImplementation
    * }
    */
   setServiceImplementation({

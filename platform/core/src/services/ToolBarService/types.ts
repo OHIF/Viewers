@@ -62,7 +62,7 @@ export type ButtonProps = {
   listeners?: Record<string, RunCommand>;
   options?: ButtonOptions[];
   buttonSection?: string | boolean;
-  isActive?: boolean;
+  hideWhenDisabled?: boolean;
 };
 
 export type Button = {
