@@ -57,4 +57,5 @@ export const STACK_SOP_CLASS_UIDS = [
   sopClassDictionary.RTImageStorage,
   sopClassDictionary.EnhancedUSVolumeStorage,
   sopClassDictionary.RTDoseStorage,
+  sopClassDictionary.WideFieldOphthalmicPhotographyStereographicProjectionImageStorage,
 ];
