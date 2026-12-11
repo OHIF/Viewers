@@ -526,7 +526,8 @@ async function _loadSegments({
     ) as boolean | undefined) ??
     true;
 
-  // A server can leave PerFrameFunctionalGroupsSequence out of the JSON metadata.
+  // A non-conformant DICOMweb server can leave PerFrameFunctionalGroupsSequence
+  // out of the JSON metadata.
   // The Part 10 prefetch is then the only source of the sequence.
   const hasPerFrame = hasPerFrameFunctionalGroups(instance);
 

@@ -313,9 +313,10 @@ Edge cases that degrade gracefully:
 
 ### SEG metadata without `PerFrameFunctionalGroupsSequence`
 
-A DICOMweb server can leave `PerFrameFunctionalGroupsSequence` out of the JSON
-metadata. For example, Google Cloud Healthcare drops large sequences, and gives
-no bulk data link for them. The SEG loader needs the sequence to map the frames
+A non-conformant DICOMweb server can leave `PerFrameFunctionalGroupsSequence`
+out of the JSON metadata. The metadata of such an instance is not valid, but
+some servers send it. For example, Google Cloud Healthcare drops large
+sequences, and gives no bulk data link for them. The SEG loader needs the sequence to map the frames
 to the segments.
 
 - When the instance metadata has no items of the sequence, the SEG handler
