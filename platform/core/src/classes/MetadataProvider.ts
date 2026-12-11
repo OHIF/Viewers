@@ -2,7 +2,7 @@ import queryString from 'query-string';
 import dicomParser from 'dicom-parser';
 import { utilities } from '@cornerstonejs/core';
 import { utilities as csMetadataUtilities } from '@cornerstonejs/metadata';
-import { asArray } from '@cornerstonejs/utils';
+import { asArray, toFiniteFirst } from '@cornerstonejs/utils';
 import { baseImageURIForMetadata } from '../utils/imageIdToURI';
 import DicomMetadataStore from '../services/DicomMetadataStore';
 import fetchPaletteColorLookupTableData from '../utils/metadataProvider/fetchPaletteColorLookupTableData';
@@ -637,19 +637,20 @@ const WADO_IMAGE_LOADER = {
       usingDefaultValues = true;
     }
 
+    // Empty single values (`[]`, `null`, `''`) become undefined: `[]` is truthy and blanked scouts.
     return {
       frameOfReferenceUID: instance.FrameOfReferenceUID,
-      rows: toNumber(instance.Rows),
-      columns: toNumber(instance.Columns),
-      spacingBetweenSlices: toNumber(instance.SpacingBetweenSlices),
+      rows: toFiniteFirst(instance.Rows),
+      columns: toFiniteFirst(instance.Columns),
+      spacingBetweenSlices: toFiniteFirst(instance.SpacingBetweenSlices),
       imageOrientationPatient,
       rowCosines,
       isDefaultValueSetForRowCosine,
       columnCosines,
       isDefaultValueSetForColumnCosine,
       imagePositionPatient,
-      sliceThickness: toNumber(instance.SliceThickness),
-      sliceLocation: toNumber(instance.SliceLocation),
+      sliceThickness: toFiniteFirst(instance.SliceThickness),
+      sliceLocation: toFiniteFirst(instance.SliceLocation),
       pixelSpacing: toNumber(PixelSpacing || 1),
       rowPixelSpacing: rowPixelSpacing ? toNumber(rowPixelSpacing) : null,
       columnPixelSpacing: columnPixelSpacing ? toNumber(columnPixelSpacing) : null,

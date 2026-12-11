@@ -144,6 +144,48 @@ describe('MetadataProvider', () => {
     });
   });
 
+  describe('the Image Plane module of an instance with empty values', () => {
+    // A scout often sends these tags empty; `[]` became the z-spacing of its volume.
+    const instance = {
+      SOPInstanceUID: 'sop-topogram',
+      Rows: 512,
+      Columns: 512,
+      PixelSpacing: [2, 2],
+      ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
+      ImagePositionPatient: [0, 0, 0],
+      // dcmjs 0.x and DICOM JSON
+      SliceThickness: [],
+      // dcmjs 1.x
+      SliceLocation: null,
+      SpacingBetweenSlices: '',
+    };
+
+    it('reports the empty single-valued attributes as absent', () => {
+      const imagePlane = metadataProvider.getTagFromInstance('imagePlaneModule', instance);
+
+      expect(imagePlane.sliceThickness).toBeUndefined();
+      expect(imagePlane.sliceLocation).toBeUndefined();
+      expect(imagePlane.spacingBetweenSlices).toBeUndefined();
+    });
+
+    it('still reads the attributes that carry a value', () => {
+      const imagePlane = metadataProvider.getTagFromInstance('imagePlaneModule', {
+        ...instance,
+        SliceThickness: ['0.6'],
+        SliceLocation: '0',
+        SpacingBetweenSlices: 0.6,
+      });
+
+      expect(imagePlane).toMatchObject({
+        rows: 512,
+        columns: 512,
+        sliceThickness: 0.6,
+        sliceLocation: 0,
+        spacingBetweenSlices: 0.6,
+      });
+    });
+  });
+
   describe('the overlay plane module', () => {
     it('reads an overlay that dcmjs named by keyword', () => {
       // What dcmjs >= 0.50 makes of group 6000 in DICOMweb metadata.
