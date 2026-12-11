@@ -170,8 +170,15 @@ export interface IViewportBackend {
    * Restores a LUT presentation (VOI/colormap/invert). Legacy uses setProperties;
    * native uses setDisplaySetPresentation (a PLANAR_NEXT viewport has no
    * setProperties), so calling setPresentations on native no longer throws.
+   *
+   * @param displaySetInstanceUIDs - The viewport's display sets without overlays; the
+   *   presentation's properties are keyed by these UIDs.
    */
-  setLutPresentation(viewport: Types.IViewport, lutPresentation: LutPresentation): void;
+  setLutPresentation(
+    viewport: Types.IViewport,
+    lutPresentation: LutPresentation,
+    displaySetInstanceUIDs: string[]
+  ): void;
 
   /**
    * Registers a native dataset id for a viewport against cornerstone's global

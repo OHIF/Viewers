@@ -198,6 +198,19 @@ describe('getPTImageIdInstanceMetadata', () => {
     }
   );
 
+  it('gives SUV factors when Patient Sex is empty', () => {
+    // calculate-suv throws on an empty Patient Sex when Patient Size is present.
+    mockGet.mockReturnValue({
+      ...baseInstance(),
+      Units: 'BQML',
+      PatientSex: '',
+      PatientSize: 1.7,
+    });
+    const result = getPTImageIdInstanceMetadata('img:1');
+    expect(result.PatientSex).toBeUndefined();
+    expect(calculateSUVScalingFactors([result])[0].suvbw).toBeGreaterThan(0);
+  });
+
   it('coerces a numeric DS string private tag to a number', () => {
     const inst = baseInstance();
     inst['70530010'] = ['Philips PET Private Group'];
