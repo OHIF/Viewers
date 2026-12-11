@@ -1,58 +1,54 @@
-import { expect, scrollVolumeViewport, test, visitStudy } from './utils';
+import { expect, test, visitStudy } from './utils';
 
-test.skip('PT should show slice closest to CT', async ({ page, viewportPageObject }) => {
+// The PT slice nearest to each CT slice. The CT has 512 slices of 1.37 mm and the PT 192 slices
+// of 2.60 mm, so the PT moves on at roughly every second CT slice.
+const orientations = [
+  {
+    ctViewportId: 'ctSAGITTAL',
+    ptViewportId: 'ptSAGITTAL',
+    slices: [
+      { ct: '257/512', pt: '97/192' },
+      { ct: '256/512', pt: '96/192' },
+      { ct: '255/512', pt: '95/192' },
+      { ct: '254/512', pt: '95/192' },
+      { ct: '253/512', pt: '94/192' },
+      { ct: '252/512', pt: '94/192' },
+      { ct: '251/512', pt: '93/192' },
+    ],
+  },
+  {
+    ctViewportId: 'ctCORONAL',
+    ptViewportId: 'ptCORONAL',
+    slices: [
+      { ct: '256/512', pt: '96/192' },
+      { ct: '255/512', pt: '96/192' },
+      { ct: '254/512', pt: '95/192' },
+      { ct: '253/512', pt: '95/192' },
+      { ct: '252/512', pt: '94/192' },
+      { ct: '251/512', pt: '94/192' },
+      { ct: '250/512', pt: '93/192' },
+    ],
+  },
+];
+
+test('PT should show slice closest to CT', async ({ page, viewportPageObject }) => {
   const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
   const mode = 'tmtv';
   await visitStudy(page, studyInstanceUID, mode);
 
-  const viewport1 = await viewportPageObject.getNth(1);
-  const viewport2 = await viewportPageObject.getNth(2);
-  const viewport4 = await viewportPageObject.getNth(4);
-  const viewport5 = await viewportPageObject.getNth(5);
+  for (const { ctViewportId, ptViewportId, slices } of orientations) {
+    const ctViewport = await viewportPageObject.getById(ctViewportId);
+    const ptViewport = await viewportPageObject.getById(ptViewportId);
+    const ctSlice = ctViewport.overlayText.bottomRight.instanceNumber;
+    const ptSlice = ptViewport.overlayText.bottomRight.instanceNumber;
 
-  // Sagittal
-  await expect(viewport1.pane).toContainText('257/512', {
-    useInnerText: true,
-  }); // Should default i 257
-  await expect.soft(viewport4.pane).toContainText('97/192');
-  await scrollVolumeViewport(page, 'ctSAGITTAL', -1); // CT i 256
-  await expect(viewport1.pane).toContainText('256/512');
-  await expect.soft(viewport4.pane).toContainText('96/192');
-  await scrollVolumeViewport(page, 'ctSAGITTAL', -1); // CT i 255
-  await expect(viewport1.pane).toContainText('255/512');
-  await expect.soft(viewport4.pane).toContainText('95/192');
-  await scrollVolumeViewport(page, 'ctSAGITTAL', -1); // CT i 254
-  await expect(viewport1.pane).toContainText('254/512');
-  await expect.soft(viewport4.pane).toContainText('95/192');
-  await scrollVolumeViewport(page, 'ctSAGITTAL', -1); // CT i 253
-  await expect(viewport1.pane).toContainText('253/512');
-  await expect.soft(viewport4.pane).toContainText('94/192');
-  await scrollVolumeViewport(page, 'ctSAGITTAL', -1); // CT i 252
-  await expect(viewport1.pane).toContainText('252/512');
-  await expect.soft(viewport4.pane).toContainText('94/192');
-  await scrollVolumeViewport(page, 'ctSAGITTAL', -1); // CT i 251
-  await expect(viewport1.pane).toContainText('251/512');
-  await expect.soft(viewport4.pane).toContainText('93/192');
-
-  // Coronal
-  await expect(viewport2.pane).toContainText('256/512'); // Should default i 256
-  await expect.soft(viewport5.pane).toContainText('96/192');
-  await scrollVolumeViewport(page, 'ctCORONAL', -1); // CT i 255
-  await expect(viewport2.pane).toContainText('255/512');
-  await expect.soft(viewport5.pane).toContainText('96/192');
-  await scrollVolumeViewport(page, 'ctCORONAL', -1); // CT i 254
-  await expect(viewport2.pane).toContainText('254/512');
-  await expect.soft(viewport5.pane).toContainText('95/192');
-  await scrollVolumeViewport(page, 'ctCORONAL', -1); // CT i 253
-  await expect(viewport2.pane).toContainText('253/512');
-  await expect.soft(viewport5.pane).toContainText('95/192');
-  await scrollVolumeViewport(page, 'ctCORONAL', -1); // CT i 252
-  await expect(viewport2.pane).toContainText('252/512');
-  await expect.soft(viewport5.pane).toContainText('94/192');
-  await scrollVolumeViewport(page, 'ctCORONAL', -1); // CT i 251
-  await expect(viewport2.pane).toContainText('251/512');
-  await expect.soft(viewport5.pane).toContainText('94/192');
-  await scrollVolumeViewport(page, 'ctCORONAL', -1); // CT i 250
-  await expect(viewport2.pane).toContainText('250/512');
-  await expect.soft(viewport5.pane).toContainText('93/192');
+    // The first pair is the slice each view opens on
+    for (const [step, { ct, pt }] of slices.entries()) {
+      if (step > 0) {
+        await ctViewport.sliceNavigation.scrollBy(-1);
+      }
+      await expect(ctSlice).toHaveText(ct);
+      await expect(ptSlice).toHaveText(pt);
+    }
+  }
 });
