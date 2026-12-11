@@ -8,8 +8,6 @@ import type {
 } from '../../services/ViewportService/adapter/IViewportAdapter';
 import type { LutPresentationProperties } from '../../types/Presentation';
 
-const first = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
-
 /**
  * The window a legacy volume viewport computes for a volume when nothing else sets one,
  * following cornerstone's default (setDefaultVolumeVOI): the first window of the nearest
@@ -45,8 +43,8 @@ export function getDefaultVolumeVOIRange(volumeId: string): VOIRange | undefined
     if (hasVOILUTSequence) {
       return undefined;
     }
-    const width = Number(first(voiLutModule.windowWidth));
-    const center = first(voiLutModule.windowCenter);
+    const width = Number(csUtils.asArrayFirst(voiLutModule.windowWidth));
+    const center = csUtils.asArrayFirst(voiLutModule.windowCenter);
     if (!width || center == null) {
       continue;
     }
@@ -60,8 +58,8 @@ export function getDefaultVolumeVOIRange(volumeId: string): VOIRange | undefined
   return undefined;
 }
 
-const voiRangesClose = (a: VOIRange, b: VOIRange, eps = 0.001): boolean =>
-  Math.abs(a.lower - b.lower) < eps && Math.abs(a.upper - b.upper) < eps;
+const voiRangesClose = (a: VOIRange, b: VOIRange): boolean =>
+  csUtils.isEqual([a.lower, a.upper], [b.lower, b.upper], 0.001);
 
 /**
  * Whether a colormap carries nothing a user picked. A volume reports a colormap even when
