@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-cornerstone-dicom-sr",
-  "version": "3.14.0-beta.139",
+  "version": "3.14.0-beta.140",
   "private": true,
   "description": "OHIF extension for an SR Cornerstone Viewport",
   "author": "OHIF",
