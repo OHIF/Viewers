@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-dicom-microscopy",
-  "version": "3.14.0-beta.140",
+  "version": "3.14.0-beta.141",
   "private": true,
   "description": "OHIF extension for DICOM microscopy",
   "author": "Bill Wallace, md-prog",

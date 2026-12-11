@@ -1,6 +1,6 @@
 {
   "name": "@ohif/extension-cornerstone-dicom-pmap",
-  "version": "3.14.0-beta.140",
+  "version": "3.14.0-beta.141",
   "private": true,
   "description": "DICOM Parametric Map read workflow",
   "author": "OHIF",
