@@ -60,6 +60,19 @@ const properties =
 const properties = lutPresentation.properties[displaySetInstanceUID];
 ```
 
-The viewport backends' `setLutPresentation` takes the viewport's display set UIDs as a
-third argument, since a stack applies the entry of its first display set and a volume
-applies each entry to its volume. A custom backend needs the same change.
+Code that writes a LUT presentation, for example through
+`cornerstoneViewportService.setPresentations()` or `useLutPresentationStore`, must write
+the 3.14 shape. A viewport ignores a 3.13 shape without an error: it finds no entry for its
+display sets, so it keeps its default appearance.
+
+```ts
+/** 3.14 */
+setLutPresentation(lutPresentationId, {
+  viewportType: 'stack',
+  properties: { [displaySetInstanceUID]: { invert: true, voiRange: { lower: -160, upper: 240 } } },
+});
+```
+
+The internal viewport backends' `setLutPresentation` takes the viewport's display set UIDs
+as a third argument, since a stack applies the entry of its first display set and a volume
+applies each entry to its volume.
