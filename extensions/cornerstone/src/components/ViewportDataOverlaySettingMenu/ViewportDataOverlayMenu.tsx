@@ -25,7 +25,7 @@ function ViewportDataOverlayMenu({ viewportId }: withAppTypes<{ viewportId: stri
   const { t } = useTranslation();
   const [pendingForegrounds, setPendingForegrounds] = useState<string[]>([]);
   const [pendingSegmentations, setPendingSegmentations] = useState<string[]>([]);
-  const { toggleColorbar } = useViewportRendering(viewportId);
+  const { hasColorbar, toggleColorbar } = useViewportRendering(viewportId);
 
   const { hangingProtocolService, toolbarService } = servicesManager.services;
 
@@ -40,8 +40,6 @@ function ViewportDataOverlayMenu({ viewportId }: withAppTypes<{ viewportId: stri
 
   const [optimisticOverlayDisplaySets, setOptimisticOverlayDisplaySets] =
     useState(overlayDisplaySets);
-
-  const [thresholdOpacityEnabled, setThresholdOpacityEnabled] = useState(false);
 
   useEffect(() => {
     setOptimisticOverlayDisplaySets(overlayDisplaySets);
@@ -212,11 +210,9 @@ function ViewportDataOverlayMenu({ viewportId }: withAppTypes<{ viewportId: stri
   const hasOpacityMenu = !!toolbarService.getButton('opacityMenu');
 
   const handleThresholdOpacityToggle = () => {
-    const newValue = !thresholdOpacityEnabled;
     if (hasAdvancedRenderingControls) {
       toggleColorbar();
     }
-    setThresholdOpacityEnabled(newValue);
   };
 
   return (
@@ -518,13 +514,12 @@ function ViewportDataOverlayMenu({ viewportId }: withAppTypes<{ viewportId: stri
             <Switch
               id="threshold-opacity-switch"
               className="mr-2"
-              checked={thresholdOpacityEnabled}
+              checked={!!hasColorbar}
               onCheckedChange={handleThresholdOpacityToggle}
             />
             <label
               htmlFor="threshold-opacity-switch"
               className="text-muted-foreground cursor-pointer text-sm"
-              onClick={() => setThresholdOpacityEnabled(!thresholdOpacityEnabled)}
             >
               Control threshold & opacity
             </label>
