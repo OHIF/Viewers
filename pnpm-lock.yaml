@@ -202,7 +202,11 @@ overrides:
   core-js: 3.45.1
   '@babel/runtime-corejs2': 7.26.10
   tapable: 2.2.2
+  '@cornerstonejs/codec-charls': 1.2.7
+  '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.8
+  '@cornerstonejs/codec-libjxl': 1.2.0
   '@cornerstonejs/codec-openjpeg': 1.3.6
+  '@cornerstonejs/codec-openjph': 2.4.11
   qs: 6.14.1
   lodash: 4.18.1
   lodash-es: 4.18.1
@@ -3175,16 +3179,12 @@ packages:
     resolution: {integrity: sha512-kNfQ7J8LIrfQUbt56fPJ0SEvevLlAAbsLHjqPS4DUDWVSuAHb5Fn0cMIV/U0SYkJRJqKvzyLJYF1hl7/xQGqLQ==}
     engines: {node: '>=0.14'}
 
-  '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.7':
-    resolution: {integrity: sha512-TINxDtm+RQuMvWNyNR6z8lCkqDKguZBMrPJ3+oAvLc1XQ3tQsIGIIUWzveedpyr8gp7DYsQqoPLhCl2mYTSv3w==}
-    engines: {node: '>=0.14'}
-
   '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.8':
     resolution: {integrity: sha512-qggTc0EAso+FAB4aND1wufjY/FnaVXKaJ/PAiabSksaAgf8jhCew+K3R4e3QWJI8SqcYczZFkhpVdFVwXG9ZgQ==}
     engines: {node: '>=0.14'}
 
-  '@cornerstonejs/codec-libjxl@1.1.1':
-    resolution: {integrity: sha512-Gp5AXNDuqX9CggJ6VJzjEuPowL2IsKGkvUPo3I7ZmCaY1vNDTwOdJUFrHACl3RIMDm+EL9EUw0Lhsmbs5b0fvA==}
+  '@cornerstonejs/codec-libjxl@1.2.0':
+    resolution: {integrity: sha512-k28+pfzJ6YTtF8D1hc7tRJ+fALoa0U9KbmKNCSPHIfg1M9aVbLzJkGYdVEqed7AMmllYnHFG4g+Zin+1cJSvMQ==}
     engines: {node: '>=24'}
 
   '@cornerstonejs/codec-openjpeg@1.3.6':
@@ -14929,11 +14929,9 @@ snapshots:
 
   '@cornerstonejs/codec-charls@1.2.7': {}
 
-  '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.7': {}
-
   '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.8': {}
 
-  '@cornerstonejs/codec-libjxl@1.1.1': {}
+  '@cornerstonejs/codec-libjxl@1.2.0': {}
 
   '@cornerstonejs/codec-openjpeg@1.3.6': {}
 
@@ -14954,8 +14952,8 @@ snapshots:
   '@cornerstonejs/dicom-image-loader@5.29.2(@cornerstonejs/core@5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)':
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
-      '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.7
-      '@cornerstonejs/codec-libjxl': 1.1.1
+      '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.8
+      '@cornerstonejs/codec-libjxl': 1.2.0
       '@cornerstonejs/codec-openjpeg': 1.3.6
       '@cornerstonejs/codec-openjph': 2.4.11
       '@cornerstonejs/core': 5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
