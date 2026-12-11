@@ -40,8 +40,13 @@ export default function isDisplaySetReconstructable(instances, appConfig) {
     return { value: false };
   }
 
-  // Can't reconstruct if all instances don't have the ImagePositionPatient.
-  if (!isMultiframe && !definedInstances.every(instance => instance.ImagePositionPatient?.length)) {
+  // Can't reconstruct if all instances don't have the ImagePositionPatient or PixelSpacing.
+  if (
+    !isMultiframe &&
+    !definedInstances.every(
+      instance => instance.ImagePositionPatient?.length && instance.PixelSpacing
+    )
+  ) {
     return { value: false };
   }
 
@@ -97,6 +102,11 @@ function isNMReconstructable(multiFrameInstance) {
 }
 
 function processMultiframe(multiFrameInstance) {
+  if (!multiFrameInstance.PixelSpacing) {
+    console.log('No image pixel spacing information, not reconstructable');
+    return { value: false };
+  }
+
   // If we don't have the PixelMeasuresSequence, then the pixel spacing and
   // slice thickness isn't specified or is changing and we can't reconstruct
   // the dataset.
