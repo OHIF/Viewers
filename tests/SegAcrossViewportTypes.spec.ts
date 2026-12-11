@@ -1,10 +1,9 @@
-import type { Page } from '@playwright/test';
-
 import {
   checkForGridScreenshot,
   checkForViewportScreenshot,
   expect,
   screenShotPaths,
+  switchLayout,
   test,
   visitStudyAndHydrate,
   waitForRenderCycleForAction,
@@ -21,13 +20,6 @@ const NEW_LIVER_HEX = '#1E90FF';
 const NEW_LIVER_CSS_RGB = 'rgb(30, 144, 255)';
 
 const MAX_DIFF_PIXEL_RATIO = 0.002;
-
-async function switchLayout(page: Page, selectLayout: () => Promise<void>) {
-  await waitForRenderCycleForAction(page, selectLayout, {
-    needsRenderTimeout: 20000,
-    renderedTimeout: 60000,
-  });
-}
 
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
