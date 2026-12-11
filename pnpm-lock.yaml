@@ -440,17 +440,17 @@ importers:
         specifier: 5.29.2
         version: 5.29.2(@cornerstonejs/core@5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.2(@cornerstonejs/core@5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
       '@cornerstonejs/codec-charls':
-        specifier: 1.2.5
-        version: 1.2.5
+        specifier: 1.2.7
+        version: 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit':
-        specifier: 1.2.4
-        version: 1.2.4
+        specifier: 1.2.8
+        version: 1.2.8
       '@cornerstonejs/codec-openjpeg':
         specifier: 1.3.6
         version: 1.3.6
       '@cornerstonejs/codec-openjph':
-        specifier: 2.4.9
-        version: 2.4.9
+        specifier: 2.4.11
+        version: 2.4.11
       '@cornerstonejs/core':
         specifier: 5.29.2
         version: 5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
@@ -840,11 +840,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/codec-charls':
-        specifier: 1.2.5
-        version: 1.2.5
+        specifier: 1.2.7
+        version: 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit':
-        specifier: 1.2.4
-        version: 1.2.4
+        specifier: 1.2.8
+        version: 1.2.8
       '@cornerstonejs/codec-openjpeg':
         specifier: 1.3.6
         version: 1.3.6
@@ -1585,17 +1585,17 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/codec-charls':
-        specifier: 1.2.5
-        version: 1.2.5
+        specifier: 1.2.7
+        version: 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit':
-        specifier: 1.2.4
-        version: 1.2.4
+        specifier: 1.2.8
+        version: 1.2.8
       '@cornerstonejs/codec-openjpeg':
         specifier: 1.3.6
         version: 1.3.6
       '@cornerstonejs/codec-openjph':
-        specifier: 2.4.9
-        version: 2.4.9
+        specifier: 2.4.11
+        version: 2.4.11
       '@cornerstonejs/dicom-image-loader':
         specifier: 5.29.2
         version: 5.29.2(@cornerstonejs/core@5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
@@ -1745,17 +1745,17 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/codec-charls':
-        specifier: 1.2.5
-        version: 1.2.5
+        specifier: 1.2.7
+        version: 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit':
-        specifier: 1.2.4
-        version: 1.2.4
+        specifier: 1.2.8
+        version: 1.2.8
       '@cornerstonejs/codec-openjpeg':
         specifier: 1.3.6
         version: 1.3.6
       '@cornerstonejs/codec-openjph':
-        specifier: 2.4.9
-        version: 2.4.9
+        specifier: 2.4.11
+        version: 2.4.11
       '@cornerstonejs/core':
         specifier: 5.29.2
         version: 5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
@@ -3171,20 +3171,16 @@ packages:
     resolution: {integrity: sha512-Q9XraiDJif9aMFArD2iEuDO/HXbcRVCqB7KfaHgDrdTTjgDFovS91Psbdim7crypRSvE6dh/+HKeFNHdvNkA6w==}
     engines: {node: '>=10'}
 
-  '@cornerstonejs/codec-charls@1.2.5':
-    resolution: {integrity: sha512-BoENE2cXfzQ2RMxPfMMJxyv7E78iErTCB8b8lod/qv3dsYfCmSOUQKiRsuOZJM24JrjCFnyzbkxhAnF8gAKQnQ==}
-    engines: {node: '>=0.14'}
-
   '@cornerstonejs/codec-charls@1.2.7':
     resolution: {integrity: sha512-kNfQ7J8LIrfQUbt56fPJ0SEvevLlAAbsLHjqPS4DUDWVSuAHb5Fn0cMIV/U0SYkJRJqKvzyLJYF1hl7/xQGqLQ==}
     engines: {node: '>=0.14'}
 
-  '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.4':
-    resolution: {integrity: sha512-k5e2/EjE9gV7dkg2x3CzId6mp6P7tTya/AmnLzbN3fZTW6skTMrOTJfqowgGQBzX7styLdcsnjlqwEVqeqaaHQ==}
-    engines: {node: '>=0.14'}
-
   '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.7':
     resolution: {integrity: sha512-TINxDtm+RQuMvWNyNR6z8lCkqDKguZBMrPJ3+oAvLc1XQ3tQsIGIIUWzveedpyr8gp7DYsQqoPLhCl2mYTSv3w==}
+    engines: {node: '>=0.14'}
+
+  '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.8':
+    resolution: {integrity: sha512-qggTc0EAso+FAB4aND1wufjY/FnaVXKaJ/PAiabSksaAgf8jhCew+K3R4e3QWJI8SqcYczZFkhpVdFVwXG9ZgQ==}
     engines: {node: '>=0.14'}
 
   '@cornerstonejs/codec-libjxl@1.1.1':
@@ -3197,10 +3193,6 @@ packages:
 
   '@cornerstonejs/codec-openjph@2.4.11':
     resolution: {integrity: sha512-NzwCYevGSj2JOuP7BztxrOd5WnJ86gOGLv3sq36jZxxHUXoDo1YhzizHiYz+T7GQqkzbfaQcwSyxsRogzGFIPQ==}
-    engines: {node: '>=0.14'}
-
-  '@cornerstonejs/codec-openjph@2.4.9':
-    resolution: {integrity: sha512-iUGvF8r4SMHFrHGjwhNsTlHDPm+fIcGw3fUYm4vzhsf2J6VR9DqHtynXwUVOCBMSG9YTyWkcsD4db++0kMffMw==}
     engines: {node: '>=0.14'}
 
   '@cornerstonejs/core@5.29.2':
@@ -14935,21 +14927,17 @@ snapshots:
 
   '@cornerstonejs/calculate-suv@1.1.0': {}
 
-  '@cornerstonejs/codec-charls@1.2.5': {}
-
   '@cornerstonejs/codec-charls@1.2.7': {}
 
-  '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.4': {}
-
   '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.7': {}
+
+  '@cornerstonejs/codec-libjpeg-turbo-8bit@1.2.8': {}
 
   '@cornerstonejs/codec-libjxl@1.1.1': {}
 
   '@cornerstonejs/codec-openjpeg@1.3.6': {}
 
   '@cornerstonejs/codec-openjph@2.4.11': {}
-
-  '@cornerstonejs/codec-openjph@2.4.9': {}
 
   '@cornerstonejs/core@5.29.2(@cornerstonejs/metadata@5.29.2(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.2(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
     dependencies:
@@ -20885,10 +20873,10 @@ snapshots:
 
   dicom-microscopy-viewer@0.48.6:
     dependencies:
-      '@cornerstonejs/codec-charls': 1.2.5
-      '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.4
+      '@cornerstonejs/codec-charls': 1.2.7
+      '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.8
       '@cornerstonejs/codec-openjpeg': 1.3.6
-      '@cornerstonejs/codec-openjph': 2.4.9
+      '@cornerstonejs/codec-openjph': 2.4.11
       colormap: 2.3.2
       dcmjs: 0.41.0
       dicomicc: 0.1.0
