@@ -117,6 +117,23 @@ window.config = ({ servicesManager } = {}) => {
 
 Here are a list of some options available:
 - `customizationService`: An array of customization module references and inline overrides applied at the global scope. This is how deployers enable optional features like the [Appearance & Theming](./ui.md) system and configure UI components without modifying core code. See [Customization Service](../platform/services/customization-service/customizationService.md) for the full syntax reference.
+- `loadResource`: an optional async function that loads each URL customization module in place of the regular load. The `CustomizationService` calls it for every `?customization=` module, every `customizationService.requires` module, and every nested `requires`, after the [`customizationUrlPrefixes`](../platform/services/customization-service/specificCustomizations.md#customizationurlprefixes-app-config) policy resolved the URL. The hook runs before any extension registers, so define it in the app config file. The argument is `{ kind, name, url, defaultLoad }`:
+  - `kind` is `'customization'`.
+  - `defaultLoad(url, init?)` is the regular load (`fetch` and a JSONC parse). `init` takes fetch options, for example headers.
+  - Return the data (an object, or a module whose `default` export is the object), or `undefined` to use the regular load.
+  - A hook that throws or rejects gives the same result as a failed regular load: the module is skipped with a warning.
+
+  For example, to send a token with each customization request to your own server only:
+  ```js
+  loadResource: async ({ url, defaultLoad }) => {
+    const token = sessionStorage.getItem('viewerToken');
+    const target = new URL(url, window.location.href);
+    if (!token || target.origin !== window.location.origin) {
+      return undefined;
+    }
+    return defaultLoad(url, { headers: { Authorization: `Bearer ${token}` } });
+  },
+  ```
 - `disableEditing`:  If true, it disables editing in OHIF, hiding edit buttons in segmentation
   panel and locking already stored measurements.
 - `maxNumberOfWebWorkers`: The maximum number of web workers to use for
@@ -203,6 +220,11 @@ if auth headers are used, a preflight request is required.
 - `addWindowLevelActionMenu`: (default to true), if set to false, the window level action menu item is NOT added to the viewport action corners
 - `showErrorDetails`: determines which runtime environments can display exception and error details caught at the `ErrorBoundary`; acceptable values include: `always`, `dev`, and `production`
 - `runtimePluginOrigins`: (default `[]`) array of origins allowed to serve runtime-loaded extension/mode code referenced by URL in `extensions`/`modes` (e.g. `['https://cdn.example.com']`). Same-origin URLs and relative paths are always allowed. Any other origin is refused unless listed here.
+- `allowAuthorization`: controls the authorization header of the user for the requests of every data source. See [Which requests get the authorization header](../deployment/authorization.md#which-requests-get-the-authorization-header).
+  - `false`: no request gets the header.
+  - `true`: the requests to any host get the header, for each data source that sets neither `allowAuthorization` nor `allowAuthorizationHeaderHosts`. This is dangerous: the token goes to any URL in the study metadata.
+  - Not set (default): the data source settings decide. By default, the header goes only to the origins of the data source roots.
+- `dangerouslySendAuthorizationHeaderHosts`: (default `[]`) hosts that get the authorization header from every data source that does not set `allowAuthorization`, such as `['images.example.com', 'bulkdata.example.com:8443']`. A host without a port matches only the default port of HTTP or HTTPS, and `'/'` is the origin of the viewer. List only the hosts that you trust with the token of the user.
 - `dangerouslyUseDynamicConfig`: Dynamic config allows user to pass `configUrl` query string. This allows to load config without recompiling application. If the `configUrl` query string is passed, the worklist and modes will load from the referenced json rather than the default .env config. If there is no `configUrl` path provided, the default behaviour is used and there should not be any deviation from current user experience.<br/>
 Points to consider while using `dangerouslyUseDynamicConfig`:<br/>
   - User have to enable this feature by setting `dangerouslyUseDynamicConfig.enabled:true`. By default it is `false`.

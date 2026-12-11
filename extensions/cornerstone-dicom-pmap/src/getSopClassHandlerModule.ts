@@ -124,8 +124,8 @@ function _extendDisplaySet(
     return referencedVolumeId;
   };
 
-  displaySet.load = async ({ headers }) =>
-    await _load(displaySet, servicesManager, extensionManager, headers);
+  displaySet.load = async ({ getAuthorizationHeader }) =>
+    await _load(displaySet, servicesManager, extensionManager, getAuthorizationHeader);
 
   return true;
 }
@@ -162,7 +162,7 @@ async function _load(
   displaySet,
   servicesManager: AppTypes.ServicesManager,
   extensionManager,
-  headers
+  getAuthorizationHeader
 ) {
   const volumeId = `${VOLUME_LOADER_SCHEME}:${displaySet.displaySetInstanceUID}`;
   const volumeLoadObject = cache.getVolumeLoadObject(volumeId);
@@ -179,7 +179,7 @@ async function _load(
   const promise = _loadParametricMap({
     extensionManager,
     displaySet,
-    headers,
+    getAuthorizationHeader,
   });
 
   cache.putVolumeLoadObject(volumeId, { promise }).catch(err => {
@@ -207,8 +207,12 @@ async function _load(
   return promise;
 }
 
-async function _loadParametricMap({ displaySet, headers }: withAppTypes) {
-  const arrayBuffer = await dicomLoaderService.findDicomDataPromise(displaySet, null, headers);
+async function _loadParametricMap({ displaySet, getAuthorizationHeader }: withAppTypes) {
+  const arrayBuffer = await dicomLoaderService.findDicomDataPromise(
+    displaySet,
+    null,
+    getAuthorizationHeader
+  );
   const referencedVolumeId = displaySet.getReferencedVolumeId();
   const cachedReferencedVolume = cache.getVolume(referencedVolumeId);
 

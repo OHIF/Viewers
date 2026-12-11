@@ -6,7 +6,10 @@ jest.mock('@cornerstonejs/metadata', () => {
   const { buildEcgModuleFromInstance } = actual.utilities;
   return {
     ...actual,
-    utilities: { ...actual.utilities, buildEcgModuleFromInstance: jest.fn(buildEcgModuleFromInstance) },
+    utilities: {
+      ...actual.utilities,
+      buildEcgModuleFromInstance: jest.fn(buildEcgModuleFromInstance),
+    },
   };
 });
 
@@ -98,15 +101,20 @@ describe('buildEcgModule', () => {
     expect(retrieveBulkData).not.toHaveBeenCalled();
   });
 
-  it('gives the auth headers to the Cornerstone bulkdata fetch', () => {
+  it('asks for the auth headers of the bulkdata URL that Cornerstone fetches', () => {
     const builder = csMetadataUtilities.buildEcgModuleFromInstance as jest.Mock;
     const authHeader = { Authorization: 'Bearer token' };
-    buildEcgModule(makeInstance({ BulkDataURI: 'x' }), {
-      getAuthorizationHeader: () => authHeader,
+    const getAuthorizationHeader = jest.fn(() => authHeader);
+    buildEcgModule(makeInstance({ BulkDataURI: 'https://pacs/bulk/1' }), {
+      getAuthorizationHeader,
     });
 
     const options = builder.mock.lastCall[2] as { getHeaders: () => unknown };
     expect(options.getHeaders()).toBe(authHeader);
+    // A request with its URL, so that the host rules apply.
+    expect(getAuthorizationHeader).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://pacs/bulk/1', kind: 'bulkdata' })
+    );
   });
 
   it('reads lead names from a lowercase codeMeaning', () => {

@@ -69,14 +69,27 @@ export function buildEcgModule(instance: any, userAuthenticationService?: any): 
     return null;
   }
 
-  const ecgModule = buildEcgModuleFromInstance(instance, instance.imageId, {
-    getHeaders: () => userAuthenticationService?.getAuthorizationHeader?.(),
-  });
+  const group = firstItem(instance.WaveformSequence);
+  // Cornerstone fetches this URL itself when WaveformData has no retrieveBulkData, so the
+  // header must be the one for that URL: the data source of the instance decides first.
+  const bulkDataURI = firstItem(group?.WaveformData ?? group?.waveformData)?.BulkDataURI;
+  const getHeaders = () => {
+    const request = {
+      url: bulkDataURI,
+      kind: 'bulkdata',
+      StudyInstanceUID: instance.StudyInstanceUID,
+      SeriesInstanceUID: instance.SeriesInstanceUID,
+      SOPInstanceUID: instance.SOPInstanceUID,
+    };
+    return typeof instance.getAuthorizationHeader === 'function'
+      ? instance.getAuthorizationHeader(request)
+      : userAuthenticationService?.getAuthorizationHeader?.(request);
+  };
+  const ecgModule = buildEcgModuleFromInstance(instance, instance.imageId, { getHeaders });
   if (!ecgModule) {
     return null;
   }
 
-  const group = firstItem(instance.WaveformSequence);
   const channelDefinitions = toList(group.ChannelDefinitionSequence);
   // Works around a Cornerstone bug: buildEcgModuleFromInstance reads only an
   // upper-case CodeMeaning, and drops CodeValue and CodingSchemeDesignator.
