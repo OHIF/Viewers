@@ -42,6 +42,19 @@ is dangerous, so prefer a list of hosts.
 `undefined`. Without a request, it returns the header with no check, as before. The
 `getAuthorizationHeader` of a service implementation gets the request as its argument.
 
+`displaySet.load` now gets `{ getAuthorizationHeader }` in place of `{ headers }`.
+`getAuthorizationHeader(request)` takes a request, such as `{ url, kind, StudyInstanceUID,
+SeriesInstanceUID, SOPInstanceUID }`, and returns the header for that request, or `undefined`.
+Call it for each URL. A custom `load` that reads `headers` gets `undefined`, and its requests get
+no header. The RTSTRUCT, PMAP and SEG loads of OHIF use the new argument.
+
+`dicomLoaderService.findDicomDataPromise(displaySet, studies, getAuthorizationHeader)` takes the
+same function as its third argument. It asks for the header of each URL that it fetches. When the
+instance has `getAuthorizationHeader` (the DICOMweb data source sets it), the instance function
+decides. A header object as the third argument is ignored, so the request gets no header.
+
+The ECG viewport asks for the header of the `BulkDataURI` of the waveform in the same way.
+
 The DICOMweb data source no longer sets the headers of its DICOMweb client before each request.
 Each request uses a view of the client with the headers of that request.
 `getWadoDicomWebClient()` still sets the header of the WADO root on the client that it returns.

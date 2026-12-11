@@ -1,7 +1,7 @@
 import { imageLoader } from '@cornerstonejs/core';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { api } from 'dicomweb-client';
-import { DICOMWeb, errorHandler } from '@ohif/core';
+import { errorHandler } from '@ohif/core';
 
 const getImageId = imageObj => {
   if (!imageObj) {
@@ -44,8 +44,30 @@ const getImageInstanceId = imageInstance => {
   return getImageId(imageInstance);
 };
 
-const fetchIt = (url, headers = DICOMWeb.getAuthorizationHeader()) => {
-  return fetch(url, headers).then(response => response.arrayBuffer());
+/**
+ * Gets the authorization header for one request URL. The data source of the instance decides
+ * (`instance.getAuthorizationHeader`), because it knows its own hosts and AE settings. Otherwise
+ * the getter of the caller decides. With no getter, the request gets no header.
+ */
+const getRequestHeaders = (instance, getAuthorizationHeader, url) => {
+  const getter =
+    typeof instance?.getAuthorizationHeader === 'function'
+      ? instance.getAuthorizationHeader
+      : getAuthorizationHeader;
+  if (typeof getter !== 'function') {
+    return undefined;
+  }
+  return getter({
+    url,
+    kind: 'wado',
+    StudyInstanceUID: instance?.StudyInstanceUID,
+    SeriesInstanceUID: instance?.SeriesInstanceUID,
+    SOPInstanceUID: instance?.SOPInstanceUID,
+  });
+};
+
+const fetchIt = (url, headers) => {
+  return fetch(url, { headers }).then(response => response.arrayBuffer());
 };
 
 const cornerstoneRetriever = imageId => {
@@ -59,7 +81,7 @@ const wadorsRetriever = (
   studyInstanceUID,
   seriesInstanceUID,
   sopInstanceUID,
-  headers = DICOMWeb.getAuthorizationHeader(),
+  headers,
   errorInterceptor = errorHandler.getHTTPErrorHandler()
 ) => {
   const config = {
@@ -116,12 +138,12 @@ class DicomLoaderService {
     }
   }
 
-  getDataByImageType(dataset) {
+  getDataByImageType(dataset, getAuthorizationHeader) {
     const imageInstance = getImageInstance(dataset);
 
     if (imageInstance) {
       let imageId = getImageInstanceId(imageInstance);
-      let getDicomDataMethod = fetchIt;
+      let getDicomDataMethod;
       const loaderType = getImageLoaderType(imageId);
 
       switch (loaderType) {
@@ -148,7 +170,8 @@ class DicomLoaderService {
             url,
             studyInstanceUID,
             seriesInstanceUID,
-            sopInstanceUID
+            sopInstanceUID,
+            getRequestHeaders(imageInstance, getAuthorizationHeader, url)
           );
           break;
         case 'wadouri':
@@ -158,7 +181,11 @@ class DicomLoaderService {
           if (someInvalidStrings(imageId)) {
             return;
           }
-          getDicomDataMethod = fetchIt.bind(this, imageId);
+          getDicomDataMethod = fetchIt.bind(
+            this,
+            imageId,
+            getRequestHeaders(imageInstance, getAuthorizationHeader, imageId)
+          );
           break;
         default:
           return;
@@ -168,16 +195,10 @@ class DicomLoaderService {
     }
   }
 
-  getDataByDatasetType(dataset) {
-    const {
-      StudyInstanceUID,
-      SeriesInstanceUID,
-      SOPInstanceUID,
-      authorizationHeaders,
-      wadoRoot,
-      wadoUri,
-      instance,
-    } = dataset;
+  getDataByDatasetType(dataset, getAuthorizationHeader) {
+    const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID, wadoRoot, wadoUri, instance } =
+      dataset;
+    const headersFor = url => getRequestHeaders(instance ?? dataset, getAuthorizationHeader, url);
     // Retrieve wadors or just try to fetch wadouri
     if (!someInvalidStrings(wadoRoot)) {
       return wadorsRetriever(
@@ -185,29 +206,43 @@ class DicomLoaderService {
         StudyInstanceUID,
         SeriesInstanceUID,
         SOPInstanceUID,
-        authorizationHeaders
+        headersFor(wadoRoot)
       );
     } else if (!someInvalidStrings(wadoUri)) {
-      return fetchIt(wadoUri, { headers: authorizationHeaders });
+      return fetchIt(wadoUri, headersFor(wadoUri));
     } else if (!someInvalidStrings(instance?.url)) {
       // make sure the url is absolute, remove the scope
       // from it if it is not absolute. For instance it might be dicomweb:http://....
       // and we need to remove the dicomweb: part
       const url = instance.url;
       const absoluteUrl = url.startsWith('http') ? url : url.substring(url.indexOf(':') + 1);
-      return fetchIt(absoluteUrl, { headers: authorizationHeaders });
+      return fetchIt(absoluteUrl, headersFor(absoluteUrl));
     }
   }
 
-  *getLoaderIterator(dataset, studies, headers) {
+  *getLoaderIterator(dataset, studies, getAuthorizationHeader) {
     yield this.getLocalData(dataset, studies);
-    yield this.getDataByImageType(dataset);
-    yield this.getDataByDatasetType(dataset);
+    yield this.getDataByImageType(dataset, getAuthorizationHeader);
+    yield this.getDataByDatasetType(dataset, getAuthorizationHeader);
   }
 
-  findDicomDataPromise(dataset, studies, headers) {
-    dataset.authorizationHeaders = headers;
-    const loaderIterator = this.getLoaderIterator(dataset, studies);
+  /**
+   * Gets the DICOM Part 10 bytes of a display set.
+   *
+   * @param dataset - The display set.
+   * @param studies - The studies, to find the image ID of the display set.
+   * @param getAuthorizationHeader - Gets the header for one request
+   * (`{ url, kind, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID }`), and checks its host.
+   * The data source of the instance decides first, when it gives `getAuthorizationHeader`. A
+   * header object is not accepted: a header with no host check can go to any host of the
+   * metadata.
+   */
+  findDicomDataPromise(dataset, studies, getAuthorizationHeader) {
+    const loaderIterator = this.getLoaderIterator(
+      dataset,
+      studies,
+      typeof getAuthorizationHeader === 'function' ? getAuthorizationHeader : undefined
+    );
     // it returns first valid retriever method.
     for (const loader of loaderIterator) {
       if (loader) {
