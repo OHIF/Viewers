@@ -185,11 +185,14 @@ describe('thresholdSegmentationByRectangleROITool', () => {
   });
 
   it('reports and returns early when no ROI annotation is selected', () => {
-    const { run, data } = setup();
+    const { run, data, uiNotificationService } = setup();
     mockGetAnnotationsSelected.mockReturnValue([]);
 
     run();
 
+    expect(uiNotificationService.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error' })
+    );
     expect(data).toEqual([1, 1, 0, 2, 1]);
   });
 });

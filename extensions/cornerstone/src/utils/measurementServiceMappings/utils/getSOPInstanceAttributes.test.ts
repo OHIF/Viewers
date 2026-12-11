@@ -6,8 +6,18 @@ describe('getSOPInstanceAttributes', () => {
   it('returns the display set of the annotation volume, not only its series', () => {
     // Two display sets of one series, for example a split series.
     const displaySets = [
-      { uid: 'ds-1', displaySetInstanceUID: 'ds-1', SeriesInstanceUID: 'series', StudyInstanceUID: 'study' },
-      { uid: 'ds-2', displaySetInstanceUID: 'ds-2', SeriesInstanceUID: 'series', StudyInstanceUID: 'study' },
+      {
+        uid: 'ds-1',
+        displaySetInstanceUID: 'ds-1',
+        SeriesInstanceUID: 'series',
+        StudyInstanceUID: 'study',
+      },
+      {
+        uid: 'ds-2',
+        displaySetInstanceUID: 'ds-2',
+        SeriesInstanceUID: 'series',
+        StudyInstanceUID: 'study',
+      },
     ];
     const displaySetService = {
       getDisplaySetsBy: filter => displaySets.filter(filter),

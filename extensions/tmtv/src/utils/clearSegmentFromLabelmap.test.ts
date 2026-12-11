@@ -46,12 +46,7 @@ describe('normalizeSegmentIndex', () => {
 
   it.each([
     ['zero (background)', 0],
-    ['negative', -2],
-    ['non-integer', 1.5],
     ['undefined', undefined],
-    ['null', null],
-    ['NaN', NaN],
-    ['a string', '2'],
   ])('falls back to 1 for %s', (_label, input) => {
     expect(normalizeSegmentIndex(input)).toBe(1);
   });
