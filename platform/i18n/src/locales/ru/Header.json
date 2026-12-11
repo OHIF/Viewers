@@ -1,9 +1,12 @@
 {
   "About": "О программе",
+  "Appearance": "Оформление",
   "Back to Viewer": "Вернуться в программу",
   "INVESTIGATIONAL USE ONLY": "ТОЛЬКО ДЛЯ ИССЛЕДОВАТЕЛЬСКИХ ЦЕЛЕЙ",
   "Options": "Настройки",
   "Preferences": "Предпочтения",
+  "Redo": "Повторить",
   "Study list": "Список исследований",
+  "Undo": "Отменить",
   "Logout": "Выйти"
 }
