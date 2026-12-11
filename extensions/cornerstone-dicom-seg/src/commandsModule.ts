@@ -18,6 +18,7 @@ import {
   getExportLabelToSegmentIndex,
   type LabelToSegmentIndex,
 } from './utils/labelmapLayerSegmentIndices';
+import { loadReferencedImages } from './utils/loadReferencedImages';
 
 const getTargetViewport = ({ viewportId, viewportGridService }) => {
   const { viewports, activeViewportId } = viewportGridService.getState();
@@ -45,8 +46,15 @@ const commandsModule = ({
   extensionManager,
   commandsManager,
 }: Types.Extensions.ExtensionParams): Types.Extensions.CommandsModule => {
-  const { segmentationService, displaySetService, viewportGridService, customizationService } =
-    servicesManager.services as AppTypes.Services;
+  const {
+    segmentationService,
+    displaySetService,
+    viewportGridService,
+    customizationService,
+    uiNotificationService,
+  } = servicesManager.services as AppTypes.Services;
+  // The segmentations that a save stores now, so that a second click does not store a second copy.
+  const storingSegmentationIds = new Set<string>();
 
   const actions = {
     /**
@@ -348,8 +356,23 @@ const commandsModule = ({
      * @param params.segmentationId - ID of the segmentation to be downloaded.
      *
      */
-    downloadSegmentation: ({ segmentationId }) => {
+    downloadSegmentation: async ({ segmentationId }) => {
       const segmentationInOHIF = segmentationService.getSegmentation(segmentationId);
+      try {
+        await loadReferencedImages(
+          cornerstoneToolsSegmentation.state.getSegmentation(segmentationId)?.representationData
+            .Labelmap,
+          uiNotificationService
+        );
+      } catch (error) {
+        // loadReferencedImages has told the user; the caller does not await this.
+        console.warn('SEG download not started:', error);
+        return;
+      }
+      // The user can delete the segmentation while its source images load.
+      if (!segmentationService.getSegmentation(segmentationId)) {
+        return;
+      }
       const generatedSegmentation = actions.generateSegmentation({
         segmentationId,
       });
@@ -418,6 +441,16 @@ const commandsModule = ({
         throw new Error(`No valid store for dataSource: ${dataSourceName}`);
       }
 
+      if (storingSegmentationIds.has(segmentationId)) {
+        uiNotificationService.show({
+          title: 'DICOM SEG',
+          message: 'The save of this segmentation is in progress.',
+          type: 'warning',
+        });
+        return;
+      }
+
+      storingSegmentationIds.add(segmentationId);
       try {
         const args = {
           segmentationId,
@@ -429,6 +462,17 @@ const commandsModule = ({
             predecessorImageId: series,
           },
         };
+        if (modality === 'SEG') {
+          await loadReferencedImages(
+            cornerstoneToolsSegmentation.state.getSegmentation(segmentationId)?.representationData
+              .Labelmap,
+            uiNotificationService
+          );
+          // The user can delete the segmentation while its source images load.
+          if (!segmentationService.getSegmentation(segmentationId)) {
+            return;
+          }
+        }
         const generatedDataAsync =
           (modality === 'SEG' && actions.generateSegmentation(args)) ||
           (modality === 'RTSTRUCT' && actions.generateContour(args));
@@ -454,6 +498,8 @@ const commandsModule = ({
       } catch (error) {
         console.debug('Error storing segmentation:', error);
         throw error;
+      } finally {
+        storingSegmentationIds.delete(segmentationId);
       }
     },
 
