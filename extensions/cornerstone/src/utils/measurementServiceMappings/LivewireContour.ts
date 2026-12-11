@@ -97,6 +97,11 @@ function getColumnValueReport(annotation, customizationService) {
 
   /** Add cachedStats */
   const { metadata, data } = annotation;
+  const stats = data.cachedStats?.[`imageId:${metadata.referencedImageId}`];
+  if (Number.isFinite(stats?.area)) {
+    columns.push('Area', 'Unit');
+    values.push(stats.area, getDisplayUnit(stats.areaUnit));
+  }
 
   /** Add FOR */
   if (metadata.FrameOfReferenceUID) {
