@@ -31,7 +31,7 @@ Implemented across:
     `wadors/loadImage.ts` — WADO-RS loads now consult the registry first.
 - `@ohif/extension-default` `DicomWebDataSource` — `retrieve.prefetchInstanceFrames`.
   `DicomWebProxyDataSource` forwards it to its delegate, and `MergeDataSource`
-  forwards it to the data source of the series (its `RetrieveAETitle`); a data
+  forwards it to the data source of the series (the `dataSourceName` of the series); a data
   source that does not expose it loads every frame separately, with no warning.
   `prefetchInstanceFrames` also returns the no-op result when the DICOMweb
   configuration has `loadMultiframeAsPart10: false`, so the opt-out also works
@@ -310,6 +310,26 @@ Edge cases that degrade gracefully:
   `done` quickly, so unsupported servers fall straight through to per-frame.
 - `false` (explicitly configured) → **disabled**; per-frame loading is the
   exception, opted into per deployment.
+
+### SEG metadata without `PerFrameFunctionalGroupsSequence`
+
+A non-conformant DICOMweb server can leave `PerFrameFunctionalGroupsSequence`
+out of the JSON metadata. The metadata of such an instance is not valid, but
+some servers send it. For example, Google Cloud Healthcare drops large
+sequences, and gives no bulk data link for them. The SEG loader needs the sequence to map the frames
+to the segments.
+
+- When the instance metadata has no items of the sequence, the SEG handler
+  starts the prefetch also when the `cornerstone.segmentation.loadMultiframeAsPart10`
+  customization is `false`. The prefetch is the only source of the sequence.
+- After the prefetch, the handler copies the sequence from the NATURALIZED
+  registry entry onto the instance. The metadata-based loader then runs as usual.
+  No second fetch occurs.
+- `loadMultiframeAsPart10: false` in the data source configuration still stops
+  the fetch. The SEG load then fails with an error that names the missing
+  sequence. A failed fetch gives the same error.
+- Only the SEG handler does this. Other enhanced multiframe SOP classes have no
+  such fallback.
 
 > `addDicomPart10Instance` registers the instance atomically (one parse), so
 > registration is all-or-nothing rather than progressive. Progressive

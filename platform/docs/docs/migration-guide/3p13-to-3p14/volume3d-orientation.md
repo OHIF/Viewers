@@ -20,11 +20,6 @@ The compass does not change the viewport to a 2D viewport. To get a 2D view, sel
 different layout, for example MPR. Other viewports keep the Axial, Sagittal, and Coronal
 menu.
 
-The `volume3d` tool group of the basic mode and of the longitudinal mode also enables the
-Cornerstone3D `OrientationControllerTool`. This tool shows an orientation cube in the
-bottom-right corner of the 3D viewport. The basic mode does not add the tool when the
-generic ("next") viewports are on.
-
 ## New commands
 
 The `@ohif/extension-cornerstone` commands module adds these commands:

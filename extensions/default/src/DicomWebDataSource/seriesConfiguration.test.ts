@@ -68,7 +68,8 @@ describe('DicomWebDataSource series configuration', () => {
 
     const [instance] = (DicomMetadataStore.addInstances as jest.Mock).mock.calls[0][0];
     expect(instance.retrieveAETitle).toBe('PUBLICAE');
-    expect(instance.RetrieveAETitle).toBe('ARCHIVE');
+    // RetrieveAETitle is multi-valued (VM 1-n), so the metadata keeps it as a list.
+    expect(instance.RetrieveAETitle).toEqual(['ARCHIVE']);
     // Not enumerable, so the value is not written when the instance is saved.
     expect(Object.keys(instance)).not.toContain('retrieveAETitle');
   });

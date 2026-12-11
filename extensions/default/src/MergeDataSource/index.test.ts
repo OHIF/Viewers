@@ -132,6 +132,77 @@ describe('MergeDataSource', () => {
       expect(extensionManager.getDataSources).toHaveBeenCalledWith('dataSource2');
       expect(data).toEqual([series1, series2]);
     });
+
+    it('keeps the results of the other sources when one source fails', async () => {
+      extensionManager.getDataSources = jest.fn(dataSourceName => [
+        {
+          [path]:
+            dataSourceName === 'dataSource1'
+              ? jest.fn(() => {
+                  throw new Error('down');
+                })
+              : jest.fn().mockResolvedValue([dataSourceAndSeriesMap[dataSourceName]]),
+        },
+      ]);
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      const data = await callForAllDataSourcesAsync({
+        mergeMap,
+        path,
+        args: [],
+        extensionManager: extensionManager as any,
+        dataSourceNames: ['dataSource1', 'dataSource2'],
+        defaultDataSourceName: 'dataSource1',
+      });
+
+      expect(data).toEqual([series2]);
+      warn.mockRestore();
+    });
+
+    it('gives a series to the first configured source that has it', async () => {
+      const metadataPath = 'retrieve.series.metadata';
+      const store = {
+        a: { SeriesInstanceUID: 'a' } as Record<string, string>,
+        b: { SeriesInstanceUID: 'b' } as Record<string, string>,
+        c: { SeriesInstanceUID: 'c' } as Record<string, string>,
+      };
+      (DicomMetadataStore.getSeries as jest.Mock).mockImplementation(
+        (_study, series) => store[series]
+      );
+      const entry = (SeriesInstanceUID, source) => ({
+        metadata: { StudyInstanceUID: 's', SeriesInstanceUID },
+        source,
+      });
+      const results = {
+        // The default source answers last, but it is first in the configured order.
+        dataSource1: () =>
+          new Promise(resolve => setTimeout(() => resolve([entry('a', 1), entry('b', 1)]), 5)),
+        dataSource2: async () => [entry('b', 2)],
+        // A source without lazy load gives an object keyed by SeriesInstanceUID.
+        dataSource3: async () => ({
+          c: { StudyInstanceUID: 's', SeriesInstanceUID: 'c' },
+        }),
+      };
+      extensionManager.getDataSources = jest.fn(name => [{ [metadataPath]: results[name] }]);
+
+      const data = await callForAllDataSourcesAsync({
+        mergeMap,
+        path: metadataPath,
+        args: [],
+        extensionManager: extensionManager as any,
+        dataSourceNames: ['dataSource3', 'dataSource2', 'dataSource1'],
+        defaultDataSourceName: 'dataSource1',
+      });
+
+      expect(store.a.dataSourceName).toBe('dataSource1');
+      expect(store.b.dataSourceName).toBe('dataSource1');
+      expect(store.c.dataSourceName).toBe('dataSource3');
+      // Only the first source loads a series that two sources have.
+      expect(
+        data.map(({ metadata, source }) => metadata && `${metadata.SeriesInstanceUID}${source}`)
+      ).toEqual(['a1', 'b1', undefined]);
+      (DicomMetadataStore.getSeries as jest.Mock).mockReset();
+    });
   });
 
   describe('callForAllDataSources', () => {
@@ -210,10 +281,10 @@ describe('MergeDataSource', () => {
       expect(data).toEqual(['234']);
     });
 
-    it('uses the default data source when the RetrieveAETitle is not a data source name', () => {
+    it('uses the default data source when the dataSourceName is not a data source', () => {
       /** Arrange */
       (DicomMetadataStore.getSeries as jest.Mock).mockImplementationOnce(() => ({
-        RetrieveAETitle: 'ARCHIVE',
+        dataSourceName: 'ARCHIVE',
       }));
       const sources = { dataSource1: { [pathSync]: () => 'from the default data source' } };
       extensionManager.getDataSources = jest.fn(dataSourceName =>
@@ -243,7 +314,7 @@ describe('MergeDataSource', () => {
     it('sends instance calls to the data source that holds the series', () => {
       (IWebApiDataSource.create as jest.Mock).mockImplementation(impl => impl);
       (DicomMetadataStore.getSeries as jest.Mock).mockImplementation((_study, series) =>
-        series === '234' ? { RetrieveAETitle: 'dataSource2' } : undefined
+        series === '234' ? { dataSourceName: 'dataSource2', RetrieveAETitle: 'ARCHIVE' } : undefined
       );
       const sources = {
         dataSource1: { getImageIdsForInstance: jest.fn(), retrieve: {} },
@@ -265,7 +336,8 @@ describe('MergeDataSource', () => {
         {} as never,
         { getDataSources: (name: string) => [sources[name]] }
       );
-      const instance = { StudyInstanceUID: '1', SeriesInstanceUID: '234' };
+      // The DICOM RetrieveAETitle of the archive does not select the data source.
+      const instance = { StudyInstanceUID: '1', SeriesInstanceUID: '234', RetrieveAETitle: 'X' };
 
       expect(api.getImageIdsForInstance({ instance })).toBe('wadors:frame');
       expect(api.retrieve.prefetchInstanceFrames({ instance, imageId: 'x' })).toBe('prefetch');
