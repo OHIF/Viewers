@@ -1,0 +1,8 @@
+// GPU settings preset auto: texture budget follows the CS3D memory limit
+// (Preferences → GPU). Load it with `?customization=gpu/auto`.
+// See specificCustomizations.md.
+{
+  "bootstrap": {
+    "cornerstone.gpuSettingsPreset": "auto"
+  }
+}

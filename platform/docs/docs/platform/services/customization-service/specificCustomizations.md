@@ -362,8 +362,32 @@ Set the key in the `bootstrap` phase, so the value is in place before the corner
 registers. The `global` phase also works, because the extension re-reads the value when the global
 phase applies, and both phases run before a mode opens a viewport.
 
-No preset tests the device. A preset is a set of values, and a real device may hold more or less
-than the preset states. A later pull request will add an automatic mode that probes the device.
+**`auto`** is Cornerstone3D’s automatic preset: the texture memory budget is
+`getGpuMemoryLimit()` (Preferences memory limit / hard, or the device-class start). Named presets
+(`low-tablet`, `low`, `medium`, `high`) are fixed edge + memory overrides; they do not use the
+Preferences memory limit as `textureMemoryBytes`. Developer configs (`dev.js`, `netlify.js`,
+`e2e.js`) leave `cornerstone.gpuSettingsPreset` **null** so the first load uses `auto` unless a
+URL module or a stored preference selects a named preset.
+
+End users open **User Preferences → GPU** (a dedicated tab next to **General**). There they can
+pick **Automatic** (persists CS3D `auto`, so the memory-limit budget applies) or a named preset
+(`low-tablet`, `low`, `medium`, or `high`), plus a **memory limit** panel that matches
+auto-gpu-mode-behaviour-v6 §4: current limit and source, success buckets, highest success, last
+failure, fixed steps (128 MB–8 GB), hard-limit checkbox, CPU switch when needed, WebGL cooldown
+countdown, and reset to default. The chosen preset lives in `localStorage` and overrides
+deployer / URL values on reload.
+
+The GPU tab also has **Interactive 3D quality** controls for Target FPS / interactive LOD
+([Cornerstone3D #2922](https://github.com/cornerstonejs/cornerstone3D/pull/2922)): interactive
+reduction, Use Target FPS, and Target FPS (1–60, default 20). Choices are stored in
+`localStorage` (`user-preferred-interactive-fidelity`) but are **not applied** until #2922
+merges.
+
+Memory limits and the GPU failure dialog call Cornerstone3D
+[#3167](https://github.com/cornerstonejs/cornerstone3D/pull/3167) APIs through
+`gpuMemoryFacade` (`setGpuMemoryLimit`, `resetGpuMemoryLimit`, failure events, WebGL wait,
+calibration). Preferences **Save** applies the drafted limit; **Reset** clears the user limit.
+The failure modal reuses the same `GpuMemoryLimitControls` as the Preferences GPU tab.
 
 ```jsonc
 // platform/app/public/customizations/gpu/low-tablet.jsonc  ->  ?customization=gpu/low-tablet
@@ -378,6 +402,7 @@ The shipped files, one for each preset:
 
 | Value | Texture edge | Texture memory | Use |
 | ----- | ------------ | -------------- | --- |
+| `gpu/auto` | (probed) | Preferences / device memory limit | Automatic budget; same as Preferences **Automatic**. |
 | `gpu/low-tablet` | 256 | 1 GB | Almost every volume reduces, so the reduction is easy to see. |
 | `gpu/low` | 256 | 2 GB | A weak integrated GPU. The same edge as `low-tablet`, with more memory. |
 | `gpu/medium` | 2048 | 8 GB | A device of the middle class. |
@@ -391,8 +416,8 @@ Some devices report a larger `MAX_3D_TEXTURE_SIZE`, but a reported size is not a
 a real device can fail to allocate the texture. The preset exists to show that a reduction comes
 from the limit and not from a defect: a series renders with no reduction under
 `gpu/high-texture-4096` and with a reduction under `gpu/medium`. Do not select the preset in
-production. When the automatic mode is re-implemented, use this preset to test the path of a device
-that reports a large texture edge.
+production. Use it to test the path of a device that reports a large texture edge under
+automatic (`auto`) budgeting.
 
 ### URL modules, bootstrap, and client-side navigation (intended behavior)
 
