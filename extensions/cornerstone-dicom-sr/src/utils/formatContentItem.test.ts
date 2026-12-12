@@ -38,6 +38,18 @@ describe('formatContentItemValue IMAGE', () => {
     );
   });
 
+  it.each([
+    [undefined, 0, 'Series ?, image 0'],
+    [0, null, 'Series 0, image ?'],
+    [null, undefined, 'Series ?, image ?'],
+    ['', '', 'Series ?, image ?'],
+    ['  ', '12', 'Series ?, image 12'],
+  ])('formats series %p and image %p', (SeriesNumber, InstanceNumber, expected) => {
+    const instance = { SOPInstanceUID: '1.2.3.4', SeriesNumber, InstanceNumber };
+    const service = { getActiveDisplaySets: () => [{ instances: [instance] }] };
+    expect(formatContentItemValue(imageItem, service)).toBe(expected);
+  });
+
   it('accepts a single reference object as well as an array', () => {
     const item = { ...imageItem, ReferencedSOPSequence: imageItem.ReferencedSOPSequence[0] };
     expect(formatContentItemValue(item, displaySetService)).toBe('Series 1, image 0, 12 frames');

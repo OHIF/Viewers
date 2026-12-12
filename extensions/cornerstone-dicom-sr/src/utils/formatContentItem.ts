@@ -1,6 +1,11 @@
 import { utils } from '@ohif/core';
 import { asArray, asArrayFirst } from '@cornerstonejs/utils';
 
+function formatImageNumber(value: number | string | null | undefined) {
+  const text = String(value ?? '').trim();
+  return text === '' ? '?' : text;
+}
+
 /**
  * Formatters used to format each of the content items (SR "nodes") which can be
  * text, code, UID ref, number, person name, date, time, date time and image
@@ -73,7 +78,9 @@ const contentItemFormatters = {
 
       if (instance) {
         const frames = instance.NumberOfFrames > 1 ? `, ${instance.NumberOfFrames} frames` : '';
-        return `Series ${instance.SeriesNumber}, image ${instance.InstanceNumber}${frames}`;
+        const series = formatImageNumber(instance.SeriesNumber);
+        const image = formatImageNumber(instance.InstanceNumber);
+        return `Series ${series}, image ${image}${frames}`;
       }
     }
 
