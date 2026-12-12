@@ -38,6 +38,18 @@ describe('formatContentItemValue IMAGE', () => {
     );
   });
 
+  it('accepts a single reference object as well as an array', () => {
+    const item = { ...imageItem, ReferencedSOPSequence: imageItem.ReferencedSOPSequence[0] };
+    expect(formatContentItemValue(item, displaySetService)).toBe('Series 1, image 0, 12 frames');
+  });
+
+  it('does not match an instance with a missing UID to a missing reference', () => {
+    const service = { getActiveDisplaySets: () => [{ instances: [{}] }] };
+    expect(formatContentItemValue({ ValueType: 'IMAGE' }, service)).toBe(
+      '[referenced image not loaded]'
+    );
+  });
+
   it('says so when the referenced image is not loaded', () => {
     expect(formatContentItemValue(imageItem, { getActiveDisplaySets: () => [] })).toBe(
       '[referenced image not loaded]'

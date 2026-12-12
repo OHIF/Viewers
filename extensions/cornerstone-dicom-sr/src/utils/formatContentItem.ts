@@ -61,7 +61,12 @@ const contentItemFormatters = {
   // Names the referenced image by its series and instance number, as found among the
   // loaded display sets.
   IMAGE: (contentItem, displaySetService) => {
-    const sopInstanceUID = contentItem.ReferencedSOPSequence?.[0]?.ReferencedSOPInstanceUID;
+    const sopInstanceUID = asArrayFirst(
+      contentItem.ReferencedSOPSequence
+    )?.ReferencedSOPInstanceUID;
+    if (!sopInstanceUID) {
+      return '[referenced image not loaded]';
+    }
 
     for (const displaySet of displaySetService?.getActiveDisplaySets() ?? []) {
       const instance = displaySet.instances?.find(i => i.SOPInstanceUID === sopInstanceUID);
