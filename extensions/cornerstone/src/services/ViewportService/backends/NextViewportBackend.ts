@@ -85,18 +85,41 @@ function pickNativeViewPresentation(viewState: Record<string, unknown>): Record<
 }
 
 /**
- * Derives a default VOI window/level range from an image's DICOM voiLutModule
- * metadata (first WindowCenter/WindowWidth pair). Used to seed native viewport
- * windowing, which (unlike legacy StackViewport) is not auto-applied from
- * metadata. Returns undefined when the metadata has no usable window.
+ * Derives the first VOI range of a native viewport from the metadata of one
+ * image, in the order of a legacy StackViewport: the input range of a usable
+ * VOI LUT Sequence, then the first WindowCenter/WindowWidth pair.
+ *
+ * A PT with SUV factors gets no range. Only the loaded image tells if the data
+ * is prescaled, so Cornerstone3D chooses: 0..5 for a prescaled PT, else the
+ * window.
+ *
+ * The range stays for the whole stack, so the W/L readout agrees with the
+ * display after a scroll. Remove this seed when generic viewports send
+ * VOI_MODIFIED for a change of the default VOI.
+ *
+ * @returns the range, or undefined when Cornerstone3D must choose
  */
-function getDefaultVoiRangeFromMetadata(
+export function getDefaultVoiRangeFromMetadata(
   imageId: string
 ): { lower: number; upper: number } | undefined {
   if (!imageId) {
     return;
   }
+  if (
+    metaData.get('generalSeriesModule', imageId)?.modality === 'PT' &&
+    metaData.get('scalingModule', imageId)?.suvbw
+  ) {
+    return;
+  }
   const voiLutModule = metaData.get('voiLutModule', imageId);
+  // A VOI LUT Sequence applies over its own input range, as on a legacy stack.
+  const voiLUT = csUtils.normalizeVOILUTSequence(
+    voiLutModule?.voiLUTSequence,
+    metaData.get('imagePixelModule', imageId)?.pixelRepresentation
+  );
+  if (csUtils.isRenderableVOILUT(voiLUT)) {
+    return csUtils.getVOILUTSequenceRange(voiLUT);
+  }
   const wc = Array.isArray(voiLutModule?.windowCenter)
     ? voiLutModule.windowCenter[0]
     : voiLutModule?.windowCenter;
@@ -106,7 +129,7 @@ function getDefaultVoiRangeFromMetadata(
   if (wc == null || ww == null) {
     return;
   }
-  return csUtils.windowLevel.toLowHighRange(ww, wc);
+  return csUtils.windowLevel.toLowHighRange(ww, wc, voiLutModule.voiLUTFunction);
 }
 
 /**
@@ -630,33 +653,42 @@ export class NextViewportBackend implements IViewportBackend {
     }
   }
 
-  setLutPresentation(viewport: Types.IViewport, lutPresentation: LutPresentation): void {
-    if (!lutPresentation) {
+  setLutPresentation(
+    viewport: Types.IViewport,
+    lutPresentation: LutPresentation,
+    displaySetInstanceUIDs: string[]
+  ): void {
+    const properties = lutPresentation?.properties;
+    if (!properties) {
       return;
     }
-    const { properties } = lutPresentation;
-    // Native LUT presentation is the getDisplaySetPresentation shape (voiRange/
-    // colormap/invert), not a per-volumeId Map; a PLANAR_NEXT viewport applies it via
-    // setDisplaySetPresentation (it has no legacy setProperties).
-    if (!properties || properties instanceof Map) {
-      return;
-    }
+    /**
+     * A PLANAR_NEXT viewport keeps one presentation per display set binding, keyed by the
+     * display set UID, and applies it via setDisplaySetPresentation (it has no legacy
+     * setProperties). Only the keys a native binding understands are passed on.
+     */
     const nativeViewport = viewport as unknown as {
-      setDisplaySetPresentation: (props: Record<string, unknown>) => void;
+      setDisplaySetPresentation: (dataId: string, props: Record<string, unknown>) => void;
     };
-    const presentationProps: Record<string, unknown> = {};
-    if (properties.voiRange) {
-      presentationProps.voiRange = properties.voiRange;
-    }
-    if (properties.invert !== undefined) {
-      presentationProps.invert = properties.invert;
-    }
-    if (properties.colormap) {
-      presentationProps.colormap = properties.colormap;
-    }
-    if (Object.keys(presentationProps).length > 0) {
-      nativeViewport.setDisplaySetPresentation(presentationProps);
-    }
+    displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
+      const displaySetProperties = properties[displaySetInstanceUID];
+      if (!displaySetProperties) {
+        return;
+      }
+      const presentationProps: Record<string, unknown> = {};
+      if (displaySetProperties.voiRange) {
+        presentationProps.voiRange = displaySetProperties.voiRange;
+      }
+      if (displaySetProperties.invert !== undefined) {
+        presentationProps.invert = displaySetProperties.invert;
+      }
+      if (displaySetProperties.colormap) {
+        presentationProps.colormap = displaySetProperties.colormap;
+      }
+      if (Object.keys(presentationProps).length > 0) {
+        nativeViewport.setDisplaySetPresentation(displaySetInstanceUID, presentationProps);
+      }
+    });
   }
 
   registerDataId(viewportId: string, dataId: string, payload: DataIdPayload): void {

@@ -7,6 +7,7 @@ import { adaptersSEG, Enums } from '@cornerstonejs/adapters';
 import { SOPClassHandlerId } from './id';
 import { dicomlabToRGB } from './utils/dicomlabToRGB';
 import { getSegmentationParserType } from './utils/segmentationConfig';
+import { hasPerFrameFunctionalGroups } from './utils/hasPerFrameFunctionalGroups';
 import {
   getFrameIndexFromImageId,
   isLocalSchemeImageId,
@@ -525,16 +526,35 @@ async function _loadSegments({
     ) as boolean | undefined) ??
     true;
 
+  // A non-conformant DICOMweb server can leave PerFrameFunctionalGroupsSequence
+  // out of the JSON metadata.
+  // The Part 10 prefetch is then the only source of the sequence.
+  const hasPerFrame = hasPerFrameFunctionalGroups(instance);
+
   let prefetch;
-  if (loadMultiframeAsPart10) {
+  if (loadMultiframeAsPart10 || !hasPerFrame) {
     prefetch = dataSource.retrieve?.prefetchInstanceFrames?.({
       instance,
       imageId: segImageIdForMetadata,
     });
 
-    if (prefetch?.done) {
-      await prefetch.done;
+    const prefetched = prefetch?.done ? await prefetch.done : false;
+    if (!hasPerFrame && prefetched) {
+      const part10 = metaData.get('naturalized', segImageIdForMetadata);
+      if (part10?.PerFrameFunctionalGroupsSequence) {
+        instance.PerFrameFunctionalGroupsSequence = part10.PerFrameFunctionalGroupsSequence;
+        // Rebuild the cached frame views (dcmjs frameDataset) with the new items.
+        delete instance._frameDatasets;
+      }
     }
+  }
+
+  if (!hasPerFrameFunctionalGroups(instance)) {
+    eventTarget.removeEventListener(Enums.Events.SEGMENTATION_LOAD_PROGRESS, onProgress);
+    throw new Error(
+      `SEG ${instance.SOPInstanceUID} has no PerFrameFunctionalGroupsSequence in its metadata, ` +
+        'and the Part 10 fetch did not supply it (loadMultiframeAsPart10: false or a failed fetch).'
+    );
   }
 
   let results;

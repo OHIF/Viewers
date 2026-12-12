@@ -526,6 +526,17 @@ export class RightPanelPageObject {
             },
           };
         },
+        get sculptor() {
+          const button = page.getByTestId('SculptorTool-btn');
+          return {
+            button,
+            click: async () => {
+              await button.click();
+              // data-active is stamped on the tool's span wrapper, not the button.
+              await page.waitForSelector('[data-cy="SculptorTool"][data-active="true"]');
+            },
+          };
+        },
       },
       config: this.getSegmentationConfig('Contour'),
       // The "Combine Contours" utility popover. Its toggle button closes an open
