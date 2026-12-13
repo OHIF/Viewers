@@ -1,5 +1,5 @@
 import SUPPORTED_TOOLS from './constants/supportedTools';
-import getSOPInstanceAttributes from './utils/getSOPInstanceAttributes';
+import getSOPInstanceAttributes, { getMeasurementSource } from './utils/getSOPInstanceAttributes';
 import { utils } from '@ohif/core';
 import { getIsLocked } from './utils/getIsLocked';
 import { getIsVisible } from './utils/getIsVisible';
@@ -36,19 +36,8 @@ const UltrasoundPleuraBLine = {
       throw new Error('Tool not supported');
     }
 
-    const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID } =
-      getSOPInstanceAttributes(referencedImageId);
-
-    let displaySet;
-
-    if (SOPInstanceUID) {
-      displaySet = displaySetService.getDisplaySetForSOPInstanceUID(
-        SOPInstanceUID,
-        SeriesInstanceUID
-      );
-    } else {
-      displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID);
-    }
+    const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID, displaySet } =
+      getMeasurementSource(annotation, displaySetService);
 
     const { points } = data.handles;
 

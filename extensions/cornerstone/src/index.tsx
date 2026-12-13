@@ -1,4 +1,6 @@
 import React from 'react';
+import { notifyChangeRefused } from './utils/notifyChangeRefused';
+import { connectToolsToMeasurementService } from './initMeasurementService';
 import * as cornerstone from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import {
@@ -50,6 +52,7 @@ import {
   useSelectedSegmentationsForViewportStore,
 } from './stores';
 import { useToggleOneUpViewportGridStore } from '@ohif/extension-default';
+import { useViewportSegmentations } from './hooks/useViewportSegmentations';
 import { useActiveViewportSegmentationRepresentations } from './hooks/useActiveViewportSegmentationRepresentations';
 import { useMeasurements } from './hooks/useMeasurements';
 import getPanelModule from './getPanelModule';
@@ -68,7 +71,7 @@ export * from './components';
 const { imageRetrieveMetadataProvider } = cornerstone.utilities;
 
 const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './Viewport/OHIFCornerstoneViewport');
+  return import(/* webpackPrefetch: true */ './Viewport/ViewportContent');
 });
 
 const OHIFCornerstoneViewport = props => {
@@ -118,6 +121,8 @@ const cornerstoneExtension: Types.Extensions.Extension = {
     });
     unsubscriptions.push(...segmentationUnsubscriptions);
 
+    unsubscriptions.push(notifyChangeRefused(servicesManager.services.uiNotificationService));
+    unsubscriptions.push(connectToolsToMeasurementService({ servicesManager, commandsManager }));
     const annotationUnsubscriptions = setUpAnnotationEventHandlers();
     unsubscriptions.push(...annotationUnsubscriptions);
 
@@ -208,6 +213,7 @@ const cornerstoneExtension: Types.Extensions.Extension = {
       .getState()
       .clearSelectedSegmentationsForViewportStore();
     servicesManager.services.viewedDataService?.clearViewedData();
+    cornerstoneTools.annotation.state.removeAllAnnotations();
     segmentationService.removeAllSegmentations();
   },
 
@@ -317,6 +323,7 @@ export {
   Enums,
   useMeasurements,
   useActiveViewportSegmentationRepresentations,
+  useViewportSegmentations,
   useSegmentations,
   PanelSegmentation,
   PanelMeasurement,

@@ -33,7 +33,7 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
     {
       name: 'evaluate.cornerstone.hasSegmentation',
       evaluate: ({ viewportId }) => {
-        const segmentations = segmentationService.getSegmentationRepresentations(viewportId);
+        const segmentations = segmentationService.getPanelSegmentations(viewportId);
         return {
           disabled: !segmentations?.length,
         };
@@ -42,7 +42,7 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
     {
       name: 'evaluate.cornerstone.hasSegmentationOfType',
       evaluate: ({ viewportId, segmentationRepresentationType }) => {
-        const segmentations = segmentationService.getSegmentationRepresentations(viewportId);
+        const segmentations = segmentationService.getPanelSegmentations(viewportId);
 
         if (!segmentations?.length) {
           return {
@@ -70,7 +70,7 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         // forcing the button to have black background since initially
         // it is designed for the toolbox not the toolbar on top
         // we should then branch the buttonSectionId to have different styles
-        const segmentations = segmentationService.getSegmentationRepresentations(viewportId);
+        const segmentations = segmentationService.getPanelSegmentations(viewportId);
         if (!segmentations?.length) {
           return {
             disabled: true,
@@ -79,6 +79,13 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         }
 
         const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
+        const activeRow = segmentations.find(row => row.active);
+        if (!activeRow?.canEdit || !activeSegmentation) {
+          return {
+            disabled: true,
+            disabledText: disabledText ?? i18n.t('SegmentationPanel:Read only'),
+          };
+        }
         if (!Object.keys(activeSegmentation.segments).length) {
           return {
             disabled: true,

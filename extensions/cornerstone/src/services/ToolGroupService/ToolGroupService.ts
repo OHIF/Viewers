@@ -13,10 +13,12 @@ const EVENTS = {
 
 type Tool = {
   toolName: string;
-  bindings?: typeof Enums.MouseBindings | Enums.KeyboardBindings;
+  bindings?: Types.IToolBinding[];
+  parentTool?: string;
+  configuration?: Record<string, unknown>;
 };
 
-type Tools = {
+export type Tools = {
   active: Tool[];
   passive?: Tool[];
   enabled?: Tool[];
@@ -97,7 +99,7 @@ export default class ToolGroupService {
    * @param toolGroupId - Optional ID of the tool group to retrieve.
    * @returns The tool group or undefined if it is not found.
    */
-  public getToolGroup(toolGroupId?: string): Types.IToolGroup | void {
+  public getToolGroup(toolGroupId?: string): Types.IToolGroup | undefined {
     let toolGroupIdToUse = toolGroupId;
 
     if (!toolGroupIdToUse) {
@@ -132,7 +134,7 @@ export default class ToolGroupService {
     return Array.from(this.toolGroupIds);
   }
 
-  public getToolGroupForViewport(viewportId: string): Types.IToolGroup | void {
+  public getToolGroupForViewport(viewportId: string): Types.IToolGroup | undefined {
     const renderingEngine = this.cornerstoneViewportService.getRenderingEngine();
     return ToolGroupManager.getToolGroupForViewport(viewportId, renderingEngine.id);
   }
@@ -222,7 +224,7 @@ export default class ToolGroupService {
     return toolGroup;
   }
 
-  public addToolsToToolGroup(toolGroupId: string, tools: Array<Tool>, configs: any = {}): void {
+  public addToolsToToolGroup(toolGroupId: string, tools: Tools, configs: any = {}): void {
     const toolGroup = ToolGroupManager.getToolGroup(toolGroupId);
     // this.changeConfigurationIfNecessary(toolGroup, volumeId);
     this._addTools(toolGroup, tools, configs);
@@ -230,7 +232,7 @@ export default class ToolGroupService {
     this._loadPersistedBindings(toolGroupId);
   }
 
-  public createToolGroupAndAddTools(toolGroupId: string, tools: Array<Tool>): Types.IToolGroup {
+  public createToolGroupAndAddTools(toolGroupId: string, tools: Tools): Types.IToolGroup {
     const toolGroup = this.createToolGroup(toolGroupId);
     this.addToolsToToolGroup(toolGroupId, tools);
     return toolGroup;

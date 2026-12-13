@@ -326,6 +326,32 @@ describe('the stack mount and its stored appearance', () => {
 });
 
 describe('the dimension group of the position that a volume mount starts at', () => {
+  it.each([Enums.ViewportType.PLANAR, Enums.ViewportType.VOLUME_3D])(
+    'sets an independent group on a %s without moving the shared volume',
+    async type => {
+      const volume = {
+        isDynamicVolume: () => true,
+        numDimensionGroups: 20,
+        dimensionGroupNumber: 1,
+      };
+      jest.spyOn(cache, 'getVolume').mockReturnValue(volume as never);
+      const viewport = makeViewport('pinned', type);
+      const initialViewReference = { FrameOfReferenceUID: 'frame', dimensionGroupNumber: 3 };
+      await mountVolumeOf(viewport, { dimensionGroupNumber: 10, initialViewReference });
+      expect(viewport.setViewState).toHaveBeenCalledWith({ dimensionGroupNumber: 10 });
+      if (type === Enums.ViewportType.PLANAR) {
+        expect(mountOptionsOf(viewport).initialViewReference.dimensionGroupNumber).toBe(10);
+      }
+      expect(volume.dimensionGroupNumber).toBe(1);
+    }
+  );
+  it('releases an old local group on reuse in a synchronized role', async () => {
+    const viewport = Object.assign(makeViewport(), {
+      getViewState: () => ({ dimensionGroupNumber: 20 }),
+    });
+    await mountVolumeOf(viewport);
+    expect(viewport.setViewState).toHaveBeenCalledWith({ dimensionGroupNumber: undefined });
+  });
   afterEach(() => {
     jest.restoreAllMocks();
   });

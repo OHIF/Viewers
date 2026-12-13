@@ -1,6 +1,5 @@
 import { utils, Types as OhifTypes } from '@ohif/core';
 import i18n from '@ohif/i18n';
-import { segmentation as cstSegmentation } from '@cornerstonejs/tools';
 
 import { SOPClassHandlerId } from './id';
 import loadRTStruct from './loadRTStruct';
@@ -8,8 +7,6 @@ import loadRTStruct from './loadRTStruct';
 const { sopClassDictionary } = utils;
 
 const sopClassUids = [sopClassDictionary.RTStructureSetStorage];
-
-const loadPromises = {};
 
 /**
  * Adds the RTSTRUCT fields to `displaySet`, for the newest of its instances,
@@ -136,8 +133,15 @@ function _extendDisplaySet(
     displaySet.FrameOfReferenceUID = referencedDisplaySet.FrameOfReferenceUID;
   }
 
-  displaySet.load = ({ headers, createSegmentation = true }) =>
-    _load(displaySet, servicesManager, extensionManager, headers, createSegmentation);
+  displaySet.load = ({ headers = undefined, createSegmentation = true } = {}) =>
+    servicesManager.services.segmentationService.loadRead(
+      displaySet,
+      async () => ({
+        structureSet:
+          displaySet.structureSet ?? (await loadRTStruct(extensionManager, displaySet, headers)),
+      }),
+      createSegmentation
+    );
 
   return true;
 }
@@ -152,50 +156,6 @@ function _getDisplaySetsFromSeries(
     return;
   }
   return [displaySet];
-}
-
-function _load(
-  rtDisplaySet,
-  servicesManager: AppTypes.ServicesManager,
-  extensionManager,
-  headers,
-  createSegmentation = true
-) {
-  const { SOPInstanceUID } = rtDisplaySet;
-  const { segmentationService } = servicesManager.services;
-
-  if (
-    (rtDisplaySet.loading || rtDisplaySet.isLoaded) &&
-    loadPromises[SOPInstanceUID] &&
-    _segmentationExists(rtDisplaySet)
-  ) {
-    return loadPromises[SOPInstanceUID];
-  }
-
-  rtDisplaySet.loading = true;
-
-  // We don't want to fire multiple loads, so we'll wait for the first to finish
-  // and also return the same promise to any other callers.
-  loadPromises[SOPInstanceUID] = new Promise<void>(async (resolve, reject) => {
-    try {
-      if (!rtDisplaySet.structureSet) {
-        const structureSet = await loadRTStruct(extensionManager, rtDisplaySet, headers);
-        rtDisplaySet.structureSet = structureSet;
-      }
-
-      if (createSegmentation) {
-        await segmentationService.createSegmentationForRTDisplaySet(rtDisplaySet);
-      }
-
-      resolve();
-    } catch (error) {
-      reject(error);
-    } finally {
-      rtDisplaySet.loading = false;
-    }
-  });
-
-  return loadPromises[SOPInstanceUID];
 }
 
 function _deriveReferencedSeriesSequenceFromFrameOfReferenceSequence(
@@ -231,10 +191,6 @@ function _deriveReferencedSeriesSequenceFromFrameOfReferenceSequence(
   });
 
   return ReferencedSeriesSequence;
-}
-
-function _segmentationExists(segDisplaySet) {
-  return !!cstSegmentation.state.getSegmentation(segDisplaySet.displaySetInstanceUID);
 }
 
 function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) {

@@ -1,4 +1,4 @@
-import { HYDRATE_SEG_SYNC_GROUP, VOI_SYNC_GROUP } from './mpr';
+import { VOI_SYNC_GROUP } from './mpr';
 import i18n from 'i18next';
 export const main3D = {
   id: 'main3D',
@@ -91,12 +91,13 @@ export const main3D = {
         {
           viewportOptions: {
             toolGroupId: 'mpr',
+            overlayGroupId: 'mpr',
             viewportType: 'volume',
             orientation: 'axial',
             initialImageOptions: {
               preset: 'middle',
             },
-            syncGroups: [VOI_SYNC_GROUP, HYDRATE_SEG_SYNC_GROUP],
+            syncGroups: [VOI_SYNC_GROUP],
           },
           displaySets: [
             {
@@ -107,12 +108,13 @@ export const main3D = {
         {
           viewportOptions: {
             toolGroupId: 'mpr',
+            overlayGroupId: 'mpr',
             viewportType: 'volume',
             orientation: 'coronal',
             initialImageOptions: {
               preset: 'middle',
             },
-            syncGroups: [VOI_SYNC_GROUP, HYDRATE_SEG_SYNC_GROUP],
+            syncGroups: [VOI_SYNC_GROUP],
           },
           displaySets: [
             {
@@ -123,12 +125,13 @@ export const main3D = {
         {
           viewportOptions: {
             toolGroupId: 'mpr',
+            overlayGroupId: 'mpr',
             viewportType: 'volume',
             orientation: 'sagittal',
             initialImageOptions: {
               preset: 'middle',
             },
-            syncGroups: [VOI_SYNC_GROUP, HYDRATE_SEG_SYNC_GROUP],
+            syncGroups: [VOI_SYNC_GROUP],
           },
           displaySets: [
             {

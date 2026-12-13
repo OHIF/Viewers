@@ -304,59 +304,22 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
     createNewLabelMapForDynamicVolume: async ({ label }) => {
       const { viewports, activeViewportId } = viewportGridService.getState();
 
-      // get the dynamic 4D display set
-      const dynamic4DDisplaySet = actions.getDynamic4DDisplaySet();
-      const dynamic4DDisplaySetInstanceUID = dynamic4DDisplaySet.displaySetInstanceUID;
-
-      // check if the dynamic 4D display set is in the display, if not we might have
-      // the computed volumes and we should choose them for the segmentation
-      // creation
-
-      let referenceDisplaySet;
-
-      const activeViewport = viewports.get(activeViewportId);
-      const activeDisplaySetInstanceUIDs = activeViewport.displaySetInstanceUIDs;
-      const dynamicIsInActiveViewport = activeDisplaySetInstanceUIDs.includes(
-        dynamic4DDisplaySetInstanceUID
-      );
-
-      if (dynamicIsInActiveViewport) {
-        referenceDisplaySet = dynamic4DDisplaySet;
-      }
-
-      if (!referenceDisplaySet) {
-        // try to see if there is any derived displaySet in the active viewport
-        // which is referencing the dynamic 4D display set
-
-        // Todo: this is wrong but I don't have time to fix it now
-        const cachedDisplaySets = displaySetService.getDisplaySetCache();
-        for (const [key, displaySet] of cachedDisplaySets) {
-          if (displaySet.referenceDisplaySetUID === dynamic4DDisplaySetInstanceUID) {
-            referenceDisplaySet = displaySet;
-            break;
-          }
-        }
-      }
-
-      if (!referenceDisplaySet) {
-        throw new Error('No reference display set found based on the dynamic data');
-      }
-
-      const displaySet = displaySetService.getDisplaySetByUID(
-        referenceDisplaySet.displaySetInstanceUID
-      );
-
-      const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
-        label,
+      const shown =
+        viewports
+          .get(activeViewportId)
+          ?.displaySetInstanceUIDs.map(id => displaySetService.getDisplaySetByUID(id)) ?? [];
+      const reference =
+        shown.find(set => set?.isDynamicVolume) ??
+        shown.find(
+          set =>
+            set?.referenceDisplaySetUID &&
+            displaySetService.getDisplaySetByUID(set.referenceDisplaySetUID)?.isDynamicVolume
+        );
+      if (!reference) return;
+      return commandsManager.runCommand('createLabelmapForViewport', {
+        viewportId: activeViewportId,
+        options: { label, displaySetInstanceUID: reference.displaySetInstanceUID },
       });
-
-      const firstViewport = viewports.values().next().value;
-
-      await segmentationService.addSegmentationRepresentation(firstViewport.viewportId, {
-        segmentationId,
-      });
-
-      return segmentationId;
     },
   };
 

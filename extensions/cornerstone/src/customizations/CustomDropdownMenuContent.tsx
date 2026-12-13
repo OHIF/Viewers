@@ -25,6 +25,7 @@ export const CustomDropdownMenuContent = () => {
     onSegmentationDelete,
     exportOptions,
     activeSegmentation,
+    activeRepresentation,
     activeSegmentationId,
     segmentationRepresentationTypes,
     disableEditing,
@@ -36,6 +37,7 @@ export const CustomDropdownMenuContent = () => {
   // catching it would put a hook call inside a try block, which breaks the rules of
   // hooks and makes the React Compiler bail on the whole component.
   const expandedContext = useSegmentationExpanded();
+  const representation = expandedContext?.representation ?? activeRepresentation;
   const segmentation = expandedContext ? expandedContext.segmentation : activeSegmentation;
   const segmentationId = expandedContext
     ? expandedContext.segmentation.segmentationId
@@ -86,7 +88,10 @@ export const CustomDropdownMenuContent = () => {
         <Icons.Series className="text-foreground" />
         <span className="pl-2">{t('Remove from Viewport')}</span>
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => onSegmentationEdit(segmentationId)}>
+      <DropdownMenuItem
+        disabled={disableEditing || representation?.canChange === false}
+        onClick={() => onSegmentationEdit(segmentationId)}
+      >
         <Icons.Rename className="text-foreground" />
         <span className="pl-2">{t('Rename')}</span>
       </DropdownMenuItem>
@@ -97,7 +102,10 @@ export const CustomDropdownMenuContent = () => {
         actions={actions}
       />
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => onSegmentationDelete(segmentationId)}>
+      <DropdownMenuItem
+        disabled={representation?.canDelete === false}
+        onClick={() => onSegmentationDelete(segmentationId)}
+      >
         <Icons.Delete className="text-red-600" />
         <span className="pl-2 text-red-600">{t('Delete')}</span>
       </DropdownMenuItem>

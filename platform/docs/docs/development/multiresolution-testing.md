@@ -122,9 +122,20 @@ sequenceDiagram
     end
 ```
 
-`CornerstoneViewportService` passes `LABELMAP_EDGE_PROJECTION_BLEND` when the viewport
-blend mode is MIP. That path builds a full-resolution CPU array, and it does not reduce.
-See sequence 6 of the Cornerstone3D page.
+In OHIF 3.14 the service mounts the source with `viewport.setDisplaySets`.
+Adding SEG data puts it in a collection. The bound display selects the
+eligible labelmaps. For MIP, `CornerstoneViewportService` sets the edge
+projection blend on that pane.
+
+```ts
+const view = segmentationService.getViewportDisplay(viewportId);
+view?.setStyle('Labelmap', {
+  blendMode: Enums.BlendModes.LABELMAP_EDGE_PROJECTION_BLEND,
+});
+```
+
+This path builds a full-resolution CPU array. See sequence 6 of the
+Cornerstone3D page.
 
 ## Running it locally
 

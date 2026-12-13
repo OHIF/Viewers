@@ -62,6 +62,41 @@ const commandsModule = ({
   // Define a context menu controller for use with any context menus
   const contextMenuController = new ContextMenuController(servicesManager, commandsManager);
 
+  function changeLayer(viewportId: string, displaySet: AppTypes.DisplaySet, adding: boolean) {
+    const displaySetInstanceUID = displaySet.displaySetInstanceUID;
+    const updates = hangingProtocolService.getViewportsRequireUpdate(
+      viewportId,
+      displaySetInstanceUID
+    );
+    if (DERIVED_OVERLAY_MODALITIES.includes(displaySet.Modality)) {
+      const pane = viewportGridService.getState().viewports.get(viewportId);
+      // Keep the layer's source and its chosen phase. Linked views only
+      // update their display settings and keep their own source untouched.
+      Object.assign(updates[0], {
+        viewportOptions: { ...pane?.viewportOptions },
+        displaySetOptions: pane?.displaySetOptions?.slice(),
+      });
+    }
+    const configure = adding ? configureViewportForLayerAddition : configureViewportForLayerRemoval;
+    const viewportsToUpdate = updates.map(viewport => {
+      const currentDisplaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(
+        viewport.viewportId
+      );
+      const next = configure({
+        viewport,
+        displaySetInstanceUID,
+        currentDisplaySetUIDs,
+        servicesManager,
+      });
+      commandsManager.runCommand('updateStoredPositionPresentation', {
+        viewportId: viewport.viewportId,
+        displaySetInstanceUIDs: next.displaySetInstanceUIDs,
+      });
+      return next;
+    });
+    commandsManager.run('setDisplaySetsForViewports', { viewportsToUpdate });
+  }
+
   const actions = {
     /**
      * Adds a display set as a layer to the specified viewport
@@ -81,17 +116,10 @@ const commandsModule = ({
         return;
       }
 
-      const { displaySetService, viewportGridService, hangingProtocolService } =
-        servicesManager.services;
-
-      // Get the display set
       const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
       if (!displaySet) {
         return;
       }
-
-      // Get current display sets for the viewport
-      const currentDisplaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
 
       // Check if we can add this display set to the viewport
       const canAdd = canAddDisplaySetToViewport({
@@ -104,43 +132,16 @@ const commandsModule = ({
         return;
       }
 
-      // Adding a layer is a per-viewport action: it shows the display set in the
-      // one viewport it is given, and leaves `isHydrated` and the segmentation
-      // presentation store alone. Those two are display-set-global ("show this
-      // wherever it logically belongs"), so a viewport re-created after a
-      // per-viewport add re-applies whatever hydration says rather than
-      // inheriting the add. The global statement is made by the hydration
-      // commands (hydrateSecondaryDisplaySet / loadSegmentationDisplaySetsForViewport
-      // in extensions/cornerstone), which record it themselves; the removal
-      // counterpart here is `removeDisplaySetLayer`'s `unhydrate` flag, which
-      // exists because removal has callers that are themselves global.
-      //
-      // Add the display set to the viewport
-      const updatedViewports = hangingProtocolService.getViewportsRequireUpdate(
-        viewportId,
-        displaySetInstanceUID
-      );
+      if (DERIVED_OVERLAY_MODALITIES.includes(displaySet.Modality)) {
+        const { segmentationService } = servicesManager.services;
+        const item = segmentationService
+          .getViewportDisplay(viewportId)
+          ?.inspect({ segmentationId: displaySetInstanceUID });
+        segmentationService.readings.showLayer(viewportId, displaySetInstanceUID);
+        if (item?.eligible) return;
+      }
 
-      // Configure each viewport for layer addition
-      updatedViewports.forEach(viewport => {
-        configureViewportForLayerAddition({
-          viewport,
-          displaySetInstanceUID,
-          currentDisplaySetUIDs,
-          servicesManager,
-        });
-      });
-
-      // Update position presentation
-      commandsManager.runCommand('updateStoredPositionPresentation', {
-        viewportId,
-        displaySetInstanceUIDs: updatedViewports[0].displaySetInstanceUIDs,
-      });
-
-      // Run command to update viewports
-      commandsManager.run('setDisplaySetsForViewports', {
-        viewportsToUpdate: updatedViewports,
-      });
+      changeLayer(viewportId, displaySet, true);
     },
 
     /**
@@ -157,12 +158,7 @@ const commandsModule = ({
         return;
       }
 
-      const {
-        displaySetService,
-        viewportGridService,
-        hangingProtocolService,
-        segmentationService,
-      } = servicesManager.services;
+      const { segmentationService } = servicesManager.services;
 
       // Get the display set
       const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
@@ -170,44 +166,8 @@ const commandsModule = ({
         return;
       }
 
-      // Check if it's a segmentation and handle accordingly.
-      // Note that for the sake of hydrated segmentations, we remove the
-      // segmentation before checking if the display set is indeed in the viewport.
-      // This is because hydrated segmentations are not in the viewport per se
-      // {i.e. they are not layered) but are simply referenced by the display
-      // set in the viewport.
-      const isSegmentation = DERIVED_OVERLAY_MODALITIES.includes(displaySet.Modality);
-      if (isSegmentation) {
-        segmentationService.removeRepresentationsFromViewport(viewportId, {
-          segmentationId: displaySetInstanceUID,
-        });
-
-        // By default this command is the single-viewport primitive: it removes
-        // the layer from the one viewport it is given and leaves
-        // `displaySet.isHydrated` and the segmentation presentation store alone,
-        // both of which are display-set-global ("show this wherever it
-        // logically belongs"). That is what the viewport overlay menu wants -
-        // its Remove hides the overlay here, and a viewport re-created later
-        // re-applies whatever hydration says. Clearing them unconditionally
-        // would also let a layer *replacement* (remove + add) silently
-        // un-hydrate the display set everywhere.
-        //
-        // `unhydrate: true` is the global statement, used by the removal paths
-        // that are themselves global - the segmentation panel's Remove from
-        // Viewport, and the SEGMENTATION_REMOVED handler in
-        // extensions/cornerstone/src/utils/setUpSegmentationEventHandlers.ts
-        // (which records it itself, before this loop over viewports). Recording
-        // `hydrated: false` rather than dropping the entry keeps the store a
-        // statement of desired state, so a viewport created later converges on
-        // "not shown" instead of replaying an earlier `hydrated: true`.
-        if (unhydrate) {
-          displaySet.isHydrated = false;
-
-          commandsManager.runCommand('updateStoredSegmentationPresentation', {
-            displaySet,
-            hydrated: false,
-          });
-        }
+      if (DERIVED_OVERLAY_MODALITIES.includes(displaySet.Modality)) {
+        segmentationService.readings.removeLayer(viewportId, displaySet, unhydrate);
       }
 
       // Get current display sets for the viewport
@@ -218,31 +178,7 @@ const commandsModule = ({
         return;
       }
 
-      const updatedViewports = hangingProtocolService.getViewportsRequireUpdate(
-        viewportId,
-        displaySetInstanceUID
-      );
-
-      // Configure each viewport for layer removal
-      updatedViewports.forEach(viewport => {
-        configureViewportForLayerRemoval({
-          viewport,
-          displaySetInstanceUID,
-          currentDisplaySetUIDs,
-          servicesManager,
-        });
-      });
-
-      // Update position presentation
-      commandsManager.runCommand('updateStoredPositionPresentation', {
-        viewportId,
-        displaySetInstanceUIDs: updatedViewports[0].displaySetInstanceUIDs,
-      });
-
-      // Update the viewports
-      commandsManager.run('setDisplaySetsForViewports', {
-        viewportsToUpdate: updatedViewports,
-      });
+      changeLayer(viewportId, displaySet, false);
     },
     /**
      * Runs a command in multi-monitor mode.  No-op if not multi-monitor.

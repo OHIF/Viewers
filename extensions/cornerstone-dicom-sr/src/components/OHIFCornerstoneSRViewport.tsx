@@ -1,5 +1,4 @@
 import React from 'react';
-import { ExtensionManager } from '@ohif/core';
 
 import OHIFCornerstoneSRMeasurementViewport from './OHIFCornerstoneSRMeasurementViewport';
 import OHIFCornerstoneSRTextViewport from './OHIFCornerstoneSRTextViewport';
@@ -9,7 +8,12 @@ function OHIFCornerstoneSRViewport(props: withAppTypes) {
   const { isImagingMeasurementReport } = displaySets[0];
 
   if (isImagingMeasurementReport) {
-    return <OHIFCornerstoneSRMeasurementViewport {...props}></OHIFCornerstoneSRMeasurementViewport>;
+    return (
+      <OHIFCornerstoneSRMeasurementViewport
+        key={displaySets[0].instance.SOPInstanceUID}
+        {...props}
+      />
+    );
   }
 
   return <OHIFCornerstoneSRTextViewport {...props}></OHIFCornerstoneSRTextViewport>;

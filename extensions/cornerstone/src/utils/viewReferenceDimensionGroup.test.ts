@@ -1,9 +1,6 @@
 import { cache } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
-import {
-  giveDimensionGroupToVolume,
-  setViewReferenceOnVolumeDimensionGroup,
-} from './viewReferenceDimensionGroup';
+import { giveDimensionGroupToVolume, navigateToReference } from './viewReferenceDimensionGroup';
 
 /** A 4D volume of `numDimensionGroups` dimension groups that shows the first. */
 function mockDynamicVolume(numDimensionGroups = 10) {
@@ -27,7 +24,7 @@ describe('a view reference with a dimension group, as a measurement or a stored 
     const volume = mockDynamicVolume();
     const viewport = { getVolumeId: () => 'dce', setViewReference: jest.fn() };
 
-    setViewReferenceOnVolumeDimensionGroup(viewport as unknown as Types.IViewport, {
+    navigateToReference(viewport as unknown as Types.IViewport, {
       ...plane,
       dimensionGroupNumber: 6,
     });
@@ -35,6 +32,19 @@ describe('a view reference with a dimension group, as a measurement or a stored 
     expect(cache.getVolume).toHaveBeenCalledWith('dce');
     expect(volume.dimensionGroupNumber).toBe(6);
     expect(viewport.setViewReference).toHaveBeenCalledWith(plane);
+  });
+
+  it('keeps a local measurement jump on its own pane', () => {
+    const volume = mockDynamicVolume(20);
+    const viewport = {
+      getVolumeId: () => 'pt',
+      getViewState: () => ({ dimensionGroupNumber: 10 }),
+      setViewReference: jest.fn(),
+    };
+    const reference = { ...plane, dimensionGroupNumber: 20 };
+    navigateToReference(viewport as never, reference);
+    expect(viewport.setViewReference).toHaveBeenCalledWith(reference);
+    expect(volume.dimensionGroupNumber).toBe(1);
   });
 
   it('moves the volume that the reference names', () => {
@@ -73,7 +83,7 @@ describe('a view reference without a dimension group', () => {
     const viewport = { getVolumeId: () => 'ct', setViewReference: jest.fn() };
     const reference = { referencedImageId: 'image-3' };
 
-    setViewReferenceOnVolumeDimensionGroup(viewport as unknown as Types.IViewport, reference);
+    navigateToReference(viewport as unknown as Types.IViewport, reference);
 
     expect(viewport.setViewReference).toHaveBeenCalledWith(reference);
     expect(getVolume).not.toHaveBeenCalled();

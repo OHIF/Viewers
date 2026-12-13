@@ -134,13 +134,9 @@ test('should hydrate SCOORD3D probe measurements correctly', async ({
   });
   await rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0).click();
   await jumpRenderCycle;
+  // The nearest acquired slice is index 13. The volume stores the same image at index 5.
+  await activeViewport.sliceNavigation.waitForSliceIndex(13);
   await waitForPaintToSettle(page);
-
-  await checkForViewportScreenshot({
-    page,
-    viewport: activeViewport,
-    screenshotPath: screenShotPaths.scoord3dProbe.scoord3dProbeJumpToMeasurement,
-  });
 
   // A hydrated probe computes its stats only once it renders on its slice, so
   // after the jump the first finding reports its voxel coordinate and pixel
@@ -165,6 +161,12 @@ test('should hydrate SCOORD3D probe measurements correctly', async ({
       expect(stats.index as number[]).toEqual(expectedIndex);
       expect(stats.value).toBe(Number(expectedValue));
     },
+  });
+
+  await checkForViewportScreenshot({
+    page,
+    viewport: activeViewport,
+    screenshotPath: screenShotPaths.scoord3dProbe.scoord3dProbeJumpToMeasurement,
   });
 });
 
@@ -231,5 +233,48 @@ test('should display SCOORD3D probe measurements correctly', async ({
     await expect(measurement.title).toHaveText('Lesion');
     await expect(measurement.stats.primary.lines).toHaveText(['Peripheral zone of the prostate']);
     await expect(measurement.stats.secondary.lines).toHaveCount(0);
+  }
+});
+
+test('shows the same voxel coordinates and value for each image-free point after a row jump', async ({
+  page,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+  rightPanelPageObject,
+  viewportPageObject,
+}) => {
+  await rightPanelPageObject.toggle();
+  await rightPanelPageObject.measurementsPanel.select();
+  await leftPanelPageObject.loadSeriesByModality('SR');
+  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
+  const activeViewport = await viewportPageObject.active;
+  const panel = rightPanelPageObject.measurementsPanel.panel;
+  await expect(panel.rows).toHaveCount(2);
+  await expect(activeViewport.overlayText.topLeft.locator).toContainText('t2_tse_sag');
+  await waitForViewportsRendered(page);
+
+  const indices = [
+    [151, 173, 5],
+    [166, 197, 7],
+  ];
+  for (const [measurementIndex, index] of indices.entries()) {
+    const cycle = waitForViewportRenderCycle(page, { waitVolumeLoad: false });
+    await panel.nthMeasurement(measurementIndex).click();
+    await cycle;
+    const valueLine = measurementTextFormatters.probeValueLine('291', '');
+    await expect(activeViewport.svg('circle')).toHaveCount(1);
+    await expectAnnotationStatsText({
+      page,
+      activeViewport,
+      rightPanelPageObject,
+      measurementIndex,
+      toolName: 'Probe',
+      expectedPanelPrimaryLines: [valueLine, 'Peripheral zone of the prostate'],
+      expectedSvgLines: [measurementTextFormatters.probeIndexSvgLine(index), valueLine],
+      assertStats: stats => {
+        expect(stats.index).toEqual(index);
+        expect(stats.value).toBe(291);
+      },
+    });
   }
 });

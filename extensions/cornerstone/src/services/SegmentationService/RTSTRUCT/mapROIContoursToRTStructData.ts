@@ -26,7 +26,7 @@ export function mapROIContoursToRTStructData(structureSet: unknown, rtDisplaySet
       return {
         data,
         id,
-        segmentIndex: ROINumber,
+        segmentIndex: Number(ROINumber),
         color: colorArray,
         group: ROIGroup,
         geometryId: `${rtDisplaySetUID}:${id}:segmentIndex-${ROINumber}`,

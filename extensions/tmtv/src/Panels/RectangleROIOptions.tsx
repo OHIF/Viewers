@@ -5,7 +5,7 @@ import ROIThresholdConfiguration, {
 } from './PanelROIThresholdSegmentation/ROIThresholdConfiguration';
 import * as cs3dTools from '@cornerstonejs/tools';
 import { useSystem } from '@ohif/core';
-import { useSegmentations } from '@ohif/extension-cornerstone';
+import { useActiveViewportSegmentationRepresentations } from '@ohif/extension-cornerstone';
 import { useTranslation } from 'react-i18next';
 
 const LOWER_CT_THRESHOLD_DEFAULT = -1024;
@@ -45,8 +45,10 @@ function reducer(state, action) {
 
 function RectangleROIOptions() {
   const { commandsManager } = useSystem();
-  const segmentations = useSegmentations();
-  const activeSegmentation = segmentations[0];
+  const { segmentationsWithRepresentations } = useActiveViewportSegmentationRepresentations();
+  const activeSegmentation = segmentationsWithRepresentations.find(
+    row => row.representation.active
+  )?.representation;
   const { t } = useTranslation('ROIThresholdConfiguration');
 
   const runCommand = (commandName, commandOptions = {}) => {
@@ -89,6 +91,7 @@ function RectangleROIOptions() {
         <Button
           variant="default"
           className="my-3 mr-auto w-20"
+          disabled={!activeSegmentation.canEdit || !activeSegmentation.visible}
           onClick={handleROIThresholding}
         >
           {t('Run')}

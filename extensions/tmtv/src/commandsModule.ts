@@ -32,53 +32,45 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     segmentationService,
   } = servicesManager.services;
 
-  const utilityModule = extensionManager.getModuleEntry(
-    '@ohif/extension-cornerstone.utilityModule.common'
-  );
-
-  const { getEnabledElement } = utilityModule.exports;
-
-  function _getActiveViewportsEnabledElement() {
+  function activeViewport() {
     const { activeViewportId } = viewportGridService.getState();
-    const { element } = getEnabledElement(activeViewportId) || {};
-    const enabledElement = cs.getEnabledElement(element);
-    return enabledElement;
+    return cornerstoneViewportService.getCornerstoneViewport(activeViewportId);
   }
 
-  function _getAnnotationsSelectedByToolNames(toolNames) {
-    return toolNames.reduce((allAnnotationUIDs, toolName) => {
-      const annotationUIDs =
-        csTools.annotation.selection.getAnnotationsSelectedByToolName(toolName);
+  function selectedROIs(viewport: cs.Types.IViewport) {
+    const view = csTools.display.forViewport(viewport);
+    return ROI_THRESHOLD_MANUAL_TOOL_IDS.flatMap(name =>
+      csTools.annotation.selection.getAnnotationsSelectedByToolName(name)
+    ).filter(annotationUID => {
+      const item = view.inspect({ annotationUID });
+      return item?.eligible && item.eye;
+    });
+  }
 
-      return allAnnotationUIDs.concat(annotationUIDs);
-    }, []);
+  function setBoundary(field: 'start' | 'end') {
+    const viewport = activeViewport();
+    const point = viewport?.getViewReference()?.cameraFocalPoint;
+    if (!point) return false;
+    const [uid] = selectedROIs(viewport);
+    if (!uid) return false;
+    return csTools.annotation.state.setSliceRange(uid, { [field]: point }, { viewport });
   }
 
   const actions = {
     getMatchingPTDisplaySet: ({ viewportMatchDetails }) => {
-      // Todo: this is assuming that the hanging protocol has successfully matched
-      // the correct PT. For future, we should have a way to filter out the PTs
-      // that are in the viewer layout (but then we have the problem of the attenuation
-      // corrected PT vs the non-attenuation correct PT)
-
-      let ptDisplaySet = null;
-      for (const [, viewportDetails] of viewportMatchDetails) {
-        const { displaySetsInfo } = viewportDetails;
-        const displaySets = displaySetsInfo.map(({ displaySetInstanceUID }) =>
-          displaySetService.getDisplaySetByUID(displaySetInstanceUID)
-        );
-
-        if (!displaySets || displaySets.length === 0) {
-          continue;
-        }
-
-        ptDisplaySet = displaySets.find(displaySet => displaySet.Modality === 'PT');
-        if (ptDisplaySet) {
-          break;
-        }
+      const { activeViewportId } = viewportGridService.getState();
+      let fallback;
+      for (const [id, { displaySetsInfo }] of viewportMatchDetails) {
+        const pt = displaySetsInfo
+          .map(({ displaySetInstanceUID }) =>
+            displaySetService.getDisplaySetByUID(displaySetInstanceUID)
+          )
+          .find(displaySet => displaySet?.Modality === 'PT');
+        if (!pt) continue;
+        if (id === activeViewportId) return pt;
+        fallback ??= pt;
       }
-
-      return ptDisplaySet;
+      return fallback;
     },
     getPTMetadata: ({ ptDisplaySet }) => {
       const dataSource = extensionManager.getDataSources()[0];
@@ -110,55 +102,38 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       return metadata;
     },
     createNewLabelmapFromPT: async ({ label }) => {
-      // Create a segmentation of the same resolution as the source data
-      // using volumeLoader.createAndCacheDerivedVolume.
+      const { activeViewportId } = viewportGridService.getState();
+      const view = segmentationService.getViewportDisplay(activeViewportId);
+      if (!view?.check('create').allowed) return;
 
       const { viewportMatchDetails } = hangingProtocolService.getMatchDetails();
-
-      const ptDisplaySet = actions.getMatchingPTDisplaySet({
-        viewportMatchDetails,
-      });
-
-      let withPTViewportId = null;
-
-      for (const [viewportId, { displaySetsInfo }] of viewportMatchDetails.entries()) {
-        const isPT = displaySetsInfo.some(
-          ({ displaySetInstanceUID }) =>
-            displaySetInstanceUID === ptDisplaySet.displaySetInstanceUID
-        );
-
-        if (isPT) {
-          withPTViewportId = viewportId;
-          break;
-        }
-      }
-
+      const ptDisplaySet = actions.getMatchingPTDisplaySet({ viewportMatchDetails });
       if (!ptDisplaySet) {
-        uiNotificationService.error('No matching PT display set found');
+        uiNotificationService.show({
+          type: 'error',
+          title: i18n.t('TMTV'),
+          message: 'No matching PT display set found',
+        });
         return;
       }
 
-      const currentSegmentations =
-        segmentationService.getSegmentationRepresentations(withPTViewportId);
-
-      const displaySet = displaySetService.getDisplaySetByUID(ptDisplaySet.displaySetInstanceUID);
-
-      const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
-        label: `Segmentation ${currentSegmentations.length + 1}`,
-        labelIsGenerated: true,
-        segments: { 1: { label: `${i18n.t('Segment')} 1`, active: true } },
+      const currentSegmentations = segmentationService.getPanelSegmentations(activeViewportId);
+      return segmentationService.createLabelmapForDisplaySet(ptDisplaySet, {
+        collectionId: view.drawTo,
+        label: label ?? `Segmentation ${currentSegmentations.length + 1}`,
+        labelIsGenerated: label == null,
+        segments: { 1: { label: `${i18n.t('Segment')} 1` } },
       });
-
-      segmentationService.addSegmentationRepresentation(withPTViewportId, {
-        segmentationId,
-      });
-
-      return segmentationId;
     },
     thresholdSegmentationByRectangleROITool: ({ segmentationId, config, segmentIndex }) => {
-      const segmentation = csTools.segmentation.state.getSegmentation(segmentationId);
+      const viewport = activeViewport();
+      if (
+        !viewport ||
+        csTools.display.forViewport(viewport).activeSegmentationId !== segmentationId
+      ) {
+        return false;
+      }
 
-      const { representationData } = segmentation;
       const { displaySetMatchDetails: matchDetails } = hangingProtocolService.getMatchDetails();
       const ctDisplaySetMatch = matchDetails.get('ctDisplaySet');
       const ptDisplaySetMatch = matchDetails.get('ptDisplaySet');
@@ -170,13 +145,12 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         ptDisplaySetMatch.displaySetInstanceUID
       );
 
-      const { volumeId: segVolumeId } = representationData[
-        SegmentationRepresentations.Labelmap
-      ] as csTools.Types.LabelmapToolOperationDataVolume;
-
-      const labelmapVolume = cs.cache.getVolume(segVolumeId);
-
-      const annotationUIDs = _getAnnotationsSelectedByToolNames(ROI_THRESHOLD_MANUAL_TOOL_IDS);
+      const labelmapVolume = csTools.utilities.segmentation.getOrCreateSegmentationVolume(
+        segmentationId,
+        segmentIndex
+      );
+      if (!labelmapVolume) return false;
+      const annotationUIDs = selectedROIs(viewport);
 
       if (annotationUIDs.length === 0) {
         uiNotificationService.show({
@@ -190,7 +164,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       const { ptLower, ptUpper, ctLower, ctUpper } = getThresholdValues(
         annotationUIDs,
         ptDisplaySet,
-        config
+        config,
+        viewport
       );
 
       const { imageIds: ptImageIds } = ptDisplaySet;
@@ -198,7 +173,11 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       const ptVolumeInfo = cs.cache.getVolumeContainingImageId(ptImageIds[0]);
 
       if (!ptVolumeInfo) {
-        uiNotificationService.error('No PT volume found');
+        uiNotificationService.show({
+          type: 'error',
+          title: i18n.t('TMTV'),
+          message: 'No PT volume found',
+        });
         return;
       }
 
@@ -206,7 +185,11 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       const ctVolumeInfo = cs.cache.getVolumeContainingImageId(ctImageIds[0]);
 
       if (!ctVolumeInfo) {
-        uiNotificationService.error('No CT volume found');
+        uiNotificationService.show({
+          type: 'error',
+          title: i18n.t('TMTV'),
+          message: 'No CT volume found',
+        });
         return;
       }
 
@@ -220,115 +203,115 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           { volume: ptVolume, lower: ptLower, upper: ptUpper },
           { volume: ctVolume, lower: ctLower, upper: ctUpper },
         ],
-        { overwrite: true, segmentIndex, segmentationId }
+        { overwrite: true, segmentIndex, segmentationId, viewport, recordHistory: true }
       );
     },
-    calculateTMTV: async ({ segmentations }) => {
-      const segmentationIds = segmentations.map(segmentation => segmentation.segmentationId);
-
+    calculateTMTV: async ({ segmentations, viewport = activeViewport() }) => {
+      const segmentationIds = segmentations.map(mask => mask.segmentationId);
+      if (!segmentationIds.length || !viewport) return;
+      const checks = segmentationIds.map(segmentationId =>
+        csTools.utilities.captureRevision({ segmentationId }, viewport)
+      );
       const stats = await csTools.utilities.segmentation.computeMetabolicStats({
         segmentationIds,
         segmentIndex: 1,
+        viewport,
       });
-
-      segmentationService.setSegmentationGroupStats(segmentationIds, stats);
+      if (!checks.every(current => current())) return;
+      segmentationService.setSegmentationGroupStats(
+        segmentationIds,
+        stats,
+        cs.utilities.getViewportDimensionGroup(viewport)
+      );
       return stats;
     },
-    exportTMTVReportCSV: async ({ segmentations, tmtv, config, options }) => {
-      const segReport = commandsManager.runCommand('getSegmentationCSVReport', {
-        segmentations,
-      });
 
-      let total_tlg = 0;
-      for (const segmentationId in segReport) {
-        const report = segReport[segmentationId];
-        const tlg = report['namedStats_lesionGlycolysis'];
-        total_tlg += tlg.value;
-      }
-      const additionalReportRows = [
-        { key: 'Total Lesion Glycolysis', value: { tlg: total_tlg.toFixed(4) } },
-        { key: 'Threshold Configuration', value: { ...config } },
-      ];
-
-      if (tmtv !== undefined) {
-        additionalReportRows.unshift({
-          key: 'Total Metabolic Tumor Volume',
-          value: { tmtv },
+    exportTMTVReportCSV: async ({ segmentations, config, options }) => {
+      const viewport = activeViewport();
+      if (!segmentations?.length || !viewport) return false;
+      const ids = segmentations.map(mask => mask.segmentationId);
+      const checks = ids.map(segmentationId =>
+        csTools.utilities.captureRevision({ segmentationId }, viewport)
+      );
+      try {
+        const [totals, rows] = await Promise.all([
+          actions.calculateTMTV({ segmentations, viewport }),
+          Promise.all(
+            ids.map(async segmentationId => {
+              const values = await segmentationService.getSegmentStatistics(
+                segmentationId,
+                viewport.id
+              );
+              const namedStats = values?.get(1);
+              const mask = segmentationService.getSegmentation(segmentationId);
+              if (!mask?.segments[1] || !namedStats?.lesionGlycolysis) return;
+              return {
+                ...mask,
+                segments: { 1: { ...mask.segments[1], cachedStats: { namedStats } } },
+              };
+            })
+          ),
+        ]);
+        if (
+          !totals ||
+          !rows.every(Boolean) ||
+          !checks.every(current => current()) ||
+          !Number.isFinite(totals.tmtv) ||
+          !Number.isFinite(totals.tlg)
+        ) {
+          uiNotificationService.show({
+            type: 'error',
+            title: i18n.t('TMTV'),
+            message: i18n.t('The measurements changed or are incomplete. Please retry the export.'),
+          });
+          return false;
+        }
+        const report = commandsManager.runCommand('getSegmentationCSVReport', {
+          segmentations: rows,
         });
-      }
-
-      createAndDownloadTMTVReport(segReport, additionalReportRows, options);
-    },
-
-    setStartSliceForROIThresholdTool: () => {
-      const { viewport } = _getActiveViewportsEnabledElement();
-      // A viewport has no getCamera; the slice-center focal point comes from
-      // the view reference.
-      const focalPoint = viewport.getViewReference()?.cameraFocalPoint;
-
-      // A viewport may not resolve a focal point; writing undefined into the
-      // annotation would invalidate its ROI-threshold coordinates.
-      if (!focalPoint) {
-        return;
-      }
-
-      const selectedAnnotationUIDs = _getAnnotationsSelectedByToolNames(
-        ROI_THRESHOLD_MANUAL_TOOL_IDS
-      );
-
-      const annotationUID = selectedAnnotationUIDs[0];
-
-      const annotation = csTools.annotation.state.getAnnotation(annotationUID);
-
-      // set the current focal point
-      annotation.data.startCoordinate = focalPoint;
-      // IMPORTANT: invalidate the toolData for the cached stat to get updated
-      // and re-calculate the projection points
-      annotation.invalidated = true;
-      viewport.render();
-    },
-    setEndSliceForROIThresholdTool: () => {
-      const { viewport } = _getActiveViewportsEnabledElement();
-
-      const selectedAnnotationUIDs = _getAnnotationsSelectedByToolNames(
-        ROI_THRESHOLD_MANUAL_TOOL_IDS
-      );
-
-      const annotationUID = selectedAnnotationUIDs[0];
-
-      const annotation = csTools.annotation.state.getAnnotation(annotationUID);
-
-      const focalPointToEnd = viewport.getViewReference()?.cameraFocalPoint;
-      if (!focalPointToEnd) {
-        return;
-      }
-      annotation.data.endCoordinate = focalPointToEnd;
-
-      // IMPORTANT: invalidate the toolData for the cached stat to get updated
-      // and re-calculate the projection points
-      annotation.invalidated = true;
-
-      viewport.render();
-    },
-    createTMTVRTReport: () => {
-      // get all Rectangle ROI annotation
-      const stateManager = csTools.annotation.state.getAnnotationManager();
-
-      const annotations = [];
-
-      Object.keys(stateManager.annotations).forEach(frameOfReferenceUID => {
-        const forAnnotations = stateManager.annotations[frameOfReferenceUID];
-        const ROIAnnotations = ROI_THRESHOLD_MANUAL_TOOL_IDS.reduce(
-          (annotations, toolName) => [...annotations, ...(forAnnotations[toolName] ?? [])],
-          []
+        createAndDownloadTMTVReport(
+          report,
+          [
+            { key: 'Total Metabolic Tumor Volume', value: { tmtv: totals.tmtv } },
+            { key: 'Total Lesion Glycolysis', value: { tlg: totals.tlg.toFixed(4) } },
+            { key: 'Threshold Configuration', value: { ...config } },
+          ],
+          options
         );
+        return true;
+      } catch (error) {
+        console.warn('Cannot calculate TMTV for export', error);
+        uiNotificationService.show({
+          type: 'error',
+          title: i18n.t('TMTV'),
+          message: i18n.t('The segment statistics could not be calculated.'),
+        });
+        return false;
+      }
+    },
 
-        annotations.push(...ROIAnnotations);
-      });
-
-      commandsManager.runCommand('exportRTReportForAnnotations', {
-        annotations,
-      });
+    setStartSliceForROIThresholdTool: () => setBoundary('start'),
+    setEndSliceForROIThresholdTool: () => setBoundary('end'),
+    createTMTVRTReport: ({ collectionId }: { collectionId?: string } = {}) => {
+      const viewport = activeViewport();
+      if (!viewport) return false;
+      const view = csTools.display.forViewport(viewport);
+      const owner = collectionId ?? view.drawTo;
+      if (!owner) return false;
+      const group = cs.utilities.getViewportDimensionGroup(viewport);
+      const annotations = view
+        .list('measurement')
+        .filter(item => item.collectionId === owner)
+        .map(item => csTools.annotation.state.getAnnotation(item.target.annotationUID))
+        .filter(record => {
+          const { toolName, dimensionGroupNumber } = record?.metadata ?? {};
+          return (
+            ROI_THRESHOLD_MANUAL_TOOL_IDS.includes(toolName) &&
+            (dimensionGroupNumber == null || dimensionGroupNumber === group)
+          );
+        });
+      if (!annotations.length) return false;
+      return commandsManager.runCommand('exportRTReportForAnnotations', { annotations });
     },
     getSegmentationCSVReport: ({ segmentations }) => {
       if (!segmentations || !segmentations.length) {
@@ -353,7 +336,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
 
         if (cachedStats) {
           Object.entries(cachedStats).forEach(([key, value]) => {
-            if (typeof value !== 'object') {
+            if (value == null || typeof value !== 'object') {
               segReport[key] = value;
             } else {
               Object.entries(value).forEach(([subKey, subValue]) => {
@@ -405,9 +388,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
 
       return report;
     },
-    exportRTReportForAnnotations: ({ annotations }) => {
-      dicomRTAnnotationExport(annotations);
-    },
+    exportRTReportForAnnotations: ({ annotations }) => dicomRTAnnotationExport(annotations),
     setFusionPTColormap: ({ toolGroupId, colormap }) => {
       const toolGroup = toolGroupService.getToolGroup(toolGroupId);
 

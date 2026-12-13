@@ -3,8 +3,9 @@ import { DicomMetadataStore } from '@ohif/core';
 import { useTranslation } from 'react-i18next';
 import { Button, Input, Label, PanelSection } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core/src';
+import syncStartDateTime from '../utils/syncStartDateTime';
 
-const DEFAULT_MEATADATA = {
+const DEFAULT_METADATA = {
   PatientWeight: null,
   PatientSex: null,
   SeriesTime: null,
@@ -12,6 +13,7 @@ const DEFAULT_MEATADATA = {
     RadionuclideTotalDose: null,
     RadionuclideHalfLife: null,
     RadiopharmaceuticalStartTime: null,
+    RadiopharmaceuticalStartDateTime: null,
   },
 };
 
@@ -57,15 +59,30 @@ InputRow.Input = ({ className, ...props }) => (
 InputRow.Label.displayName = 'InputRow.Label';
 InputRow.Input.displayName = 'InputRow.Input';
 
+function readPetSource(commands, viewportMatchDetails) {
+  const ptDisplaySet =
+    viewportMatchDetails &&
+    commands.runCommand('getMatchingPTDisplaySet', { viewportMatchDetails });
+  const metadata = ptDisplaySet && commands.runCommand('getPTMetadata', { ptDisplaySet });
+  return { ptDisplaySet, metadata: metadata ?? DEFAULT_METADATA };
+}
+
 export default function PanelPetSUV() {
   const { commandsManager, servicesManager } = useSystem();
   const { t } = useTranslation('PanelSUV');
   const { displaySetService, hangingProtocolService } = servicesManager.services;
-  const [metadata, setMetadata] = useState(DEFAULT_MEATADATA);
-  const [ptDisplaySet, setPtDisplaySet] = useState(null);
+  const [{ metadata, ptDisplaySet }, setSource] = useState(() =>
+    readPetSource(
+      commandsManager,
+      displaySetService.getActiveDisplaySets().length
+        ? hangingProtocolService.getMatchDetails().viewportMatchDetails
+        : undefined
+    )
+  );
 
   const handleMetadataChange = metadata => {
-    setMetadata(prevState => {
+    setSource(previous => {
+      const prevState = previous.metadata;
       const newState = { ...prevState };
       Object.keys(metadata).forEach(key => {
         if (typeof metadata[key] === 'object') {
@@ -77,66 +94,19 @@ export default function PanelPetSUV() {
           newState[key] = metadata[key];
         }
       });
-      return newState;
+      return { ...previous, metadata: newState };
     });
   };
 
-  const getMatchingPTDisplaySet = viewportMatchDetails => {
-    const ptDisplaySet = commandsManager.runCommand('getMatchingPTDisplaySet', {
-      viewportMatchDetails,
-    });
-
-    if (!ptDisplaySet) {
-      return;
-    }
-
-    const metadata = commandsManager.runCommand('getPTMetadata', {
-      ptDisplaySet,
-    });
-
-    return {
-      ptDisplaySet,
-      metadata,
-    };
-  };
-
-  useEffect(() => {
-    const displaySets = displaySetService.getActiveDisplaySets();
-    const { viewportMatchDetails } = hangingProtocolService.getMatchDetails();
-    if (!displaySets.length) {
-      return;
-    }
-
-    const displaySetInfo = getMatchingPTDisplaySet(viewportMatchDetails);
-
-    if (!displaySetInfo) {
-      return;
-    }
-
-    const { ptDisplaySet, metadata } = displaySetInfo;
-    setPtDisplaySet(ptDisplaySet);
-    setMetadata(metadata);
-  }, []);
-
-  // get the patientMetadata from the StudyInstanceUIDs and update the state
   useEffect(() => {
     const { unsubscribe } = hangingProtocolService.subscribe(
       hangingProtocolService.EVENTS.PROTOCOL_CHANGED,
       ({ viewportMatchDetails }) => {
-        const displaySetInfo = getMatchingPTDisplaySet(viewportMatchDetails);
-
-        if (!displaySetInfo) {
-          return;
-        }
-        const { ptDisplaySet, metadata } = displaySetInfo;
-        setPtDisplaySet(ptDisplaySet);
-        setMetadata(metadata);
+        setSource(readPetSource(commandsManager, viewportMatchDetails));
       }
     );
-    return () => {
-      unsubscribe();
-    };
-  }, []);
+    return unsubscribe;
+  }, [commandsManager, hangingProtocolService]);
 
   function updateMetadata() {
     if (!ptDisplaySet) {
@@ -235,6 +205,11 @@ export default function PanelPetSUV() {
                       handleMetadataChange({
                         RadiopharmaceuticalInformationSequence: {
                           RadiopharmaceuticalStartTime: e.target.value,
+                          RadiopharmaceuticalStartDateTime: syncStartDateTime(
+                            metadata.RadiopharmaceuticalInformationSequence
+                              .RadiopharmaceuticalStartDateTime,
+                            e.target.value
+                          ),
                         },
                       });
                     }}
@@ -265,5 +240,3 @@ export default function PanelPetSUV() {
     </>
   );
 }
-
-

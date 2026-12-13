@@ -1,5 +1,7 @@
 import {
   checkForGridScreenshot,
+  expect,
+  waitForViewportsRendered,
   screenShotPaths,
   test,
   visitStudy,
@@ -20,6 +22,23 @@ test('should overlay an unhydrated SEG over a display set that the SEG does NOT 
 }) => {
   await leftPanelPageObject.loadSeriesByDescription('Apparent Diffusion Coefficient');
 
+  await waitForViewportsRendered(page);
+  const display = () =>
+    page.evaluate(() => {
+      const { cornerstoneViewportService, segmentationService } = (window as any).services;
+      const viewport = cornerstoneViewportService.getCornerstoneViewport('default');
+      return {
+        sources: viewport
+          .getDisplaySets()
+          .filter(({ options }) => options.role === 'source')
+          .map(({ displaySetId }) => displaySetId),
+        masks: segmentationService.getDrawnSegmentations('default').map(({ type }) => type),
+      };
+    });
+  const before = await display();
+  expect(before.sources).toHaveLength(1);
+  expect(before.masks).toEqual([]);
+
   const dataOverlayPageObject = (await viewportPageObject.getById('default')).overlayMenu
     .dataOverlay;
   await dataOverlayPageObject.toggle();
@@ -30,12 +49,13 @@ test('should overlay an unhydrated SEG over a display set that the SEG does NOT 
   await dataOverlayPageObject.addSegmentation('T2 Weighted Axial Segmentations');
 
   // Adding an overlay should not show the LOAD button.
-  assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
+  await assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
 
   // Hide the overlay menu.
   await dataOverlayPageObject.toggle();
 
   await viewportRenderCycle;
+  await expect.poll(display).toEqual({ ...before, masks: ['Labelmap'] });
 
   await checkForGridScreenshot({
     page,
@@ -48,6 +68,7 @@ test('should overlay an unhydrated SEG over a display set that the SEG does NOT 
   // navigation is focus-dependent and lossy, so jump via the app command.
   const defaultViewport = await viewportPageObject.getById('default');
   await defaultViewport.sliceNavigation.toSlice(12);
+  await expect.poll(display).toEqual({ ...before, masks: ['Labelmap'] });
 
   await checkForGridScreenshot({
     page,

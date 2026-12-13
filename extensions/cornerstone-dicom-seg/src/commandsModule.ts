@@ -1,7 +1,7 @@
 import dcmjs from 'dcmjs';
 import { classes, Types, utils } from '@ohif/core';
 import { cache, metaData } from '@cornerstonejs/core';
-import { segmentation as cornerstoneToolsSegmentation } from '@cornerstonejs/tools';
+import { display, segmentation as cornerstoneToolsSegmentation } from '@cornerstonejs/tools';
 import { adaptersRT, adaptersSEG } from '@cornerstonejs/adapters';
 import { version as adaptersVersion } from '@cornerstonejs/adapters/version';
 import { createReportDialogPrompt, useUIStateStore } from '@ohif/extension-default';
@@ -44,9 +44,14 @@ const commandsModule = ({
   servicesManager,
   extensionManager,
   commandsManager,
-}: Types.Extensions.ExtensionParams): Types.Extensions.CommandsModule => {
-  const { segmentationService, displaySetService, viewportGridService, customizationService } =
-    servicesManager.services as AppTypes.Services;
+}: Types.Extensions.ExtensionParams) => {
+  const {
+    segmentationService,
+    displaySetService,
+    viewportGridService,
+    customizationService,
+    cornerstoneViewportService,
+  } = servicesManager.services as AppTypes.Services;
 
   const actions = {
     /**
@@ -66,8 +71,7 @@ const commandsModule = ({
 
       const segmentation = segmentations[0];
       const segmentationId = segmentation.segmentationId;
-      const label = segmentation.config.label;
-      const segments = segmentation.config.segments;
+      const { label, segments } = segmentation;
 
       const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
 
@@ -78,10 +82,6 @@ const commandsModule = ({
       });
 
       segmentationService.addOrUpdateSegmentation(segmentation);
-
-      await segmentationService.addSegmentationRepresentation(viewport.viewportId, {
-        segmentationId,
-      });
 
       return segmentationId;
     },
@@ -189,7 +189,6 @@ const commandsModule = ({
 
       // Segment metadata (shared across all layers).
       const segmentationInOHIF = segmentationService.getSegmentation(segmentationId);
-      const representations = segmentationService.getRepresentationsForSegmentation(segmentationId);
       const metadata = [];
 
       Object.entries(segmentationInOHIF.segments).forEach(([segmentIndex, segment]) => {
@@ -200,12 +199,7 @@ const commandsModule = ({
 
         const { label } = segment;
 
-        const firstRepresentation = representations[0];
-        const color = segmentationService.getSegmentColor(
-          firstRepresentation.viewportId,
-          segmentationId,
-          segment.segmentIndex
-        );
+        const color = segment.color ?? display.defaultSegmentColor(Number(segmentIndex));
 
         const RecommendedDisplayCIELabValue = dcmjs.data.Colors.rgb2DICOMLAB(
           color.slice(0, 3).map(value => value / 255)
@@ -461,18 +455,33 @@ const commandsModule = ({
       const { segmentationId, options } = args;
       // `dataSource` is only used by the SEG store path; keep it out of the RTSS options.
       const { dataSource: _dataSource, ...contourOptions } = options ?? {};
-      const segmentations = segmentationService.getSegmentation(segmentationId);
-
-      // inject colors to the segmentIndex
-      const firstRepresentation =
-        segmentationService.getRepresentationsForSegmentation(segmentationId)[0];
-      Object.entries(segmentations.segments).forEach(([segmentIndex, segment]) => {
-        segment.color = segmentationService.getSegmentColor(
-          firstRepresentation.viewportId,
-          segmentationId,
-          Number(segmentIndex)
-        );
-      });
+      // Export the stored colour even when the segmentation is hidden or
+      // every viewport has been closed. Never write presentation into data.
+      const source = segmentationService.getSegmentation(segmentationId);
+      // A labelmap can have one mask per phase. Use the requested pane
+      // even with its eye closed, but never borrow a phase from another read.
+      if (
+        source.representationData?.Labelmap &&
+        source.sourceRepresentation !== 'Contour' &&
+        !contourOptions.viewport
+      ) {
+        const id = args.viewportId ?? viewportGridService?.getActiveViewportId();
+        if (
+          id &&
+          segmentationService.getViewportDisplay(id)?.inspect({ segmentationId })?.eligible
+        ) {
+          contourOptions.viewport = cornerstoneViewportService.getCornerstoneViewport(id);
+        }
+      }
+      const segmentations = {
+        ...source,
+        segments: Object.fromEntries(
+          Object.entries(source.segments).map(([index, segment]) => [
+            index,
+            { ...segment, color: segment.color ?? display.defaultSegmentColor(Number(index)) },
+          ])
+        ),
+      };
       const predecessorImageId =
         contourOptions.predecessorImageId ?? segmentations.predecessorImageId;
 
@@ -540,7 +549,7 @@ const commandsModule = ({
     actions,
     definitions,
     defaultContext: 'SEGMENTATION',
-  };
+  } satisfies Types.Extensions.CommandsModule;
 };
 
 export default commandsModule;

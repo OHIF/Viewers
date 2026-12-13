@@ -134,6 +134,59 @@ describe('HotkeysManager', () => {
       expect(Object.keys(hotkeysManager.hotkeyDefinitions)[0]).toEqual(commandHash);
       expect(hotkeyDefinitionForRegisteredCommand).toEqual(definition);
     });
+    it('binds alternate keys to one command and retires them when the shortcut changes', () => {
+      const commandName = 'deleteActiveAnnotation';
+      hotkeysManager.registerHotkeys({
+        commandName,
+        keys: ['backspace'],
+        aliases: ['del', 'shift+del', 'shift+backspace'],
+      });
+      expect(hotkeys.bind.mock.calls.map(([key]) => key)).toEqual([
+        'backspace',
+        'del',
+        'shift+del',
+        'shift+backspace',
+      ]);
+      expect(Object.keys(hotkeysManager.hotkeyDefinitions)).toHaveLength(1);
+      hotkeysManager.registerHotkeys({ commandName, keys: ['alt', 'd'] });
+      expect(hotkeys.unbind.mock.calls.map(([key]) => key)).toEqual([
+        'backspace',
+        'del',
+        'shift+del',
+        'shift+backspace',
+      ]);
+    });
+
+    it('keeps explicit primary bindings ahead of an alternate shortcut in either order', () => {
+      const primary = { commandName: 'another', keys: ['del'] };
+      const secondary = { commandName: 'remove', keys: ['backspace'], aliases: ['del'] };
+      hotkeysManager.setHotkeys([primary, secondary]);
+      expect(hotkeys.bind.mock.calls.map(([key]) => key)).toEqual(['del', 'backspace']);
+      hotkeysManager.registerHotkeys({ commandName: 'remove', keys: ['alt', 'd'] });
+      expect(hotkeys.unbind.mock.calls.map(([key]) => key)).toEqual(['backspace']);
+      hotkeysManager.destroy();
+      hotkeys.bind.mockClear();
+      hotkeys.unbind.mockClear();
+      hotkeysManager.setHotkeys([secondary, primary]);
+      hotkeysManager.registerHotkeys({ commandName: 'remove', keys: ['alt', 'd'] });
+      expect(hotkeys.unbind.mock.calls.map(([key]) => key)).toEqual(['backspace']);
+    });
+
+    it('restores default alternate shortcuts after changing the primary and reloading', () => {
+      const defaults = { commandName: 'removeSelection', keys: ['backspace'], aliases: ['del'] };
+      const reload = () => {
+        hotkeysManager.destroy();
+        hotkeys.bind.mockClear();
+        hotkeysManager.setDefaultHotKeys([defaults]);
+        return hotkeys.bind.mock.calls.map(([key]) => key);
+      };
+      hotkeysManager.setDefaultHotKeys([defaults]);
+      hotkeysManager.registerHotkeys({ commandName: 'removeSelection', keys: ['alt', 'd'] });
+      expect(reload()).toEqual(['alt+d']);
+      hotkeysManager.restoreDefaultBindings();
+      expect(reload()).toEqual(['backspace', 'del']);
+    });
+
     it('calls hotkeys.bind for the group of keys', () => {
       const definition = { commandName: 'dance', keys: ['shift', 'e'] };
 

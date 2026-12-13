@@ -26,12 +26,8 @@ test('should hydrate SR reports correctly', async ({
   await rightPanelPageObject.toggle();
   await rightPanelPageObject.measurementsPanel.select();
   await leftPanelPageObject.loadSeriesByModality('SR');
-  // The DICOMSRDisplayTool bails out when the viewport has no actors yet
-  // (see DICOMSRDisplayTool's hasActors guard), so we must wait until the
-  // underlying image has rendered an actor before screenshotting the SR
-  // overlay (line/rectangle).
+  await expect(DOMOverlayPageObject.viewport.segmentationHydration.yes.button).toBeVisible();
   await waitForViewportsRendered(page);
-  await page.waitForTimeout(2000);
   await waitForPaintToSettle(page);
   const activeViewport = await viewportPageObject.active;
 
@@ -61,7 +57,6 @@ test('should hydrate SR reports correctly', async ({
   });
 
   await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-  await page.waitForTimeout(2000);
 
   // Hydration should produce the SR's two measurements; the first one is the
   // measurement shown in the screenshot below.

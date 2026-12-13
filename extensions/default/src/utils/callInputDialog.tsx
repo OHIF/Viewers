@@ -1,8 +1,5 @@
 import React from 'react';
-import { setAnnotationLabel } from '@cornerstonejs/tools/utilities';
-import { annotation } from '@cornerstonejs/tools';
-import { LabellingFlow } from '@ohif/ui-next';
-import { InputDialog } from '@ohif/ui-next';
+import { InputDialog, LabellingFlow } from '@ohif/ui-next';
 
 interface InputDialogDefaultProps {
   hide: () => void;
@@ -29,98 +26,84 @@ function InputDialogDefault({
       </InputDialog.Field>
       <InputDialog.Actions>
         <InputDialog.ActionsSecondary onClick={hide}>Cancel</InputDialog.ActionsSecondary>
-        <InputDialog.ActionsPrimary
-          onClick={value => {
-            onSave(value);
-            hide();
-          }}
-        >
-          Save
-        </InputDialog.ActionsPrimary>
+        <InputDialog.ActionsPrimary onClick={onSave}>Save</InputDialog.ActionsPrimary>
       </InputDialog.Actions>
     </InputDialog>
   );
 }
 
-/**
- * Shows an input dialog for entering text with customizable options
- * @param uiDialogService - Service for showing UI dialogs
- * @param onSave - Callback function called when save button is clicked with entered value
- * @param defaultValue - Initial value to show in input field
- * @param title - Title text to show in dialog header
- * @param placeholder - Placeholder text for input field
- * @param submitOnEnter - Whether to submit dialog when Enter key is pressed
- */
-export async function callInputDialog({
-  uiDialogService,
+type DialogOptions = Parameters<AppTypes.UIDialogService['show']>[0];
+type Prompt = {
+  uiDialogService: Pick<AppTypes.UIDialogService, 'show' | 'hide'>;
+  signal?: AbortSignal;
+};
+
+/** Cancel, Escape and a discarded drawing settle the same promise. Only a
+ * Save may return a string, including an intentionally empty label. */
+function showPrompt(
+  { uiDialogService, signal }: Prompt,
+  id: string,
+  options: (save: (value: string) => void) => Omit<DialogOptions, 'id'>
+) {
+  return new Promise<string | undefined>(resolve => {
+    if (signal?.aborted) {
+      resolve(undefined);
+      return;
+    }
+    let open = true;
+    const close = (value?: string) => {
+      if (!open) return;
+      open = false;
+      signal?.removeEventListener('abort', cancel);
+      uiDialogService.hide(id);
+      resolve(value);
+    };
+    const cancel = () => close();
+    signal?.addEventListener('abort', cancel, { once: true });
+    uiDialogService.show({ id, ...options(close), shouldCloseOnEsc: true, onClose: cancel });
+  });
+}
+
+export function callInputDialog({
   defaultValue = '',
   title = 'Annotation',
   placeholder = '',
   submitOnEnter = true,
-}: {
-  uiDialogService: AppTypes.UIDialogService;
+  ...prompt
+}: Prompt & {
   defaultValue?: string;
   title?: string;
   placeholder?: string;
   submitOnEnter?: boolean;
 }) {
-  const dialogId = 'dialog-enter-annotation';
-
-  const value = await new Promise<string>(resolve => {
-    uiDialogService.show({
-      id: dialogId,
-      content: InputDialogDefault,
-      title: title,
-      shouldCloseOnEsc: true,
-      contentProps: {
-        onSave: value => {
-          resolve(value);
-        },
-        placeholder,
-        defaultValue,
-        submitOnEnter,
-      },
-    });
-  });
-
-  return value;
+  return showPrompt(prompt, 'dialog-enter-annotation', onSave => ({
+    content: InputDialogDefault,
+    title,
+    contentProps: { onSave, placeholder, defaultValue, submitOnEnter },
+  }));
 }
 
-export async function callInputDialogAutoComplete({
+export function callInputDialogAutoComplete({
   measurement,
-  uiDialogService,
   labelConfig,
   renderContent = LabellingFlow,
-  element,
+  ...prompt
+}: Prompt & {
+  measurement?: object;
+  labelConfig?: AppTypes.Customizations['measurementLabels'];
+  renderContent?: AppTypes.Customizations['ui.labellingComponent'];
 }) {
-  const exclusive = labelConfig ? labelConfig.exclusive : false;
-  const dropDownItems = labelConfig ? labelConfig.items : [];
-
-  const value = await new Promise<Map<string, string>>((resolve, reject) => {
-    const labellingDoneCallback = newValue => {
-      uiDialogService.hide('select-annotation');
-      if (measurement && typeof newValue === 'string') {
-        const sourceAnnotation = annotation.state.getAnnotation(measurement.uid);
-        setAnnotationLabel(sourceAnnotation, element, newValue);
-      }
-      resolve(newValue);
-    };
-
-    uiDialogService.show({
-      id: 'select-annotation',
-      title: 'Annotation',
-      content: renderContent,
-      contentProps: {
-        labellingDoneCallback: labellingDoneCallback,
-        measurementData: measurement,
-        componentClassName: {},
-        labelData: dropDownItems,
-        exclusive: exclusive,
-      },
-    });
-  });
-
-  return value;
+  return showPrompt(prompt, 'select-annotation', labellingDoneCallback => ({
+    title: 'Annotation',
+    content: renderContent,
+    contentProps: {
+      labellingDoneCallback,
+      measurementData: measurement,
+      componentClassName: {},
+      labelData: labelConfig?.items ?? [],
+      exclusive: labelConfig?.exclusive ?? false,
+    },
+  }));
 }
 
 export default callInputDialog;

@@ -213,6 +213,8 @@ export type initialImageOptions = {
 
 export type ViewportOptions = {
   toolGroupId?: CustomOption<string>;
+  /** Share explicit mask overlays between projections of the same source. */
+  overlayGroupId?: CustomOption<string>;
   viewportType?: CustomOption<string>;
   id?: string;
   orientation?: CustomOption<string>;

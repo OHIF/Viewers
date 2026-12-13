@@ -9,7 +9,6 @@ import { getSRPointTextLines } from '../utils/srToolGetTextLines';
 
 const { drawPath, drawTextBox } = drawing;
 const { getAnnotations } = annotation.state;
-const { isAnnotationVisible } = annotation.visibility;
 
 const CROSS_SIZE = 6;
 
@@ -57,7 +56,8 @@ class SRPointTool extends ProbeTool {
     const styleSpecifier: StyleSpecifier = {
       toolGroupId: this.toolGroupId,
       toolName: this.getToolName(),
-      viewportId: enabledElement.viewport.id,
+      viewportId: viewport.id,
+      viewport,
     };
 
     for (const annotation of filteredAnnotations) {
@@ -65,10 +65,6 @@ class SRPointTool extends ProbeTool {
       const data = annotation.data;
       const point = data.handles.points[0];
       const [canvasX, canvasY] = viewport.worldToCanvas(point);
-
-      if (!isAnnotationVisible(annotationUID)) {
-        continue;
-      }
 
       styleSpecifier.annotationUID = annotationUID;
       const { color, lineWidth, lineDash } = this.getAnnotationStyle({

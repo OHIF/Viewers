@@ -11,10 +11,6 @@ jest.mock('@cornerstonejs/adapters', () => ({
   },
 }));
 
-jest.mock('@cornerstonejs/tools', () => ({
-  annotation: { locking: { setAnnotationLocked: jest.fn() } },
-}));
-
 const FRAME_OF_REFERENCE_UID = 'frame-1';
 const SR_DISPLAY_SET_UID = 'sr-display-set';
 const IMAGE_DISPLAY_SET_UID = 'image-display-set';
@@ -62,6 +58,7 @@ function hydrateProbe(imageDisplaySet: Record<string, unknown>) {
     {
       servicesManager: {
         services: {
+          segmentationService: { readings: { acceptReport: () => 'active-read' } },
           measurementService: {
             getSourceMappings: () => [{ annotationType: 'Probe', toMeasurementSchema: jest.fn() }],
             getSource: () => ({}),
@@ -81,7 +78,9 @@ function hydrateProbe(imageDisplaySet: Record<string, unknown>) {
     SR_DISPLAY_SET_UID
   );
 
-  return addRawMeasurement.mock.calls[0][2].annotation.metadata;
+  const record = addRawMeasurement.mock.calls[0][2].annotation;
+  expect(record.collectionId).toBe('active-read');
+  return record.metadata;
 }
 
 describe('the view reference of a hydrated SCOORD3D measurement', () => {
@@ -93,7 +92,7 @@ describe('the view reference of a hydrated SCOORD3D measurement', () => {
     jest.restoreAllMocks();
   });
 
-  it('names the volume of the display set by its volume id', () => {
+  it('retains the tracking series and does not pin a 3D point to it', () => {
     const metadata = hydrateProbe({
       displaySetInstanceUID: IMAGE_DISPLAY_SET_UID,
       StudyInstanceUID: 'study-1',
@@ -102,13 +101,15 @@ describe('the view reference of a hydrated SCOORD3D measurement', () => {
       isReconstructable: true,
     });
 
-    expect(metadata.volumeId).toBe(`cornerstoneStreamingImageVolume:${IMAGE_DISPLAY_SET_UID}`);
+    expect(metadata.volumeId).toBeUndefined();
+    expect(metadata.displaySetId).toBeUndefined();
+    expect(metadata.displaySetInstanceUID).toBe(IMAGE_DISPLAY_SET_UID);
     expect(metadata.FrameOfReferenceUID).toBe(FRAME_OF_REFERENCE_UID);
     expect(metadata.cameraFocalPoint).toEqual(new Float32Array([1, 2, 3]));
     expect(metadata.planeRestriction.point).toEqual([1, 2, 3]);
   });
 
-  it('takes the volume loader of a display set that names one', () => {
+  it('can share the same point with a dynamic display set', () => {
     const metadata = hydrateProbe({
       displaySetInstanceUID: IMAGE_DISPLAY_SET_UID,
       StudyInstanceUID: 'study-1',
@@ -117,8 +118,9 @@ describe('the view reference of a hydrated SCOORD3D measurement', () => {
       volumeLoaderSchema: 'cornerstoneStreamingDynamicImageVolume',
     });
 
-    expect(metadata.volumeId).toBe(
-      `cornerstoneStreamingDynamicImageVolume:${IMAGE_DISPLAY_SET_UID}`
-    );
+    expect(metadata.volumeId).toBeUndefined();
+    expect(metadata.viewPlaneNormal).toBeUndefined();
+    expect(metadata.viewUp).toBeUndefined();
+    expect(metadata.displaySetInstanceUID).toBe(IMAGE_DISPLAY_SET_UID);
   });
 });

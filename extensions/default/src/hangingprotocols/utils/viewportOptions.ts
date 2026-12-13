@@ -2,17 +2,7 @@
 export const viewportOptions = {
   toolGroupId: 'default',
   allowUnmatchedView: true,
-  syncGroups: [
-    {
-      type: 'hydrateseg',
-      id: 'sameFORId',
-      source: true,
-      target: true,
-      options: {
-        matchingRules: ['sameFOR'],
-      },
-    },
-  ],
+  syncGroups: [],
 };
 
 export const hydrateSegDefault = viewportOptions;

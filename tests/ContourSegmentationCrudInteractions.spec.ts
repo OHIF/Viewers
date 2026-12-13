@@ -207,38 +207,50 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
     await expect(addSegmentationButton.button).toBeVisible();
   });
 
-  test('should remove a segmentation from the viewport and drop it from the selector', async ({
+  test('should hide a locally drawn segmentation in this viewport and let the reader reopen it', async ({
+    rightPanelPageObject,
+  }) => {
+    const { panel, segmentationSelect, segmentsVisibilityToggle } =
+      rightPanelPageObject.contourSegmentationPanel;
+    await panel.moreMenu.createNewSegmentation();
+    await expect(segmentationSelect.selectedValue).toHaveText('Segmentation 2');
+    await expect(segmentsVisibilityToggle.button).toHaveAttribute('aria-pressed', 'true');
+    await panel.moreMenu.removeFromViewport();
+
+    // Hiding locally authored work preserves the row and its eye. This read
+    // shares a collection with other authored items that must stay visible.
+    await expect(segmentsVisibilityToggle.button).toHaveAttribute('aria-pressed', 'false');
+    await expect(segmentationSelect.selectedValue).toHaveText('Segmentation 2');
+    await expectSegmentationLabels(segmentationSelect, ['Contours on PET', 'Segmentation 2']);
+    await segmentationSelect.selectNthSegmentation(0);
+    await expect(segmentsVisibilityToggle.button).toHaveAttribute('aria-pressed', 'true');
+    await segmentationSelect.selectNthSegmentation(1);
+    await expect(segmentsVisibilityToggle.button).toHaveAttribute('aria-pressed', 'false');
+    await segmentsVisibilityToggle.click();
+    await expect(segmentsVisibilityToggle.button).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.nthSegment(0).title).toHaveText('Segment 1');
+  });
+
+  test('should drop the hydrated read from the selector while keeping local masks', async ({
     rightPanelPageObject,
   }) => {
     const { panel, segmentationSelect } = rightPanelPageObject.contourSegmentationPanel;
-
     await panel.moreMenu.createNewSegmentation();
-    await expect(segmentationSelect.selectedValue).toHaveText('Segmentation 2');
-
-    await panel.moreMenu.removeFromViewport();
-
-    // Removing from the viewport drops it from the selector; the RTSTRUCT one stays active.
+    await panel.moreMenu.createNewSegmentation();
+    await segmentationSelect.selectNthSegmentation(0);
     await expect(segmentationSelect.selectedValue).toHaveText('Contours on PET');
-    await expectSegmentationLabels(segmentationSelect, ['Contours on PET']);
+    await panel.moreMenu.removeFromViewport();
+    await expectSegmentationLabels(segmentationSelect, ['Segmentation 2', 'Segmentation 3']);
   });
 
-  // Regression coverage for https://github.com/OHIF/Viewers/issues/6090: removing the
-  // last remaining segmentation looked like a silent no-op, because the panel never
-  // re-read the viewport's representations once nothing was left to become active.
-  test('should remove every segmentation from the viewport', async ({ rightPanelPageObject }) => {
+  // Regression for OHIF/Viewers#6090. Removing the final hydrated read must
+  // refresh the panel even if nothing is left to select.
+  test('should reset an empty selector after removing its last hydrated read', async ({
+    rightPanelPageObject,
+  }) => {
     const { panel, addSegmentationButton } = rightPanelPageObject.contourSegmentationPanel;
-
-    // Start with the hydrated RTSTRUCT plus two created segmentations.
-    await panel.moreMenu.createNewSegmentation();
-    await panel.moreMenu.createNewSegmentation();
-
-    // Remove each segmentation from the viewport one by one.
+    await expect(panel.rows).toHaveCount(4);
     await panel.moreMenu.removeFromViewport();
-    await panel.moreMenu.removeFromViewport();
-    await panel.moreMenu.removeFromViewport();
-
-    // The viewport should have no segmentations left: the selector is empty and the
-    // "Add segmentation" entry point is shown again.
     await expect(panel.rows).toHaveCount(0);
     await expect(addSegmentationButton.button).toBeVisible();
   });

@@ -10,6 +10,12 @@ const RESPONSE = {
   HYDRATE_REPORT: 5,
 };
 
+function remainingSeries(ctx, evt) {
+  if (!evt.SeriesInstanceUIDs) return [];
+  if (ctx.trackedStudy !== evt.StudyInstanceUID) return ctx.trackedSeries;
+  return ctx.trackedSeries.filter(uid => !evt.SeriesInstanceUIDs.includes(uid));
+}
+
 const machineConfiguration = {
   id: 'measurementTracking',
   initial: 'idle',
@@ -28,7 +34,7 @@ const machineConfiguration = {
   },
   states: {
     off: {
-      type: 'final',
+      type: /** @type {const} */ ('final'),
     },
     labellingOnly: {
       on: {
@@ -122,7 +128,7 @@ const machineConfiguration = {
         UNTRACK_SERIES: [
           {
             target: 'tracking',
-            actions: ['removeTrackedSeries', 'setIsDirty', 'clearDisplaySetHydratedState'],
+            actions: ['removeTrackedSeries', 'setIsDirty'],
             cond: 'hasRemainingTrackedSeries',
           },
           {
@@ -132,12 +138,7 @@ const machineConfiguration = {
         UNTRACK_ALL: [
           {
             target: 'tracking',
-            actions: [
-              'clearContext',
-              'setIsDirtyToClean',
-              'clearDisplaySetHydratedState',
-              'clearAllMeasurements',
-            ],
+            actions: ['clearContext', 'setIsDirtyToClean', 'clearAllMeasurements'],
           },
         ],
         // Redo of measurement clear: annotations are already deleted via Cornerstone memo;
@@ -145,7 +146,12 @@ const machineConfiguration = {
         CLEAR_TRACKING_CONTEXT: [
           {
             target: 'tracking',
-            actions: ['clearContext', 'setIsDirtyToClean', 'clearDisplaySetHydratedState'],
+            cond: 'keepsTrackedSeries',
+            actions: 'removeRestoredSeries',
+          },
+          {
+            target: 'tracking',
+            actions: ['clearContext', 'setIsDirtyToClean'],
           },
         ],
         SET_TRACKED_SERIES: [
@@ -172,7 +178,7 @@ const machineConfiguration = {
         PROMPT_HYDRATE_SR: {
           target: 'promptHydrateStructuredReport',
           cond: 'isSimplifiedConfig',
-          actions: ['clearAllMeasurements', 'clearDisplaySetHydratedState'],
+          actions: ['clearAllMeasurements'],
         },
       },
     },
@@ -244,12 +250,7 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: [
-              'clearAllMeasurements',
-              'clearDisplaySetHydratedState',
-              'setIsDirty',
-              'updatedViewports',
-            ],
+            actions: ['clearAllMeasurements', 'setIsDirty', 'updatedViewports'],
             cond: 'simplifiedAndLoadSR',
           },
           // "clicked the save button"
@@ -356,12 +357,7 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: [
-              'clearAllMeasurements',
-              'clearDisplaySetHydratedState',
-              'setIsDirty',
-              'updatedViewports',
-            ],
+            actions: ['clearAllMeasurements', 'setIsDirty', 'updatedViewports'],
             cond: 'shouldSetStudyAndSeries',
           },
           {
@@ -377,17 +373,8 @@ const machineConfiguration = {
 };
 
 const defaultOptions = {
-  services: {
-    promptBeginTracking: (ctx, evt) => {
-      // return { userResponse, StudyInstanceUID, SeriesInstanceUID }
-    },
-    promptTrackNewStudy: (ctx, evt) => {
-      // return { userResponse, StudyInstanceUID, SeriesInstanceUID }
-    },
-    promptTrackNewSeries: (ctx, evt) => {
-      // return { userResponse, StudyInstanceUID, SeriesInstanceUID }
-    },
-  },
+  // The tracking context supplies the prompt services for the active mode.
+  services: {},
   actions: {
     discardPreviouslyTrackedMeasurements: (ctx, evt) => {
       console.log('discardPreviouslyTrackedMeasurements: not implemented');
@@ -405,8 +392,8 @@ const defaultOptions = {
       trackedStudy: '',
       trackedSeries: [],
       ignoredSeries: [],
-      prevTrackedStudy: '',
-      prevTrackedSeries: [],
+      prevTrackedStudy: ctx => ctx.trackedStudy,
+      prevTrackedSeries: ctx => ctx.trackedSeries.slice(),
       prevIgnoredSeries: [],
     }),
     // Promise resolves w/ `evt.data.*`
@@ -429,7 +416,12 @@ const defaultOptions = {
         prevIgnoredSeries: ctx.ignoredSeries.slice(),
         //
         trackedStudy: studyInstanceUID,
-        trackedSeries: [...ctx.trackedSeries, ...seriesInstanceUIDs],
+        trackedSeries: [
+          ...new Set([
+            ...(studyInstanceUID === ctx.trackedStudy ? ctx.trackedSeries : []),
+            ...seriesInstanceUIDs,
+          ]),
+        ],
         ignoredSeries: [],
       };
     }),
@@ -452,6 +444,9 @@ const defaultOptions = {
     addTrackedSeries: assign((ctx, evt) => ({
       prevTrackedSeries: [...ctx.trackedSeries],
       trackedSeries: [...ctx.trackedSeries, evt.data.SeriesInstanceUID],
+    })),
+    removeRestoredSeries: assign((ctx, evt) => ({
+      trackedSeries: remainingSeries(ctx, evt),
     })),
     removeTrackedSeries: assign((ctx, evt) => ({
       prevTrackedSeries: ctx.trackedSeries.slice().filter(ser => ser !== evt.SeriesInstanceUID),
@@ -532,6 +527,7 @@ const defaultOptions = {
       evt.data && evt.data.userResponse === RESPONSE.HYDRATE_REPORT,
     // Has more than 1, or SeriesInstanceUID is not in list
     // --> Post removal would have non-empty trackedSeries array
+    keepsTrackedSeries: (ctx, evt) => remainingSeries(ctx, evt).length > 0,
     hasRemainingTrackedSeries: (ctx, evt) =>
       ctx.trackedSeries.length > 1 || !ctx.trackedSeries.includes(evt.SeriesInstanceUID),
     hasNotIgnoredSRSeriesForHydration: (ctx, evt) => {

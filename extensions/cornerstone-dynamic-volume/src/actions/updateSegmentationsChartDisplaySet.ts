@@ -169,11 +169,6 @@ function _getSegmentationData(
     return [];
   }
 
-  // Todo: this is useless we should be able to grab color with just segRepUID and segmentIndex
-  // const color = csTools.segmentation.config.color.getSegmentIndexColor(
-  //   segmentationRepresentationUID,
-  //   1 // segmentIndex
-  // );
   const viewportId = viewportGridService.getActiveViewportId();
   const color = segmentationService.getSegmentColor(viewportId, segmentation.segmentationId, 1);
 

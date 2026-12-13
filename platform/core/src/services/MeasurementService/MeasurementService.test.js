@@ -81,6 +81,59 @@ describe('MeasurementService.js', () => {
     jest.clearAllMocks();
   });
 
+  describe('checking changes before publishing them', () => {
+    beforeEach(() => {
+      measurementService.addMapping(
+        source,
+        annotationType,
+        matchingCriteria,
+        toSourceSchema,
+        toMeasurement
+      );
+      for (const uid of ['protected', 'editable'])
+        source.annotationToMeasurement(annotationType, { uid });
+      measurementService.setCanChange(
+        (row, action) => row.uid !== 'protected' || action === 'lock'
+      );
+    });
+    it('refuses edits and individual deletes while allowing the eye and the lock', () => {
+      const row = measurementService.getMeasurement('protected');
+      measurementService.update('protected', { ...row, label: 'wrong' }, true);
+      measurementService.updateColorMeasurement('protected', [1, 2, 3]);
+      expect(measurementService.remove('protected')).toBe(false);
+      expect(measurementService.getMeasurement('protected')).toBe(row);
+      expect(row.label).toBe('Label');
+      expect(row.color).toBeUndefined();
+      measurementService.toggleVisibilityMeasurement('protected', false);
+      measurementService.toggleLockMeasurement('protected');
+      expect(row.isVisible).toBe(false);
+      expect(row.isLocked).toBe(true);
+    });
+    it.each(['removeMany', 'clearMeasurements'])('only publishes accepted rows for %s', action => {
+      const cleared = jest.fn();
+      measurementService.subscribe(measurementService.EVENTS.MEASUREMENTS_CLEARED, cleared);
+      if (action === 'removeMany')
+        measurementService.removeMany(['editable', 'protected', 'editable']);
+      else measurementService.clearMeasurements();
+      expect(measurementService.getMeasurements().map(row => row.uid)).toEqual(['protected']);
+      expect(cleared.mock.calls[0][0].measurements.map(row => row.uid)).toEqual(['editable']);
+    });
+    it('allows the original source to report a completed removal', () => {
+      expect(measurementService.createSource('other', '1').remove('protected')).toBe(false);
+      expect(source.remove('protected')).toBe(true);
+      expect(measurementService.getMeasurement('protected')).toBeUndefined();
+    });
+    it('unloads even a protected row and releases only its own policy', () => {
+      const stale = measurementService.setCanChange(() => true);
+      const release = measurementService.setCanChange(() => false);
+      stale();
+      expect(measurementService.canChange('editable')).toBe(false);
+      measurementService.onModeExit();
+      release();
+      expect(measurementService.getMeasurements()).toEqual([]);
+    });
+  });
+
   describe('createSource()', () => {
     it('creates new source with name and version', () => {
       measurementService.createSource('Testing', '1');

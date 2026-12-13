@@ -17,6 +17,7 @@ type VolumeData = {
   studyInstanceUID: string;
   displaySetInstanceUID: string;
   volume?: Types.IVolume;
+  volumeId?: string;
   imageIds?: string[];
 };
 

@@ -1,14 +1,29 @@
 import { useState, useEffect } from 'react';
 import debounce from 'lodash.debounce';
+import { Enums as CoreEnums } from '@cornerstonejs/core';
+import { Enums } from '@cornerstonejs/tools';
 import { roundNumber } from '@ohif/core/src/utils';
 import {
   SegmentationData,
   SegmentationRepresentation,
 } from '../services/SegmentationService/SegmentationService';
 import { useSystem } from '@ohif/core';
+import { statisticsGroup, statsForGroup } from '../utils/segmentStatistics';
 const excludedModalities = ['SM', 'OT', 'DOC', 'ECG'];
 
-function mapSegmentationToDisplay(segmentation, customizationService) {
+type PanelSegment = SegmentationData['segments'][number] & {
+  displayText: { primary: string[]; secondary: string[] };
+};
+type PanelSegmentation = Omit<SegmentationData, 'segments'> & {
+  segments: Record<number, PanelSegment>;
+};
+
+function mapSegmentationToDisplay(
+  segmentation: SegmentationData,
+  customizationService,
+  viewport
+): PanelSegmentation {
+  const group = statisticsGroup(viewport, segmentation);
   const { label, segments, fallbackLabel } = segmentation;
 
   // Get the readable text mapping once
@@ -63,12 +78,13 @@ function mapSegmentationToDisplay(segmentation, customizationService) {
     return defaultDisplay;
   };
 
-  const updatedSegments = {};
+  const updatedSegments: Record<number, PanelSegment> = {};
 
   Object.entries(segments).forEach(([segmentIndex, segment]) => {
-    updatedSegments[segmentIndex] = {
-      ...segment,
-      displayText: displayTextMapper(segment),
+    const scoped = { ...segment, cachedStats: statsForGroup(segment.cachedStats, group) };
+    updatedSegments[Number(segmentIndex)] = {
+      ...scoped,
+      displayText: displayTextMapper(scoped),
     };
   });
 
@@ -87,7 +103,7 @@ function mapSegmentationToDisplay(segmentation, customizationService) {
 type ViewportSegmentationRepresentation = {
   segmentationsWithRepresentations: {
     representation: SegmentationRepresentation;
-    segmentation: SegmentationData;
+    segmentation: PanelSegmentation;
   }[];
   disabled: boolean;
 };
@@ -110,71 +126,47 @@ export function useViewportSegmentations({
   debounceTime?: number;
 }): ViewportSegmentationRepresentation {
   const { servicesManager } = useSystem();
-  const { segmentationService, viewportGridService, customizationService, displaySetService } =
-    servicesManager.services;
+  const {
+    segmentationService,
+    viewportGridService,
+    customizationService,
+    displaySetService,
+    cornerstoneViewportService,
+  } = servicesManager.services;
 
-  const [segmentationsWithRepresentations, setSegmentationsWithRepresentations] =
-    useState<ViewportSegmentationRepresentation>({
-      segmentationsWithRepresentations: [],
-      disabled: false,
-    });
+  const [result, setResult] = useState<
+    ViewportSegmentationRepresentation & { viewportId: string }
+  >();
 
   useEffect(() => {
     const update = () => {
       const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
 
-      if (!displaySetUIDs?.length) {
+      const displaySet =
+        displaySetUIDs?.length && displaySetService.getDisplaySetByUID(displaySetUIDs[0]);
+      if (!displaySet || excludedModalities.includes(displaySet.Modality)) {
+        setResult({ viewportId, segmentationsWithRepresentations: [], disabled: true });
         return;
       }
 
-      const displaySet = displaySetService.getDisplaySetByUID(displaySetUIDs[0]);
-
-      if (!displaySet) {
-        return;
-      }
-
-      if (excludedModalities.includes(displaySet.Modality)) {
-        setSegmentationsWithRepresentations(prev => ({
-          segmentationsWithRepresentations: [],
-          disabled: true,
-        }));
-        return;
-      }
-
-      const segmentations = segmentationService.getSegmentations();
-
-      if (!segmentations?.length) {
-        setSegmentationsWithRepresentations(prev => ({
-          segmentationsWithRepresentations: [],
-          disabled: false,
-        }));
-        return;
-      }
-
-      const representations = segmentationService.getSegmentationRepresentations(viewportId);
-
-      // Deduplicate representations by segmentationId to prevent showing
-      // the same segmentation multiple times in the panel when it has
-      // multiple representation types (e.g., labelmap and surface)
-      const uniqueSegmentationMap = new Map();
-      representations.forEach(representation => {
-        if (!uniqueSegmentationMap.has(representation.segmentationId)) {
-          uniqueSegmentationMap.set(representation.segmentationId, representation);
-        }
-      });
-
-      const newSegmentationsWithRepresentations = Array.from(uniqueSegmentationMap.values()).map(
-        representation => {
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      const newSegmentationsWithRepresentations = segmentationService
+        .getPanelSegmentations(viewportId)
+        .map(representation => {
           const segmentation = segmentationService.getSegmentation(representation.segmentationId);
-          const mappedSegmentation = mapSegmentationToDisplay(segmentation, customizationService);
+          const mappedSegmentation = mapSegmentationToDisplay(
+            segmentation,
+            customizationService,
+            viewport
+          );
           return {
             representation,
             segmentation: mappedSegmentation,
           };
-        }
-      );
+        });
 
-      setSegmentationsWithRepresentations({
+      setResult({
+        viewportId,
         segmentationsWithRepresentations: newSegmentationsWithRepresentations,
         disabled: false,
       });
@@ -184,31 +176,17 @@ export function useViewportSegmentations({
       debounceTime > 0 ? debounce(update, debounceTime, { leading: true, trailing: true }) : update;
 
     update();
+    const stop = segmentationService.subscribeToViewport(viewportId, event => {
+      if (
+        event?.type === CoreEnums.Events.CAMERA_MODIFIED ||
+        (!subscribeToDataModified && event?.type === Enums.Events.SEGMENTATION_DATA_MODIFIED)
+      ) {
+        return;
+      }
+      debouncedUpdate();
+    });
 
     const subscriptions = [
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-        debouncedUpdate
-      ),
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REMOVED,
-        debouncedUpdate
-      ),
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
-        debouncedUpdate
-      ),
-      // What this hook reads is `getSegmentationRepresentations(viewportId)`, so a
-      // representation leaving the viewport changes its answer and has to re-run it.
-      // Without this, "Remove from Viewport" cleared the overlay from the image but
-      // left the segmentation listed in the panel: the data was already correct, the
-      // panel simply never asked again. Nothing else covers it — a hydrated
-      // segmentation is not a display set in the viewport, so removing it moves no
-      // grid state and fires no grid event either.
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_REMOVED,
-        debouncedUpdate
-      ),
       viewportGridService.subscribe(
         viewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED,
         debouncedUpdate
@@ -216,22 +194,15 @@ export function useViewportSegmentations({
       viewportGridService.subscribe(viewportGridService.EVENTS.GRID_STATE_CHANGED, debouncedUpdate),
     ];
 
-    if (subscribeToDataModified) {
-      subscriptions.push(
-        segmentationService.subscribe(
-          segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
-          debouncedUpdate
-        )
-      );
-    }
-
     return () => {
+      stop?.();
       subscriptions.forEach(subscription => subscription.unsubscribe());
       if (debounceTime > 0) {
         debouncedUpdate.cancel();
       }
     };
   }, [
+    cornerstoneViewportService,
     segmentationService,
     viewportGridService,
     customizationService,
@@ -241,5 +212,12 @@ export function useViewportSegmentations({
     viewportId,
   ]);
 
-  return segmentationsWithRepresentations;
+  // React can paint a new pane before its subscription runs.
+  if (result?.viewportId !== viewportId || !result) {
+    return { segmentationsWithRepresentations: [], disabled: true };
+  }
+  return {
+    segmentationsWithRepresentations: result.segmentationsWithRepresentations,
+    disabled: result.disabled,
+  };
 }

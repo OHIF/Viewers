@@ -100,6 +100,12 @@ enum MeasurementChangeType {
   LabelChange = 'LabelChange',
 }
 
+export type MeasurementAction = 'edit' | 'delete' | 'clear' | 'lock';
+type CanChange = (
+  measurement: ReturnType<MeasurementService['getMeasurement']>,
+  action: MeasurementAction
+) => boolean;
+
 export type MeasurementFilter = (measurement) => boolean;
 
 const sourceMissing = new Set();
@@ -130,6 +136,21 @@ class MeasurementService extends PubSubService {
   public readonly VALUE_TYPES = VALUE_TYPES;
 
   private measurements = new Map();
+  private changePolicy?: CanChange;
+
+  /** Ask the source before a row changes. Source notifications describe
+   * changes already made and do not ask again. */
+  setCanChange(policy: CanChange) {
+    this.changePolicy = policy;
+    return () => {
+      if (this.changePolicy === policy) this.changePolicy = undefined;
+    };
+  }
+
+  canChange(uid: string, action: MeasurementAction = 'edit'): boolean {
+    const measurement = this.measurements.get(uid);
+    return !!measurement && (this.changePolicy?.(measurement, action) ?? true);
+  }
   private isMeasurementDeletedIndividually: boolean;
 
   private sources = {};
@@ -252,8 +273,9 @@ class MeasurementService extends PubSubService {
       return this.annotationToMeasurement(source, annotationType, annotation, isUpdate);
     };
 
-    source.remove = (measurementUID, eventDetails) => {
-      return this.remove(measurementUID, source, eventDetails);
+    source.remove = measurementUID => {
+      if (this.measurements.get(measurementUID)?.source !== source) return false;
+      return this.removeRecord(measurementUID, true);
     };
 
     source.getAnnotation = (annotationType, measurementId) => {
@@ -363,7 +385,7 @@ class MeasurementService extends PubSubService {
   }
 
   update(measurementUID: string, measurement, notYetUpdatedAtSource = false) {
-    if (!this.measurements.has(measurementUID)) {
+    if (!this.canChange(measurementUID)) {
       return;
     }
 
@@ -467,7 +489,8 @@ class MeasurementService extends PubSubService {
       });
     }
 
-    return newMeasurement.uid;
+    // A source may reject the raw insertion during synchronous delivery.
+    return this.measurements.has(internalUID) ? internalUID : undefined;
   }
 
   /**
@@ -552,26 +575,23 @@ class MeasurementService extends PubSubService {
       sourceAnnotationDetail.changeType === MeasurementChangeType.LabelChange ||
       oldMeasurement?.isDirty;
 
-    if (oldMeasurement) {
-      // TODO: Ultimately, each annotation should have a selected flag right from the source.
-      // For now, it is just added in OHIF here and in setMeasurementSelected.
-      this.measurements.set(internalUID, newMeasurement);
-      if (isUpdate) {
-        this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-          source,
-          measurement: newMeasurement,
-          notYetUpdatedAtSource: false,
-        });
-      } else {
-        log.info('Measurement added.', newMeasurement);
-        this._broadcastEvent(this.EVENTS.MEASUREMENT_ADDED, {
-          source,
-          measurement: newMeasurement,
-        });
-      }
+    this.measurements.set(internalUID, newMeasurement);
+    if (isUpdate) {
+      // A restored or imported measurement has no preceding draw-start
+      // event. Publish its complete data even when the row had been removed.
+      this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
+        source,
+        measurement: newMeasurement,
+        notYetUpdatedAtSource: false,
+      });
+    } else if (oldMeasurement) {
+      log.info('Measurement added.', newMeasurement);
+      this._broadcastEvent(this.EVENTS.MEASUREMENT_ADDED, {
+        source,
+        measurement: newMeasurement,
+      });
     } else {
       log.info('Measurement started.', newMeasurement);
-      this.measurements.set(internalUID, newMeasurement);
     }
 
     return newMeasurement.uid;
@@ -671,71 +691,51 @@ class MeasurementService extends PubSubService {
    *
    * @param {string} measurementUID The measurement uid
    */
-  remove(measurementUID: string): void {
-    const measurement = this.measurements.get(measurementUID);
+  remove(measurementUID: string): boolean {
+    return this.canChange(measurementUID, 'delete') && this.removeRecord(measurementUID, false);
+  }
 
-    if (!measurementUID || !measurement) {
-      console.debug(`No uid provided, or unable to find measurement by uid.`);
-      return;
-    }
-
-    const source = measurement.source;
-
-    this.measurements.delete(measurementUID);
+  private removeRecord(uid: string, fromSource: boolean): boolean {
+    const measurement = this.measurements.get(uid);
+    if (!measurement) return false;
+    this.measurements.delete(uid);
     this.isMeasurementDeletedIndividually = true;
     this._broadcastEvent(this.EVENTS.MEASUREMENT_REMOVED, {
-      source,
-      measurement: measurementUID,
+      source: measurement.source,
+      measurement: uid,
+      fromSource,
     });
+    return true;
   }
 
-  /**
-   * Remove multiple measurements at once.
-   */
-  removeMany(measurementUIDs: string[]): void {
-    const measurements = [];
-    for (const measurementUID of measurementUIDs) {
-      const measurement = this.measurements.get(measurementUID);
-
-      if (!measurementUID || !measurement) {
-        console.debug(`No uid provided, or unable to find measurement by uid.`);
-        continue;
-      }
-
-      this.measurements.delete(measurementUID);
-      measurements.push(measurement);
-    }
-    if (!measurements.length) {
-      return;
-    }
-    this._broadcastEvent(this.EVENTS.MEASUREMENTS_CLEARED, { measurements });
+  removeMany(measurementUIDs: string[]) {
+    const ids = new Set(measurementUIDs);
+    const measurements = this.getMeasurements(
+      row => ids.has(row.uid) && this.canChange(row.uid, 'delete')
+    );
+    if (measurements.length) this.clearRecords(measurements);
   }
 
-  /**
-   * Clears measurements that match the filter, defaulting to all of them.
-   * That allows, for example, clearing all of a single studies measurements
-   * without needing to clear other measurements.
-   */
+  /** A tracking clear can end a read-only report. Callers deleting
+   * individual rows or a selection use remove and removeMany instead. */
   public clearMeasurements(filter?: MeasurementFilter, metadata?: Record<string, unknown>) {
-    // Make a copy of the measurements
-    const toClear = this.getMeasurements(filter);
-    const measurements = [...toClear];
-    toClear.forEach(measurement => this.measurements.delete(measurement.uid));
-    this._broadcastEvent(this.EVENTS.MEASUREMENTS_CLEARED, { measurements, ...metadata });
+    const measurements = this.getMeasurements(filter).filter(row =>
+      this.canChange(row.uid, 'clear')
+    );
+    this.clearRecords(measurements, metadata);
   }
 
-  /**
-   * Called after the mode.onModeExit is called to reset the state.
-   * To store measurements for later use, store them in the mode.onModeExit
-   * and restore them in the mode onModeEnter.
-   */
+  private clearRecords(
+    measurements: ReturnType<MeasurementService['getMeasurements']>,
+    metadata?: Record<string, unknown>
+  ) {
+    for (const row of measurements) this.measurements.delete(row.uid);
+    this._broadcastEvent(this.EVENTS.MEASUREMENTS_CLEARED, { ...metadata, measurements });
+  }
+
   onModeExit() {
-    this.clearMeasurements();
+    this.clearRecords(this.getMeasurements(), { unload: true });
   }
-
-  /**
-   * This method calls the subscription for JUMP_TO_MEASUREMENT
-   */
 
   public jumpToMeasurement(viewportId: string, measurementUID: string): void {
     const measurement = this.measurements.get(measurementUID);
@@ -860,6 +860,7 @@ class MeasurementService extends PubSubService {
   };
 
   public toggleLockMeasurement(measurementUID: string): void {
+    if (!this.canChange(measurementUID, 'lock')) return;
     const measurement = this.measurements.get(measurementUID);
 
     if (!measurement) {
@@ -870,6 +871,7 @@ class MeasurementService extends PubSubService {
     measurement.isLocked = !measurement.isLocked;
 
     this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
+      field: 'isLocked',
       source: measurement.source,
       measurement,
       notYetUpdatedAtSource: true,
@@ -890,6 +892,7 @@ class MeasurementService extends PubSubService {
     measurement.isVisible = visibility !== undefined ? visibility : !measurement.isVisible;
 
     this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
+      field: 'isVisible',
       source: measurement.source,
       measurement,
       notYetUpdatedAtSource: true,
@@ -901,6 +904,7 @@ class MeasurementService extends PubSubService {
   }
 
   public updateColorMeasurement(measurementUID: string, color: number[]): void {
+    if (!this.canChange(measurementUID)) return;
     const measurement = this.measurements.get(measurementUID);
 
     if (!measurement) {
@@ -911,6 +915,7 @@ class MeasurementService extends PubSubService {
     measurement.color = color;
 
     this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
+      field: 'color',
       source: measurement.source,
       measurement,
       notYetUpdatedAtSource: true,

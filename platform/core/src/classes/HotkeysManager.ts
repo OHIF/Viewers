@@ -4,9 +4,9 @@ import Hotkey from './Hotkey';
 import migrateOldHotkeyDefinitions from '../utils/hotkeys/migrateHotkeys';
 import pubSubServiceInterface from '../services/_shared/pubSubServiceInterface';
 
+const shortcut = (keys: string | string[]) => (Array.isArray(keys) ? keys.join('+') : keys);
+
 /**
- *
- *
  * @typedef {Object} HotkeyDefinition
  * @property {String} commandName - Command to call
  * @property {Object} commandOptions - Command options
@@ -141,10 +141,14 @@ export class HotkeysManager {
     const updatedDefinitions = definitions.map(definition => {
       const commandHash = this.generateHash(definition);
       // If user has a preferred key binding, use it
-      if (userPreferredKeys[commandHash]) {
+      if (
+        userPreferredKeys[commandHash] &&
+        shortcut(userPreferredKeys[commandHash]) !== shortcut(definition.keys)
+      ) {
         return {
           ...definition,
           keys: userPreferredKeys[commandHash],
+          aliases: undefined,
         };
       }
 
@@ -232,6 +236,7 @@ export class HotkeysManager {
     commandOptions = {},
     context,
     keys,
+    aliases,
     label,
     isEditable,
   }: Hotkey): void {
@@ -243,7 +248,11 @@ export class HotkeysManager {
     const existingHotkey = this.hotkeyDefinitions[commandHash];
 
     // If the hotkey has already been registered with the same keys, skip re-registration.
-    if (existingHotkey && existingHotkey.keys === keys) {
+    if (
+      existingHotkey &&
+      shortcut(existingHotkey.keys) === shortcut(keys) &&
+      existingHotkey.aliases === aliases
+    ) {
       console.debug('HotkeysManager: Identical hotkey registration skipped.');
       return;
     }
@@ -254,10 +263,29 @@ export class HotkeysManager {
       userPreferredKeys[commandHash] = keys;
       localStorage.setItem('user-preferred-keys', JSON.stringify(userPreferredKeys));
       this._unbindHotkeys(commandName, existingHotkey.keys);
+      for (const alias of existingHotkey.aliases ?? []) {
+        if (!this.hasPrimaryBinding(alias)) this._unbindHotkeys(commandName, alias);
+      }
     }
 
-    this.hotkeyDefinitions[commandHash] = { commandName, commandOptions, keys, label, isEditable };
+    this.hotkeyDefinitions[commandHash] = {
+      commandName,
+      commandOptions,
+      keys,
+      aliases,
+      label,
+      isEditable,
+    };
     this._bindHotkeys(commandName, commandOptions, context, keys);
+    for (const alias of aliases ?? []) {
+      if (!this.hasPrimaryBinding(alias))
+        this._bindHotkeys(commandName, commandOptions, context, alias);
+    }
+  }
+
+  /** Explicit shortcuts, including user preferences, take priority over aliases. */
+  private hasPrimaryBinding(alias: string) {
+    return Object.values(this.hotkeyDefinitions).some(binding => shortcut(binding.keys) === alias);
   }
 
   /**
@@ -274,8 +302,7 @@ export class HotkeysManager {
       return;
     }
 
-    const isKeyArray = keys instanceof Array;
-    const combinedKeys = isKeyArray ? keys.join('+') : keys;
+    const combinedKeys = shortcut(keys);
 
     mouseTrapAPI.bind(combinedKeys, evt => {
       evt.preventDefault();
@@ -305,14 +332,7 @@ export class HotkeysManager {
       return;
     }
 
-    const isKeyArray = keys instanceof Array;
-    if (isKeyArray) {
-      const combinedKeys = keys.join('+');
-      this._unbindHotkeys(commandName, combinedKeys);
-      return;
-    }
-
-    mouseTrapAPI.unbind(keys);
+    mouseTrapAPI.unbind(shortcut(keys));
   }
 }
 

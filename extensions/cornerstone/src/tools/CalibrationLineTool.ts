@@ -48,7 +48,7 @@ function calculateLength3(pos1, pos2) {
 
 export default CalibrationLineTool;
 
-export function onCompletedCalibrationLine(
+export async function onCompletedCalibrationLine(
   servicesManager: AppTypes.ServicesManager,
   csToolsEvent
 ) {
@@ -68,30 +68,18 @@ export function onCompletedCalibrationLine(
       calculateLength3(annotationData.handles.points[0], annotationData.handles.points[1]) * 100
     ) / 100;
 
-  const adjustCalibration = newLength => {
-    const spacingScale = newLength / length;
-
-    // trigger resize of the viewport to adjust the world/pixel mapping
-    calibrateImageSpacing(imageId, viewport.getRenderingEngine(), {
-      type: 'User',
-      scale: 1 / spacingScale,
-    });
-  };
-
-  return new Promise((resolve, reject) => {
-    if (!uiDialogService) {
-      reject('UIDialogService is not initiated');
-      return;
-    }
-
-    callInputDialog({
-      uiDialogService,
-      title: 'Calibration',
-      placeholder: 'Actual Physical distance (mm)',
-      defaultValue: `${length}`,
-    }).then(newValue => {
-      adjustCalibration(Number.parseFloat(newValue));
-      resolve(true);
-    });
+  if (!uiDialogService || !(length > 0) || !Number.isFinite(length)) return false;
+  const value = await callInputDialog({
+    uiDialogService,
+    title: 'Calibration',
+    placeholder: 'Actual Physical distance (mm)',
+    defaultValue: String(length),
   });
+  const newLength = Number(value);
+  if (!Number.isFinite(newLength) || newLength <= 0 || viewport.isDestroyed) return false;
+  calibrateImageSpacing(imageId, viewport.getRenderingEngine(), {
+    type: 'User',
+    scale: length / newLength,
+  });
+  return true;
 }

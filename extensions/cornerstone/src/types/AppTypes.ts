@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-namespace */
 import CornerstoneCacheServiceType from '../services/CornerstoneCacheService';
 import CornerstoneViewportServiceType from '../services/ViewportService/CornerstoneViewportService';
 import SegmentationServiceType from '../services/SegmentationService';
@@ -43,7 +42,20 @@ declare global {
       export type SegmentationInfo = SegInfo;
     }
 
+    export type ViewportDataChanged = {
+      viewportId: string;
+      viewportData: { data: Array<{ displaySetInstanceUID: string }> };
+    };
+
     export interface Customizations {
+      'ui.loadingIndicatorTotalPercent': React.ComponentType<{
+        className: string;
+        loadingText: string;
+        totalNumbers?: number;
+        percentComplete?: number;
+      }>;
+      missingReferenceDisplaySetHandler: () => void;
+      'cornerstone.overlayViewportTools': import('../services/ToolGroupService/ToolGroupService').Tools;
       /**
        * Maximum number of undo/redo history items to keep. Segmentation memos
        * hold full labelmap buffers, so a large history can cause out-of-memory

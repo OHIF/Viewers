@@ -1,60 +1,64 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { utilities } from '@cornerstonejs/core';
 import { useActiveViewportSegmentationRepresentations } from '@ohif/extension-cornerstone';
-import { handleROIThresholding } from '../../utils/handleROIThresholding';
-import { debounce } from '@ohif/core/src/utils';
-import { useSystem } from '@ohif/core/src';
+import { useSystem } from '@ohif/core';
 import { Button } from '@ohif/ui-next';
 
 export default function PanelRoiThresholdSegmentation() {
   const { commandsManager, servicesManager } = useSystem();
-  const { segmentationService } = servicesManager.services;
-  const { segmentationsWithRepresentations: segmentationsInfo } =
-    useActiveViewportSegmentationRepresentations();
+  const { segmentationService, cornerstoneViewportService } = servicesManager.services;
+  const { segmentationsWithRepresentations: rows } = useActiveViewportSegmentationRepresentations();
+  const segmentations = (rows ?? [])
+    .map(row => row.segmentation)
+    .filter(mask => mask.representationData.Labelmap && mask.segments[1]);
+  const viewportId = rows?.[0]?.representation.viewportId;
+  const viewport = viewportId && cornerstoneViewportService.getCornerstoneViewport(viewportId);
+  const group = viewport ? utilities.getViewportDimensionGroup(viewport) : undefined;
+  const key = JSON.stringify([viewportId, group, segmentations.map(mask => mask.segmentationId)]);
+  const [result, setResult] = useState<{ key: string; volume: number }>();
+  const tmtvValue = result?.key === key ? result.volume : undefined;
 
-  const segmentationIds = segmentationsInfo?.map(info => info.segmentation.segmentationId) || [];
-  const segmentations = segmentationsInfo?.map(info => info.segmentation) || [];
-
+  // A group total belongs to this panel. Writing every segmentation back into
+  // the source would invalidate in-flight measurements from those same pixels.
   useEffect(() => {
-    const initialRun = async () => {
-      for (const segmentationId of segmentationIds) {
-        await handleROIThresholding({
-          segmentationId,
-          commandsManager,
-          segmentationService,
-        });
-      }
-    };
-
-    initialRun();
-  }, []);
-
-  useEffect(() => {
-    const debouncedHandleROIThresholding = debounce(async eventDetail => {
-      const { segmentationId } = eventDetail;
-      await handleROIThresholding({
-        segmentationId,
-        commandsManager,
-        segmentationService,
-      });
-    }, 100);
-
-    const dataModifiedCallback = eventDetail => {
-      debouncedHandleROIThresholding(eventDetail);
-    };
-
-    const dataModifiedSubscription = segmentationService.subscribe(
+    const [, , ids] = JSON.parse(key);
+    if (!ids.length || !viewport) return;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const masks = ids.map(id => segmentationService.getSegmentation(id));
+        if (!masks.every(Boolean)) return;
+        let stats;
+        try {
+          stats = await commandsManager.runCommand('calculateTMTV', {
+            segmentations: masks,
+            viewport,
+          });
+        } catch (error) {
+          if (current) console.warn('Cannot calculate TMTV', error);
+          return;
+        }
+        if (current && stats) setResult({ key, volume: stats.tmtv });
+      }, 100);
+    }
+    schedule();
+    const subscription = segmentationService.subscribe(
       segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
-      dataModifiedCallback
+      ({ segmentationId, voxelsUnchanged }) => {
+        if (ids.includes(segmentationId) && !voxelsUnchanged) {
+          setResult(undefined);
+          schedule();
+        }
+      }
     );
-
     return () => {
-      dataModifiedSubscription.unsubscribe();
+      current = false;
+      clearTimeout(timer);
+      subscription.unsubscribe();
     };
-  }, [commandsManager, segmentationService]);
-
-  // Find the first segmentation with a TMTV value since all of them have the same value
-  const stats = segmentationService.getSegmentationGroupStats(segmentationIds);
-  const tmtvValue = stats?.tmtv;
+  }, [commandsManager, segmentationService, key, viewport]);
 
   const handleExportCSV = () => {
     if (!segmentations.length) {
@@ -63,7 +67,6 @@ export default function PanelRoiThresholdSegmentation() {
 
     commandsManager.runCommand('exportTMTVReportCSV', {
       segmentations,
-      tmtv: tmtvValue,
       config: {},
     });
   };
@@ -74,7 +77,9 @@ export default function PanelRoiThresholdSegmentation() {
         <div className="bg-popover flex items-baseline justify-between px-2 py-1">
           <div className="py-1">
             <span className="text-muted-foreground text-base font-bold uppercase">{'TMTV: '}</span>
-            <span className="text-foreground">{tmtvValue ? `${tmtvValue.toFixed(3)} mL` : ''}</span>
+            <span className="text-foreground">
+              {tmtvValue != null ? `${tmtvValue.toFixed(3)} mL` : ''}
+            </span>
           </div>
           <div className="flex items-center">
             <Button

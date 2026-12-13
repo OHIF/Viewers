@@ -41,16 +41,16 @@ const dicompdf = {
 
 const dicomSeg = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-seg.sopClassHandlerModule.dicom-seg',
-  viewport: '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg',
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
 };
 
 const dicomPmap = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-pmap.sopClassHandlerModule.dicom-pmap',
-  viewport: '@ohif/extension-cornerstone-dicom-pmap.viewportModule.dicom-pmap',
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
 };
 
 const dicomRT = {
-  viewport: '@ohif/extension-cornerstone-dicom-rt.viewportModule.dicom-rt',
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
   sopClassHandler: '@ohif/extension-cornerstone-dicom-rt.sopClassHandlerModule.dicom-rt',
 };
 

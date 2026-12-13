@@ -20,6 +20,13 @@ import {
 } from './id';
 import { CodeNameCodeSequenceValues, CodingSchemeDesignators } from './enums';
 
+type MeasurementReportSet = OhifTypes.DisplaySet & {
+  measurements: ReturnType<typeof _getMeasurements>;
+  referencedImages: ReturnType<typeof _getReferencedImagesList>;
+  isImagingMeasurementReport: boolean;
+  SOPClassUID: string;
+};
+
 const { sopClassDictionary } = utils;
 const { CORNERSTONE_3D_TOOLS_SOURCE_NAME, CORNERSTONE_3D_TOOLS_SOURCE_VERSION } = CSExtensionEnums;
 const { MetadataProvider: metadataProvider } = classes;
@@ -62,13 +69,45 @@ const validateSameStudyUID = (uid: string, instances): void => {
  * @param instances is a list of instances from THIS series that are not
  *     in this DICOM SR Display Set already.
  */
-function addInstances(instances: InstanceMetadata[], _displaySetService: DisplaySetService) {
+type Report = OhifTypes.DisplaySet;
+type Load = {
+  instance: Report['instance'];
+  promise: Promise<void>;
+  unsubscribe?: () => void;
+};
+const loads = new Map<Report, Load>();
+
+function releaseReport(report: Report) {
+  const pending = loads.get(report);
+  loads.delete(report);
+  pending?.unsubscribe?.();
+}
+
+export function releaseReports() {
+  for (const report of loads.keys()) {
+    releaseReport(report);
+    report.isLoaded = false;
+    report.isHydrated = false;
+  }
+}
+
+function addInstances(instances: InstanceMetadata[], _displaySetService?: DisplaySetService) {
   this.instances.push(...instances);
   utils.sortStudyInstances(this.instances);
   // The last instance is the newest one, so is the one most interesting.
   // Eventually, the SR viewer should have the ability to choose which SR
   // gets loaded, and to navigate among them.
-  this.instance = this.instances[this.instances.length - 1];
+  const next = this.instances[this.instances.length - 1];
+  if (next === this.instance) return this;
+  releaseReport(this);
+  this.instance = next;
+  this.SOPInstanceUID = next.SOPInstanceUID;
+  this.predecessorImageId = next.imageId;
+  this.measurements = null;
+  this.referencedImages = null;
+  this.keyImageDisplaySet = undefined;
+  this.isHydrated = false;
+  this.isRehydratable = undefined;
   // The date/time of the display set is that of the instance it shows, so it
   // has to move with that instance.  The series level SeriesDate/SeriesTime
   // still hold those of the first report saved into the series, so leaving
@@ -116,7 +155,7 @@ function _extendDisplaySet(
     servicesManager,
     extensionManager,
   }: { servicesManager: AppTypes.ServicesManager; extensionManager: AppTypes.ExtensionManager }
-) {
+): asserts displaySet is MeasurementReportSet & { addInstances: typeof addInstances } {
   const { instances } = displaySet;
   utils.sortStudyInstances(instances);
   // The last instance is the newest one, so is the one most interesting.
@@ -185,7 +224,25 @@ function _extendDisplaySet(
     label: SeriesDescription || `${i18n.t('Series')} ${SeriesNumber} - ${i18n.t('SR')}`,
   });
 
-  displaySet.load = () => _load(displaySet, servicesManager, extensionManager);
+  displaySet.load = () => {
+    const pending = loads.get(displaySet);
+    if (pending && pending.instance === displaySet.instance) return pending.promise;
+    releaseReport(displaySet);
+    const load: Load = {
+      instance: displaySet.instance,
+      promise: Promise.resolve()
+        .then(() => _load(displaySet, servicesManager, extensionManager, load))
+        .catch(error => {
+          if (loads.get(displaySet) === load) {
+            releaseReport(displaySet);
+            displaySet.isLoaded = false;
+          }
+          throw error;
+        }),
+    };
+    loads.set(displaySet, load);
+    return load.promise;
+  };
 }
 
 /**
@@ -195,14 +252,17 @@ function _extendDisplaySet(
  * @param extensionManager - The extension manager containing data sources.
  */
 async function _load(
-  srDisplaySet: OhifTypes.DisplaySet,
+  srDisplaySet: MeasurementReportSet,
   servicesManager: AppTypes.ServicesManager,
-  extensionManager: AppTypes.ExtensionManager
+  extensionManager: AppTypes.ExtensionManager,
+  load: Load
 ) {
+  const current = () => loads.get(srDisplaySet) === load && srDisplaySet.instance === load.instance;
+  if (!current()) return;
   const { displaySetService, measurementService } = servicesManager.services;
   const dataSources = extensionManager.getDataSources();
   const dataSource = dataSources[0];
-  const { ContentSequence } = srDisplaySet.instance;
+  const { ContentSequence, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = load.instance;
 
   async function retrieveBulkData(obj, parentObj = null, key = null) {
     for (const prop in obj) {
@@ -213,9 +273,9 @@ async function _load(
       } else if (prop === 'BulkDataURI') {
         const value = await dataSource.retrieve.bulkDataURI({
           BulkDataURI: obj[prop],
-          StudyInstanceUID: srDisplaySet.instance.StudyInstanceUID,
-          SeriesInstanceUID: srDisplaySet.instance.SeriesInstanceUID,
-          SOPInstanceUID: srDisplaySet.instance.SOPInstanceUID,
+          StudyInstanceUID,
+          SeriesInstanceUID,
+          SOPInstanceUID,
         });
         if (parentObj && key) {
           parentObj[key] = new Float32Array(value);
@@ -226,6 +286,7 @@ async function _load(
 
   if (srDisplaySet.isLoaded !== true) {
     await retrieveBulkData(ContentSequence);
+    if (!current()) return;
   }
 
   if (srDisplaySet.isImagingMeasurementReport) {
@@ -247,7 +308,7 @@ async function _load(
 
   srDisplaySet.isHydrated = false;
   srDisplaySet.isRehydratable = isRehydratable(srDisplaySet, mappings);
-  srDisplaySet.isLoaded = true;
+  if (!current()) return;
 
   /** Check currently added displaySets and add measurements if the sources exist.
    *  Walk the SR's study first in default series order (not load order) so SCOORD3D
@@ -264,22 +325,23 @@ async function _load(
     );
   });
 
-  /** Subscribe to new displaySets as the source may come in after */
-  displaySetService.subscribe(displaySetService.EVENTS.DISPLAY_SETS_ADDED, data => {
-    const { displaySetsAdded } = data;
-    /**
-     * If there are still some measurements that have not yet been loaded into cornerstone,
-     * See if we can load them onto any of the new displaySets.
-     */
-    displaySetsAdded.forEach(newDisplaySet => {
-      _checkIfCanAddMeasurementsToDisplaySet(
-        srDisplaySet,
-        newDisplaySet,
-        dataSource,
-        servicesManager
-      );
-    });
-  });
+  if (!current()) return;
+  srDisplaySet.isLoaded = true;
+  if (!srDisplaySet.measurements.some(item => !item.loaded)) return;
+  const subscription = displaySetService.subscribe(
+    displaySetService.EVENTS.DISPLAY_SETS_ADDED,
+    ({ displaySetsAdded }) => {
+      for (const next of displaySetsAdded) {
+        if (!current()) return;
+        _checkIfCanAddMeasurementsToDisplaySet(srDisplaySet, next, dataSource, servicesManager);
+      }
+      if (!srDisplaySet.measurements.some(item => !item.loaded)) {
+        subscription.unsubscribe();
+        load.unsubscribe = undefined;
+      }
+    }
+  );
+  load.unsubscribe = () => subscription.unsubscribe();
 }
 
 function _measurementBelongsToDisplaySet({ measurement, displaySet }) {
@@ -289,7 +351,7 @@ function _measurementBelongsToDisplaySet({ measurement, displaySet }) {
 }
 
 function _checkIfCanAddMeasurementsToDisplaySet(
-  srDisplaySet: OhifTypes.DisplaySet,
+  srDisplaySet: MeasurementReportSet,
   newDisplaySet: OhifTypes.DisplaySet,
   dataSource,
   servicesManager: AppTypes.ServicesManager
@@ -353,11 +415,13 @@ function _checkIfCanAddMeasurementsToDisplaySet(
     );
 
     if (typeof onBeforeSRAddMeasurement === 'function') {
-      measurement = onBeforeSRAddMeasurement({
+      const customized = onBeforeSRAddMeasurement({
         measurement,
         StudyInstanceUID: srDisplaySet.StudyInstanceUID,
         SeriesInstanceUID: srDisplaySet.SeriesInstanceUID,
       });
+      if (!customized) continue;
+      Object.assign(measurement, customized);
     }
 
     // if it is 3d SR we can just add the SR annotation
@@ -366,7 +430,7 @@ function _checkIfCanAddMeasurementsToDisplaySet(
       is3DMeasurement &&
       _measurementBelongsToDisplaySet({ measurement, displaySet: newDisplaySet })
     ) {
-      addSRAnnotation({ measurement, displaySet: newDisplaySet });
+      addSRAnnotation({ measurement, displaySet: newDisplaySet, report: srDisplaySet });
       measurement.loaded = true;
       measurement.displaySetInstanceUID = newDisplaySet.displaySetInstanceUID;
       unloadedMeasurements.splice(j, 1);
@@ -379,7 +443,7 @@ function _checkIfCanAddMeasurementsToDisplaySet(
     }
 
     const { ReferencedSOPInstanceUID } = referencedSOPSequence;
-    const frame = referencedSOPSequence.ReferencedFrameNumber || 1;
+    const frame = _getReferencedFrameNumber(referencedSOPSequence);
     const key = `${ReferencedSOPInstanceUID}:${frame}`;
     const imageId = imageIdMap.get(key);
 
@@ -387,7 +451,13 @@ function _checkIfCanAddMeasurementsToDisplaySet(
       imageId &&
       _measurementReferencesSOPInstanceUID(measurement, ReferencedSOPInstanceUID, frame)
     ) {
-      addSRAnnotation({ measurement, imageId, frameNumber: frame, displaySet: newDisplaySet });
+      addSRAnnotation({
+        measurement,
+        imageId,
+        frameNumber: frame,
+        displaySet: newDisplaySet,
+        report: srDisplaySet,
+      });
       measurement.loaded = true;
       measurement.imageId = imageId;
       measurement.displaySetInstanceUID = newDisplaySet.displaySetInstanceUID;
@@ -396,6 +466,15 @@ function _checkIfCanAddMeasurementsToDisplaySet(
       unloadedMeasurements.splice(j, 1);
     }
   }
+}
+
+/**
+ * The first ReferencedFrameNumber of a ReferencedSOPSequence item, or 1.
+ * dcmjs 1.0 gives a one-value IS 1-n as a list, and an empty element as `[]`
+ * (an invalid but seen DICOM value), so both read as frame 1.
+ */
+function _getReferencedFrameNumber(referencedSOPSequence) {
+  return Number(_getSequenceAsArray(referencedSOPSequence?.ReferencedFrameNumber)[0]) || 1;
 }
 
 /**
@@ -412,12 +491,11 @@ function _measurementReferencesSOPInstanceUID(measurement, SOPInstanceUID, frame
    * NOTE: The ReferencedFrameNumber can be multiple values according to the DICOM
    * Standard. But for now, we will support only one ReferenceFrameNumber.
    */
-  const ReferencedFrameNumber =
-    (measurement.coords[0].ReferencedSOPSequence &&
-      measurement.coords[0].ReferencedSOPSequence?.ReferencedFrameNumber) ||
-    1;
+  const ReferencedFrameNumber = _getReferencedFrameNumber(
+    measurement.coords[0].ReferencedSOPSequence
+  );
 
-  if (frameNumber && Number(frameNumber) !== Number(ReferencedFrameNumber)) {
+  if (frameNumber && Number(frameNumber) !== ReferencedFrameNumber) {
     return false;
   }
 
@@ -468,7 +546,7 @@ function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) 
  * @returns {any[]} The array of measurements.
  */
 function _getMeasurements(ImagingMeasurementReportContentSequence) {
-  const ImagingMeasurements = ImagingMeasurementReportContentSequence.find(
+  const ImagingMeasurements = _getSequenceAsArray(ImagingMeasurementReportContentSequence).find(
     item =>
       item.ConceptNameCodeSequence.CodeValue === CodeNameCodeSequenceValues.ImagingMeasurements
   );
@@ -616,9 +694,11 @@ function _processTID1410Measurement(mergedContentSequence) {
 
   NUMContentItems.forEach(item => {
     const { ConceptNameCodeSequence, MeasuredValueSequence } = item;
-    if (MeasuredValueSequence) {
+    // An unavailable measurement has an empty MeasuredValueSequence: no label.
+    const measuredValue = _getSequenceAsArray(MeasuredValueSequence)[0];
+    if (measuredValue) {
       measurement.labels.push(
-        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredValueSequence)
+        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, measuredValue)
       );
     }
   });
@@ -719,44 +799,24 @@ function _processNonGeometricallyDefinedMeasurement(mergedContentSequence) {
   NUMContentItems.forEach(item => {
     const { ConceptNameCodeSequence, ContentSequence, MeasuredValueSequence } = item;
 
-    // Handle spatial reference ONLY if ContentSequence exists.
-    // ContentSequence may be a scalar SCOORD or an array when additional named
-    // SCOORDs (e.g. control points) are nested alongside the primary geometry.
-    // Pick the primary geometry entry: prefer the SCOORD without a
-    // ConceptNameCodeSequence (plain polyline), falling back to the first SCOORD.
-    if (ContentSequence) {
-      const scoordItem = Array.isArray(ContentSequence)
-        ? (ContentSequence.find(
-            cs =>
-              (cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D') &&
-              !cs.ConceptNameCodeSequence
-          ) ?? ContentSequence.find(cs => cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D'))
-        : ContentSequence;
-
-      if (!scoordItem) {
-        console.warn(
-          'ContentSequence array contains no SCOORD or SCOORD3D entry, skipping annotation.'
-        );
-        return;
-      }
-
-      const { ValueType } = scoordItem;
-
-      if (ValueType !== 'SCOORD' && ValueType !== 'SCOORD3D') {
-        console.warn(`Graphic ${ValueType} not currently supported, skipping annotation.`);
-        return;
-      }
-
-      const coords = _getCoordsFromSCOORDOrSCOORD3D(scoordItem);
-
-      if (coords) {
-        measurement.coords.push(coords);
-      }
+    // ContentSequence can hold the geometry, named SCOORDs (control points) and
+    // HAS CONCEPT MOD items (calibration). Prefer the SCOORD without a concept name.
+    // A NUM without a SCOORD (Area, Radius) still gives its label.
+    const scoords = ContentSequence
+      ? _getSequenceAsArray(ContentSequence).filter(
+          cs => cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D'
+        )
+      : [];
+    const scoordItem = scoords.find(cs => !cs.ConceptNameCodeSequence) ?? scoords[0];
+    if (scoordItem) {
+      measurement.coords.push(_getCoordsFromSCOORDOrSCOORD3D(scoordItem));
     }
 
-    if (MeasuredValueSequence) {
+    // An unavailable measurement has an empty MeasuredValueSequence: no label.
+    const measuredValue = _getSequenceAsArray(MeasuredValueSequence)[0];
+    if (measuredValue) {
       measurement.labels.push(
-        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredValueSequence)
+        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, measuredValue)
       );
     }
   });
@@ -792,7 +852,11 @@ function _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredVal
   const { CodeMeaning } = ConceptNameCodeSequence;
   const { NumericValue, MeasurementUnitsCodeSequence } = MeasuredValueSequence;
   const { CodeValue } = MeasurementUnitsCodeSequence;
-  const formatedNumericValue = NumericValue ? Number(NumericValue).toFixed(2) : '';
+  // dcmjs 1.x gives a list: [] has no value, and an RGB statistic has three values.
+  const formatedNumericValue = _getSequenceAsArray(NumericValue)
+    .filter(value => value != null && value !== '')
+    .map(value => Number(value).toFixed(2))
+    .join(', ');
   return {
     label: CodeMeaning,
     value: `${formatedNumericValue} ${CodeValue}`,
@@ -806,7 +870,7 @@ function _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredVal
  * @returns {any[]} The list of referenced images.
  */
 function _getReferencedImagesList(ImagingMeasurementReportContentSequence) {
-  const ImageLibrary = ImagingMeasurementReportContentSequence.find(
+  const ImageLibrary = _getSequenceAsArray(ImagingMeasurementReportContentSequence).find(
     item => item.ConceptNameCodeSequence.CodeValue === CodeNameCodeSequenceValues.ImageLibrary
   );
 
@@ -853,7 +917,7 @@ function _getReferencedImagesList(ImagingMeasurementReportContentSequence) {
  * @returns {any[]} The converted array.
  */
 function _getSequenceAsArray(sequence) {
-  if (!sequence) {
+  if (sequence == null) {
     return [];
   }
   return Array.isArray(sequence) ? sequence : [sequence];
@@ -872,5 +936,5 @@ function isTextPosition(group) {
   );
 }
 
-export { _checkIfCanAddMeasurementsToDisplaySet };
+export { _checkIfCanAddMeasurementsToDisplaySet, _processNonGeometricallyDefinedMeasurement };
 export default getSopClassHandlerModule;

@@ -165,10 +165,24 @@ export function configureViewportForLayerRemoval(params: {
 
   const { viewportId } = viewport;
 
-  // Filter out the display set to remove
-  viewport.displaySetInstanceUIDs = currentDisplaySetUIDs.filter(
+  // Filter out the display set to remove.
+  const remainingDisplaySetUIDs = currentDisplaySetUIDs.filter(
     uid => uid !== displaySetInstanceUID
   );
+  const removedDisplaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
+  const referencedDisplaySetInstanceUID = removedDisplaySet?.referencedDisplaySetInstanceUID;
+
+  // An unhydrated overlay can be the viewport's only configured display set even
+  // though it renders its referenced images underneath. Preserve those images
+  // when the overlay itself is removed.
+  viewport.displaySetInstanceUIDs =
+    remainingDisplaySetUIDs.length === 0 &&
+    removedDisplaySet?.isOverlayDisplaySet &&
+    referencedDisplaySetInstanceUID &&
+    referencedDisplaySetInstanceUID !== displaySetInstanceUID &&
+    displaySetService.getDisplaySetByUID(referencedDisplaySetInstanceUID)
+      ? [referencedDisplaySetInstanceUID]
+      : remainingDisplaySetUIDs;
 
   if (!viewport.viewportOptions) {
     viewport.viewportOptions = {};
@@ -183,12 +197,9 @@ export function configureViewportForLayerRemoval(params: {
     viewport.viewportOptions.orientation = cornerstoneViewportService.getOrientation(viewportId);
   }
 
-  // Recreate the display set options
-  viewport.displaySetOptions = viewport.displaySetInstanceUIDs.map(() => {
-    // For simplicity, we're returning empty options for now
-    // In a more complete implementation, we would need to preserve existing display set options
-    return {};
-  });
+  viewport.displaySetOptions = viewport.displaySetInstanceUIDs.map(
+    id => viewport.displaySetOptions?.[currentDisplaySetUIDs.indexOf(id)] ?? {}
+  );
 
   return viewport;
 }

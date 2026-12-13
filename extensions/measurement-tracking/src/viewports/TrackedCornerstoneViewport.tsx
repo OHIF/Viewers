@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 
-import { ViewportActionArrows } from '@ohif/ui-next';
 import { OHIFCornerstoneViewport } from '@ohif/extension-cornerstone';
 
-import { annotation } from '@cornerstonejs/tools';
+import { display } from '@cornerstonejs/tools';
 import { useTrackedMeasurements } from './../getContextModule';
-import { Enums } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 import { useSystem } from '@ohif/core';
 
@@ -19,107 +17,46 @@ function TrackedCornerstoneViewport(
     servicesManager: AppTypes.Services;
   };
 
-  const { measurementService, cornerstoneViewportService, viewportGridService, toolbarService } =
+  const { measurementService, cornerstoneViewportService, viewportGridService } =
     servicesManager.services;
 
-  // Todo: handling more than one displaySet on the same viewport
-  const displaySet = displaySets[0];
   const [trackedMeasurements, sendTrackedMeasurementsEvent] = useTrackedMeasurements();
-
-  const [isTracked, setIsTracked] = useState(false);
-  const [trackedMeasurementUID, setTrackedMeasurementUID] = useState(null);
-  const [viewportElem, setViewportElem] = useState(null);
-
-  const { trackedSeries } = trackedMeasurements.context;
-
-  const { SeriesInstanceUID } = displaySet;
-
-  const updateIsTracked = useCallback(() => {
-    if (trackedSeries.includes(SeriesInstanceUID) !== isTracked) {
-      setIsTracked(!isTracked);
-    }
-  }, [isTracked, SeriesInstanceUID, trackedSeries]);
-
-  const onElementEnabled = useCallback(
-    evt => {
-      if (evt.detail.element !== viewportElem) {
-        setViewportElem(evt.detail.element);
-      }
-    },
-    [viewportElem]
-  );
-
-  const onElementDisabled = useCallback(() => {
-    setViewportElem(null);
-  }, []);
-
-  useEffect(updateIsTracked, [updateIsTracked]);
+  const [viewport, setViewport] = useState<Types.IViewport>();
+  const source = displaySets[0]?.SeriesInstanceUID;
+  const isTracked = trackedMeasurements.context.trackedSeries.includes(source);
 
   useEffect(() => {
-    if (!viewportElem) {
-      return;
-    }
+    if (!viewport || viewport.isDestroyed) return;
 
-    const onDisplaySetsChanged = (evt: Types.EventTypes.DisplaySetsChangedEvent) => {
-      if (!evt.detail.sourceChanged) {
+    const view = display.forViewport(viewport);
+    const overrides = [
+      { target: { toolName: '*' }, style: { lineDash: isTracked ? '' : '4,4' } },
+      { target: { toolName: 'ReferenceLines' }, style: { lineDash: '4,4' } },
+    ];
+    const previous = view.snapshot().overrides;
+    view.update({ overrides });
+
+    return () => {
+      if (
+        viewport.isDestroyed ||
+        cornerstoneViewportService.getCornerstoneViewport(viewportId) !== viewport
+      )
         return;
-      }
-
-      updateIsTracked();
-    };
-
-    viewportElem.addEventListener(Enums.Events.DISPLAY_SETS_CHANGED, onDisplaySetsChanged);
-
-    return () => {
-      viewportElem.removeEventListener(Enums.Events.DISPLAY_SETS_CHANGED, onDisplaySetsChanged);
-    };
-  }, [viewportElem, updateIsTracked]);
-
-  useEffect(() => {
-    const { unsubscribe } = cornerstoneViewportService.subscribe(
-      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
-      props => {
-        if (props.viewportId !== viewportId) {
-          return;
-        }
-
-        updateIsTracked();
-      }
-    );
-
-    return () => {
-      unsubscribe();
-    };
-  }, [updateIsTracked, viewportId]);
-
-  useEffect(() => {
-    if (isTracked) {
-      annotation.config.style.setViewportToolStyles(viewportId, {
-        ReferenceLines: {
-          lineDash: '4,4',
-        },
-        global: {
-          lineDash: '',
-        },
+      const restore = overrides.map(({ target }) => ({
+        target,
+        style:
+          previous?.find(
+            item =>
+              'toolName' in item.target &&
+              !item.target.toolGroupId &&
+              item.target.toolName === target.toolName
+          )?.style ?? null,
+      }));
+      view.update({
+        overrides: [...overrides.map(({ target }) => ({ target, style: null })), ...restore],
       });
-
-      cornerstoneViewportService.getRenderingEngine().renderViewport(viewportId);
-
-      return;
-    }
-
-    annotation.config.style.setViewportToolStyles(viewportId, {
-      global: {
-        lineDash: '4,4',
-      },
-    });
-
-    cornerstoneViewportService.getRenderingEngine().renderViewport(viewportId);
-
-    return () => {
-      annotation.config.style.setViewportToolStyles(viewportId, {});
     };
-  }, [isTracked]);
+  }, [cornerstoneViewportService, viewportId, viewport, isTracked]);
 
   /**
    * The effect for listening to measurement service measurement added events
@@ -169,110 +106,18 @@ function TrackedCornerstoneViewport(
     };
   }, [measurementService, sendTrackedMeasurementsEvent, viewportId, viewportGridService]);
 
-  const switchMeasurement = useCallback(
-    direction => {
-      const newTrackedMeasurementUID = _getNextMeasurementUID(
-        direction,
-        servicesManager,
-        trackedMeasurementUID,
-        trackedMeasurements
-      );
-
-      if (!newTrackedMeasurementUID) {
-        return;
-      }
-
-      setTrackedMeasurementUID(newTrackedMeasurementUID);
-
-      measurementService.jumpToMeasurement(viewportId, newTrackedMeasurementUID);
-    },
-    [measurementService, servicesManager, trackedMeasurementUID, trackedMeasurements, viewportId]
-  );
-
-  const getCornerstoneViewport = () => {
-    return (
+  return (
+    <div className="relative flex h-full w-full flex-row overflow-hidden">
       <OHIFCornerstoneViewport
         {...props}
         onElementEnabled={evt => {
           props.onElementEnabled?.(evt);
-          onElementEnabled(evt);
+          setViewport(cornerstoneViewportService.getCornerstoneViewport(viewportId));
         }}
-        onElementDisabled={onElementDisabled}
+        onElementDisabled={() => setViewport(undefined)}
       />
-    );
-  };
-
-  return (
-    <div className="relative flex h-full w-full flex-row overflow-hidden">
-      {getCornerstoneViewport()}
     </div>
   );
 }
-
-function _getNextMeasurementUID(
-  direction,
-  servicesManager: AppTypes.ServicesManager,
-  trackedMeasurementId,
-  trackedMeasurements
-) {
-  const { measurementService, viewportGridService } = servicesManager.services;
-  const measurements = measurementService.getMeasurements();
-
-  const { activeViewportId, viewports } = viewportGridService.getState();
-  const { displaySetInstanceUIDs: activeViewportDisplaySetInstanceUIDs } =
-    viewports.get(activeViewportId);
-
-  const { trackedSeries } = trackedMeasurements.context;
-
-  // Get the potentially trackable measurements for the series of the
-  // active viewport.
-  // The measurements to jump between are the same
-  // regardless if this series is tracked or not.
-
-  const filteredMeasurements = measurements.filter(
-    m =>
-      trackedSeries.includes(m.referenceSeriesUID) &&
-      activeViewportDisplaySetInstanceUIDs.includes(m.displaySetInstanceUID)
-  );
-
-  if (!filteredMeasurements.length) {
-    // No measurements on this series.
-    return;
-  }
-
-  const measurementCount = filteredMeasurements.length;
-
-  const uids = filteredMeasurements.map(fm => fm.uid);
-  let measurementIndex = uids.findIndex(uid => uid === trackedMeasurementId);
-
-  if (measurementIndex === -1) {
-    // Not tracking a measurement, or previous measurement now deleted, revert to 0.
-    measurementIndex = 0;
-  } else {
-    measurementIndex += direction;
-    if (measurementIndex < 0) {
-      measurementIndex = measurementCount - 1;
-    } else if (measurementIndex === measurementCount) {
-      measurementIndex = 0;
-    }
-  }
-
-  const newTrackedMeasurementId = uids[measurementIndex];
-
-  return newTrackedMeasurementId;
-}
-
-const _getArrowsComponent = (isTracked, switchMeasurement, isActiveViewport) => {
-  if (!isTracked) {
-    return null;
-  }
-
-  return (
-    <ViewportActionArrows
-      onArrowsClick={direction => switchMeasurement(direction)}
-      className={isActiveViewport ? 'visible' : 'invisible group-hover/pane:visible'}
-    />
-  );
-};
 
 export default TrackedCornerstoneViewport;

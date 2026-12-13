@@ -2,9 +2,9 @@ const base = require('../../jest.config.base.js');
 
 module.exports = {
   ...base,
+  displayName: require('./package').name,
   moduleNameMapper: {
     ...base.moduleNameMapper,
-    '^@ohif/([^/]+)/src/(.*)$': '<rootDir>/../../platform/$1/src/$2',
-    '@ohif/(.*)': '<rootDir>/../../platform/$1/src',
+    '^@ohif/([^/]+)$': '<rootDir>/../../platform/$1/src',
   },
 };

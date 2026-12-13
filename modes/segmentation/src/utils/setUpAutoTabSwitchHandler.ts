@@ -8,7 +8,7 @@ export default function setUpAutoTabSwitchHandler({
 }) {
   const autoTabSwitchEvents = [
     segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-    segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
+    segmentationService.EVENTS.DISPLAY_MODIFIED,
   ];
 
   // Initially there are no segmentations, so we should switch the tab whenever the first segmentation is added.
@@ -27,7 +27,7 @@ export default function setUpAutoTabSwitchHandler({
 
         const activeViewportId = viewportGridService.getActiveViewportId();
         const activeRepresentation = segmentationService
-          .getSegmentationRepresentations(activeViewportId)
+          .getPanelSegmentations(activeViewportId)
           ?.find(representation => representation.active);
 
         if (activeRepresentation && shouldSwitchTab) {

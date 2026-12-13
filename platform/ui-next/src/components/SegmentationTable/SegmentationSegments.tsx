@@ -35,16 +35,18 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
   const segmentation = segmentationInfo?.segmentation;
   const representation = segmentationInfo?.representation;
 
-  const segments = Object.values(representation.segments);
+  const segments = Object.values<{
+    segmentIndex: number;
+    color: number[];
+    visible: boolean;
+    canChange?: boolean;
+    canDelete?: boolean;
+    canLock?: boolean;
+  }>(representation.segments);
 
-  // Find the active segment to scroll to it when it changes
-  const activeSegment = segments.find(segment => {
-    if (!segment) {
-      return false;
-    }
-    const segmentFromSegmentation = segmentation.segments[segment.segmentIndex];
-    return segmentFromSegmentation?.active;
-  });
+  const activeSegment = segments.find(
+    segment => segment?.segmentIndex === segmentation.activeSegmentIndex
+  );
 
   const isActiveSegmentation = segmentation.segmentationId === activeSegmentationId;
 
@@ -91,18 +93,15 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
             if (!segment) {
               return null;
             }
-            const { segmentIndex, color, visible } = segment as {
-              segmentIndex: number;
-              color: number[];
-              visible: boolean;
-            };
+            const { segmentIndex, color, visible } = segment;
             const segmentFromSegmentation = segmentation.segments[segmentIndex];
 
             if (!segmentFromSegmentation) {
               return null;
             }
 
-            const { locked, active, label, displayText } = segmentFromSegmentation;
+            const { locked, label, displayText } = segmentFromSegmentation;
+            const active = segmentation.activeSegmentIndex === segmentIndex;
             const cssColor = `rgb(${color[0]},${color[1]},${color[2]})`;
 
             // Secondary selection: segment is active, but its parent segmentation is inactive
@@ -138,6 +137,9 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
                 isVisible={visible}
                 isLocked={locked}
                 disableEditing={disableEditing}
+                canChange={segment.canChange}
+                canDelete={segment.canDelete}
+                canLock={segment.canLock}
                 className={!isActiveSegmentation ? 'opacity-80' : ''}
                 onColor={() => onSegmentColorClick(segmentation.segmentationId, segmentIndex)}
                 onToggleVisibility={() =>
@@ -154,7 +156,7 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
                 onRename={() => onSegmentEdit(segmentation.segmentationId, segmentIndex)}
                 onDelete={() => onSegmentDelete(segmentation.segmentationId, segmentIndex)}
                 onCopy={
-                  onSegmentCopy
+                  onSegmentCopy && representation.canChange !== false
                     ? () => onSegmentCopy(segmentation.segmentationId, segmentIndex)
                     : undefined
                 }
@@ -163,7 +165,7 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
 
             return hasStats ? (
               <HoverCard
-                key={`hover-${segmentIndex}`}
+                key={`hover-${segmentation.segmentationId}-${segmentIndex}`}
                 openDelay={300}
               >
                 <HoverCardTrigger asChild>

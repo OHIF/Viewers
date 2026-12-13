@@ -26,6 +26,7 @@ function getRenderableData({ GraphicType, GraphicData, ValueType, imageId }) {
   switch (GraphicType) {
     case SCOORDTypes.POINT:
     case SCOORDTypes.MULTIPOINT:
+    case SCOORDTypes.POLYGON:
     case SCOORDTypes.POLYLINE: {
       renderableData = getRenderableCoords({ GraphicData, ValueType, imageId });
       break;

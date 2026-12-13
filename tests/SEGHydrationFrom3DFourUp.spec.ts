@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import {
   attemptAction,
   checkForGridScreenshot,
@@ -9,6 +10,56 @@ import {
   waitForViewportRenderCycle,
   expect,
 } from './utils';
+
+const readPanes = (page: Page) =>
+  page.evaluate(() => {
+    const { viewportGridService, cornerstoneViewportService, segmentationService } = (window as any)
+      .services;
+    return [...viewportGridService.getState().viewports.values()].flatMap(({ viewportId }) => {
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      const sources = viewport
+        ?.getDisplaySets()
+        .filter(({ options }) => options.role === 'source')
+        .map(({ displaySetId }) => displaySetId);
+      if (!sources?.length) {
+        return [];
+      }
+      const { viewPlaneNormal, cameraFocalPoint } = viewport.getViewReference();
+      return [
+        {
+          viewportId,
+          sources,
+          viewPlaneNormal,
+          cameraFocalPoint,
+          masks: segmentationService
+            .getDrawnSegmentations(viewportId)
+            .map(({ segmentationId }) => segmentationId),
+        },
+      ];
+    });
+  });
+
+async function expectMaskOnPeers(page: Page, before: Awaited<ReturnType<typeof readPanes>>) {
+  // Opening this SEG may choose its referenced series in the target pane. Accepting
+  // it must keep the existing images and cameras in every pane of this layout.
+  const masks = before.flatMap(pane => pane.masks);
+  expect(masks).toHaveLength(1);
+  await expect
+    .poll(() => readPanes(page), { timeout: 30000 })
+    .toEqual(
+      before.map(pane => ({
+        ...pane,
+        masks,
+        // Camera state is serialized to six decimal places when the presentation is restored.
+        viewPlaneNormal: Array.from(pane.viewPlaneNormal, (value: number) =>
+          expect.closeTo(value, 5)
+        ),
+        cameraFocalPoint: Array.from(pane.cameraFocalPoint, (value: number) =>
+          expect.closeTo(value, 5)
+        ),
+      }))
+    );
+}
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';
@@ -56,6 +107,7 @@ test.describe('3D four up SEG hydration', async () => {
     // which can take significantly longer time to fully render
     viewportRenderCycle = waitForViewportRenderCycle(page, { renderedTimeout: 240000 });
 
+    const before = await readPanes(page);
     await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
 
     // Wait until all viewports have finished rendering
@@ -64,6 +116,7 @@ test.describe('3D four up SEG hydration', async () => {
     // first render cycle resolves.
     await waitForViewportsRendered(page, { timeout: 240000 });
 
+    await expectMaskOnPeers(page, before);
     await checkForGridScreenshot({
       page,
       viewportPageObject,
@@ -78,7 +131,7 @@ test.describe('3D four up to 3x2 layout SEG hydration', () => {
     const mode = 'viewer';
     await visitStudy(page, studyInstanceUID, mode, 2000);
   });
-  test('should hydrate SEG only in the target viewport and preserve other viewport orientations', async ({
+  test('should display the accepted SEG on compatible panes and keep each source and orientation', async ({
     page,
     DOMOverlayPageObject,
     leftPanelPageObject,
@@ -105,9 +158,11 @@ test.describe('3D four up to 3x2 layout SEG hydration', () => {
     await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
 
     viewportRenderCycle = waitForViewportRenderCycle(page);
+    const before = await readPanes(page);
     await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
     await viewportRenderCycle;
 
+    await expectMaskOnPeers(page, before);
     await checkForGridScreenshot({
       page,
       viewportPageObject,

@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useMemo } from 'react';
+import endReading from './endReading';
 import { Machine } from 'xstate';
 import { useMachine } from '@xstate/react';
 import { useViewportGrid } from '@ohif/ui-next';
@@ -146,42 +147,32 @@ function TrackedMeasurementsContextProvider(
         });
       }
     },
-    discardPreviouslyTrackedMeasurements: (ctx, evt) => {
-      const measurements = measurementService.getMeasurements();
-      const filteredMeasurements = measurements.filter(ms =>
-        ctx.prevTrackedSeries.includes(ms.referenceSeriesUID)
+    discardPreviouslyTrackedMeasurements: ctx => {
+      endReading(
+        measurementService,
+        {
+          StudyInstanceUID: ctx.prevTrackedStudy,
+          SeriesInstanceUIDs: ctx.prevTrackedSeries,
+        },
+        row => ctx.prevTrackedSeries.includes(row.referenceSeriesUID)
       );
-      const measurementIds = filteredMeasurements.map(fm => fm.id);
-
-      for (let i = 0; i < measurementIds.length; i++) {
-        measurementService.remove(measurementIds[i]);
-      }
     },
     clearAllMeasurements: (ctx, evt) => {
-      const trackingContext = evt.trackedStudy
-        ? { StudyInstanceUID: evt.trackedStudy, SeriesInstanceUIDs: [...(evt.trackedSeries || [])] }
-        : undefined;
-      measurementService.clearMeasurements(
-        undefined,
-        trackingContext ? { trackingContext } : undefined
+      // XState applies assignments first. When a save enters idle, the
+      // previous context still identifies the reading that just ended.
+      const StudyInstanceUID = evt.trackedStudy || ctx.trackedStudy || ctx.prevTrackedStudy;
+      const SeriesInstanceUIDs =
+        evt.trackedSeries ?? (ctx.trackedStudy ? ctx.trackedSeries : ctx.prevTrackedSeries);
+      endReading(
+        measurementService,
+        StudyInstanceUID
+          ? { StudyInstanceUID, SeriesInstanceUIDs: [...SeriesInstanceUIDs] }
+          : undefined
       );
       measurementService.setIsMeasurementDeletedIndividually(false);
     },
-    clearDisplaySetHydratedState: (ctx, evt) => {
-      const { displaySetInstanceUID } = evt.data ?? evt;
-
-      const displaysets = displaySetService.getActiveDisplaySets();
-      displaysets?.forEach(displayset => {
-        if (
-          displayset.Modality === 'SR' &&
-          displayset.displaySetInstanceUID !== displaySetInstanceUID &&
-          displayset.isHydrated
-        ) {
-          displayset.isHydrated = false;
-          displayset.isLoaded = false;
-        }
-      });
-    },
+    // The annotation bridge updates hydration for the exact report revision
+    // when its last measurement leaves and when undo restores it.
     updatedViewports: (ctx, evt) => {
       const { hangingProtocolService } = servicesManager.services;
       const { displaySetInstanceUID, viewportId } = evt.data ?? evt;
@@ -336,7 +327,16 @@ function TrackedMeasurementsContextProvider(
         // ends up occurring before the Viewport is created, so the displaySet
         // is not loaded yet, and isRehydratable is undefined unless we call load().
         if (hasValidSOPClassHandlerId(displaySet) && !displaySet.isLoaded && displaySet.load) {
+          const instance = displaySet.instance;
           await displaySet.load();
+          const grid = servicesManager.services.viewportGridService.getState();
+          if (
+            displaySet.instance !== instance ||
+            grid.activeViewportId !== activeViewportId ||
+            grid.viewports.get(activeViewportId)?.displaySetInstanceUIDs[0] !==
+              displaySet.displaySetInstanceUID
+          )
+            return;
         }
 
         // Magic string
@@ -388,7 +388,7 @@ function TrackedMeasurementsContextProvider(
         }),
     });
     commandsManager.registerCommand('DEFAULT', 'clearTrackedSeries', {
-      commandFn: () => sendTrackedMeasurementsEvent('CLEAR_TRACKING_CONTEXT'),
+      commandFn: context => sendTrackedMeasurementsEvent('CLEAR_TRACKING_CONTEXT', context),
     });
   }, [commandsManager, sendTrackedMeasurementsEvent]);
 

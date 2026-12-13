@@ -22,6 +22,7 @@ test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
 
 test('should duplicate a contour segment and add a new row to the panel', async ({
   rightPanelPageObject,
+  mainToolbarPageObject,
 }) => {
   const panel = rightPanelPageObject.contourSegmentationPanel.panel;
 
@@ -46,6 +47,12 @@ test('should duplicate a contour segment and add a new row to the panel', async 
   // Original segment titles should be unchanged
   await expect(panel.nthSegment(0).title).toHaveText(defaultSegment0Name);
   await expect(panel.nthSegment(1).title).toHaveText(defaultSegment1Name);
+  await mainToolbarPageObject.undo.click();
+  await expect(panel.rows).toHaveCount(4);
+  await expect(mainToolbarPageObject.undo.button).toBeDisabled();
+  await mainToolbarPageObject.redo.click();
+  await expect(panel.rows).toHaveCount(5);
+  await expect(newSegmentLocator).toHaveText('Segment 5');
 });
 
 test('should duplicate the same segment multiple times', async ({ rightPanelPageObject }) => {
@@ -96,9 +103,10 @@ test('should render the duplicated contour on the viewport', async ({
   });
   expect(sourceSvgPath, 'Expected a visible SVG path for the source segment').not.toBeNull();
   const sourceSvgPaths = (await viewportPageObject.getById('default')).svg('path');
-  expect(sourceSvgPaths, 'Expected only one SVG path element for the original segment').toHaveCount(
-    1
-  );
+  await expect(
+    sourceSvgPaths,
+    'Expected only one SVG path element for the original segment'
+  ).toHaveCount(1);
 
   // New segment is at index 4
   await segment0.actions.duplicate();
@@ -118,7 +126,7 @@ test('should render the duplicated contour on the viewport', async ({
     'Expected a visible SVG path for the duplicated segment'
   ).not.toBeNull();
   const duplicatedSvgPaths = (await viewportPageObject.getById('default')).svg('path');
-  expect(
+  await expect(
     duplicatedSvgPaths,
     'Expected only one SVG path element for the duplicated segment'
   ).toHaveCount(1);
@@ -140,7 +148,7 @@ test('should navigate to the correct instance number when a duplicated contour s
   await originalSegment.click();
   const originalSegmentInstanceInfo = (await viewportPageObject.getById('default')).overlayText
     .bottomRight.instanceNumber;
-  expect(
+  await expect(
     originalSegmentInstanceInfo,
     'Expected instance information to be displayed in the viewport overlay'
   ).toBeVisible();
@@ -156,7 +164,7 @@ test('should navigate to the correct instance number when a duplicated contour s
   await panel.nthSegment(2).click();
   const anotherSegmentInstanceInfo = (await viewportPageObject.getById('default')).overlayText
     .bottomRight.instanceNumber;
-  expect(
+  await expect(
     anotherSegmentInstanceInfo,
     'Expected instance information to be displayed in the viewport overlay'
   ).toBeVisible();
@@ -170,7 +178,7 @@ test('should navigate to the correct instance number when a duplicated contour s
   await duplicatedSegment.click();
   const duplicatedSegmentInstanceInfoAfter = (await viewportPageObject.getById('default'))
     .overlayText.bottomRight.instanceNumber;
-  expect(
+  await expect(
     duplicatedSegmentInstanceInfoAfter,
     'Expected instance information to be displayed in the viewport overlay'
   ).toBeVisible();

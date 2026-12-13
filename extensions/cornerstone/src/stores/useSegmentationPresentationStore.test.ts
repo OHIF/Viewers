@@ -1,146 +1,77 @@
-import { useSegmentationPresentationStore } from './useSegmentationPresentationStore';
-import type { SegmentationPresentationItem } from '../types/Presentation';
+import { useSegmentationPresentationStore as store } from './useSegmentationPresentationStore';
 
-const item = (
-  segmentationId: string,
-  overrides: Partial<SegmentationPresentationItem> = {}
-): SegmentationPresentationItem =>
-  ({
-    segmentationId,
-    type: 'Labelmap',
-    hydrated: true,
-    ...overrides,
-  }) as SegmentationPresentationItem;
+const presentation = 'segmentationPresentationId';
+const getId = store.getState().getPresentationId;
+const servicesManager = {
+  services: {
+    displaySetService: {
+      getDisplaySetByUID: (uid: string) => ({
+        isOverlayDisplaySet: uid === 'mask',
+        displaySetInstanceUID: uid,
+      }),
+    },
+  },
+} as unknown as AppTypes.ServicesManager;
 
-const storeFor = (presentationId: string) =>
-  useSegmentationPresentationStore.getState().segmentationPresentationStore[presentationId];
+function pane(viewportId: string, orientation = 'axial', ids = ['series']) {
+  return {
+    viewportId,
+    viewportOptions: { orientation, viewportType: 'volume', presentationIds: {} },
+    displaySetInstanceUIDs: ids,
+  } as AppTypes.ViewportGrid.Viewport;
+}
 
-describe('useSegmentationPresentationStore', () => {
-  beforeEach(() => {
-    useSegmentationPresentationStore.getState().clearSegmentationPresentationStore();
+afterEach(() => store.getState().clearSegmentationPresentationStore());
+
+it('keeps duplicate axial panes distinct, including an in-place layout update', () => {
+  const left = pane('left');
+  const right = pane('right');
+  const viewports = new Map<string, AppTypes.ViewportGrid.Viewport>();
+  const key = (viewport: AppTypes.ViewportGrid.Viewport) =>
+    getId(presentation, { viewport, viewports, servicesManager });
+  const a = key(left);
+  left.viewportOptions.presentationIds[presentation] = a;
+  viewports.set('left', left);
+  const b = key(right);
+  right.viewportOptions.presentationIds[presentation] = b;
+  viewports.set('right', right);
+  expect(key(left)).toBe(a);
+  expect(key(right)).toBe(b);
+  expect(a).not.toBe(b);
+  expect(key(pane('left', 'sagittal'))).not.toBe(a);
+  expect(key(pane('left', 'axial', ['series', 'mask']))).toBe(a);
+  expect(key(pane('left', 'axial', ['mask']))).not.toBe(a);
+  viewports.clear();
+  expect(key(pane('new-id'))).toBe(a);
+});
+
+it('keeps only the latest state for a pane, including an explicit reset', () => {
+  const { setSegmentationPresentation: set } = store.getState();
+  set('a', { activeSegmentationId: 'mask', renderInactiveSegmentations: false });
+  set('b', { renderInactiveSegmentations: true });
+  set('a', {});
+  expect(store.getState().segmentationPresentationStore).toEqual({
+    a: {},
+    b: { renderInactiveSegmentations: true },
   });
+});
 
-  describe('addSegmentationPresentationItem', () => {
-    it('replaces the entry for a segmentation rather than appending', () => {
-      const { addSegmentationPresentationItem } = useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1'));
-      addSegmentationPresentationItem('volume-1', item('seg-1', { hydrated: false }));
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1', { hydrated: false })]);
+it('drops overrides for deleted data before the ID can be reused', () => {
+  const { setSegmentationPresentation: set, forgetSegmentation } = store.getState();
+  const safe = { target: { segmentationId: 'another' }, visible: false };
+  for (const key of ['a', 'b'])
+    set(key, {
+      activeSegmentationId: 'mask',
+      overrides: [
+        { target: { segmentationId: 'mask' }, visible: false },
+        { target: { segmentationId: 'mask', segmentIndex: 1 }, style: { color: [1, 2, 3] } },
+        { target: { collectionId: 'mask' }, visible: false },
+        safe,
+      ],
     });
-  });
-
-  // A segmentation drawn in the client has no referenced display set, so it has
-  // no key of its own - it is recorded under whatever viewport drew it, and a
-  // removal has to supersede that record where it actually lives.
-  describe('setHydrationForSegmentation', () => {
-    it('restates the hydration of a segmentation in every presentation holding it', () => {
-      const { addSegmentationPresentationItem, setHydrationForSegmentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1'));
-      addSegmentationPresentationItem('volume-2', item('seg-1'));
-
-      setHydrationForSegmentation('seg-1', { hydrated: false });
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1', { hydrated: false })]);
-      expect(storeFor('volume-2')).toEqual([item('seg-1', { hydrated: false })]);
-    });
-
-    it('leaves the other segmentations of a presentation alone', () => {
-      const { addSegmentationPresentationItem, setHydrationForSegmentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1'));
-      addSegmentationPresentationItem('volume-1', item('seg-2'));
-
-      setHydrationForSegmentation('seg-1', { hydrated: false });
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1', { hydrated: false }), item('seg-2')]);
-    });
-
-    it('keeps the recorded type when the caller does not know it', () => {
-      const { addSegmentationPresentationItem, setHydrationForSegmentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1', { type: 'Surface' as never }));
-
-      setHydrationForSegmentation('seg-1', { hydrated: false });
-
-      expect(storeFor('volume-1')).toEqual([
-        item('seg-1', { hydrated: false, type: 'Surface' as never }),
-      ]);
-    });
-
-    it('creates no entry for a segmentation nothing has recorded', () => {
-      const { setHydrationForSegmentation, segmentationPresentationStore } =
-        useSegmentationPresentationStore.getState();
-
-      setHydrationForSegmentation('seg-1', { hydrated: false });
-
-      expect(useSegmentationPresentationStore.getState().segmentationPresentationStore).toBe(
-        segmentationPresentationStore
-      );
-    });
-  });
-
-  describe('syncSegmentationPresentation', () => {
-    // The viewport is reporting what it renders, not what belongs in the
-    // standard view: a segmentation added from the viewport data overlay menu
-    // must not become hydrated everywhere the presentation id is shared.
-    it('keeps the recorded hydration for a segmentation the store knows', () => {
-      const { addSegmentationPresentationItem, syncSegmentationPresentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1', { hydrated: false }));
-      syncSegmentationPresentation('volume-1', [item('seg-1', { hydrated: true })]);
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1', { hydrated: false })]);
-    });
-
-    it('refreshes the type of a segmentation the store knows', () => {
-      const { addSegmentationPresentationItem, syncSegmentationPresentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1'));
-      syncSegmentationPresentation('volume-1', [
-        item('seg-1', { hydrated: null, type: 'Surface' as never }),
-      ]);
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1', { type: 'Surface' as never })]);
-    });
-
-    it("takes the caller's hydration for a segmentation with no entry yet", () => {
-      const { syncSegmentationPresentation } = useSegmentationPresentationStore.getState();
-
-      syncSegmentationPresentation('volume-1', [item('seg-1', { hydrated: null })]);
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1', { hydrated: null })]);
-    });
-
-    // The presentation id is shared by every pane over the same background, so
-    // a pane that does not render a segmentation - gated out of automatic
-    // hydration, or one the user removed the overlay from - must not erase the
-    // record the others resolve against.
-    it('keeps entries the viewport is not rendering', () => {
-      const { addSegmentationPresentationItem, syncSegmentationPresentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1'));
-      syncSegmentationPresentation('volume-1', []);
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1')]);
-    });
-
-    it('adds a segmentation alongside the ones already recorded', () => {
-      const { addSegmentationPresentationItem, syncSegmentationPresentation } =
-        useSegmentationPresentationStore.getState();
-
-      addSegmentationPresentationItem('volume-1', item('seg-1'));
-      syncSegmentationPresentation('volume-1', [item('seg-2', { hydrated: null })]);
-
-      expect(storeFor('volume-1')).toEqual([item('seg-1'), item('seg-2', { hydrated: null })]);
-    });
-  });
+  forgetSegmentation('mask');
+  for (const value of Object.values(store.getState().segmentationPresentationStore)) {
+    expect(value.activeSegmentationId).toBeUndefined();
+    expect(value.overrides).toEqual([safe]);
+  }
 });

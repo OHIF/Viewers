@@ -1,8 +1,14 @@
 import { Enums } from '@cornerstonejs/tools';
+import { Enums as CoreEnums } from '@cornerstonejs/core';
 import i18n from '@ohif/i18n';
 import { utils } from '@ohif/ui-next';
 import { ViewportDataOverlayMenuWrapper } from './components/ViewportDataOverlaySettingMenu/ViewportDataOverlayMenuWrapper';
 import { ViewportOrientationMenuWrapper } from './components/ViewportOrientationMenu/ViewportOrientationMenuWrapper';
+import VolumeCroppingMenu from './components/VolumeCroppingMenu/VolumeCroppingMenu';
+import { toolNames } from './initCornerstoneTools';
+import getVolumeCroppingToolGroup, {
+  getVolumeCroppingState,
+} from './utils/getVolumeCroppingToolGroup';
 import { WindowLevelActionMenuWrapper } from './components/WindowLevelActionMenu/WindowLevelActionMenuWrapper';
 import { VOIManualControlMenuWrapper } from './components/VOIManualControlMenu';
 import { ThresholdMenuWrapper } from './components/ThresholdMenu/ThresholdMenuWrapper';
@@ -140,8 +146,7 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
         // 2. There are tracked measurements in the viewport (for SR navigation)
 
         // Check for SEG/RTSTRUCT navigation
-        const hasSegmentation =
-          segmentationService.getSegmentationRepresentations(viewportId).length > 0;
+        const hasSegmentation = segmentationService.getPanelSegmentations(viewportId).length > 0;
 
         if (!trackedMeasurementsService) {
           return {
@@ -223,6 +228,43 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
         return {
           disabled,
         };
+      },
+    },
+    {
+      name: 'ohif.volumeCroppingMenu',
+      defaultComponent: VolumeCroppingMenu,
+    },
+    {
+      // The corner menu shows only on a volume3d viewport while the crop box is on.
+      name: 'evaluate.volumeCroppingMenu',
+      evaluate: ({ viewportId }) => {
+        const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+        const toolGroup = toolGroupService.getToolGroupForViewport(viewportId);
+        const isOn =
+          toolGroup &&
+          toolGroup.hasTool(toolNames.VolumeCropping) &&
+          getVolumeCroppingState(toolGroup) !== Enums.ToolModes.Disabled;
+        return {
+          disabled: !viewport || !isOn || viewport.type !== CoreEnums.ViewportType.VOLUME_3D,
+        };
+      },
+    },
+    {
+      // Three states of the crop button: Active (highlighted), Passive (toggled), off.
+      name: 'evaluate.volumeCropping',
+      evaluate: ({ viewportId, disabledText }) => {
+        const toolGroup = getVolumeCroppingToolGroup(toolGroupService, viewportId);
+        if (!toolGroup) {
+          return getDisabledState(disabledText);
+        }
+        const mode = getVolumeCroppingState(toolGroup);
+        return mode === Enums.ToolModes.Active
+          ? { disabled: false, isActive: true }
+          : {
+              disabled: false,
+              isActive: false,
+              className: utils.getToggledClassName(mode === Enums.ToolModes.Passive),
+            };
       },
     },
     {

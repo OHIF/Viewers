@@ -1,10 +1,4 @@
-// React Compiler opt-out: this file reads and mutates external cornerstone3D
-// state (the enabled element, the camera, GL actors) during render and from
-// imperative event handlers. The compiler's memoization assumes referential
-// purity, so compiling it silently drops updates.
-'use no memo';
-
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Enums, getEnabledElement } from '@cornerstonejs/core';
 import type { PlanarViewport } from '@cornerstonejs/core';
 import { isPlanarViewport } from '../../utils/viewportTypeGuards';
@@ -26,94 +20,51 @@ function getStackViewport(element: HTMLDivElement, viewportData): PlanarViewport
 }
 
 function ViewportImageSliceLoadingIndicator({ viewportData, element }) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-
-  const loadIndicatorRef = useRef(null);
-  const imageIdToBeLoaded = useRef(null);
-  const shownImageIdIndex = useRef<number | null>(null);
-
-  /**
-   * A scroll of a stack asks for another image: CAMERA_MODIFIED fires when the
-   * index is asked for, and NEW_IMAGE when the image shows. A pan or a zoom
-   * fires CAMERA_MODIFIED too and keeps the index, so it starts nothing.
-   */
-  const setLoadingState = () => {
-    const viewport = getStackViewport(element, viewportData);
-
-    if (!viewport || viewport.getCurrentImageIdIndex() === shownImageIdIndex.current) {
-      return;
-    }
-
-    clearTimeout(loadIndicatorRef.current);
-
-    loadIndicatorRef.current = setTimeout(() => {
-      setLoading(true);
-    }, 50);
-  };
-
-  const setFinishLoadingState = evt => {
-    clearTimeout(loadIndicatorRef.current);
-
-    shownImageIdIndex.current = evt.detail.sliceIndex;
-    setLoading(false);
-  };
-
-  const setErrorState = evt => {
-    clearTimeout(loadIndicatorRef.current);
-
-    if (imageIdToBeLoaded.current === evt.detail.imageId) {
-      setError(evt.detail.error);
-      imageIdToBeLoaded.current = null;
-    }
-  };
+  const [notice, setNotice] = useState<'loading' | 'error' | null>(null);
 
   useEffect(() => {
-    shownImageIdIndex.current =
-      getStackViewport(element, viewportData)?.getCurrentImageIdIndex() ?? null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const { Events, ViewportStatus } = Enums;
 
-    element.addEventListener(Enums.Events.CAMERA_MODIFIED, setLoadingState);
-    element.addEventListener(Enums.Events.IMAGE_LOAD_FAILED, setErrorState);
-    element.addEventListener(Enums.Events.NEW_IMAGE, setFinishLoadingState);
+    // A request can return to the same index, and a failed load can leave
+    // the old frame on screen. Follow the source, including on a redraw.
+    const update = () => {
+      const status = getStackViewport(element, viewportData)?.viewportStatus;
+      if (status === ViewportStatus.LOADING) {
+        if (timer === undefined) {
+          timer = setTimeout(() => setNotice('loading'), 50);
+        }
+        return;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      setNotice(status === ViewportStatus.LOAD_FAILED ? 'error' : null);
+    };
+
+    const events = [Events.CAMERA_MODIFIED, Events.IMAGE_RENDERED, Events.NEW_IMAGE];
+    events.forEach(event => element.addEventListener(event, update));
+    update();
 
     return () => {
-      element.removeEventListener(Enums.Events.CAMERA_MODIFIED, setLoadingState);
-
-      element.removeEventListener(Enums.Events.NEW_IMAGE, setFinishLoadingState);
-
-      element.removeEventListener(Enums.Events.IMAGE_LOAD_FAILED, setErrorState);
+      clearTimeout(timer);
+      events.forEach(event => element.removeEventListener(event, update));
     };
   }, [element, viewportData]);
 
-  if (error) {
-    return (
-      <>
-        <div className="absolute top-0 left-0 h-full w-full bg-black opacity-50">
-          <div className="transparent flex h-full w-full items-center justify-center">
-            <p className="text-highlight text-xl font-light">
-              <h4>Error Loading Image</h4>
-              <p>An error has occurred.</p>
-              <p>{error}</p>
-            </p>
-          </div>
-        </div>
-      </>
-    );
+  if (!notice) {
+    return null;
   }
 
-  if (loading) {
-    return (
-      // IMPORTANT: we need to use the pointer-events-none class to prevent the loading indicator from
-      // interacting with the mouse, since scrolling should propagate to the viewport underneath
-      <div className="pointer-events-none absolute top-0 left-0 h-full w-full bg-black opacity-50">
-        <div className="transparent flex h-full w-full items-center justify-center">
-          <p className="text-highlight text-xl font-light">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black opacity-50">
+      <p
+        className="text-highlight text-xl font-light"
+        role="status"
+      >
+        {notice === 'error' ? 'Error Loading Image' : 'Loading...'}
+      </p>
+    </div>
+  );
 }
 
 export default ViewportImageSliceLoadingIndicator;

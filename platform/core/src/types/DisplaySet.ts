@@ -13,6 +13,20 @@ export type ReferencedSeriesSequence = {
 export type DisplaySet = {
   displaySetInstanceUID: string;
   instances: InstanceMetadata[];
+  /** A derived object may represent a single instance, a mask or a source reference. */
+  SOPInstanceUID?: string;
+  madeInClient?: boolean;
+  FrameRate?: number;
+  isDynamicVolume?: boolean;
+  dynamicVolumeInfo?: {
+    dimensionGroups: string[][];
+    splittingTag?: string;
+    dimensionGroupNumber?: number;
+  };
+  /** Dynamic series used to compute this local image set. */
+  referenceDisplaySetUID?: string;
+  firstSegmentedSliceImageId?: string;
+  getReferenceDisplaySet?: () => DisplaySet | undefined;
   isReconstructable?: boolean;
   StudyInstanceUID: string;
   SeriesInstanceUID?: string;
@@ -150,6 +164,7 @@ export type DisplaySet = {
    * isHydrated, which means it is loaded into view.
    */
   isLoaded?: boolean;
+  loading?: boolean;
 
   /**
    * isHydrated means: display this display set as part of a standard view.

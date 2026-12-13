@@ -3,6 +3,7 @@ import { useSystem } from '@ohif/core';
 import { thumbnailNoImageModalities } from '@ohif/core/src/utils/thumbnailNoImageModalities';
 import PanelStudyBrowser from '@ohif/extension-default/src/Panels/StudyBrowser/PanelStudyBrowser';
 import { UntrackSeriesModal } from './untrackSeriesModal';
+import endReading from '../../contexts/TrackedMeasurementsContext/endReading';
 import { useTrackedMeasurements } from '../../getContextModule';
 
 /**
@@ -49,12 +50,14 @@ export default function PanelStudyBrowserTracking({
       sendTrackedMeasurementsEvent('UNTRACK_SERIES', {
         SeriesInstanceUID: displaySet.SeriesInstanceUID,
       });
-      const measurements = measurementService.getMeasurements();
-      measurements.forEach(m => {
-        if (m.referenceSeriesUID === displaySet.SeriesInstanceUID) {
-          measurementService.remove(m.uid);
-        }
-      });
+      endReading(
+        measurementService,
+        {
+          StudyInstanceUID: displaySet.StudyInstanceUID,
+          SeriesInstanceUIDs: [displaySet.SeriesInstanceUID],
+        },
+        row => row.referenceSeriesUID === displaySet.SeriesInstanceUID
+      );
     };
 
     uiModalService.show({
@@ -136,5 +139,3 @@ export default function PanelStudyBrowserTracking({
     />
   );
 }
-
-

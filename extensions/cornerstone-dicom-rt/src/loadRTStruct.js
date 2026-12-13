@@ -260,17 +260,21 @@ export default async function loadRTStruct(extensionManager, rtStructDisplaySet,
         ['POINT', true],
       ]);
 
+      const [image] = _toArray(ContourImageSequence ?? []);
+      const frameNumber = Number(_toArray(image?.ReferencedFrameNumber ?? [])[0]);
       contourPoints.push({
+        ...(image?.ReferencedSOPInstanceUID && {
+          referencedSOPInstanceUID: image.ReferencedSOPInstanceUID,
+          ...(frameNumber > 0 && { referencedFrameNumber: frameNumber }),
+        }),
         numberOfPoints: NumberOfContourPoints,
         points,
         type: ContourGeometricType,
         isSupported: supportedContourTypesMap.get(ContourGeometricType) ?? false,
       });
 
-      if (ContourImageSequence?.ReferencedSOPInstanceUID) {
-        structureSet.ReferencedSOPInstanceUIDsSet.add(
-          ContourImageSequence?.ReferencedSOPInstanceUID
-        );
+      if (image?.ReferencedSOPInstanceUID) {
+        structureSet.ReferencedSOPInstanceUIDsSet.add(image.ReferencedSOPInstanceUID);
       }
     }
 

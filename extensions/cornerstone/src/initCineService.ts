@@ -1,20 +1,5 @@
-import { cache, Types } from '@cornerstonejs/core';
 import { utilities } from '@cornerstonejs/tools';
-import { getPlanarOr3DViewport } from './utils/viewportTypeGuards';
-
-/**
- * The volume of a viewport that a cine plays: its dynamic (4D) volume when it
- * shows one, else its first volume. Undefined for a viewport that shows no
- * volume (a stack, a video).
- */
-function _getVolumeFromViewport(viewport: Types.IViewport) {
-  const volumes = (getPlanarOr3DViewport(viewport)?.getVolumeIds() ?? [])
-    .map(id => cache.getVolume(id))
-    .filter(Boolean);
-  const dynamicVolume = volumes.find(volume => volume.isDynamicVolume());
-
-  return dynamicVolume ?? volumes[0];
-}
+import { dynamicVolume, localGroup } from './utils/viewReferenceDimensionGroup';
 
 /**
  * Return all viewports that needs to be synchronized with the source
@@ -35,9 +20,9 @@ function _getSyncedViewports(servicesManager: AppTypes.ServicesManager, srcViewp
 
   const srcViewport = cornerstoneViewportService.getCornerstoneViewport(srcViewportId);
 
-  const srcVolume = srcViewport ? _getVolumeFromViewport(srcViewport) : null;
+  const srcVolume = srcViewport && dynamicVolume(srcViewport);
 
-  if (!srcVolume?.isDynamicVolume()) {
+  if (!srcVolume || localGroup(srcViewport) !== undefined) {
     return [];
   }
 
@@ -50,7 +35,8 @@ function _getSyncedViewports(servicesManager: AppTypes.ServicesManager, srcViewp
       return (
         viewportId !== srcViewportId &&
         !!viewport &&
-        !!getPlanarOr3DViewport(viewport)?.getVolumeIds().includes(srcVolumeId)
+        localGroup(viewport) === undefined &&
+        dynamicVolume(viewport)?.volumeId === srcVolumeId
       );
     })
     .map(({ viewportId }) => ({ viewportId }));
@@ -63,11 +49,25 @@ function initCineService(servicesManager: AppTypes.ServicesManager) {
     return _getSyncedViewports(servicesManager, viewportId);
   };
 
+  // A click may stop playback in a different pane through a synchronizer.
+  // Listen on the clip itself so both OHIF players follow its actual state.
+  const owners = new WeakMap<HTMLDivElement, string>();
+  const onStopped = (event: Event) => {
+    const element = event.currentTarget as HTMLDivElement;
+    const viewportId = owners.get(element);
+    if (!viewportId) return;
+    cineService.stopClip(element, { viewportId, stopDynamicCine: false });
+    cineService.setCine({ id: viewportId, isPlaying: false });
+  };
   const playClip = (element, playClipOptions) => {
-    return utilities.cine.playClip(element, playClipOptions);
+    utilities.cine.playClip(element, playClipOptions);
+    owners.set(element, playClipOptions?.viewportId ?? element.dataset.viewportUid);
+    element.addEventListener(utilities.cine.Events.CLIP_STOPPED, onStopped);
   };
 
   const stopClip = (element, stopClipOptions) => {
+    owners.delete(element);
+    element?.removeEventListener(utilities.cine.Events.CLIP_STOPPED, onStopped);
     return utilities.cine.stopClip(element, stopClipOptions);
   };
 

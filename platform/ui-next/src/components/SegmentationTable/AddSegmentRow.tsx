@@ -31,9 +31,9 @@ export const AddSegmentRow: React.FC<{ children?: React.ReactNode }> = ({ childr
   }
 
   // Check if all segments are visible
-  const allSegmentsVisible = Object.values(representation?.segments || {}).every(
-    segment => segment?.visible !== false
-  );
+  const allSegmentsVisible =
+    representation?.visible !== false &&
+    Object.values(representation?.segments || {}).every(segment => segment?.visible !== false);
 
   const Icon = allSegmentsVisible ? (
     <Icons.Hide className="h-6 w-6" />
@@ -41,7 +41,7 @@ export const AddSegmentRow: React.FC<{ children?: React.ReactNode }> = ({ childr
     <Icons.Show className="h-6 w-6" />
   );
 
-  const allowAddSegment = showAddSegment && !disableEditing;
+  const allowAddSegment = showAddSegment && !disableEditing && representation?.canChange !== false;
 
   const dataCyTypeSuffix = segmentationRepresentationTypes
   ? `-${segmentationRepresentationTypes[0]}`
@@ -65,6 +65,8 @@ export const AddSegmentRow: React.FC<{ children?: React.ReactNode }> = ({ childr
       <Button
         size="icon"
         variant="ghost"
+        aria-label={t('Show all segments')}
+        aria-pressed={allSegmentsVisible}
         data-cy={`all-segments-visibility-toggle${dataCyTypeSuffix}`}
         onClick={() =>
           onToggleSegmentationRepresentationVisibility(segmentationId, representation?.type)

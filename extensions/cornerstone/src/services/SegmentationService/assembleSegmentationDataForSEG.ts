@@ -16,6 +16,7 @@ interface SegLabelmapImage {
 export interface AssembleSegmentationForSEGParams {
   segmentationId: string;
   segDisplaySet: {
+    displaySetInstanceUID?: string;
     labelMapImages?: SegLabelmapImage[][];
     overlappingSegments?: boolean;
     [key: string]: unknown;
@@ -50,7 +51,15 @@ export function assembleSegmentationDataForSEG(
   } = params;
 
   const groups = segDisplaySet.labelMapImages ?? [];
-  const config = { label, fallbackLabel, segments };
+  const settings = {
+    collectionId: segDisplaySet.displaySetInstanceUID ?? segmentationId,
+    label,
+    fallbackLabel,
+    segments,
+    activeSegmentIndex: Object.keys(segments)
+      .map(Number)
+      .find(index => index > 0),
+  };
 
   // Non-overlapping (or a single group): a single flattened labelmap layer.
   if (!segDisplaySet.overlappingSegments || groups.length <= 1) {
@@ -60,7 +69,7 @@ export function assembleSegmentationDataForSEG(
         type: LABELMAP,
         data: { imageIds: derivedImageIds, referencedImageIds },
       },
-      config,
+      ...settings,
     };
   }
 
@@ -123,6 +132,6 @@ export function assembleSegmentationDataForSEG(
         primaryLabelmapId: `${segmentationId}-storage-0`,
       },
     },
-    config,
+    ...settings,
   } as cstTypes.SegmentationPublicInput;
 }

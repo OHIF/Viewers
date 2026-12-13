@@ -37,16 +37,6 @@ const cameraPositionSync = (id: string) => ({
   target: true,
 });
 
-const hydrateSegSync = {
-  type: 'hydrateseg',
-  id: 'sameFORId',
-  source: true,
-  target: true,
-  options: {
-    matchingRules: ['sameFOR'],
-  },
-};
-
 const ctAXIAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ctAXIAL',
@@ -68,7 +58,6 @@ const ctAXIAL: AppTypes.HangingProtocol.Viewport = {
           syncColormap: true,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -95,7 +84,6 @@ const ctSAGITTAL: AppTypes.HangingProtocol.Viewport = {
           syncColormap: true,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -122,7 +110,6 @@ const ctCORONAL: AppTypes.HangingProtocol.Viewport = {
           syncColormap: true,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -164,7 +151,6 @@ const ptAXIAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -208,7 +194,6 @@ const ptSAGITTAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -252,7 +237,6 @@ const ptCORONAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -305,7 +289,6 @@ const fusionAXIAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -365,7 +348,6 @@ const fusionSAGITTAL = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -425,7 +407,6 @@ const fusionCORONAL = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -475,7 +456,6 @@ const mipSAGITTAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
 
     // Custom props can be used to set custom properties which extensions

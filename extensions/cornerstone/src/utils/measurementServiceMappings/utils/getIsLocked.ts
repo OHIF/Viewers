@@ -1,5 +1,4 @@
-import { locking } from '@cornerstonejs/tools/annotation';
+import { annotation } from '@cornerstonejs/tools';
 
-export const getIsLocked = annotationUID => {
-  return locking.isAnnotationLocked(annotationUID);
-};
+export const getIsLocked = (annotationUID: string) =>
+  annotation.state.getAnnotation(annotationUID)?.isLocked ?? false;

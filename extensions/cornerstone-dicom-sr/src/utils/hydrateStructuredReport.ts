@@ -4,10 +4,9 @@ import { vec3 } from 'gl-matrix';
 
 import getLabelFromDCMJSImportedToolData from './getLabelFromDCMJSImportedToolData';
 import { adaptersSR } from '@cornerstonejs/adapters';
-import { annotation as CsAnnotation, type Types as ToolTypes } from '@cornerstonejs/tools';
-import { Enums as CSExtensionEnums, VOLUME_LOADER_SCHEME } from '@ohif/extension-cornerstone';
+import type { Types as ToolTypes } from '@cornerstonejs/tools';
+import { Enums as CSExtensionEnums } from '@ohif/extension-cornerstone';
 
-const { locking } = CsAnnotation;
 const { guid } = OHIF.utils;
 const { MeasurementReport } = adaptersSR.Cornerstone3D;
 const { CORNERSTONE_3D_TOOLS_SOURCE_NAME, CORNERSTONE_3D_TOOLS_SOURCE_VERSION } = CSExtensionEnums;
@@ -48,7 +47,8 @@ export default function hydrateStructuredReport(
   displaySetInstanceUID
 ) {
   const dataSource = extensionManager.getActiveDataSource()[0];
-  const { measurementService, displaySetService, customizationService } = servicesManager.services;
+  const { measurementService, displaySetService, customizationService, segmentationService } =
+    servicesManager.services;
 
   const codingValues = customizationService.getCustomization('codingValues');
   const disableEditing = customizationService.getCustomization('panelMeasurement.disableEditing');
@@ -136,7 +136,7 @@ export default function hydrateStructuredReport(
     }
   }
 
-  // For 3d annotations there are no image IDs,
+  // For 3D annotations there are no image IDs,
   // so we need to find the display sets by frame of reference to get the SeriesInstanceUIDs
   const frameOfReferenceUIDs = getFrameOfReferenceUIDs(
     hydratableMeasurementsInSR,
@@ -146,7 +146,11 @@ export default function hydrateStructuredReport(
 
   for (const FrameOfReferenceUID of frameOfReferenceUIDs) {
     const displaySetsFOR = displaySetService.getDisplaySetsBy(
-      ds => ds.FrameOfReferenceUID === FrameOfReferenceUID && !ds.isDerivedDisplaySet
+      ds =>
+        ds.FrameOfReferenceUID === FrameOfReferenceUID &&
+        !ds.isDerivedDisplaySet &&
+        !ds.isDerived &&
+        !ds.isOverlayDisplaySet
     );
     const ds = getReferencedDisplaySet(
       displaySet,
@@ -168,11 +172,11 @@ export default function hydrateStructuredReport(
     }
   }
 
-  /**
-   * Gets reference data for what frame of reference and the referenced
-   * image id, or for 3d measurements, the volumeId to apply this annotation to.
-   */
-  function getReferenceData(toolData): ToolTypes.AnnotationMetadata {
+  // Image-free 3D objects belong to a frame of reference. The chosen series
+  // is for the OHIF panel and tracking and must not constrain display.
+  function getReferenceData(
+    toolData
+  ): Omit<ToolTypes.AnnotationMetadata, 'toolName'> & { displaySetInstanceUID?: string } {
     // Add the measurement to toolState
     // dcmjs and Cornerstone3D has structural defect in supporting multi-frame
     // files, and looking up the imageId from sopInstanceUIDToImageId results
@@ -181,7 +185,14 @@ export default function hydrateStructuredReport(
     const imageId = sopInstanceUIDToImageId[`${toolData.sopInstanceUid}:${frameNumber}`];
 
     if (!imageId) {
-      return getReferenceData3D(toolData, servicesManager, displaySetsByFrameOfReferenceUID);
+      const { FrameOfReferenceUID } = toolData.annotation.metadata;
+      const { points } = toolData.annotation.data.handles;
+      return {
+        FrameOfReferenceUID,
+        displaySetInstanceUID:
+          displaySetsByFrameOfReferenceUID.get(FrameOfReferenceUID)?.displaySetInstanceUID,
+        ...(points?.length && { cameraFocalPoint: centerOf(choosePoints(points)) as Types.Point3 }),
+      };
     }
 
     const instance = metaData.get('instance', imageId);
@@ -198,6 +209,8 @@ export default function hydrateStructuredReport(
     };
   }
 
+  const collectionId = segmentationService.readings.acceptReport(displaySet, !!disableEditing);
+  let count = 0;
   Object.keys(hydratableMeasurementsInSR).forEach(annotationType => {
     const toolDataForAnnotationType = hydratableMeasurementsInSR[annotationType];
 
@@ -208,6 +221,7 @@ export default function hydrateStructuredReport(
 
       const annotation = {
         annotationUID: toolData.annotation.annotationUID,
+        collectionId,
         data: toolData.annotation.data,
         predecessorImageId: toolData.predecessorImageId,
         metadata: {
@@ -240,13 +254,13 @@ export default function hydrateStructuredReport(
         dataSource
       );
 
-      commandsManager.runCommand('updateMeasurement', {
-        uid: newAnnotationUID,
-        code: annotation.data.finding,
-      });
-
-      if (disableEditing) {
-        locking.setAnnotationLocked(newAnnotationUID, true);
+      if (!newAnnotationUID) return;
+      count++;
+      if (annotation.data.finding && !disableEditing) {
+        commandsManager.runCommand('updateMeasurement', {
+          uid: newAnnotationUID,
+          code: annotation.data.finding,
+        });
       }
 
       if (referencedImageId && !imageIds.includes(referencedImageId)) {
@@ -255,7 +269,7 @@ export default function hydrateStructuredReport(
     });
   });
 
-  displaySet.isHydrated = true;
+  displaySet.isHydrated = count > 0;
 
   return {
     StudyInstanceUID: targetStudyInstanceUID,
@@ -327,7 +341,7 @@ function chooseDisplaySet(displaySets, reference) {
   if (sortedDisplaySets.length === 1) {
     return sortedDisplaySets[0];
   }
-  const volumeDs = sortedDisplaySets.find(ds => ds.isReconstructable);
+  const volumeDs = sortedDisplaySets.find(ds => ds.isReconstructable ?? ds.isReconstructible);
   if (volumeDs) {
     return volumeDs;
   }
@@ -366,58 +380,6 @@ function getReferencedDisplaySet(
   }
 
   return chooseDisplaySet(displaySets, FrameOfReferenceUID);
-}
-
-/**
- * Gets the additional reference data appropriate for a 3d reference.
- * This will choose a volume id, frame of reference and a plane restriction.
- */
-function getReferenceData3D(
-  toolData,
-  servicesManager: Types.ServicesManager,
-  displaySetsByFrameOfReferenceUID = new Map()
-) {
-  const { FrameOfReferenceUID } = toolData.annotation.metadata;
-  const { points } = toolData.annotation.data.handles;
-  const { displaySetService } = servicesManager.services;
-  const displaySetsFOR = displaySetService.getDisplaySetsBy(
-    ds => ds.FrameOfReferenceUID === FrameOfReferenceUID
-  );
-  if (!displaySetsFOR.length || !points?.length) {
-    return {
-      FrameOfReferenceUID,
-    };
-  }
-  const ds =
-    displaySetsByFrameOfReferenceUID.get(FrameOfReferenceUID) ||
-    chooseDisplaySet(displaySetsFOR, toolData.annotation);
-  const cameraView = chooseCameraView(ds, points);
-
-  const viewReference = {
-    ...cameraView,
-    volumeId: `${ds.volumeLoaderSchema ?? VOLUME_LOADER_SCHEME}:${ds.displaySetInstanceUID}`,
-    FrameOfReferenceUID,
-  };
-  utilities.updatePlaneRestriction(points, viewReference);
-  return viewReference;
-}
-
-/**
- * Chooses a possible camera view - right now this is fairly basic,
- * just setting the unknowns to null.
- */
-function chooseCameraView(_ds, points) {
-  const selectedPoints = choosePoints(points);
-  const cameraFocalPoint = <Point3>centerOf(selectedPoints);
-  // These are sufficient to be null for now and can be set on first view
-  let viewPlaneNormal: Types.Point3 = null;
-  let viewUp: Types.Point3 = null;
-
-  return {
-    cameraFocalPoint,
-    viewPlaneNormal,
-    viewUp,
-  };
 }
 
 function centerOf(points) {

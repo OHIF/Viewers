@@ -37,6 +37,7 @@ export async function loadDisplaySetData(
   try {
     await displaySet.load({ headers });
   } catch (e) {
+    if (e.name === 'AbortError') return;
     uiNotificationService.show({
       title: 'Error loading displaySet',
       message: e.message,

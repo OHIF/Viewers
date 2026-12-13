@@ -4,17 +4,10 @@ import { Types } from '@ohif/core';
 import getSopClassHandlerModule from './getSopClassHandlerModule';
 import getCommandsModule from './getCommandsModule';
 
-const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './viewports/OHIFCornerstoneRTViewport');
-});
-
-const OHIFCornerstoneRTViewport = props => {
-  return (
-    <React.Suspense fallback={<div>Loading...</div>}>
-      <Component {...props} />
-    </React.Suspense>
-  );
-};
+// The same viewport handles a scan, an isolated read, and a layered scan.
+const OHIFCornerstoneViewport = React.lazy(async () => ({
+  default: (await import('@ohif/extension-cornerstone')).OHIFCornerstoneViewport,
+}));
 
 /**
  * You can remove any of the following modules if you don't need them.
@@ -38,18 +31,20 @@ const extension: Types.Extensions.Extension = {
     extensionManager,
     commandsManager,
   }: Types.Extensions.ExtensionParams) {
-    const ExtendedOHIFCornerstoneRTViewport = props => {
+    function Viewport(props) {
       return (
-        <OHIFCornerstoneRTViewport
-          servicesManager={servicesManager}
-          extensionManager={extensionManager}
-          commandsManager={commandsManager}
-          {...props}
-        />
+        <React.Suspense fallback={<div>Loading...</div>}>
+          <OHIFCornerstoneViewport
+            {...props}
+            servicesManager={servicesManager}
+            extensionManager={extensionManager}
+            commandsManager={commandsManager}
+          />
+        </React.Suspense>
       );
-    };
+    }
 
-    return [{ name: 'dicom-rt', component: ExtendedOHIFCornerstoneRTViewport }];
+    return [{ name: 'dicom-rt', component: Viewport }];
   },
   /**
    * SopClassHandlerModule should provide a list of sop class handlers that will be

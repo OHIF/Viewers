@@ -189,15 +189,6 @@ function getFusionViewports() {
               syncInvertState: false,
             },
           },
-          {
-            type: 'hydrateseg',
-            id: 'sameFORId',
-            source: true,
-            target: true,
-            options: {
-              matchingRules: ['sameFOR'],
-            },
-          },
         ],
       },
       displaySets: [
@@ -247,15 +238,6 @@ function getFusionViewports() {
               syncInvertState: false,
             },
           },
-          {
-            type: 'hydrateseg',
-            id: 'sameFORId',
-            source: true,
-            target: true,
-            options: {
-              matchingRules: ['sameFOR'],
-            },
-          },
         ],
       },
       displaySets: [
@@ -303,15 +285,6 @@ function getFusionViewports() {
             target: true,
             options: {
               syncInvertState: false,
-            },
-          },
-          {
-            type: 'hydrateseg',
-            id: 'sameFORId',
-            source: true,
-            target: true,
-            options: {
-              matchingRules: ['sameFOR'],
             },
           },
         ],

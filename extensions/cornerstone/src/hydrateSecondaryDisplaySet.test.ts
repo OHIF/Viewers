@@ -95,7 +95,7 @@ function makeViewer(panes: Pane[], activeViewportId: string) {
     cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
     displaySetService: { getDisplaySetByUID: (uid: string) => displaySets[uid] },
     customizationService: { getCustomization: () => undefined },
-    segmentationService: { getSegmentation: () => undefined },
+    segmentationService: { readings: { accept: jest.fn() }, getSegmentation: () => undefined },
     hangingProtocolService: {
       getViewportsRequireUpdate: (viewportId: string, displaySetInstanceUID: string) => [
         { viewportId, displaySetInstanceUIDs: [displaySetInstanceUID] },
@@ -117,7 +117,7 @@ function makeViewer(panes: Pane[], activeViewportId: string) {
 
   commands.loadSegmentationDisplaySetsForViewport = actions.loadSegmentationDisplaySetsForViewport;
 
-  return { actions, grid };
+  return { actions, grid, accept: services.segmentationService.readings.accept };
 }
 
 describe('hydrateSecondaryDisplaySet keeps the type and the orientation of each pane', () => {
@@ -173,4 +173,29 @@ describe('hydrateSecondaryDisplaySet keeps the type and the orientation of each 
       orientation: 'sagittal',
     });
   });
+});
+
+it('accepts a SEG after its pane has changed without replacing the new contents', async () => {
+  const { actions, grid, accept } = makeViewer(stackPane(), 'default');
+  const pane = grid.viewports.get('default');
+  pane.displaySetInstanceUIDs = ['new-series'];
+  await actions.hydrateSecondaryDisplaySet({ viewportId: 'default', displaySet: displaySets.seg });
+  expect(accept).toHaveBeenCalledWith(displaySets.seg);
+  expect(grid.viewports.get('default').displaySetInstanceUIDs).toEqual(['new-series']);
+});
+
+it('replaces only the pane that asked the question and keeps its orientation', async () => {
+  const { actions, grid, accept } = makeViewer(mprPanes(), 'mpr-sagittal');
+  grid.viewports.get('mpr-sagittal').displaySetInstanceUIDs = ['seg'];
+  const coronal = grid.viewports.get('mpr-coronal');
+  await actions.hydrateSecondaryDisplaySet({
+    viewportId: 'mpr-sagittal',
+    displaySet: displaySets.seg,
+  });
+  expect(accept).toHaveBeenCalledWith(displaySets.seg);
+  expect(grid.viewports.get('mpr-sagittal')).toMatchObject({
+    displaySetInstanceUIDs: [CT],
+    viewportOptions: { orientation: 'sagittal', viewportType: 'volume' },
+  });
+  expect(grid.viewports.get('mpr-coronal')).toBe(coronal);
 });

@@ -9,5 +9,19 @@
   "Edit Arrow Text": "Edit Arrow Text",
   "Enter new text": "Enter new text",
   "Download Image": "Download Image",
-  "Image cannot be downloaded": "Image cannot be downloaded"
+  "Image cannot be downloaded": "Image cannot be downloaded",
+  "No active segmentation detected, create a segmentation representation before using the brush tool": "No active segmentation detected, create a segmentation representation before using the brush tool",
+  "The data changed while the operation was running. Run it again to use the latest data.": "The data changed while the operation was running. Run it again to use the latest data.",
+  "Wait for the mask to finish before accepting it.": "Wait for the mask to finish before accepting it.",
+  "Accept or discard the preview before changing slices.": "Accept or discard the preview before changing slices.",
+  "Edit unavailable": "Edit unavailable",
+  "This measurement is no longer available.": "This measurement is no longer available.",
+  "This series has multiple time points.": "This series has multiple time points.",
+  "Create a segmentation for each time point": "Create a segmentation for each time point",
+  "Changes apply only to the time point shown.": "Changes apply only to the time point shown.",
+  "Each time point": "Each time point",
+  "Create one segmentation, shown on every time point": "Create one segmentation, shown on every time point",
+  "Changes apply to every time point.": "Changes apply to every time point.",
+  "All time points": "All time points",
+  "Segmentation time points": "Segmentation time points"
 }

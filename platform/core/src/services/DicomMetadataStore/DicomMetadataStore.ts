@@ -134,7 +134,9 @@ function _getInstanceByImageId(imageId) {
  * Update the metadata of a specific series
  * @param {*} StudyInstanceUID
  * @param {*} SeriesInstanceUID
- * @param {*} metadata metadata inform of key value pairs
+ * @param {*} metadata metadata inform of key value pairs. An object value is
+ * merged into the existing value. Any other value, null included, replaces it,
+ * so that every instance of the series keeps the same value.
  * @returns
  */
 function _updateMetadataForSeries(StudyInstanceUID, SeriesInstanceUID, metadata) {
@@ -150,9 +152,8 @@ function _updateMetadataForSeries(StudyInstanceUID, SeriesInstanceUID, metadata)
   // update all instances metadata for this series with the new metadata
   instances.forEach(instance => {
     Object.keys(metadata).forEach(key => {
-      // if metadata[key] is an object, we need to merge it with the existing
-      // metadata of the instance
-      if (typeof metadata[key] === 'object') {
+      // merge an object; null is not an object here (see the doc comment)
+      if (metadata[key] !== null && typeof metadata[key] === 'object') {
         instance[key] = { ...instance[key], ...metadata[key] };
       }
       // otherwise, we just replace the existing metadata with the new one

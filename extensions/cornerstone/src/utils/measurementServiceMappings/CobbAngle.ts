@@ -2,7 +2,7 @@ import SUPPORTED_TOOLS from './constants/supportedTools';
 import { getDisplayUnit } from './utils';
 import { getIsLocked } from './utils/getIsLocked';
 import { getIsVisible } from './utils/getIsVisible';
-import getSOPInstanceAttributes from './utils/getSOPInstanceAttributes';
+import { getMeasurementSource, measurementTargetIds } from './utils/getSOPInstanceAttributes';
 import { utils } from '@ohif/core';
 
 const CobbAngle = {
@@ -39,22 +39,8 @@ const CobbAngle = {
       throw new Error('Tool not supported');
     }
 
-    const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID } = getSOPInstanceAttributes(
-      referencedImageId,
-      displaySetService,
-      annotation
-    );
-
-    let displaySet;
-
-    if (SOPInstanceUID) {
-      displaySet = displaySetService.getDisplaySetForSOPInstanceUID(
-        SOPInstanceUID,
-        SeriesInstanceUID
-      );
-    } else {
-      displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID)[0];
-    }
+    const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID, displaySet } =
+      getMeasurementSource(annotation, displaySetService);
 
     const { points, textBox } = data.handles;
 
@@ -97,23 +83,20 @@ function getMappedAnnotations(annotation, displaySetService) {
     return;
   }
 
-  const targets = Object.keys(cachedStats);
+  const targets = measurementTargetIds(annotation);
 
   if (!targets.length) {
     return;
   }
 
   const annotations = [];
-  Object.keys(cachedStats).forEach(targetId => {
+  targets.forEach(targetId => {
     const targetStats = cachedStats[targetId];
 
-    const { SOPInstanceUID, SeriesInstanceUID, frameNumber } = getSOPInstanceAttributes(
-      referencedImageId,
-      displaySetService,
-      annotation
+    const { SOPInstanceUID, SeriesInstanceUID, frameNumber, displaySet } = getMeasurementSource(
+      annotation,
+      displaySetService
     );
-
-    const displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID)[0];
 
     const { SeriesNumber } = displaySet;
     const { angle } = targetStats;

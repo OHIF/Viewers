@@ -90,6 +90,11 @@ export interface IViewportPageObject {
       button: Locator;
       click: () => Promise<void>;
     };
+    volumeCropping: {
+      button: Locator;
+      outsideSwitch: Locator;
+      click: () => Promise<void>;
+    };
     windowLevel: {
       button: Locator;
       click: () => Promise<void>;
@@ -120,6 +125,7 @@ export interface IViewportPageObject {
     };
   };
   sliceNavigation: {
+    waitForSliceIndex: (imageIndex: number) => Promise<void>;
     toSlice: (sliceIndex: number) => Promise<void>;
     toFirstSlice: () => Promise<void>;
     toLastSlice: () => Promise<void>;
@@ -310,6 +316,18 @@ export class ViewportPageObject {
           },
         };
       },
+      get volumeCropping() {
+        const button = viewport.getByTestId('volumeCroppingMenu-btn');
+        return {
+          button,
+          outsideSwitch: viewport
+            .page()
+            .getByRole('switch', { name: 'Segmentation outside the crop box' }),
+          async click() {
+            await button.click();
+          },
+        };
+      },
       get windowLevel() {
         const button = viewport.locator('[data-cy^="windowLevelMenu"]');
         return {
@@ -423,6 +441,7 @@ export class ViewportPageObject {
 
     return {
       toSlice,
+      waitForSliceIndex,
       toFirstSlice: () => toSlice(0),
       toLastSlice: () => toSlice(-1),
       scrollBy,

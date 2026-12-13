@@ -31,4 +31,6 @@ test('should rename a microscopy measurement label', async ({
   await expect(DOMOverlayPageObject.dialog.input.locator).toBeHidden();
 
   await expect(measurementRow.title).toHaveText(newLabel);
+  // A drawing can contain a temporary point before the measurement has a UID.
+  expect((await page.pageErrors()).map(error => error.message)).toEqual([]);
 });

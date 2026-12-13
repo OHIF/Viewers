@@ -1,5 +1,25 @@
-import { utilities } from '@cornerstonejs/core';
+import { Enums, utilities } from '@cornerstonejs/core';
 import ViewportInfo, { getDisplaySetOptionsAppearance } from './Viewport';
+
+const mockGetEnabledElement = jest.fn();
+jest.mock('@cornerstonejs/core', () => ({
+  ...jest.requireActual('@cornerstonejs/core'),
+  getEnabledElementByIds: (...ids) => mockGetEnabledElement(...ids),
+}));
+
+it('checks a volume image on the owning engine and stops matching after unmount', () => {
+  const info = new ViewportInfo('axial');
+  info.setRenderingEngineId('right');
+  const data = { studyInstanceUID: 'study', displaySetInstanceUID: 'series', volumeId: 'volume' };
+  info.setViewportData({ viewportType: Enums.ViewportType.PLANAR, data: [data] });
+  const hasImageURI = jest.fn().mockReturnValue(true);
+  const viewport = { getCurrentImageId: () => 'dicom:source', hasImageURI };
+  mockGetEnabledElement.mockReturnValueOnce({ viewport });
+  expect(info.contains('other', 'wadors:https://host/image')).toBe(true);
+  expect(mockGetEnabledElement).toHaveBeenCalledWith('axial', 'right');
+  expect(hasImageURI).toHaveBeenCalledWith('https://host/image');
+  expect(info.contains('series', 'wadors:https://host/image')).toBe(false);
+});
 
 const ramp = [
   { value: 0, opacity: 0 },

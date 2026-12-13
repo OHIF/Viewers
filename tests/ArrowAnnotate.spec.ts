@@ -6,7 +6,7 @@ import {
   screenShotPaths,
   test,
   visitStudy,
-  waitForViewportRenderCycle,
+  waitForViewportsRendered,
 } from './utils';
 
 test.beforeEach(async ({ page }) => {
@@ -36,11 +36,10 @@ test('should display the arrow tool and allow free-form text to be entered', asy
     'Ringo Starr was the drummer for The Beatles'
   );
 
-  const viewportRenderCycle = waitForViewportRenderCycle(page);
-
+  // Tracking updates the SVG and the panel without changing image pixels.
   await DOMOverlayPageObject.viewport.measurementTracking.confirm.click();
-
-  await viewportRenderCycle;
+  await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(1);
+  await waitForViewportsRendered(page);
 
   await checkForViewportScreenshot({
     page,
@@ -110,3 +109,42 @@ test('should display the arrow tool and allow free-form text to be entered', asy
     expectedText: 'Drummer annotation arrow',
   });
 });
+
+for (const action of ['Cancel', 'Escape']) {
+  test(`${action} dismisses an unlabeled arrow and leaves the next measurement undoable`, async ({
+    page,
+    DOMOverlayPageObject,
+    mainToolbarPageObject,
+    rightPanelPageObject,
+    viewportPageObject,
+  }) => {
+    await rightPanelPageObject.measurementsPanel.select();
+    const active = await viewportPageObject.active;
+    const { input } = DOMOverlayPageObject.dialog;
+    const { rows } = rightPanelPageObject.measurementsPanel.panel;
+    await mainToolbarPageObject.measurementTools.arrowAnnotate.click();
+    const line = [
+      { x: 0.4, y: 0.35 },
+      { x: 0.6, y: 0.35 },
+    ];
+    await active.normalizedClickAt(line);
+    await expect(input.locator).toBeVisible();
+    if (action === 'Escape') await page.keyboard.press('Escape');
+    else await input.cancel();
+    await expect(input.locator).toBeHidden();
+    await expect(active.nthAnnotation(0).locator).toHaveCount(0);
+    await expect(rows).toHaveCount(0);
+    await expect(mainToolbarPageObject.undo.button).toBeDisabled();
+    await mainToolbarPageObject.measurementTools.length.click();
+    await active.normalizedClickAt(line);
+    await DOMOverlayPageObject.viewport.measurementTracking.confirm.click();
+    await expect(rows).toHaveCount(1);
+    await waitForViewportsRendered(page);
+    await mainToolbarPageObject.undo.click();
+    await expect(rows).toHaveCount(0);
+    await expect(active.nthAnnotation(0).locator).toHaveCount(0);
+    await expect(mainToolbarPageObject.undo.button).toBeDisabled();
+    await mainToolbarPageObject.redo.click();
+    await expect(rows).toHaveCount(1);
+  });
+}

@@ -2,6 +2,7 @@ import {
   addOHIFGlobalCustomizations,
   checkForViewportScreenshot,
   screenShotPaths,
+  expect,
   test,
   visitStudy,
 } from './utils';
@@ -46,11 +47,15 @@ test('should prevent editing of label map segmentations when panelSegmentation.d
     screenshotPath: screenShotPaths.labelMapSegLocking.globalLockedSegPreEdit,
   });
 
-  // Attempt to erase the segmentations.
-  await rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.click();
+  await expect(rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.button).toBeDisabled();
 
-  // Use the largest eraser radius to help ensure the entire image is erased.
-  await rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.setRadius(1000);
+  // Simulate an alternative activation path, e.g. a keyboard shortcut.
+  // The read must stay protected even with the eraser bound to dragging.
+  await page.evaluate(() => {
+    const { commandsManager } = window as AppTypes.Test;
+    commandsManager.runCommand('setToolActive', { toolName: 'CircularEraser' });
+    commandsManager.runCommand('setBrushSize', { value: 1000 });
+  });
 
   // Attempt to erase the segmentations by dragging the eraser tool across the image several times.
   const defaultViewport = await viewportPageObject.getById('default');

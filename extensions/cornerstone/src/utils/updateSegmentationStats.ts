@@ -1,5 +1,6 @@
+import { mergeNamedStats, statisticsGroup } from './segmentStatistics';
 import * as cornerstoneTools from '@cornerstonejs/tools';
-import cloneDeep from 'lodash.clonedeep';
+import type { Types } from '@cornerstonejs/core';
 
 interface BidirectionalAxis {
   length: number;
@@ -11,23 +12,19 @@ interface BidirectionalData {
   minorAxis: BidirectionalAxis;
 }
 
-/**
- * Updates the statistics for a segmentation by calculating stats for each segment
- * and storing them in the segment's cachedStats property
- *
- * @param segmentation - The segmentation object containing segments to update stats for
- * @param segmentationId - The ID of the segmentation
- * @returns The updated segmentation object with new stats, or null if no updates were made
- */
-export async function updateSegmentationStats({
+/** Compute deltas. Applying a result to the latest cache keeps independent
+ * measurements and results from other dimension groups intact. */
+export async function calculateSegmentStats({
   segmentation,
   segmentationId,
   readableText,
+  viewport,
 }: {
+  viewport?: Types.IViewport;
   segmentation: any;
   segmentationId: string;
   readableText: any;
-}): Promise<any | null> {
+}) {
   if (!segmentation) {
     console.debug('No segmentation found for id:', segmentationId);
     return null;
@@ -42,75 +39,51 @@ export async function updateSegmentationStats({
     return null;
   }
 
+  const group = statisticsGroup(viewport, segmentation);
   const stats = await cornerstoneTools.utilities.segmentation.getStatistics({
     segmentationId,
     segmentIndices,
     mode: 'individual',
+    viewport,
   });
 
   if (!stats) {
     return null;
   }
 
-  const updatedSegmentation = cloneDeep(segmentation);
-  let hasUpdates = false;
+  const changes = new Map<number, Record<string, unknown>>();
+  const names = Object.keys(readableText ?? {});
 
-  // Loop through each segment's stats
-  Object.entries(stats).forEach(([segmentIndex, segmentStats]) => {
-    const index = parseInt(segmentIndex);
-
-    if (!updatedSegmentation.segments[index]) {
-      // This happens when a segment is being restored
-      console.warn('Segment not found to update cached stats:', index);
-      return;
+  for (const [key, statsForSegment] of Object.entries(stats)) {
+    const segment = segmentation.segments[key];
+    if (!segment) {
+      console.warn('Segment not found to update cached stats:', Number(key));
+      continue;
     }
-
-    if (!updatedSegmentation.segments[index].cachedStats) {
-      updatedSegmentation.segments[index].cachedStats = {};
-      hasUpdates = true;
+    if (!statsForSegment?.array) {
+      if (!segment.cachedStats) changes.set(Number(key), undefined);
+      continue;
     }
-
-    // Get existing namedStats or initialize if not present
-    const namedStats = updatedSegmentation.segments[index].cachedStats.namedStats || {};
-
-    if (segmentStats.array) {
-      segmentStats.array.forEach(stat => {
-        // only gather stats that are in the readableText
-        if (!readableText[stat.name]) {
-          return;
-        }
-
-        if (stat && stat.name) {
-          namedStats[stat.name] = {
-            name: stat.name,
-            label: readableText[stat.name],
-            value: stat.value,
-            unit: stat.unit,
-            order: Object.keys(readableText).indexOf(stat.name),
-          };
-        }
-      });
-
-      if (readableText.volume) {
-        // Add volume if it exists but isn't in the array
-        if (segmentStats.volume && !namedStats.volume) {
-          namedStats.volume = {
-            name: 'volume',
-            label: 'Volume',
-            value: segmentStats.volume.value,
-            unit: segmentStats.volume.unit,
-            order: Object.keys(readableText).indexOf('volume'),
-          };
-        }
-      }
-
-      // Update the segment's cachedStats with namedStats
-      updatedSegmentation.segments[index].cachedStats.namedStats = namedStats;
-      hasUpdates = true;
+    const namedStats = {};
+    const add = stat => {
+      if (!stat?.name || !readableText?.[stat.name]) return;
+      const { name, value, unit } = stat;
+      namedStats[name] = {
+        name,
+        label: readableText[name],
+        value,
+        unit,
+        order: names.indexOf(name),
+      };
+    };
+    statsForSegment.array.forEach(add);
+    if (statsForSegment.volume && !namedStats['volume']) {
+      add({ ...statsForSegment.volume, name: 'volume' });
     }
-  });
+    changes.set(Number(key), namedStats);
+  }
 
-  return hasUpdates ? updatedSegmentation : null;
+  return changes.size ? { changes, group } : null;
 }
 
 /**
@@ -128,7 +101,9 @@ export function updateSegmentBidirectionalStats({
   bidirectionalData,
   segmentationService,
   annotation,
+  dimensionGroupNumber,
 }: {
+  dimensionGroupNumber?: number;
   segmentationId: string;
   segmentIndex: number;
   bidirectionalData: BidirectionalData;
@@ -146,47 +121,24 @@ export function updateSegmentBidirectionalStats({
     return null;
   }
 
-  const updatedSegmentation = { ...segmentation };
-  const segment = updatedSegmentation.segments[segmentIndex];
-
-  if (!segment.cachedStats) {
-    segment.cachedStats = { namedStats: {} };
-  }
-
-  if (!segment.cachedStats.namedStats) {
-    segment.cachedStats.namedStats = {};
-  }
-
+  const segment = segmentation.segments[segmentIndex];
   const { majorAxis, minorAxis, maxMajor, maxMinor } = bidirectionalData;
   if (!majorAxis || !minorAxis) {
     console.debug('Missing major or minor axis data');
     return null;
   }
 
-  let hasUpdates = false;
-  const namedStats = segment.cachedStats.namedStats;
-
-  // Only calculate and update if we have valid measurements
-  if (maxMajor > 0 && maxMinor > 0) {
-    namedStats.bidirectional = {
-      name: 'bidirectional',
-      label: 'Bidirectional',
-      annotationUID: annotation.annotationUID,
-      value: {
-        maxMajor,
-        maxMinor,
-        majorAxis,
-        minorAxis,
-      },
-      unit: 'mm',
-    };
-
-    hasUpdates = true;
-  }
-
-  if (hasUpdates) {
-    return updatedSegmentation;
-  }
-
-  return null;
+  if (!(maxMajor > 0 && maxMinor > 0)) return null;
+  const bidirectional = {
+    name: 'bidirectional',
+    label: 'Bidirectional',
+    annotationUID: annotation.annotationUID,
+    value: { maxMajor, maxMinor, majorAxis, minorAxis },
+    unit: 'mm',
+  };
+  const cachedStats = mergeNamedStats(segment.cachedStats, { bidirectional }, dimensionGroupNumber);
+  return {
+    ...segmentation,
+    segments: { ...segmentation.segments, [segmentIndex]: { ...segment, cachedStats } },
+  };
 }

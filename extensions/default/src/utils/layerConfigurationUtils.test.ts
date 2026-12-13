@@ -1,4 +1,8 @@
-import { configureViewportForLayerAddition, DEFAULT_OPACITY } from './layerConfigurationUtils';
+import {
+  configureViewportForLayerAddition,
+  configureViewportForLayerRemoval,
+  DEFAULT_OPACITY,
+} from './layerConfigurationUtils';
 
 /**
  * Services of a mounted viewport that shows a CT and takes a layer from the
@@ -90,5 +94,84 @@ describe('the viewport type of a viewport that takes a layer from the data overl
 
   it('keeps a viewport whose data OHIF mounted as volumes a volume', () => {
     expect(addLayer('pt', 'volume').viewportOptions.viewportType).toBe('volume');
+  });
+});
+describe('configureViewportForLayerRemoval', () => {
+  type DisplaySetStub = {
+    displaySetInstanceUID?: string;
+    isOverlayDisplaySet: boolean;
+    referencedDisplaySetInstanceUID?: string;
+  };
+
+  const createServicesManager = (displaySets: Record<string, DisplaySetStub>) =>
+    ({
+      services: {
+        cornerstoneViewportService: {
+          getViewportInfo: () => ({ getDataShape: () => 'stack' }),
+          getOrientation: jest.fn(),
+        },
+        displaySetService: {
+          getDisplaySetByUID: jest.fn(uid => displaySets[uid]),
+        },
+      },
+    }) as unknown as AppTypes.ServicesManager;
+
+  it('keeps the referenced images when removing the only overlay display set', () => {
+    const overlayDisplaySetInstanceUID = 'rtstruct-display-set';
+    const referencedDisplaySetInstanceUID = 'pet-display-set';
+    const viewport = {
+      viewportId: 'default',
+      displaySetInstanceUIDs: [overlayDisplaySetInstanceUID],
+      displaySetOptions: [{}],
+      viewportOptions: { orientation: 'axial', viewportType: 'stack' },
+    };
+    const displaySets = {
+      [overlayDisplaySetInstanceUID]: {
+        displaySetInstanceUID: overlayDisplaySetInstanceUID,
+        isOverlayDisplaySet: true,
+        referencedDisplaySetInstanceUID,
+      },
+      [referencedDisplaySetInstanceUID]: {
+        displaySetInstanceUID: referencedDisplaySetInstanceUID,
+        isOverlayDisplaySet: false,
+      },
+    };
+    const servicesManager = createServicesManager(displaySets);
+
+    configureViewportForLayerRemoval({
+      viewport,
+      displaySetInstanceUID: overlayDisplaySetInstanceUID,
+      currentDisplaySetUIDs: [overlayDisplaySetInstanceUID],
+      servicesManager,
+    });
+
+    expect(viewport.displaySetInstanceUIDs).toEqual([referencedDisplaySetInstanceUID]);
+  });
+
+  it('does not duplicate referenced images that are already configured', () => {
+    const overlayDisplaySetInstanceUID = 'rtstruct-display-set';
+    const referencedDisplaySetInstanceUID = 'pet-display-set';
+    const viewport = {
+      viewportId: 'default',
+      displaySetInstanceUIDs: [referencedDisplaySetInstanceUID, overlayDisplaySetInstanceUID],
+      displaySetOptions: [{}, {}],
+      viewportOptions: { orientation: 'axial', viewportType: 'stack' },
+    };
+    const servicesManager = createServicesManager({
+      [overlayDisplaySetInstanceUID]: {
+        isOverlayDisplaySet: true,
+        referencedDisplaySetInstanceUID,
+      },
+      [referencedDisplaySetInstanceUID]: { isOverlayDisplaySet: false },
+    });
+
+    configureViewportForLayerRemoval({
+      viewport,
+      displaySetInstanceUID: overlayDisplaySetInstanceUID,
+      currentDisplaySetUIDs: viewport.displaySetInstanceUIDs,
+      servicesManager,
+    });
+
+    expect(viewport.displaySetInstanceUIDs).toEqual([referencedDisplaySetInstanceUID]);
   });
 });

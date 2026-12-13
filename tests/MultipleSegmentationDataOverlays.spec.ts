@@ -29,6 +29,14 @@ test('should display multiple segmentation overlays (both SEG and RT)', async ({
   const segAndRTOverlayLabels = [...segOverlayLabels, 'SERIES 3 - RTSTRUCT'];
 
   // Add multiple segmentation overlays and ensure the overlay menu reflects this change.
+  const activeLayer = () =>
+    page.evaluate(() => {
+      const { segmentationService, viewportGridService } = (window as any).services;
+      const ids = viewportGridService.getDisplaySetsUIDsForViewport('default');
+      const active = segmentationService.getActiveSegmentation('default');
+      return ids.indexOf(active?.segmentationId);
+    });
+
   const dataOverlayPageObject = (await viewportPageObject.getById('default')).overlayMenu
     .dataOverlay;
   await dataOverlayPageObject.toggle();
@@ -70,6 +78,7 @@ test('should display multiple segmentation overlays (both SEG and RT)', async ({
   // Navigate to image 56. Keyboard navigation is focus-dependent and lossy,
   // so jump via the app command.
   await activeViewport.sliceNavigation.toSlice(55);
+  await expect.poll(activeLayer).toBe(3);
 
   await checkForViewportScreenshot({
     page,
@@ -88,6 +97,7 @@ test('should display multiple segmentation overlays (both SEG and RT)', async ({
   await assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
 
   await expect(dataOverlayPageObject.overlaySegmentationRows).toHaveText(segAndRTOverlayLabels);
+  await expect.poll(activeLayer).toBe(4);
 
   // Hide the overlay menu so the baseline holds only the rendered overlays.
   await dataOverlayPageObject.toggle();

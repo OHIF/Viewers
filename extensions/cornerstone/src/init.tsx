@@ -23,7 +23,7 @@ import RequestTypes from '@cornerstonejs/core/enums/RequestType';
 import initWADOImageLoader from './initWADOImageLoader';
 import initCornerstoneTools from './initCornerstoneTools';
 
-import { connectToolsToMeasurementService } from './initMeasurementService';
+import { initMeasurementService } from './initMeasurementService';
 import initCineService from './initCineService';
 import initStudyPrefetcherService from './initStudyPrefetcherService';
 import { resolveViewportRendering, setViewportRenderingOverrides } from './utils/viewportRendering';
@@ -143,7 +143,7 @@ export default async function init({
 
   toolbarService.registerEventForToolbarUpdate(segmentationService, [
     segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-    segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
+    segmentationService.EVENTS.DISPLAY_MODIFIED,
     segmentationService.EVENTS.SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
   ]);
 
@@ -235,20 +235,15 @@ export default async function init({
   metaData.addProvider(metadataProvider.get.bind(metadataProvider), 9999);
 
   /* Measurement Service */
-  this.measurementServiceSource = connectToolsToMeasurementService({
-    servicesManager,
-    commandsManager,
-    extensionManager,
-  });
+  this.measurementServiceSource = initMeasurementService(
+    measurementService,
+    displaySetService,
+    cornerstoneViewportService,
+    customizationService
+  );
 
   initCineService(servicesManager);
   initStudyPrefetcherService(servicesManager);
-
-  measurementService.subscribe(measurementService.EVENTS.JUMP_TO_MEASUREMENT, evt => {
-    const { measurement } = evt;
-    const { uid: annotationUID } = measurement;
-    commandsManager.runCommand('jumpToMeasurementViewport', { measurement, annotationUID, evt });
-  });
 
   // When a custom image load is performed, update the relevant viewports
   hangingProtocolService.subscribe(

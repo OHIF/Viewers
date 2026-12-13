@@ -67,8 +67,7 @@ async function drawLength(page: Page, viewport: IViewportPageObject, [start, end
     return { done };
   });
   await viewport.normalizedClickAt([start, end]);
-  // Cornerstone records the undo entry just before ANNOTATION_COMPLETED fires, so an undo
-  // after this returns takes back the finished line.
+  // Wait for the completion listener and the tool's synchronous history commit.
   await completed.evaluate(({ done }) => done);
   await completed.dispose();
 }

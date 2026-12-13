@@ -7,17 +7,10 @@ import getCommandsModule from './commandsModule';
 import getCustomizationModule from './getCustomizationModule';
 import { getToolbarModule } from './getToolbarModule';
 
-const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './viewports/OHIFCornerstoneSEGViewport');
-});
-
-const OHIFCornerstoneSEGViewport = props => {
-  return (
-    <React.Suspense fallback={<div>Loading...</div>}>
-      <Component {...props} />
-    </React.Suspense>
-  );
-};
+// The same viewport handles a scan, an isolated read, and a layered scan.
+const OHIFCornerstoneViewport = React.lazy(async () => ({
+  default: (await import('@ohif/extension-cornerstone')).OHIFCornerstoneViewport,
+}));
 
 /**
  * You can remove any of the following modules if you don't need them.
@@ -32,18 +25,20 @@ const extension = {
   getCustomizationModule,
   getToolbarModule,
   getViewportModule({ servicesManager, extensionManager, commandsManager }) {
-    const ExtendedOHIFCornerstoneSEGViewport = props => {
+    function Viewport(props) {
       return (
-        <OHIFCornerstoneSEGViewport
-          servicesManager={servicesManager}
-          extensionManager={extensionManager}
-          commandsManager={commandsManager}
-          {...props}
-        />
+        <React.Suspense fallback={<div>Loading...</div>}>
+          <OHIFCornerstoneViewport
+            {...props}
+            servicesManager={servicesManager}
+            extensionManager={extensionManager}
+            commandsManager={commandsManager}
+          />
+        </React.Suspense>
       );
-    };
+    }
 
-    return [{ name: 'dicom-seg', component: ExtendedOHIFCornerstoneSEGViewport }];
+    return [{ name: 'dicom-seg', component: Viewport }];
   },
   /**
    * SopClassHandlerModule should provide a list of sop class handlers that will be

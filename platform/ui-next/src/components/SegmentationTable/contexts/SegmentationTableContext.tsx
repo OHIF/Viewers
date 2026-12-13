@@ -11,6 +11,9 @@ export interface Segment {
   segmentIndex: number;
   visible?: boolean;
   locked?: boolean;
+  canChange?: boolean;
+  canDelete?: boolean;
+  canLock?: boolean;
 }
 
 export interface Segmentation {
@@ -18,6 +21,7 @@ export interface Segmentation {
   label: string;
   cachedStats: SegmentStats;
   fallbackLabel?: string;
+  activeSegmentIndex?: number;
   segments: Record<number, Segment>;
 }
 
@@ -30,6 +34,8 @@ export interface RepresentationStyles {
 }
 
 export interface Representation {
+  canChange?: boolean;
+  canDelete?: boolean;
   active: boolean;
   visible: boolean;
   type: string;

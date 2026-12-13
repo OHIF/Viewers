@@ -1,5 +1,5 @@
-import { eventTarget, Types, utilities as csUtils } from '@cornerstonejs/core';
-import { Enums, annotation, cancelActiveManipulations } from '@cornerstonejs/tools';
+import { eventTarget, utilities as csUtils } from '@cornerstonejs/core';
+import { Enums, annotation, display } from '@cornerstonejs/tools';
 import { DicomMetadataStore } from '@ohif/core';
 
 import * as CSExtensionEnums from './enums';
@@ -7,10 +7,7 @@ import { toolNames } from './initCornerstoneTools';
 import { onCompletedCalibrationLine } from './tools/CalibrationLineTool';
 import measurementServiceMappingsFactory from './utils/measurementServiceMappings/measurementServiceMappingsFactory';
 import getSOPInstanceAttributes from './utils/measurementServiceMappings/utils/getSOPInstanceAttributes';
-import {
-  setAnnotationLabel,
-  triggerAnnotationRenderForViewportIds,
-} from '@cornerstonejs/tools/utilities';
+import { setAnnotationLabel } from '@cornerstonejs/tools/utilities';
 import getActiveViewportEnabledElement from './utils/getActiveViewportEnabledElement';
 
 const { CORNERSTONE_3D_TOOLS_SOURCE_NAME, CORNERSTONE_3D_TOOLS_SOURCE_VERSION } = CSExtensionEnums;
@@ -219,25 +216,16 @@ const initMeasurementService = (
 const connectToolsToMeasurementService = ({
   commandsManager,
   servicesManager,
-  extensionManager,
 }: {
   commandsManager: AppTypes.CommandsManager;
   servicesManager: AppTypes.ServicesManager;
-  extensionManager: AppTypes.ExtensionManager;
 }) => {
-  const {
-    measurementService,
-    displaySetService,
-    cornerstoneViewportService,
-    customizationService,
-  } = servicesManager.services;
-  const csTools3DVer1MeasurementSource = initMeasurementService(
-    measurementService,
-    displaySetService,
-    cornerstoneViewportService,
-    customizationService
+  const { measurementService, cornerstoneViewportService, segmentationService } =
+    servicesManager.services;
+  const csTools3DVer1MeasurementSource = measurementService.getSource(
+    CORNERSTONE_3D_TOOLS_SOURCE_NAME,
+    CORNERSTONE_3D_TOOLS_SOURCE_VERSION
   );
-  connectMeasurementServiceToTools({ servicesManager, commandsManager, extensionManager });
   const { annotationToMeasurement, remove } = csTools3DVer1MeasurementSource;
 
   //
@@ -248,6 +236,11 @@ const connectToolsToMeasurementService = ({
         annotation: { metadata, annotationUID },
       } = annotationAddedEventDetail;
       const { toolName } = metadata;
+      const { collectionId } = annotationAddedEventDetail.annotation;
+      if (toolName === 'DICOMSRDisplay') return;
+      if (collectionId) segmentationService.readings.updateReport(collectionId, true);
+      if (csToolsEvent.type === addedEvt && measurementService.getMeasurement(annotationUID))
+        return;
 
       if (csToolsEvent.type === completedEvt && toolName === toolNames.CalibrationLine) {
         // show modal to input the measurement (mm)
@@ -271,7 +264,10 @@ const connectToolsToMeasurementService = ({
         // Todo: this should be changed when a measurement can include multiple annotations
         // in the future
         annotationAddedEventDetail.uid = annotationUID;
-        annotationToMeasurement(toolName, annotationAddedEventDetail);
+        // A data-only add (import, undo or redo) is already complete.
+        // Refresh subscribers without opening a new tracking prompt.
+        const restored = csToolsEvent.type === addedEvt && !annotationAddedEventDetail.viewportId;
+        annotationToMeasurement(toolName, annotationAddedEventDetail, restored);
       }
     } catch (error) {
       console.warn('Failed to add measurement:', error);
@@ -337,9 +333,16 @@ const connectToolsToMeasurementService = ({
       const {
         annotation: { annotationUID },
       } = annotationRemovedEventDetail;
+      const { collectionId } = annotationRemovedEventDetail.annotation;
+      if (
+        segmentationService.readings.isReport(collectionId) &&
+        !annotation.state.getAnnotations({ collectionId }).length
+      ) {
+        segmentationService.readings.updateReport(collectionId, false);
+      }
       const measurement = measurementService.getMeasurement(annotationUID);
       if (measurement) {
-        remove(annotationUID, annotationRemovedEventDetail);
+        remove(annotationUID);
       }
     } catch (error) {
       console.warn('Failed to remove measurement:', error);
@@ -354,219 +357,198 @@ const connectToolsToMeasurementService = ({
   const removedEvt = csToolsEvents.ANNOTATION_REMOVED;
   const selectionEvt = csToolsEvents.ANNOTATION_SELECTION_CHANGE;
 
-  eventTarget.addEventListener(addedEvt, addMeasurement);
-  eventTarget.addEventListener(completedEvt, addMeasurement);
-  eventTarget.addEventListener(updatedEvt, updateMeasurement);
-  eventTarget.addEventListener(removedEvt, removeMeasurement);
-  eventTarget.addEventListener(selectionEvt, selectMeasurement);
+  const disconnect = connectMeasurementServiceToTools({ servicesManager, commandsManager });
 
-  return csTools3DVer1MeasurementSource;
+  function syncRows({ detail }) {
+    const changed = [
+      ...(detail.added ?? []),
+      ...(detail.removed ?? []),
+      ...(detail.lastHidden ?? []),
+      ...(detail.lastVisible ?? []),
+    ];
+    for (const uid of changed) {
+      const record = annotation.state.getAnnotation(uid);
+      const row = measurementService.getMeasurement(uid);
+      if (
+        record &&
+        row &&
+        (row.isLocked !== !!record.isLocked || row.isVisible !== record.isVisible)
+      ) {
+        updateMeasurement({ detail: { annotation: record } });
+      }
+    }
+  }
+  const events = new Map<string, (event: CustomEvent) => void>([
+    [addedEvt, addMeasurement],
+    [
+      csToolsEvents.ANNOTATIONS_ADDED,
+      ({ detail }) =>
+        detail.annotations.forEach(record =>
+          addMeasurement({ type: addedEvt, detail: { annotation: record } })
+        ),
+    ],
+    [completedEvt, addMeasurement],
+    [updatedEvt, updateMeasurement],
+    [removedEvt, removeMeasurement],
+    [selectionEvt, selectMeasurement],
+    [csToolsEvents.ANNOTATION_LOCK_CHANGE, syncRows],
+    [csToolsEvents.ANNOTATION_VISIBILITY_CHANGE, syncRows],
+    [
+      csToolsEvents.COLLECTION_REMOVED,
+      ({ detail }) => detail.annotationUIDs.forEach(uid => remove(uid)),
+    ],
+  ]);
+  for (const [type, listener] of events) eventTarget.addEventListener(type, listener);
+  return () => {
+    disconnect();
+    for (const [type, listener] of events) eventTarget.removeEventListener(type, listener);
+  };
 };
 
-const connectMeasurementServiceToTools = ({
-  servicesManager,
-  commandsManager,
-  extensionManager,
-}) => {
-  const { measurementService, cornerstoneViewportService, viewportGridService } =
-    servicesManager.services;
-  const { MEASUREMENT_REMOVED, MEASUREMENTS_CLEARED, MEASUREMENT_UPDATED, RAW_MEASUREMENT_ADDED } =
-    measurementService.EVENTS;
-
-  measurementService.subscribe(MEASUREMENTS_CLEARED, ({ measurements, trackingContext }) => {
-    if (!Object.keys(measurements).length) {
-      return;
-    }
-
-    commandsManager.run('startRecordingForAnnotationGroup');
-    for (const measurement of Object.values(measurements)) {
-      const { uid, source } = measurement;
-      if (source.name !== CORNERSTONE_3D_TOOLS_SOURCE_NAME) {
-        continue;
-      }
-      const removedAnnotation = annotation.state.getAnnotation(uid);
-      removeAnnotation(uid);
-      commandsManager.run('triggerCreateAnnotationMemo', {
-        annotation: removedAnnotation,
-        FrameOfReferenceUID: removedAnnotation.metadata.FrameOfReferenceUID,
-        options: { deleting: true },
-      });
-    }
-
-    // If tracking context was provided, push a memo that keeps XState in sync with
-    // Cornerstone's annotation history across unlimited undo/redo cycles:
-    //   undo  → re-populate trackedStudy/trackedSeries so the panel reflects the
-    //           restored annotations.
-    //   redo  → wipe trackedStudy/trackedSeries because the annotations have been
-    //           re-deleted by their own Cornerstone memos; no measurements are
-    //           deleted here (they are already gone), so CLEAR_TRACKING_CONTEXT is
-    //           used instead of UNTRACK_ALL to avoid a double-delete.
-    if (trackingContext) {
-      DefaultHistoryMemo.push({
-        id: csUtils.uuidv4(),
-        operationType: 'trackingState',
-        restoreMemo(undo?: boolean) {
-          if (undo === true) {
-            commandsManager.run('restoreTrackedSeries', trackingContext);
-          } else if (undo === false) {
-            commandsManager.run('clearTrackedSeries');
-          }
-        },
-      });
-    }
-
-    commandsManager.run('endRecordingForAnnotationGroup');
-
-    // trigger a render
-    cornerstoneViewportService.getRenderingEngine().render();
+/** This bridge lives for one mode. The source and its schema mappings are
+ * installed once, before any modes are entered. */
+const connectMeasurementServiceToTools = ({ servicesManager, commandsManager }) => {
+  const {
+    measurementService,
+    cornerstoneViewportService,
+    segmentationService,
+    viewportGridService,
+  } = servicesManager.services;
+  const { readings } = segmentationService;
+  const isOurs = source => source?.name === CORNERSTONE_3D_TOOLS_SOURCE_NAME;
+  const releasePolicy = measurementService.setCanChange((measurement, action) => {
+    if (!isOurs(measurement.source)) return true;
+    const { uid: annotationUID } = measurement;
+    const record = annotation.state.getAnnotation(annotationUID);
+    if (!record) return true;
+    if (action !== 'clear' && readings.isReportReadOnly(record.collectionId)) return false;
+    return display.check(action === 'clear' ? 'delete' : action, { annotationUID }).allowed;
   });
 
-  measurementService.subscribe(
-    MEASUREMENT_UPDATED,
-    ({ source, measurement, notYetUpdatedAtSource }) => {
-      if (!source) {
-        return;
-      }
-
-      if (source.name !== CORNERSTONE_3D_TOOLS_SOURCE_NAME) {
-        return;
-      }
-
-      if (notYetUpdatedAtSource === false) {
-        // This event was fired by cornerstone telling the measurement service to sync.
-        // Already in sync.
-        return;
-      }
-
-      const { uid, label, isLocked, isVisible } = measurement;
-      const sourceAnnotation = annotation.state.getAnnotation(uid);
-      const { data, metadata } = sourceAnnotation;
-
-      if (!data) {
-        return;
-      }
-
-      if (data.label !== label) {
-        const element = getActiveViewportEnabledElement(viewportGridService)?.viewport.element;
-        setAnnotationLabel(sourceAnnotation, element, label);
-      }
-
-      // update the isLocked state
-      annotation.locking.setAnnotationLocked(uid, isLocked);
-
-      // update the isVisible state
-      annotation.visibility.setAnnotationVisibility(uid, isVisible);
-
-      // annotation.config.style.setAnnotationStyles(uid, {
-      //   color: `rgb(${color[0]}, ${color[1]}, ${color[2]})`,
-      // });
-
-      // I don't like this but will fix later
-      const renderingEngine =
-        cornerstoneViewportService.getRenderingEngine() as Types.IRenderingEngine;
-      // Note: We could do a better job by triggering the render on the
-      // viewport itself, but the removeAnnotation does not include that info...
-      const viewportIds = renderingEngine.getViewports().map(viewport => viewport.id);
-      triggerAnnotationRenderForViewportIds(viewportIds);
-    }
-  );
-
-  measurementService.subscribe(
-    RAW_MEASUREMENT_ADDED,
-    ({ source, measurement, data, dataSource }) => {
-      if (source.name !== CORNERSTONE_3D_TOOLS_SOURCE_NAME) {
-        return;
-      }
-
-      const { referenceSeriesUID, referenceStudyUID, SOPInstanceUID, metadata } = measurement;
-
-      const instance = DicomMetadataStore.getInstance(
-        referenceStudyUID,
-        referenceSeriesUID,
-        SOPInstanceUID
-      );
-
-      let imageId;
-      let frameNumber = 1;
-
-      if (measurement?.metadata?.referencedImageId) {
-        imageId = measurement.metadata.referencedImageId;
-        frameNumber = getSOPInstanceAttributes(measurement.metadata.referencedImageId).frameNumber;
-      } else if (instance) {
-        imageId = dataSource.getImageIdsForInstance({ instance });
-      }
-
-      /**
-       * This annotation is used by the cornerstone viewport.
-       * This is not the read-only annotation rendered by the SR viewport.
-       */
-      const annotationManager = annotation.state.getAnnotationManager();
-      const newAnnotation = {
-        annotationUID: measurement.uid,
-        // Not used in CS3D but stored in the CS3D state so that saving
-        // can apply the predecessor consistently.
-        predecessorImageId: measurement?.predecessorImageId,
-        highlighted: false,
-        isLocked: false,
-        // This is used to force a re-render of the annotation to
-        // re-calculate cached stats since sometimes in SR we
-        // get empty cached stats
-        invalidated: true,
-        metadata: {
-          ...metadata,
-          toolName: measurement.toolName,
-          FrameOfReferenceUID: measurement.FrameOfReferenceUID,
-          referencedImageId: imageId,
-        },
-        data: {
-          /**
-           * Don't remove this destructuring of data here.
-           * This is used to pass annotation specific data forward e.g. contour
-           */
-          ...(data.annotation.data || {}),
-          text: data.annotation.data.text,
-          handles: { ...data.annotation.data.handles },
-          cachedStats: { ...data.annotation.data.cachedStats },
-          label: data.annotation.data.label,
-          frameNumber,
-        },
-      };
-      annotationManager.addAnnotation(newAnnotation);
-      commandsManager.run('triggerCreateAnnotationMemo', {
-        annotation: newAnnotation,
-        FrameOfReferenceUID: newAnnotation.metadata.FrameOfReferenceUID,
-        options: { newAnnotation: true },
-      });
-    }
-  );
-
-  measurementService.subscribe(
+  const {
     MEASUREMENT_REMOVED,
-    ({ source, measurement: removedMeasurementId }) => {
-      if (source?.name && source.name !== CORNERSTONE_3D_TOOLS_SOURCE_NAME) {
-        return;
-      }
-      // Cancel any active tool manipulation (e.g., Spline/Livewire) to avoid leaving the tool
-      // in a drawing state after deleting a not completed measurement, which can block viewport interactivity.
-      commandsManager.run('cancelMeasurement');
+    MEASUREMENTS_CLEARED,
+    MEASUREMENT_UPDATED,
+    RAW_MEASUREMENT_ADDED,
+    JUMP_TO_MEASUREMENT,
+  } = measurementService.EVENTS;
+  const subscriptions = [
+    measurementService.subscribe(JUMP_TO_MEASUREMENT, evt => {
+      const { measurement } = evt;
+      commandsManager.runCommand('jumpToMeasurementViewport', {
+        measurement,
+        annotationUID: measurement.uid,
+        evt,
+      });
+    }),
 
-      const removedAnnotation = annotation.state.getAnnotation(removedMeasurementId);
-      removeAnnotation(removedMeasurementId);
-      // Ensure `removedAnnotation` is available before triggering the memo,
-      // as it can be undefined during an undo operation
-      if (removedAnnotation) {
-        commandsManager.run('triggerCreateAnnotationMemo', {
-          annotation: removedAnnotation,
-          FrameOfReferenceUID: removedAnnotation.metadata.FrameOfReferenceUID,
-          options: { deleting: true },
-        });
+    measurementService.subscribe(
+      MEASUREMENTS_CLEARED,
+      ({ measurements, trackingContext, unload }) => {
+        if (unload || !measurements.length) return;
+        DefaultHistoryMemo.startGroupRecording();
+        try {
+          let changed = false;
+          for (const { uid, source } of measurements) {
+            if (isOurs(source) && removeAnnotation(uid, { recordHistory: true })) changed = true;
+          }
+          if (changed && trackingContext) {
+            DefaultHistoryMemo.push({
+              id: csUtils.uuidv4(),
+              operationType: 'trackingState',
+              restoreMemo(undo = true) {
+                if (undo) commandsManager.run('restoreTrackedSeries', trackingContext);
+                else commandsManager.run('clearTrackedSeries', trackingContext);
+              },
+            });
+          }
+        } finally {
+          DefaultHistoryMemo.endGroupRecording();
+        }
+        cornerstoneViewportService.getRenderingEngine()?.render();
       }
-      const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-      // Note: We could do a better job by triggering the render on the
-      // viewport itself, but the removeAnnotation does not include that info...
-      renderingEngine.render();
-    }
-  );
+    ),
+
+    measurementService.subscribe(
+      MEASUREMENT_UPDATED,
+      ({ source, measurement, field, notYetUpdatedAtSource }) => {
+        if (!isOurs(source) || !notYetUpdatedAtSource) return;
+        const { uid: annotationUID, label, isLocked, isVisible } = measurement;
+        const record = annotation.state.getAnnotation(annotationUID);
+        if (!record?.data) return;
+        // An eye change cannot create a lock, lift a sign-off or submit a label.
+        if (field === 'isLocked') {
+          display.setLocked({ annotationUID }, isLocked);
+        } else if (field === 'isVisible') {
+          display.setVisible({ annotationUID }, isVisible);
+        } else if (field === 'color') {
+          display.setStyle({ annotationUID }, { color: measurement.color });
+        } else if (record.data.label !== label) {
+          const element = getActiveViewportEnabledElement(viewportGridService)?.viewport.element;
+          setAnnotationLabel(record, element, label, { recordHistory: true });
+        }
+      }
+    ),
+
+    measurementService.subscribe(
+      RAW_MEASUREMENT_ADDED,
+      ({ source, measurement, data, dataSource }) => {
+        if (!isOurs(source)) return;
+        const { referenceSeriesUID, referenceStudyUID, SOPInstanceUID, metadata } = measurement;
+        const original = data.annotation;
+        let imageId = metadata?.referencedImageId ?? original.metadata?.referencedImageId;
+        let frameNumber = original.data?.frameNumber ?? 1;
+        if (imageId) {
+          frameNumber = getSOPInstanceAttributes(imageId).frameNumber ?? frameNumber;
+        } else if (SOPInstanceUID && !original.metadata?.planeRestriction) {
+          const instance = DicomMetadataStore.getInstance(
+            referenceStudyUID,
+            referenceSeriesUID,
+            SOPInstanceUID
+          );
+          if (instance)
+            imageId = dataSource.getImageIdsForInstance({ instance })?.[frameNumber - 1];
+        }
+
+        const record = {
+          annotationUID: measurement.uid,
+          collectionId: original.collectionId,
+          predecessorImageId: measurement.predecessorImageId,
+          highlighted: false,
+          invalidated: true,
+          metadata: {
+            ...original.metadata,
+            ...metadata,
+            toolName: measurement.toolName ?? original.metadata.toolName,
+            FrameOfReferenceUID:
+              measurement.FrameOfReferenceUID ?? original.metadata.FrameOfReferenceUID,
+            referencedImageId: imageId,
+          },
+          data: {
+            ...original.data,
+            handles: { ...original.data.handles },
+            cachedStats: { ...original.data.cachedStats },
+            frameNumber,
+          },
+        };
+        if (!annotation.state.addAnnotation(record, { recordHistory: true }))
+          source.remove(measurement.uid);
+      }
+    ),
+
+    measurementService.subscribe(
+      MEASUREMENT_REMOVED,
+      ({ source, measurement: uid, fromSource }) => {
+        if (fromSource || !isOurs(source)) return;
+        if (removeAnnotation(uid, { recordHistory: true }))
+          cornerstoneViewportService.getRenderingEngine()?.render();
+      }
+    ),
+  ];
+  return () => {
+    releasePolicy();
+    subscriptions.forEach(item => item.unsubscribe());
+  };
 };
 
 export {

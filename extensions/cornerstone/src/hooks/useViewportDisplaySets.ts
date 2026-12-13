@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useSyncExternalStore, useMemo } from 'react';
 import { useSystem, utils } from '@ohif/core';
 import { useViewportGrid } from '@ohif/ui-next';
 import {
@@ -120,45 +120,29 @@ export function useViewportDisplaySets(
     [displaySetService, needsAllDisplaySets]
   );
 
-  // Get all available segmentations (only if needed)
-  const needsSegmentations = includeOverlay;
-
-  const [segmentationRepresentations, setSegmentationRepresentations] = useState(
-    needsSegmentations ? segmentationService.getSegmentationRepresentations(viewportIdToUse) : []
+  // The overlay menu only needs the ordered ids. A scroll or brush stroke
+  // that leaves them unchanged should not rebuild every entry in the menu.
+  const overlayIds = useSyncExternalStore(
+    notify => {
+      if (!includeOverlay) return () => {};
+      return segmentationService.subscribeToViewport(viewportIdToUse, notify);
+    },
+    () =>
+      includeOverlay
+        ? JSON.stringify(
+            segmentationService
+              .getViewportDisplay(viewportIdToUse)
+              ?.list('segmentation')
+              .filter(item => item.wouldDraw)
+              .map(item => item.target.segmentationId) ?? []
+          )
+        : '[]'
   );
 
-  useEffect(() => {
-    setSegmentationRepresentations(
-      needsSegmentations ? segmentationService.getSegmentationRepresentations(viewportIdToUse) : []
-    );
-
-    const unsubscribeArr = needsSegmentations
-      ? [
-          segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
-          segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_REMOVED,
-        ].map(event =>
-          segmentationService.subscribe(event, () => {
-            setSegmentationRepresentations(
-              segmentationService.getSegmentationRepresentations(viewportIdToUse)
-            );
-          })
-        )
-      : [];
-
-    return () => {
-      unsubscribeArr.forEach(item => item.unsubscribe());
-    };
-  }, [segmentationService, viewportIdToUse, needsSegmentations]);
-
   const overlayDisplaySets = useMemo(() => {
-    if (!includeOverlay) {
-      return [];
-    }
-    return segmentationRepresentations.map(repr => {
-      const displaySet = displaySetService.getDisplaySetByUID(repr.segmentationId);
-      return displaySet;
-    });
-  }, [includeOverlay, segmentationRepresentations, displaySetService]);
+    const ids: string[] = JSON.parse(overlayIds);
+    return ids.map(id => displaySetService.getDisplaySetByUID(id)).filter(Boolean);
+  }, [overlayIds, displaySetService]);
 
   const overlayDisplaySetUIDs = useMemo(() => {
     return overlayDisplaySets.map(ds => ds.displaySetInstanceUID);

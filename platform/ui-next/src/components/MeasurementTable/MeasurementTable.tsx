@@ -95,6 +95,9 @@ interface MeasurementItem {
   displayText: { primary: string[]; secondary: string[] };
   isVisible: boolean;
   isLocked: boolean;
+  canChange?: boolean;
+  canLock?: boolean;
+  canDelete?: boolean;
   toolName: string;
   isExpanded: boolean;
   isUnmapped?: boolean;
@@ -129,6 +132,9 @@ const Row = ({ item, index }: RowProps) => {
         disableEditing={disableEditing}
         isVisible={item.isVisible}
         isLocked={item.isLocked}
+        canChange={item.canChange}
+        canDelete={item.canDelete}
+        canLock={item.canLock}
       >
         {item.isUnmapped && <DataRow.Status.Warning tooltip={item.statusTooltip} />}
       </DataRow>

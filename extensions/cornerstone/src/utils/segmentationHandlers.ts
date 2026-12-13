@@ -1,76 +1,127 @@
 import * as cornerstoneTools from '@cornerstonejs/tools';
-import { updateSegmentationStats } from './updateSegmentationStats';
+import { statisticsGroup, statsForGroup, mergeNamedStats } from './segmentStatistics';
+import type { Types } from '@cornerstonejs/core';
+import { calculateSegmentStats } from './updateSegmentationStats';
 import { useSelectedSegmentationsForViewportStore } from '../stores';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 
-/**
- * Sets up the handler for segmentation data modification events
- */
+/** Keep separate timers for different masks. If another edit invalidates
+ * a running job, include its pending groups in the replacement job. */
 export function setupSegmentationDataModifiedHandler({
   segmentationService,
   customizationService,
   commandsManager,
+  cornerstoneViewportService,
+  viewportGridService,
 }) {
-  // A flag to indicate if the event is unsubscribed to. This is important because
-  // the debounced callback does an await and in that period of time the event may have
-  // been unsubscribed.
-  let isUnsubscribed = false;
-  const { unsubscribe: debouncedUnsubscribe } = segmentationService.subscribeDebounced(
-    segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
-    async ({ segmentationId }) => {
-      const disableUpdateSegmentationStats = customizationService.getCustomization(
-        'panelSegmentation.disableUpdateSegmentationStats'
-      );
+  type Job = { timer?: ReturnType<typeof setTimeout>; groups: Set<number | undefined> };
+  const pending = new Map<string, Job>();
 
-      const segmentation = segmentationService.getSegmentation(segmentationId);
-
-      if (!segmentation || disableUpdateSegmentationStats) {
-        return;
-      }
-
-      const readableText = customizationService.getCustomization('panelSegmentation.readableText');
-
-      // Check for segments with bidirectional measurements and update them
-      const segmentIndices = Object.keys(segmentation.segments)
-        .map(index => parseInt(index))
-        .filter(index => index > 0);
-
-      for (const segmentIndex of segmentIndices) {
-        const segment = segmentation.segments[segmentIndex];
-        if (segment?.cachedStats?.namedStats?.bidirectional) {
-          // Run the command to update the bidirectional measurement
+  async function measure(segmentationId: string, job: Job, viewport?: Types.IViewport) {
+    const mask = segmentationService.getSegmentation(segmentationId);
+    const group = statisticsGroup(viewport, mask);
+    const fresh = cornerstoneTools.utilities.captureRevision({ segmentationId }, viewport);
+    const current = () =>
+      pending.get(segmentationId) === job &&
+      fresh() &&
+      (!viewport || cornerstoneViewportService.getCornerstoneViewport(viewport.id) === viewport);
+    const readableText = customizationService.getCustomization('panelSegmentation.readableText');
+    if (viewport) {
+      for (const index of Object.keys(mask.segments).map(Number)) {
+        if (
+          index > 0 &&
+          statsForGroup(mask.segments[index]?.cachedStats, group)?.namedStats?.bidirectional
+        ) {
           commandsManager.runCommand('runSegmentBidirectional', {
             segmentationId,
-            segmentIndex,
+            segmentIndex: index,
+            viewportId: viewport.id,
+            navigate: false,
           });
         }
       }
+    }
+    const result = await calculateSegmentStats({
+      segmentation: mask,
+      segmentationId,
+      readableText,
+      viewport,
+    });
+    if (!result) return;
+    for (const [segmentIndex, values] of result.changes) {
+      if (!current()) return;
+      const segment = segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
+      if (segment)
+        cornerstoneTools.segmentation.updateSegment(
+          { segmentationId, segmentIndex },
+          { cachedStats: mergeNamedStats(segment.cachedStats, values, result.group) }
+        );
+    }
+  }
 
-      const updatedSegmentation = await updateSegmentationStats({
-        segmentation,
-        segmentationId,
-        readableText,
-      });
+  function panes(segmentationId: string, groups: Job['groups']) {
+    const ids = new Set<string>([
+      viewportGridService.getActiveViewportId(),
+      ...cornerstoneViewportService.getViewportIds(),
+    ]);
+    const mask = segmentationService.getSegmentation(segmentationId);
+    const views = new Map<number | undefined, Types.IViewport>();
+    for (const id of ids) {
+      if (!id) continue;
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(id);
+      const view = viewport && segmentationService.getViewportDisplay(id);
+      if (!view?.inspect({ segmentationId })?.eligible) continue;
+      const group = statisticsGroup(viewport, mask);
+      if (!groups.has(undefined) && !groups.has(group)) continue;
+      if (!views.has(group)) views.set(group, viewport);
+    }
+    if (!views.size && groups.has(undefined)) views.set(undefined, undefined);
+    return [...views.values()];
+  }
 
-      if (!isUnsubscribed && updatedSegmentation) {
-        const existingSegmentation = segmentationService.getSegmentation(segmentationId);
-
-        if (existingSegmentation) {
-          segmentationService.addOrUpdateSegmentation({
-            segmentationId,
-            segments: updatedSegmentation.segments,
-          });
+  const listener = segmentationService.subscribe(
+    segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
+    ({ segmentationId, dimensionGroupNumber, voxelsUnchanged }) => {
+      if (
+        voxelsUnchanged ||
+        customizationService.getCustomization('panelSegmentation.disableUpdateSegmentationStats')
+      )
+        return;
+      if (!segmentationService.getSegmentation(segmentationId)) return;
+      const previous = pending.get(segmentationId);
+      clearTimeout(previous?.timer);
+      const job: Job = { groups: previous?.groups ?? new Set() };
+      job.groups.add(dimensionGroupNumber);
+      const fresh = cornerstoneTools.utilities.captureRevision({ segmentationId });
+      pending.set(segmentationId, job);
+      job.timer = setTimeout(async () => {
+        try {
+          if (!fresh()) return;
+          const results = await Promise.allSettled(
+            panes(segmentationId, job.groups).map(viewport =>
+              measure(segmentationId, job, viewport)
+            )
+          );
+          for (const result of results) {
+            if (result.status === 'rejected')
+              console.warn('Cannot update segment statistics', segmentationId, result.reason);
+          }
+        } catch (error) {
+          console.warn('Cannot update segment statistics', segmentationId, error);
+        } finally {
+          if (pending.get(segmentationId) === job) pending.delete(segmentationId);
         }
-      }
-    },
-    1000
+      }, 1000);
+    }
   );
 
-  const unsubscribe = () => {
-    isUnsubscribed = true;
-    debouncedUnsubscribe();
+  return {
+    unsubscribe() {
+      listener.unsubscribe();
+      for (const job of pending.values()) clearTimeout(job.timer);
+      pending.clear();
+    },
   };
-  return { unsubscribe };
 }
 
 /**
@@ -123,7 +174,7 @@ export function setupSegmentationModifiedHandler({ segmentationService }) {
 export function setUpSelectedSegmentationsForViewportHandler({ segmentationService }) {
   const selectedSegmentationsForViewportEvents = [
     segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-    segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
+    segmentationService.EVENTS.DISPLAY_MODIFIED,
   ];
 
   const unsubscribeSelectedSegmentationsForViewportEvents = selectedSegmentationsForViewportEvents
@@ -138,7 +189,7 @@ export function setUpSelectedSegmentationsForViewportHandler({ segmentationServi
         const { selectedSegmentationsForViewport, setSelectedSegmentationsForViewport } =
           useSelectedSegmentationsForViewportStore.getState();
 
-        const representations = segmentationService.getSegmentationRepresentations(viewportId);
+        const representations = segmentationService.getPanelSegmentations(viewportId);
 
         const activeRepresentation = representations.find(representation => representation.active);
 

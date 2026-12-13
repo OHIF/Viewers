@@ -146,6 +146,7 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
         [id]: {
           ...state.hotkeyDefinitions[id],
           keys: newKeys,
+          aliases: undefined,
         },
       },
     }));

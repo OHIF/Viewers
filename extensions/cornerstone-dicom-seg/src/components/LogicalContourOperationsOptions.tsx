@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useRunCommand, useSystem } from '@ohif/core';
 import { useActiveViewportSegmentationRepresentations } from '@ohif/extension-cornerstone';
 import {
@@ -21,6 +21,7 @@ import { Icons } from '@ohif/ui-next';
 import { contourSegmentation } from '@cornerstonejs/tools/utilities';
 import { useTranslation } from 'react-i18next';
 import { Segment } from '@cornerstonejs/tools/types';
+import { hasOperandSegments } from '../utils/logicalContourOperation';
 
 const { LogicalOperation } = contourSegmentation;
 const options = [
@@ -94,71 +95,72 @@ function SegmentSelector({
 function LogicalContourOperationOptions() {
   const { servicesManager } = useSystem();
   const { segmentationService } = servicesManager.services;
-  const { t } = useTranslation('SegmentationPanel');
   const { segmentationsWithRepresentations } = useActiveViewportSegmentationRepresentations();
-
-  const activeRepresentation = segmentationsWithRepresentations?.find(
-    ({ representation }) => representation?.active
+  const active = segmentationsWithRepresentations.find(
+    ({ representation }) => representation.active
   );
+  if (!active) return null;
+  const { segmentation, representation } = active;
+  const segments = Object.values(segmentation.segments);
+  const { segmentationId } = segmentation;
+  const next = segmentationService.getNextAvailableSegmentIndex(segmentationId);
+  const selected = segmentation.activeSegmentIndex;
+  return (
+    <ContourOperationForm
+      key={JSON.stringify([representation.id, selected])}
+      segments={segments}
+      representation={representation}
+      selected={selected}
+      next={next}
+    />
+  );
+}
 
-  const segments = activeRepresentation
-    ? Object.values(activeRepresentation.segmentation.segments)
-    : [];
-
-  // Calculate the next available segment index
-  const nextSegmentIndex = activeRepresentation
-    ? segmentationService.getNextAvailableSegmentIndex(
-        activeRepresentation.segmentation.segmentationId
-      )
-    : 1;
-
-  const segmentationId = activeRepresentation?.segmentation?.segmentationId;
-
-  const activeSegment = segments.find(segment => segment.active);
-
-  const activeSegmentIndex = activeSegment?.segmentIndex || 0;
-
+function ContourOperationForm({
+  segments,
+  representation,
+  selected,
+  next,
+}: {
+  segments: Segment[];
+  representation: {
+    segmentationId: string;
+    canEdit: boolean;
+    segments: Record<number, { canEdit: boolean }>;
+  };
+  selected: number;
+  next: number;
+}) {
+  const { t } = useTranslation('SegmentationPanel');
+  const { segmentationId } = representation;
   const [operation, setOperation] = useState(options[0]);
-  const [segmentA, setSegmentA] = useState<string>(activeSegmentIndex?.toString() || '');
-  const [segmentB, setSegmentB] = useState<string>('');
-  const [createNewSegment, setCreateNewSegment] = useState<boolean>(false);
-  const [newSegmentName, setNewSegmentName] = useState<string>('');
-
-  useEffect(() => {
-    setSegmentA(activeSegmentIndex?.toString() || null);
-  }, [activeSegmentIndex]);
-
-  useEffect(() => {
-    setNewSegmentName(`Segment ${nextSegmentIndex}`);
-  }, [nextSegmentIndex]);
+  const [segmentA, setSegmentA] = useState(selected ? String(selected) : '');
+  const [segmentB, setSegmentB] = useState('');
+  const [createNewSegment, setCreateNewSegment] = useState(false);
+  const [name, setName] = useState<string>();
+  const newSegmentName = name ?? `Segment ${next}`;
+  const writable = createNewSegment
+    ? representation.canEdit
+    : representation.segments[Number(segmentA)]?.canEdit;
 
   const runCommand = useRunCommand();
+  const canApplyOperation =
+    writable &&
+    hasOperandSegments(
+      segmentA,
+      segmentB,
+      segments.map(segment => segment.segmentIndex)
+    );
 
   const applyLogicalContourOperation = () => {
-    let resultSegmentIndex = segmentA;
-    if (createNewSegment) {
-      resultSegmentIndex = nextSegmentIndex.toString();
-      runCommand('addSegment', {
-        segmentationId,
-        config: {
-          label: newSegmentName,
-          segmentIndex: nextSegmentIndex,
-        },
-      });
+    if (!canApplyOperation) {
+      return;
     }
+    const first = { segmentationId, segmentIndex: Number(segmentA) };
     runCommand('applyLogicalContourOperation', {
-      segmentAInfo: {
-        segmentationId,
-        segmentIndex: parseInt(segmentA),
-      },
-      segmentBInfo: {
-        segmentationId,
-        segmentIndex: parseInt(segmentB),
-      },
-      resultSegmentInfo: {
-        segmentationId,
-        segmentIndex: parseInt(resultSegmentIndex),
-      },
+      segmentAInfo: first,
+      segmentBInfo: { segmentationId, segmentIndex: Number(segmentB) },
+      resultSegmentInfo: createNewSegment ? { segmentationId, label: newSegmentName } : first,
       logicalOperation: operation.logicalOperation,
     });
   };
@@ -207,6 +209,7 @@ function LogicalContourOperationOptions() {
           data-cy="apply-logical-contour-operation"
           className="border-primary/60 grow border"
           variant="ghost"
+          disabled={!canApplyOperation}
           onClick={() => {
             applyLogicalContourOperation();
           }}
@@ -220,6 +223,8 @@ function LogicalContourOperationOptions() {
           <Switch
             id="logical-contour-operations-create-new-segment-switch"
             data-cy="logical-contour-create-new-segment-switch"
+            disabled={!representation.canEdit}
+            checked={createNewSegment}
             onCheckedChange={setCreateNewSegment}
           ></Switch>
           <Label htmlFor="logical-contour-operations-create-new-segment-switch">
@@ -234,7 +239,7 @@ function LogicalContourOperationOptions() {
             type="text"
             placeholder={t('New segment name')}
             value={newSegmentName}
-            onChange={e => setNewSegmentName(e.target.value)}
+            onChange={e => setName(e.target.value)}
           />
         </div>
       </div>

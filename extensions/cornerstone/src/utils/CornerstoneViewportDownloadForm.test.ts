@@ -1,19 +1,6 @@
 import { displaySetRegistry } from '@cornerstonejs/core';
-import { segmentation, Enums as ToolsEnums } from '@cornerstonejs/tools';
+import { display } from '@cornerstonejs/tools';
 import { mountCaptureViewport, showSourceView } from './CornerstoneViewportDownloadForm';
-
-jest.mock('@cornerstonejs/tools', () => {
-  const actual = jest.requireActual('@cornerstonejs/tools');
-
-  return {
-    ...actual,
-    segmentation: {
-      ...actual.segmentation,
-      addLabelmapRepresentationToViewportMap: jest.fn(),
-      addContourRepresentationToViewportMap: jest.fn(),
-    },
-  };
-});
 
 jest.mock('html2canvas', () => jest.fn());
 jest.mock('@ohif/core', () => ({ useSystem: jest.fn(), utils: { downloadUrl: jest.fn() } }));
@@ -47,6 +34,7 @@ function makeFusionSource() {
 
   return {
     id: 'fusion',
+    renderingEngineId: 'source-engine',
     getDisplaySets: () => [
       { displaySetId: 'ct', options: ctOptions },
       { displaySetId: 'pt', options: ptOptions },
@@ -65,6 +53,7 @@ function makeCapture() {
     calls,
     viewport: {
       id: 'cornerstone-viewport-download-form',
+      renderingEngineId: 'capture-engine',
       setDisplaySets: jest.fn(async () => {
         calls.push('setDisplaySets');
       }),
@@ -96,7 +85,7 @@ describe('the capture of a viewport', () => {
     const source = makeFusionSource();
     const capture = makeCapture();
 
-    await mountCaptureViewport(source as never, capture.viewport as never, []);
+    await mountCaptureViewport(source as never, capture.viewport as never);
 
     expect(capture.viewport.setDisplaySets).toHaveBeenCalledTimes(1);
     expect(capture.viewport.setDisplaySets).toHaveBeenCalledWith(
@@ -115,7 +104,7 @@ describe('the capture of a viewport', () => {
     const source = makeFusionSource();
     const capture = makeCapture();
 
-    await mountCaptureViewport(source as never, capture.viewport as never, []);
+    await mountCaptureViewport(source as never, capture.viewport as never);
 
     expect(capture.calls).toEqual(['setDisplaySets', 'setViewReference', 'setViewFraming']);
     expect(capture.viewport.setViewReference).toHaveBeenCalledWith(viewReference);
@@ -123,35 +112,34 @@ describe('the capture of a viewport', () => {
     expect(capture.viewport.setViewState).not.toHaveBeenCalled();
   });
 
-  it('adds each segmentation representation of the source once, the labelmap through it', async () => {
+  it('copies the actual reader settings, phase, visibility and styles without changing the source', async () => {
     const source = makeFusionSource();
     const capture = makeCapture();
-    const representations = [
-      {
-        segmentationId: 'seg-1',
-        colorLUTIndex: 1,
-        type: ToolsEnums.SegmentationRepresentations.Labelmap,
-      },
-      {
-        segmentationId: 'rt-1',
-        colorLUTIndex: 2,
-        type: ToolsEnums.SegmentationRepresentations.Contour,
-      },
-    ];
-
-    await mountCaptureViewport(source as never, capture.viewport as never, representations as never);
-
-    expect(segmentation.addLabelmapRepresentationToViewportMap).toHaveBeenCalledTimes(1);
-    expect(segmentation.addLabelmapRepresentationToViewportMap).toHaveBeenCalledWith({
-      'cornerstone-viewport-download-form': [
-        {
-          segmentationId: 'seg-1',
-          type: ToolsEnums.SegmentationRepresentations.Labelmap,
-          config: { colorLUTOrIndex: 1 },
-        },
+    const current = display.forViewport(source as never);
+    const output = display.forViewport(capture.viewport as never);
+    const marker = { annotationUID: 'line' };
+    const segment = { segmentationId: 'seg-1', segmentIndex: 3 };
+    const phase = { ...viewReference, dimensionGroupNumber: 20 };
+    source.getViewReference.mockReturnValue(phase);
+    current.set({
+      collections: { reader: 'view' },
+      overrides: [
+        { target: marker, visible: true },
+        { target: segment, visible: false, style: { color: [2, 30, 40] } },
       ],
     });
-    expect(segmentation.addContourRepresentationToViewportMap).toHaveBeenCalledTimes(1);
+    await mountCaptureViewport(source as never, capture.viewport as never, false);
+    expect(capture.viewport.setViewReference).toHaveBeenCalledWith(phase);
+    expect(output.collections).toEqual({ reader: 'view' });
+    expect(output.snapshot().overrides).toContainEqual({ target: marker, visible: false });
+    expect(output.snapshot().overrides).toContainEqual({
+      target: segment,
+      visible: false,
+      style: { color: [2, 30, 40] },
+    });
+    expect(current.snapshot().overrides).toContainEqual({ target: marker, visible: true });
+    showSourceView(source as never, capture.viewport as never, true);
+    expect(output.snapshot().overrides).toContainEqual({ target: marker, visible: true });
   });
 
   it('shows the view of the source again at another size without mounting again', () => {

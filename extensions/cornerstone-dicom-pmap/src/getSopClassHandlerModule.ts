@@ -19,7 +19,7 @@ function _extendDisplaySet(
     servicesManager,
     extensionManager,
   }: { servicesManager: AppTypes.ServicesManager; extensionManager }
-): boolean {
+): displaySet is OhifTypes.DisplaySet & { getReferencedVolumeId(): string } {
   const instance = displaySet.instances[0];
 
   const {
@@ -92,40 +92,29 @@ function _extendDisplaySet(
       return displaySetService.getDisplaySetByUID(displaySet.referencedDisplaySetInstanceUID);
     }
 
-    const referencedDisplaySets = displaySetService.getDisplaySetsForSeries(
-      displaySet.referencedSeriesInstanceUID
-    );
-
-    if (!referencedDisplaySets || referencedDisplaySets.length === 0) {
-      throw new Error('Referenced displaySet is missing for the parametric map');
-    }
-
-    const referencedDisplaySet = referencedDisplaySets[0];
-
-    displaySet.referencedDisplaySetInstanceUID = referencedDisplaySet.displaySetInstanceUID;
-
-    return referencedDisplaySet;
+    // A series can be split into several display sets. An arbitrary first
+    // match could put the map on the wrong images.
+    const references = (
+      Array.isArray(referencedSeriesSequence)
+        ? referencedSeriesSequence
+        : [referencedSeriesSequence]
+    ).map(series => ({
+      ...series,
+      ReferencedInstanceSequence: [series.ReferencedInstanceSequence ?? []].flat(),
+    }));
+    const matches = references.some(series => series.ReferencedInstanceSequence.length)
+      ? displaySetService.getDisplaySetsForReferences(references)
+      : displaySetService.getDisplaySetsForSeries(referencedSeries.SeriesInstanceUID);
+    return matches?.length === 1 ? matches[0] : undefined;
   };
 
-  // Does not get the referenced volumeId during parametric displaySet creation because the
-  // referenced displaySet is still not available  (getDisplaySetByUID returns `undefined`).
   displaySet.getReferencedVolumeId = () => {
-    if (displaySet.referencedVolumeId) {
-      return displaySet.referencedVolumeId;
-    }
-
-    const referencedDisplaySet = displaySet.getReferenceDisplaySet();
-    const referencedVolumeURI = referencedDisplaySet.displaySetInstanceUID;
-    const referencedVolumeId = `${VOLUME_LOADER_SCHEME}:${referencedVolumeURI}`;
-
-    displaySet.referencedVolumeURI = referencedVolumeURI;
-    displaySet.referencedVolumeId = referencedVolumeId;
-
-    return referencedVolumeId;
+    const source = displaySet.getReferenceDisplaySet();
+    if (!source) throw new Error('Referenced display set is missing for the parametric map');
+    return `${source.volumeLoaderSchema ?? VOLUME_LOADER_SCHEME}:${source.displaySetInstanceUID}`;
   };
 
-  displaySet.load = async ({ headers }) =>
-    await _load(displaySet, servicesManager, extensionManager, headers);
+  displaySet.load = ({ headers = undefined } = {}) => loadMap(displaySet, servicesManager, headers);
 
   return true;
 }
@@ -158,97 +147,68 @@ const getRangeFromPixelData = (pixelData: Float32Array) => {
   return [lowest, highest];
 };
 
-async function _load(
-  displaySet,
-  servicesManager: AppTypes.ServicesManager,
-  extensionManager,
-  headers
-) {
-  const volumeId = `${VOLUME_LOADER_SCHEME}:${displaySet.displaySetInstanceUID}`;
-  const volumeLoadObject = cache.getVolumeLoadObject(volumeId);
-
-  if (volumeLoadObject) {
-    return volumeLoadObject.promise;
+/** One derived volume per map. A reader can open it twice before its first
+ * frame is decoded. Cache only the final data under the same ID the pane uses. */
+export function loadMap(displaySet, servicesManager: AppTypes.ServicesManager, headers) {
+  const volumeId = `${displaySet.volumeLoaderSchema ?? VOLUME_LOADER_SCHEME}:${displaySet.displaySetInstanceUID}`;
+  const cached = cache.getVolume(volumeId);
+  if (cached) {
+    displaySet.isLoaded = true;
+    return Promise.resolve(cached);
   }
-
+  if (displaySet.loadingPromise) return displaySet.loadingPromise;
+  const { segmentationService } = servicesManager.services;
   displaySet.loading = true;
   displaySet.isLoaded = false;
-
-  // We don't want to fire multiple loads, so we'll wait for the first to finish
-  // and also return the same promise to any other callers.
-  const promise = _loadParametricMap({
-    extensionManager,
-    displaySet,
-    headers,
-  });
-
-  cache.putVolumeLoadObject(volumeId, { promise }).catch(err => {
-    throw err;
-  });
-
-  promise
-    .then(() => {
-      displaySet.loading = false;
-      displaySet.isLoaded = true;
-      // Broadcast that loading is complete
-      servicesManager.services.segmentationService._broadcastEvent(
-        servicesManager.services.segmentationService.EVENTS.SEGMENTATION_LOADING_COMPLETE,
-        {
-          pmapDisplaySet: displaySet,
-        }
-      );
-    })
-    .catch(err => {
-      displaySet.loading = false;
-      displaySet.isLoaded = false;
-      throw err;
+  const finish = (error?: unknown) => {
+    displaySet.loading = false;
+    displaySet.isLoaded = !error;
+    displaySet.loadingPromise = undefined;
+    segmentationService._broadcastEvent(segmentationService.EVENTS.SEGMENTATION_LOADING_COMPLETE, {
+      pmapDisplaySet: displaySet,
+      error,
     });
-
+  };
+  const promise = decodeMap(displaySet, headers, volumeId).then(
+    volume => {
+      displaySet.volumeId = volumeId;
+      finish();
+      return volume;
+    },
+    error => {
+      finish(error);
+      throw error;
+    }
+  );
+  displaySet.loadingPromise = promise;
   return promise;
 }
 
-async function _loadParametricMap({ displaySet, headers }: withAppTypes) {
-  const arrayBuffer = await dicomLoaderService.findDicomDataPromise(displaySet, null, headers);
-  const referencedVolumeId = displaySet.getReferencedVolumeId();
-  const cachedReferencedVolume = cache.getVolume(referencedVolumeId);
-
-  // Parametric map can be loaded only if its referenced volume exists otherwise it will fail
-  if (!cachedReferencedVolume) {
-    throw new Error(
-      'Referenced Volume is missing for the PMAP, and stack viewport PMAP is not supported yet'
-    );
-  }
-
-  const { imageIds } = cachedReferencedVolume;
-  const results = await adaptersPMAP.Cornerstone3D.ParametricMap.generateToolState(
-    imageIds,
-    arrayBuffer,
+async function decodeMap(displaySet, headers, volumeId: string) {
+  const sourceId = displaySet.getReferencedVolumeId();
+  const source = cache.getVolume(sourceId);
+  if (!source) throw new Error('The referenced volume must load before its parametric map.');
+  const instance = displaySet.instance;
+  const buffer = await dicomLoaderService.findDicomDataPromise(displaySet, null, headers);
+  const { pixelData } = await adaptersPMAP.Cornerstone3D.ParametricMap.generateToolState(
+    source.imageIds,
+    buffer,
     metaData
   );
-  const { pixelData } = results;
-  const TypedArrayConstructor = pixelData.constructor;
-  const paramMapId = displaySet.displaySetInstanceUID;
-
-  const derivedVolume = await volumeLoader.createAndCacheDerivedVolume(referencedVolumeId, {
-    volumeId: paramMapId,
-    targetBuffer: {
-      type: TypedArrayConstructor.name,
-    },
-  });
-
-  const newPixelData = new TypedArrayConstructor(pixelData.length);
-  for (let i = 0; i < pixelData.length; i++) {
-    newPixelData[i] = pixelData[i] * 100;
+  if (displaySet.instance !== instance || cache.getVolume(sourceId) !== source) {
+    throw new DOMException('The source of the parametric map changed.', 'AbortError');
   }
-  derivedVolume.voxelManager.setCompleteScalarDataArray(newPixelData);
-  const range = getRangeFromPixelData(newPixelData);
-  const windowLevel = csUtils.windowLevel.toWindowLevel(range[0], range[1]);
-
-  derivedVolume.metadata.voiLut = [windowLevel];
-  derivedVolume.loadStatus = { loaded: true };
-  (displaySet as AppTypes.DisplaySet).volumeId = derivedVolume.volumeId;
-
-  return derivedVolume;
+  // Scaling an integer array in place can wrap valid values.
+  const scaled = Float32Array.from(pixelData, value => value * 100);
+  const volume = volumeLoader.createAndCacheDerivedVolume(sourceId, {
+    volumeId,
+    targetBuffer: { type: 'Float32Array' },
+  });
+  volume.voxelManager.setCompleteScalarDataArray(scaled);
+  const [low, high] = getRangeFromPixelData(scaled);
+  volume.metadata.voiLut = [csUtils.windowLevel.toWindowLevel(low, high)];
+  volume.loadStatus = { loaded: true };
+  return volume;
 }
 
 function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) {

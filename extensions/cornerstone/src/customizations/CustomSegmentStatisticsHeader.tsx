@@ -1,36 +1,87 @@
-import * as cornerstoneTools from '@cornerstonejs/tools';
-import React from 'react';
+import { statisticsGroup, statsForGroup } from '../utils/segmentStatistics';
+import React, { useEffect, useState } from 'react';
 import { Separator, Button, Tooltip, TooltipTrigger, TooltipContent, Icons } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
-import { roundNumber } from '@ohif/core/src/utils';
-import { useSystem } from '@ohif/core/src';
+import { useSystem, utils } from '@ohif/core';
+
+const { roundNumber } = utils;
 
 interface CustomSegmentStatisticsHeaderProps {
   segmentationId: string;
   segmentIndex: number;
 }
 
-/**
- * Custom header component for segment statistics
- */
+/** Reads the stats and the bidirectional visibility that the header shows. */
+function getHeaderStats(services, segmentationId: string, segmentIndex: number) {
+  const { segmentationService, viewportGridService, cornerstoneViewportService } = services;
+  const id = viewportGridService.getActiveViewportId();
+  const viewport = cornerstoneViewportService.getCornerstoneViewport(id);
+  const view = segmentationService.getViewportDisplay(id);
+  const segmentation = segmentationService.getSegmentation(segmentationId);
+  const segment = segmentation?.segments[segmentIndex];
+  const namedStats = statsForGroup(
+    segment?.cachedStats,
+    statisticsGroup(viewport, segmentation)
+  )?.namedStats;
+  const bidirectional = namedStats?.bidirectional;
+  return {
+    namedStats,
+    bidirectional,
+    isVisible:
+      bidirectional && !!view?.inspect({ annotationUID: bidirectional.annotationUID })?.eye,
+  };
+}
+
+/** The card can stay open while the active pane or its phase changes. */
 export const CustomSegmentStatisticsHeader = ({
   segmentationId,
   segmentIndex,
 }: CustomSegmentStatisticsHeaderProps) => {
   const { servicesManager, commandsManager } = useSystem();
-  const { segmentationService } = servicesManager.services;
+  const { services } = servicesManager;
+  const { segmentationService, viewportGridService } = services;
   const { t } = useTranslation('SegmentationPanel');
 
-  const segmentation = segmentationService.getSegmentation(segmentationId);
-  const segment = segmentation.segments[segmentIndex];
-  const cachedStats = segment.cachedStats;
-  const namedStats = cachedStats.namedStats;
+  const [headerStats, setHeaderStats] = useState(() =>
+    getHeaderStats(services, segmentationId, segmentIndex)
+  );
+
+  useEffect(() => {
+    const refresh = (event?: Event) => {
+      const changed = (event as CustomEvent)?.detail?.segmentationId;
+      if (changed && changed !== segmentationId) return;
+      const next = getHeaderStats(services, segmentationId, segmentIndex);
+      setHeaderStats(previous =>
+        previous.bidirectional === next.bidirectional &&
+        previous.isVisible === next.isVisible &&
+        previous.namedStats === next.namedStats
+          ? previous
+          : next
+      );
+    };
+    let stop: () => void;
+    function followPane() {
+      stop?.();
+      const id = viewportGridService.getActiveViewportId();
+      stop = segmentationService.subscribeToViewport(id, refresh);
+      refresh();
+    }
+    followPane();
+    const active = viewportGridService.subscribe(
+      viewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED,
+      followPane
+    );
+    return () => {
+      stop?.();
+      active.unsubscribe();
+    };
+  }, [services, segmentationService, viewportGridService, segmentationId, segmentIndex]);
+
+  const { namedStats, bidirectional, isVisible } = headerStats;
 
   if (!namedStats) {
     return null;
   }
-
-  const bidirectional = namedStats.bidirectional;
 
   if (!bidirectional) {
     return (
@@ -69,10 +120,6 @@ export const CustomSegmentStatisticsHeader = ({
   const max = Math.max(maxMajor, maxMinor);
   const min = Math.min(maxMajor, maxMinor);
 
-  const isVisible = cornerstoneTools.annotation.visibility.isAnnotationVisible(
-    bidirectional.annotationUID
-  );
-
   return (
     <div className="-mt-2 space-y-2">
       <div className="flex items-center justify-between">
@@ -93,15 +140,9 @@ export const CustomSegmentStatisticsHeader = ({
                 className={`h-6 w-6 transition-opacity`}
                 onClick={e => {
                   e.stopPropagation();
-                  cornerstoneTools.annotation.visibility.setAnnotationVisibility(
-                    bidirectional.annotationUID,
-                    !isVisible
-                  );
-
-                  segmentationService.addOrUpdateSegmentation({
-                    segmentationId,
-                    segmentIndex,
-                  });
+                  segmentationService
+                    .getViewportDisplay(viewportGridService.getActiveViewportId())
+                    ?.setVisible({ annotationUID: bidirectional.annotationUID }, !isVisible);
                 }}
               >
                 {isVisible ? (

@@ -1,8 +1,6 @@
+import { mergeNamedStats } from './segmentStatistics';
 import { Types as cstTypes, utilities as cstUtilities } from '@cornerstonejs/tools';
-import {
-  updateSegmentationStats,
-  updateSegmentBidirectionalStats,
-} from './updateSegmentationStats';
+import { calculateSegmentStats, updateSegmentBidirectionalStats } from './updateSegmentationStats';
 
 jest.mock('@cornerstonejs/tools', () => ({
   utilities: {
@@ -12,7 +10,20 @@ jest.mock('@cornerstonejs/tools', () => ({
   },
 }));
 
-describe('updateSegmentationStats', () => {
+describe('calculateSegmentStats', () => {
+  async function updateSegmentationStats(input: Parameters<typeof calculateSegmentStats>[0]) {
+    const result = await calculateSegmentStats(input);
+    if (!result) return null;
+    const { changes, group } = result;
+    const segments = { ...input.segmentation.segments };
+    for (const [index, values] of changes) {
+      segments[index] = {
+        ...segments[index],
+        cachedStats: mergeNamedStats(segments[index].cachedStats, values, group),
+      };
+    }
+    return { ...input.segmentation, segments };
+  }
   const mockSegmentation = {
     segments: {
       '1': {
@@ -47,6 +58,25 @@ describe('updateSegmentationStats', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('samples the requested pane without changing stored results on another group', async () => {
+    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStats);
+    const viewport = { getViewReference: () => ({ dimensionGroupNumber: 10 }) } as never;
+    const dimensionGroups = { 20: { namedStats: { mean: { value: 7 } } } };
+    const mask = { segments: { 1: { cachedStats: { dimensionGroups } } } };
+    const result = await updateSegmentationStats({
+      segmentation: mask,
+      segmentationId: 'test-id',
+      viewport,
+      readableText: mockReadableText,
+    });
+    expect(cstUtilities.segmentation.getStatistics).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport })
+    );
+    expect(result.segments[1].cachedStats.dimensionGroups[10].namedStats.mean.value).toBe(100.5);
+    expect(result.segments[1].cachedStats.dimensionGroups[20].namedStats.mean.value).toBe(7);
+    expect(mask.segments[1].cachedStats.dimensionGroups[10]).toBeUndefined();
   });
 
   it('should return null if no segmentation is provided', async () => {

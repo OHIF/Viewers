@@ -5,7 +5,7 @@ import type {
   Volume3DProjectionFraming,
   Types,
 } from '@cornerstonejs/core';
-import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import type { Types as ToolsTypes } from '@cornerstonejs/tools';
 
 /**
  * The appearance of one display set of a planar or a 3D viewport that a mount
@@ -28,6 +28,8 @@ export type DisplaySetAppearanceOverrides = Partial<
  * zoom and the pan against the fit for its direction.
  */
 export type PositionPresentation = {
+  /** Current phase of an independently advancing pane. */
+  dimensionGroupNumber?: number;
   viewportType: string;
   // The view reference has the basic information as to what image orientation/slice is shown
   viewReference: Types.ViewReference;
@@ -55,37 +57,9 @@ export interface LutPresentation {
   appearances: Record<string, DisplaySetAppearanceOverrides>;
 }
 
-/**
- * Represents a LUT presentation in a viewport, and is really related
- * to displaySets and not the viewport itself. So that is why it can
- * be an object with volumeId keys, or a single object with the properties
- * itself
- *
- * each presentation has a segmentationId and a type and a value for
- * hydrated and config.
- *
- * The hydrated property can be a boolean or null. It's null if the segmentation
- * representation hasn't been created yet. It's true if the representation is
- * currently in the viewport. It's false if the representation was in the viewport
- * but has been removed.
- *
- * It mirrors `DisplaySet.isHydrated` for this presentation: true means show the
- * segmentation in the standard viewports matching this presentation id, false
- * means it was explicitly removed and must not be shown in them again. The
- * viewport converges on this value, so false actively removes the
- * representation rather than merely being the absence of an add - otherwise a
- * stale true would silently restore a segmentation the user dismissed.
- *
- * Config is the segmentation config, Todo: add stuff here
- */
-export type SegmentationPresentationItem = {
-  segmentationId: string;
-  type: SegmentationRepresentations;
-  hydrated: boolean | null;
-  config?: unknown;
-};
-
-export type SegmentationPresentation = SegmentationPresentationItem[];
+/** Save presentation overrides only. A remount computes the pane's reading
+ * permissions again from its current display sets and the active mode. */
+export type SegmentationPresentation = Omit<ToolsTypes.DisplaySettings, 'collections' | 'drawTo'>;
 
 /**
  * Presentation can be a PositionPresentation or a LutPresentation.

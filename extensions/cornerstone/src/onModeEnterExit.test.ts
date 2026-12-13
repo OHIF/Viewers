@@ -1,5 +1,6 @@
 import { eventTarget } from '@cornerstonejs/core';
 import { Enums as csToolsEnums } from '@cornerstonejs/tools';
+import MeasurementService from '@ohif/core/src/services/MeasurementService/MeasurementService';
 import { ToolbarService } from '@ohif/core';
 import { PubSubService } from '@ohif/core/src/services/_shared/pubSubServiceInterface';
 
@@ -88,7 +89,7 @@ function createServices() {
       SEGMENTATION_MODIFIED: 'event::segmentation_modified',
       SEGMENTATION_DATA_MODIFIED: 'event::segmentation_data_modified',
       SEGMENTATION_REMOVED: 'event::segmentation_removed',
-      SEGMENTATION_REPRESENTATION_MODIFIED: 'event::segmentation_representation_modified',
+      DISPLAY_MODIFIED: 'event::segmentation_display_modified',
       SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED: 'event::cut_merge_completed',
     }),
     { removeAllSegmentations: () => undefined }
@@ -105,7 +106,10 @@ function createServices() {
     }),
     { getActiveViewportId: () => 'default', getState: () => ({ viewports: new Map() }) }
   );
+  const measurementService = new MeasurementService();
+  measurementService.getSource = () => ({ remove: jest.fn(), annotationToMeasurement: jest.fn() });
   const services = {
+    measurementService,
     segmentationService,
     cornerstoneViewportService,
     viewportGridService,
@@ -141,6 +145,10 @@ describe('the cornerstone extension at mode entry and exit', () => {
         toolActivatedListeners(),
         listenerCount(services.cornerstoneViewportService),
         listenerCount(services.segmentationService),
+        listenerCount(services.measurementService),
+        (eventTarget as unknown as { listeners: Record<string, unknown[]> }).listeners[
+          csToolsEnums.Events.ANNOTATION_ADDED
+        ]?.length ?? 0,
       ]);
       cornerstoneExtension.onModeExit({ servicesManager } as never);
     }
@@ -150,6 +158,10 @@ describe('the cornerstone extension at mode entry and exit', () => {
       toolActivatedListeners(),
       listenerCount(services.cornerstoneViewportService),
       listenerCount(services.segmentationService),
-    ]).toEqual([0, 0, 0]);
+      listenerCount(services.measurementService),
+      (eventTarget as unknown as { listeners: Record<string, unknown[]> }).listeners[
+        csToolsEnums.Events.ANNOTATION_ADDED
+      ]?.length ?? 0,
+    ]).toEqual([0, 0, 0, 0, 0]);
   });
 });

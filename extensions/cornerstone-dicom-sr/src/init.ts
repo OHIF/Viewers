@@ -1,7 +1,7 @@
 import {
   addTool,
   AngleTool,
-  annotation,
+  display,
   ArrowAnnotateTool,
   BidirectionalTool,
   CobbAngleTool,
@@ -44,22 +44,19 @@ export default function init({
   /** TODO - fix the SR display of Cobb Angle, as it joins the two lines */
   addToolInstance(toolNames.SRCobbAngle, CobbAngleTool);
 
-  // Modify annotation tools to use dashed lines on SR
-  const dashedLine = {
-    lineDash: '4,4',
-  };
-  annotation.config.style.setToolGroupToolStyles('SRToolGroup', {
-    [toolNames.DICOMSRDisplay]: dashedLine,
-    [toolNames.SRPoint]: dashedLine,
-    SRLength: dashedLine,
-    SRBidirectional: dashedLine,
-    SREllipticalROI: dashedLine,
-    SRCircleROI: dashedLine,
-    SRArrowAnnotate: dashedLine,
-    SRCobbAngle: dashedLine,
-    SRAngle: dashedLine,
-    SRPlanarFreehandROI: dashedLine,
-    SRRectangleROI: dashedLine,
-    global: {},
-  });
+  for (const toolName of [
+    toolNames.DICOMSRDisplay,
+    toolNames.SRPoint,
+    'SRLength',
+    'SRBidirectional',
+    'SREllipticalROI',
+    'SRCircleROI',
+    'SRArrowAnnotate',
+    'SRCobbAngle',
+    'SRAngle',
+    'SRPlanarFreehandROI',
+    'SRRectangleROI',
+  ]) {
+    display.setStyle({ toolName, toolGroupId: 'SRToolGroup' }, { lineDash: '4,4' });
+  }
 }

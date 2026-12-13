@@ -1,6 +1,8 @@
+import { useSegmentationPresentationStore } from '../../stores/useSegmentationPresentationStore';
 import { Enums, displaySetRegistry, utilities } from '@cornerstonejs/core';
 import type { PlanarViewport } from '@cornerstonejs/core';
-import { utilities as csToolsUtils } from '@cornerstonejs/tools';
+import { utilities as csToolsUtils, annotation, display } from '@cornerstonejs/tools';
+import { ViewportReadings } from '../SegmentationService/ViewportReadings';
 import CornerstoneViewportService from './CornerstoneViewportService';
 import * as viewportMounts from './viewportMounts';
 import type { StackMountContext } from './viewportMounts';
@@ -26,9 +28,17 @@ function makeServicesManager() {
   return {
     services: {
       displaySetService: { getDisplaySetByUID: jest.fn().mockReturnValue({}) },
-      segmentationService: { clearSegmentationRepresentations: jest.fn() },
+      segmentationService: {
+        readings: {
+          mount: jest.fn(),
+          release: jest.fn(),
+          beforeChange: jest.fn(),
+          isReview: () => false,
+        },
+      },
       syncGroupService: { getSynchronizersForViewport: jest.fn().mockReturnValue([]) },
       viewportGridService: {
+        getState: () => ({ viewports: new Map() }),
         getDisplaySetsUIDsForViewport: jest.fn().mockReturnValue(['display-set']),
       },
     },
@@ -75,6 +85,82 @@ function addViewports(service: CornerstoneViewportService, shape: ViewportShape,
     service.getViewportInfo(viewportId).setViewportData(makeViewportData(shape));
   }
 }
+
+describe('navigation to a measurement', () => {
+  const metadata = {
+    FrameOfReferenceUID: 'frame',
+    toolName: 'Length',
+    displaySetId: 'ct',
+    dimensionGroupNumber: 20,
+  };
+  const measurement = { uid: 'line', displaySetInstanceUID: 'ct', metadata };
+  let readings: ViewportReadings;
+  function setup(...modalities: string[]) {
+    const servicesManager = makeServicesManager();
+    readings = new ViewportReadings(servicesManager);
+    Object.assign(servicesManager.services.segmentationService, { readings });
+    const service = new CornerstoneViewportService(servicesManager);
+    const viewports = new Map();
+    jest.spyOn(service, 'getCornerstoneViewport').mockImplementation(id => viewports.get(id));
+    annotation.state.addAnnotation({
+      annotationUID: 'line',
+      metadata,
+      data: { handles: { points: [] } },
+    } as never);
+    modalities.forEach((Modality, index) => {
+      const id = 'pane' + index;
+      service.enableViewport(id, makeElement());
+      const reference = {
+        FrameOfReferenceUID: 'frame',
+        displaySetId: 'ct',
+        dimensionGroupNumber: index === 0 ? 10 : 20,
+        viewPlaneNormal: [0, 0, 1],
+      };
+      const viewport = {
+        id,
+        renderingEngineId: 'engine',
+        type: 'planar',
+        getViewReference: () => reference,
+        getFrameOfReferenceUID: () => 'frame',
+        getDisplaySets: () => [{ displaySetId: 'ct' }],
+        isReferenceViewable: jest.fn().mockReturnValue(true),
+      };
+      viewports.set(id, viewport);
+      readings.mount(viewport as never, {
+        displaySets: [{ Modality, displaySetInstanceUID: Modality } as never],
+      });
+    });
+    return { service, viewports };
+  }
+  afterEach(() => {
+    readings.clear();
+    annotation.state.removeAllAnnotations();
+  });
+  it('prefers the pane displaying group 20 and skips hidden collections for every fallback', () => {
+    const { service, viewports } = setup('CT', 'CT');
+    const find = () =>
+      service.findNavigationCompatibleViewportId('pane0', metadata, measurement.uid);
+    const fallback = () => service.findUpdateableViewportConfiguration('pane0', measurement);
+    expect(find()).toBe('pane1');
+    display.forViewport(viewports.get('pane0')).set({ collections: {} });
+    expect(fallback()?.viewportId).toBe('pane1');
+    display.forViewport(viewports.get('pane1')).set({ collections: {} });
+    expect(find()).toBeNull();
+    expect(fallback()).toBeNull();
+  });
+  it.each(['SR', 'SEG', 'RTSTRUCT'])(
+    'moves the sole %s pane without replacing the reading',
+    Modality => {
+      const { service, viewports } = setup(Modality);
+      const find = () =>
+        service.findNavigationCompatibleViewportId('pane0', metadata, measurement.uid);
+      expect(find()).toBe('pane0');
+      viewports.get('pane0').isReferenceViewable.mockReturnValue(false);
+      expect(find()).toBeNull();
+      expect(service.findUpdateableViewportConfiguration('pane0', measurement)).toBeNull();
+    }
+  );
+});
 
 describe('CornerstoneViewportService and the shape of the data', () => {
   afterEach(() => {
@@ -193,11 +279,7 @@ describe('CornerstoneViewportService and the shape of the data', () => {
         render: jest.fn(),
         ...viewportProps,
       } as unknown as PlanarViewport;
-      const internals = service as unknown as {
-        _processExtraDisplaySetsForViewport: () => unknown[];
-      };
       const mountVolumes = jest.spyOn(viewportMounts, 'mountVolumes').mockResolvedValue(undefined);
-      jest.spyOn(internals, '_processExtraDisplaySetsForViewport').mockReturnValue([]);
       jest.spyOn(service, 'getCornerstoneViewport').mockReturnValue(viewport);
 
       await service.setVolumesForViewport(
@@ -437,10 +519,6 @@ describe('CornerstoneViewportService and the shape of the data', () => {
       const { service, viewportInfo, viewportData } = makeServiceWithViewport('stack');
       viewportInfo.setPublicDisplaySetOptions([displaySetOptions]);
       const mountStack = jest.spyOn(viewportMounts, 'mountStack').mockResolvedValue(undefined);
-      const internals = service as unknown as {
-        _processExtraDisplaySetsForViewport: () => unknown[];
-      };
-      jest.spyOn(internals, '_processExtraDisplaySetsForViewport').mockReturnValue([]);
       const viewport = {
         id: 'viewport-1',
         element: { addEventListener: jest.fn() },
@@ -548,7 +626,9 @@ describe('CornerstoneViewportService and the shape of the data', () => {
       orientation = 'axial',
       nextOrientation = orientation,
       nextDisplaySets = ['ct', 'rt'],
+      readingDisplaySetUID = undefined as string | undefined,
       presentations = {},
+      storeOnUpdate = false,
       released = false,
     } = {}) {
       const { service } = makeServiceWithViewport(shape, { viewportType: shape, orientation });
@@ -558,6 +638,7 @@ describe('CornerstoneViewportService and the shape of the data', () => {
       displaySetService.getDisplaySetByUID.mockImplementation(uid => ({
         displaySetInstanceUID: uid,
         isOverlayDisplaySet: uid === 'rt',
+        firstSegmentedSliceImageId: uid === 'rt' ? 'image-3' : undefined,
       }));
       service.viewportsDisplaySets.set('viewport-1', ['ct']);
       const shownViewport = {
@@ -588,6 +669,15 @@ describe('CornerstoneViewportService and the shape of the data', () => {
         )
         .mockResolvedValue(undefined);
 
+      const presentationIds = storeOnUpdate ? { segmentationPresentationId: 'overlay' } : undefined;
+      if (storeOnUpdate) {
+        jest.spyOn(service, 'storePresentation').mockImplementation(() => {
+          useSegmentationPresentationStore
+            .getState()
+            .setSegmentationPresentation('overlay', { activeSegmentationId: 'just-added' });
+          return null;
+        });
+      }
       service.setViewportData(
         'viewport-1',
         {
@@ -598,14 +688,36 @@ describe('CornerstoneViewportService and the shape of the data', () => {
             imageIds,
           })),
         } as never,
-        { viewportType: shape, orientation: nextOrientation } as never,
+        {
+          viewportType: shape,
+          orientation: nextOrientation,
+          readingDisplaySetUID,
+          presentationIds,
+        } as never,
         [{ voiInverted: false }],
-        presentations
+        storeOnUpdate ? undefined : presentations
       );
 
+      if (storeOnUpdate) {
+        const { readings } = service.servicesManager.services.segmentationService;
+        const mounted = (readings.mount as jest.Mock).mock.calls[0][2];
+        useSegmentationPresentationStore.getState().clearSegmentationPresentationStore();
+        expect(mounted).toEqual({ activeSegmentationId: 'just-added' });
+        expect(setDisplaySets.mock.calls[0][3]).not.toHaveProperty('segmentationPresentation');
+      }
       return (setDisplaySets.mock.calls[0][3] as { positionPresentation?: unknown })
         .positionPresentation;
     }
+
+    it('saves the current pane before looking up the presentation of the next mount', () => {
+      mountAgain({ storeOnUpdate: true });
+    });
+
+    it('starts a stack on the read, while a bare image reference leaves the MPR plane intact', () => {
+      const options = { readingDisplaySetUID: 'rt', nextDisplaySets: ['ct'], released: true };
+      expect(mountAgain({ ...options, shape: 'stack' })).toMatchObject(firstSegmentedSlice);
+      expect(mountAgain({ ...options, shape: 'volume' })).toEqual(shownPosition);
+    });
 
     const shownPosition = expect.objectContaining({
       viewReference: shownReference,

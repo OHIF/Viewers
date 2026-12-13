@@ -1,10 +1,5 @@
 import type { PlanarViewport } from '@cornerstonejs/core';
-import {
-  getEnabledElement,
-  utilities as csUtils,
-  Types as CoreTypes,
-  getRenderingEngines,
-} from '@cornerstonejs/core';
+import { getEnabledElement, utilities as csUtils, Types as CoreTypes } from '@cornerstonejs/core';
 import {
   ToolGroupManager,
   Enums,
@@ -41,25 +36,25 @@ import {
   isPlanarViewport,
   isVolumeViewport3D,
 } from './utils/viewportTypeGuards';
-import {
-  usePositionPresentationStore,
-  useSegmentationPresentationStore,
-  useSelectedSegmentationsForViewportStore,
-} from './stores';
+import { usePositionPresentationStore, useSelectedSegmentationsForViewportStore } from './stores';
 import { toolNames } from './initCornerstoneTools';
+import getVolumeCroppingToolGroup, {
+  getVolumeCroppingState,
+  setDisjointSegmentationMode,
+} from './utils/getVolumeCroppingToolGroup';
 import CornerstoneViewportDownloadForm from './utils/CornerstoneViewportDownloadForm';
+import { statisticsGroup } from './utils/segmentStatistics';
 import { updateSegmentBidirectionalStats } from './utils/updateSegmentationStats';
 import { generateSegmentationCSVReport } from './utils/generateSegmentationCSVReport';
-import { getUpdatedViewportsForSegmentation } from './utils/hydrationUtils';
 import { loadDisplaySetData } from './utils/loadDisplaySetData';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 import { EasingFunctionEnum } from './utils/transitions';
 import { createSegmentationForViewport } from './utils/createSegmentationForViewport';
-import { setViewReferenceOnVolumeDimensionGroup } from './utils/viewReferenceDimensionGroup';
+import { navigateToReference } from './utils/viewReferenceDimensionGroup';
 import { utilities as segmentationUtilities } from '@cornerstonejs/tools/segmentation';
 import i18n from '@ohif/i18n';
 
-const { add, intersect, subtract, copy } = cstUtils.contourSegmentation;
+const { add, intersect, subtract, xor } = cstUtils.contourSegmentation;
 
 const { DefaultHistoryMemo } = csUtils.HistoryMemo;
 const toggleSyncFunctions = {
@@ -84,14 +79,6 @@ const getLabelmapTools = ({ toolGroupService }) => {
     });
   });
   return labelmapTools;
-};
-
-const getPreviewTools = ({ toolGroupService }) => {
-  const labelmapTools = getLabelmapTools({ toolGroupService });
-
-  const previewTools = labelmapTools.filter(tool => tool.acceptPreview || tool.rejectPreview);
-
-  return previewTools;
 };
 
 const segmentAI = new ONNXSegmentationController({
@@ -180,6 +167,10 @@ function commandsModule({
     return toolGroup?.id;
   }
 
+  function _getVolumeCroppingToolGroup(viewportId?: string) {
+    return getVolumeCroppingToolGroup(toolGroupService, viewportId);
+  }
+
   function _usesPrimaryActivation(bindings) {
     if (!bindings?.length) {
       return true;
@@ -197,12 +188,26 @@ function commandsModule({
     const viewportId = viewportGridService.getActiveViewportId();
     const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
     const segmentationId = activeSegmentation?.segmentationId;
-    const activeSegmentIndex = segmentationService.getActiveSegment(viewportId).segmentIndex;
+    const activeSegmentIndex = segmentationService.getActiveSegment(viewportId)?.segmentIndex;
 
     return {
       segmentationId,
       segmentIndex: activeSegmentIndex,
     };
+  }
+
+  function editActiveContours(
+    edit: (target: ToolTypes.SegmentTarget, viewport: CoreTypes.IViewport) => boolean | number
+  ) {
+    const target = _getActiveSegmentationInfo();
+    const viewport = cornerstoneViewportService.getCornerstoneViewport(
+      viewportGridService.getActiveViewportId()
+    );
+    if (!viewport || !target.segmentationId || !target.segmentIndex) return false;
+    const result = edit(target, viewport);
+    // Finish the command's render cycle even if a repeat pass changed no vertices.
+    if (result === false) viewport.render();
+    return result;
   }
 
   function _handleBrushSizeAction(action: 'increase' | 'decrease') {
@@ -250,8 +255,97 @@ function commandsModule({
   };
 
   const actions = {
+    /**
+     * Steps the crop tool through its three states: off -> Active -> Passive -> off, or sets
+     * `mode` directly. Active: VolumeCropping owns the primary button (drag a handle to crop,
+     * drag elsewhere to rotate). Passive: the crop box stays, and the previous primary tool
+     * comes back. VolumeCroppingControl shows the same box in the MPR viewports.
+     */
+    cycleVolumeCropping: ({ mode, viewportId }: { mode?: string; viewportId?: string } = {}) => {
+      const toolGroup = _getVolumeCroppingToolGroup(
+        viewportId ?? viewportGridService.getActiveViewportId()
+      );
+      if (!toolGroup) {
+        return;
+      }
+      const { Active, Passive, Disabled } = Enums.ToolModes;
+      const current = getVolumeCroppingState(toolGroup);
+      const next = mode ?? (current === Active ? Passive : current === Passive ? Disabled : Active);
+      if (next === current) {
+        // A second activation would record VolumeCropping as its own previous primary tool.
+        return;
+      }
+      const tool = toolGroup.getToolInstance(toolNames.VolumeCropping);
+
+      // The crop box is built in onSetToolActive, so Disabled -> Passive activates first.
+      if (next === Active || current === Disabled) {
+        actions.setToolActive({
+          toolName: toolNames.VolumeCropping,
+          toolGroupId: toolGroup.id,
+          bindings: [
+            { mouseButton: Enums.MouseBindings.Primary },
+            {
+              mouseButton: Enums.MouseBindings.Primary,
+              modifierKey: Enums.KeyboardBindings.Shift,
+            },
+          ],
+        });
+        // onSetToolActive hides the box, so show it after activation.
+        tool.setClippingPlanesVisible(true);
+      }
+      if (next !== Active && current !== Passive) {
+        actions.setToolActive({
+          toolName: toolGroup.getPrevActivePrimaryToolName(),
+          toolGroupId: toolGroup.id,
+        });
+        // The SHIFT binding would otherwise keep VolumeCropping in Active mode.
+        toolGroup.setToolPassive(toolNames.VolumeCropping, { removeAllBindings: true });
+      }
+      if (next === Disabled) {
+        tool.setClippingPlanesVisible(false);
+        toolGroup.setToolDisabled(toolNames.VolumeCropping);
+      }
+
+      toolGroupService.getToolGroupIds().forEach(toolGroupId => {
+        const controlGroup = toolGroupService.getToolGroup(toolGroupId);
+        if (!controlGroup?.hasTool(toolNames.VolumeCroppingControl)) {
+          return;
+        }
+        if (next === Disabled) {
+          controlGroup.setToolDisabled(toolNames.VolumeCroppingControl);
+        } else if (current === Disabled) {
+          // Enabled adds the listener that follows the 3D handles; Active adds the box.
+          // No binding: handles of an Active tool drag anyway, and a Primary binding would
+          // overwrite the MPR group's previous primary tool.
+          controlGroup.setToolEnabled(toolNames.VolumeCroppingControl);
+          controlGroup.setToolActive(toolNames.VolumeCroppingControl);
+        }
+      });
+    },
+    /** Shows or hides the drag handles of the crop box. */
+    toggle3Dhandles: ({ viewportId, visible }: { viewportId?: string; visible?: boolean } = {}) => {
+      const tool = _getVolumeCroppingToolGroup(viewportId)?.getToolInstance(
+        toolNames.VolumeCropping
+      );
+      tool?.setHandlesVisible(visible ?? !tool.getHandlesVisible());
+    },
+    /** Makes a plain drag rotate the crop planes, not the camera (SHIFT-drag always does). */
+    togglePlaneRotation: ({
+      viewportId,
+      enabled,
+    }: { viewportId?: string; enabled?: boolean } = {}) => {
+      const tool = _getVolumeCroppingToolGroup(viewportId)?.getToolInstance(
+        toolNames.VolumeCropping
+      );
+      tool?.setRotatePlanesOnDrag(enabled ?? !tool.getRotatePlanesOnDrag());
+    },
+    /** Shows the segmentation only outside the crop box (toggles when `enabled` is undefined). */
+    setVolumeCroppingDisjointMode: ({
+      viewportId,
+      enabled,
+    }: { viewportId?: string; enabled?: boolean } = {}) =>
+      setDisjointSegmentationMode(_getVolumeCroppingToolGroup(viewportId), enabled),
     jumpToMeasurementViewport: ({ annotationUID, measurement }) => {
-      cornerstoneTools.annotation.selection.setAnnotationSelected(annotationUID, true);
       const { metadata } = measurement;
 
       const activeViewportId = viewportGridService.getActiveViewportId();
@@ -259,11 +353,13 @@ function commandsModule({
       // This may be different from active if there is a viewport already showing the display set.
       const viewportId = cornerstoneViewportService.findNavigationCompatibleViewportId(
         activeViewportId,
-        metadata
+        metadata,
+        annotationUID
       );
       if (viewportId) {
+        cornerstoneTools.annotation.selection.setAnnotationSelected(annotationUID, true);
         const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-        setViewReferenceOnVolumeDimensionGroup(viewport, metadata);
+        navigateToReference(viewport, metadata);
         viewport.render();
 
         if (ops.centerOnMeasurement(viewport, measurement)) {
@@ -304,6 +400,7 @@ function commandsModule({
         return;
       }
 
+      cornerstoneTools.annotation.selection.setAnnotationSelected(annotationUID, true);
       updatedViewports[0].viewportOptions = viewportToUpdate.viewportOptions;
 
       // Update stored position presentation
@@ -321,8 +418,7 @@ function commandsModule({
 
     /**
      * Cancels any in-progress annotation manipulation (e.g. drawing a Spline,
-     * Livewire or PlanarFreehand contour) on the active viewport. Reached on
-     * Escape via the `cancelActiveOperation` command. `cancelActiveManipulations`
+     * Livewire or PlanarFreehand contour) on the active viewport. `cancelActiveManipulations`
      * invokes the `cancel` method of each active/passive tool that has an
      * in-progress annotation, so it is a no-op when nothing is being drawn.
      */
@@ -357,34 +453,6 @@ function commandsModule({
         return;
       }
 
-      const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-      if (displaySet.isOverlayDisplaySet) {
-        // update the previously stored segmentationPresentation with the new viewportId
-        // presentation so that when we put the referencedDisplaySet back in the viewport
-        // it will have the correct segmentation representation hydrated
-
-        // Recorded as a hint only: _setSegmentationPresentation corrects
-        // Labelmap <-> Surface against the viewport that actually renders it,
-        // so this does not have to be resolved against a viewport here.
-        const segmentationType =
-          // Todo: check if PMAP modality should be handled such as SEG
-          displaySet.Modality !== 'SEG'
-            ? SegmentationRepresentations.Contour
-            : isVolumeViewport3D(viewport)
-              ? SegmentationRepresentations.Surface
-              : SegmentationRepresentations.Labelmap;
-
-        commandsManager.runCommand('updateStoredSegmentationPresentation', {
-          displaySet,
-          type: segmentationType,
-        });
-      }
-
-      // isHydrated means "display this display set as part of a standard view".
-      // That is decided here and does not depend on a viewport existing yet.
-      displaySet.isHydrated = true;
-
       const referencedDisplaySetInstanceUID = displaySet.referencedDisplaySetInstanceUID;
 
       const storePositionPresentation = refDisplaySet => {
@@ -401,30 +469,18 @@ function commandsModule({
         const referencedDisplaySet = displaySetService.getDisplaySetByUID(
           referencedDisplaySetInstanceUID
         );
+        if (!referencedDisplaySet) return;
+        segmentationService.readings.accept(displaySet);
+        const current = viewportGridService.getState().viewports.get(viewportId);
+        // A late Yes accepts the read even when the original pane no longer
+        // exists. It must not replace the new contents of that pane.
+        if (current?.displaySetInstanceUIDs?.[0] !== displaySet.displaySetInstanceUID) return;
         storePositionPresentation(referencedDisplaySet);
-
-        const results = commandsManager.runCommand('loadSegmentationDisplaySetsForViewport', {
+        return commandsManager.runCommand('loadSegmentationDisplaySetsForViewport', {
           viewportId,
-          displaySetInstanceUIDs: [referencedDisplaySet.displaySetInstanceUID],
+          displaySetInstanceUIDs: [referencedDisplaySetInstanceUID],
           derivedDisplaySetInstanceUID: displaySet.displaySetInstanceUID,
         });
-
-        const disableEditing = customizationService.getCustomization(
-          'panelSegmentation.disableEditing'
-        );
-        if (disableEditing) {
-          // Locking is a property of the segmentation, not of a per-viewport
-          // representation. Reading the segments from the representations would
-          // silently skip locking whenever hydration ran before the viewport
-          // had one.
-          const segmentationId = displaySet.displaySetInstanceUID;
-          const segmentation = segmentationService.getSegmentation(segmentationId);
-
-          Object.keys(segmentation?.segments ?? {}).forEach(segmentIndex => {
-            segmentationService.setSegmentLocked(segmentationId, parseInt(segmentIndex), true);
-          });
-        }
-        return results;
       } else if (displaySet.Modality === 'SR') {
         const results = commandsManager.runCommand('hydrateStructuredReport', {
           displaySetInstanceUID: displaySet.displaySetInstanceUID,
@@ -448,20 +504,35 @@ function commandsModule({
         return results;
       }
     },
-    runSegmentBidirectional: async ({ segmentationId, segmentIndex } = {}) => {
-      // Get active segmentation if not specified
-      const targetSegmentation =
+    runSegmentBidirectional: async ({
+      segmentationId,
+      segmentIndex,
+      viewportId,
+      navigate = true,
+    }: {
+      segmentationId?: string;
+      segmentIndex?: number;
+      viewportId?: string;
+      navigate?: boolean;
+    } = {}) => {
+      const selected =
         segmentationId && segmentIndex
           ? { segmentationId, segmentIndex }
           : _getActiveSegmentationInfo();
+      const { segmentationId: targetId, segmentIndex: targetIndex } = selected;
+      const id = viewportId ?? viewportGridService.getActiveViewportId();
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(id);
+      if (!viewport || !targetId || !targetIndex) return;
 
-      const { segmentationId: targetId, segmentIndex: targetIndex } = targetSegmentation;
-
-      // Check if the segment has voxels before computing bidirectional measurement
-      const uniqueSegmentIndices = cstUtils.segmentation.getUniqueSegmentIndices(targetId);
-      const hasVoxels = uniqueSegmentIndices.includes(targetIndex);
+      const view = cornerstoneTools.display.forViewport(viewport);
+      if (!view.check('edit', selected).allowed) return;
+      const current = cstUtils.captureRevision(selected, viewport);
+      const hasVoxels = cstUtils.segmentation
+        .getUniqueSegmentIndices(targetId, viewport)
+        .includes(targetIndex);
 
       if (!hasVoxels) {
+        if (!navigate) return;
         uiNotificationService.show({
           title: i18n.t('SegmentationPanel:Segment Bidirectional'),
           message: i18n.t(
@@ -472,66 +543,53 @@ function commandsModule({
         return;
       }
 
-      // Get bidirectional measurement data
-      const bidirectionalData = await cstUtils.segmentation.getSegmentLargestBidirectional({
+      const results = await cstUtils.segmentation.getSegmentLargestBidirectional({
         segmentationId: targetId,
         segmentIndices: [targetIndex],
+        viewport,
       });
-
-      if (!bidirectionalData.length) {
+      if (
+        cornerstoneViewportService.getCornerstoneViewport(id) !== viewport ||
+        !current() ||
+        !view.check('edit', selected).allowed
+      )
         return;
-      }
 
-      const activeViewportId = viewportGridService.getActiveViewportId();
-
-      // Process each bidirectional measurement
-      bidirectionalData.forEach(measurement => {
-        const { segmentIndex, majorAxis, minorAxis } = measurement;
-
-        // Create annotation
-        const annotation = cornerstoneTools.SegmentBidirectionalTool.hydrate(
-          activeViewportId,
-          [majorAxis, minorAxis],
-          {
-            segmentIndex,
-            segmentationId: targetId,
-          }
-        );
-
-        measurement.annotationUID = annotation.annotationUID;
-
-        // Update segmentation stats
-        const updatedSegmentation = updateSegmentBidirectionalStats({
-          segmentationId: targetId,
-          segmentIndex: targetIndex,
-          bidirectionalData: measurement,
-          segmentationService,
-          annotation,
-        });
-
-        // Save changes if needed
-        if (updatedSegmentation) {
-          segmentationService.addOrUpdateSegmentation({
-            segmentationId: targetId,
-            segments: updatedSegmentation.segments,
-          });
-        }
-      });
-
-      // get the active segmentIndex bidirectional annotation and jump to it
-      const activeBidirectional = bidirectionalData.find(
-        measurement => measurement.segmentIndex === targetIndex
+      const measurement = results?.find(item => item.segmentIndex === targetIndex);
+      if (!measurement) return;
+      const annotation = cornerstoneTools.SegmentBidirectionalTool.hydrate(
+        viewport,
+        [measurement.majorAxis, measurement.minorAxis],
+        selected
       );
-      commandsManager.run('jumpToMeasurement', {
-        uid: activeBidirectional?.annotationUID,
+      if (!annotation) return;
+
+      const updated = updateSegmentBidirectionalStats({
+        ...selected,
+        bidirectionalData: measurement,
+        segmentationService,
+        annotation,
+        dimensionGroupNumber: statisticsGroup(
+          viewport,
+          segmentationService.getSegmentation(targetId)
+        ),
       });
+      if (updated) {
+        cornerstoneTools.segmentation.updateSegment(selected, {
+          cachedStats: updated.segments[targetIndex].cachedStats,
+        });
+      }
+      if (navigate && viewportGridService.getActiveViewportId() === id) {
+        commandsManager.run('jumpToMeasurement', { uid: annotation.annotationUID });
+      }
     },
     interpolateLabelmap: () => {
-      const { segmentationId, segmentIndex } = _getActiveSegmentationInfo();
-      labelmapInterpolation.interpolate({
-        segmentationId,
-        segmentIndex,
-      });
+      const target = _getActiveSegmentationInfo();
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(
+        viewportGridService.getActiveViewportId()
+      );
+      if (!viewport || !target.segmentationId || !target.segmentIndex) return false;
+      return labelmapInterpolation.interpolate({ ...target, viewport, recordHistory: true });
     },
     /**
      * Generates the selector props for the context menu, specific to
@@ -577,57 +635,6 @@ function commandsModule({
 
       commandsManager.run(options, optionsToUse);
     },
-    /**
-     * Records the desired presentation of a derived (SEG/RTSTRUCT) display set
-     * against the display set it references.
-     *
-     * @param props.hydrated - true to display it in the standard viewports for
-     *   the referenced display set, false to stop displaying it there. Writing
-     *   false matters: the store is the desired state a viewport converges on,
-     *   so simply omitting an entry would let an earlier `true` keep restoring
-     *   a segmentation that was removed.
-     */
-    updateStoredSegmentationPresentation: ({ displaySet, type, hydrated = true }) => {
-      const {
-        addSegmentationPresentationItem,
-        setHydrationForSegmentation,
-        segmentationPresentationStore,
-      } = useSegmentationPresentationStore.getState();
-
-      const referencedDisplaySetInstanceUID = displaySet.referencedDisplaySetInstanceUID;
-      const segmentationId = displaySet.displaySetInstanceUID;
-
-      // The store is keyed by the referenced display set, so there is no key to
-      // create an entry under without one - segmentations created in the client
-      // (see the SEGMENTATION_ADDED handler) have no referenced display set,
-      // and writing them would land every one of them under a single
-      // `undefined` key.
-      //
-      // They are still recorded, though: storePresentation records a
-      // client-drawn segmentation as hydrated under the key of whatever
-      // viewport it was drawn in (see _getInitialHydrationForSync), and that
-      // record is what re-adds it on the next mount. Nothing else supersedes it
-      // - syncSegmentationPresentation only ever merges - so a removal has to
-      // update it in place wherever it was written, or a segmentation the user
-      // dismissed or deleted comes back.
-      if (!referencedDisplaySetInstanceUID) {
-        setHydrationForSegmentation(segmentationId, { hydrated, type });
-        return;
-      }
-
-      // A caller that only changes hydration (removing the layer) has no reason
-      // to know the representation type, so keep whatever hydration recorded.
-      const existingType = segmentationPresentationStore[referencedDisplaySetInstanceUID]?.find(
-        item => item.segmentationId === segmentationId
-      )?.type;
-
-      addSegmentationPresentationItem(referencedDisplaySetInstanceUID, {
-        segmentationId,
-        hydrated,
-        type: type ?? existingType,
-      });
-    },
-
     /** Stores the changed position presentation */
     updateStoredPositionPresentation: ({
       viewportId,
@@ -737,35 +744,29 @@ function commandsModule({
         return;
       }
 
-      if (!labelConfig) {
-        const label = await callInputDialog({
-          uiDialogService,
-          title: i18n.t('Tools:Edit Measurement Label'),
-          placeholder: measurement.label || i18n.t('Tools:Enter new label'),
-          defaultValue: measurement.label,
-        });
+      if (!measurementService.canChange(uid)) return;
+      const isCurrent = cornerstoneTools.annotation.state.getAnnotation(uid)
+        ? cstUtils.captureRevision({ annotationUID: uid })
+        : () => measurementService.getMeasurement(uid) === measurement;
+      const label = labelConfig
+        ? await callInputDialogAutoComplete({
+            measurement,
+            uiDialogService,
+            labelConfig,
+            renderContent,
+          })
+        : await callInputDialog({
+            uiDialogService,
+            title: i18n.t('Tools:Edit Measurement Label'),
+            placeholder: measurement.label || i18n.t('Tools:Enter new label'),
+            defaultValue: measurement.label,
+          });
 
-        if (label !== undefined && label !== null) {
-          measurementService.update(uid, { ...measurement, label }, true);
-        }
-        return;
-      }
-
-      const val = await callInputDialogAutoComplete({
-        measurement,
-        uiDialogService,
-        labelConfig,
-        renderContent,
-      });
-
-      if (val !== undefined && val !== null) {
-        measurementService.update(uid, { ...measurement, label: val }, true);
-      }
+      if (label == null || !isCurrent() || !measurementService.canChange(uid)) return;
+      const latest = measurementService.getMeasurement(uid);
+      if (latest) measurementService.update(uid, { ...latest, label }, true);
     },
-    /**
-     * Show the measurement labelling input dialog and update the label
-     * on the measurement with a response if not cancelled.
-     */
+
     setMeasurementLabel: async ({ uid }) => {
       await actions._handleMeasurementLabelDialog(uid);
     },
@@ -806,6 +807,7 @@ function commandsModule({
         console.warn('No measurement found to update', uid);
         return;
       }
+      if (!measurementService.canChange(uid)) return;
       const updatedMeasurement = {
         ...measurement,
       };
@@ -840,20 +842,17 @@ function commandsModule({
       style ||= updatedMeasurement.findingSites?.find(site => site?.style)?.style;
 
       if (style) {
-        // Reset the selected values to preserve appearance on selection
-        style.lineDashSelected ||= style.lineDash;
-        annotation.config.style.setAnnotationStyles(measurement.uid, style);
-
-        // this is a bit ugly, but given the underlying behavior, this is how it needs to work.
-        switch (measurement.toolName) {
-          case toolNames.PlanarFreehandROI: {
-            const targetAnnotation = annotation.state.getAnnotation(measurement.uid);
-            targetAnnotation.data.isOpenUShapeContour = !!style.isOpenUShapeContour;
-            break;
-          }
-          default:
-            break;
+        const { isOpenUShapeContour, ...appearance } = style;
+        if (appearance.lineDash !== undefined) appearance.lineDashSelected ??= appearance.lineDash;
+        const record = annotation.state.getAnnotation(measurement.uid);
+        if (
+          record &&
+          measurement.toolName === toolNames.PlanarFreehandROI &&
+          isOpenUShapeContour !== undefined
+        ) {
+          record.data.isOpenUShapeContour = !!isOpenUShapeContour;
         }
+        cornerstoneTools.display.setStyle({ annotationUID: measurement.uid }, appearance);
       }
       measurementService.update(updatedMeasurement.uid, updatedMeasurement, true);
     },
@@ -869,25 +868,33 @@ function commandsModule({
         return;
       }
 
-      const currentColor = annotation.config.style.getStyleProperty('color', {
-        annotationUID: uid,
-        toolName: measurement.toolName,
-      });
+      if (!measurementService.canChange(uid)) return;
+      const target = { annotationUID: uid };
+      const current = cornerstoneTools.utilities.captureRevision(target);
+      const currentColor =
+        cornerstoneTools.display.getStyle(target).color ??
+        cornerstoneTools.display.getStyle({ toolName: measurement.toolName }).color;
 
       uiDialogService.show({
+        id: `measurement-color-${uid}`,
         content: colorPickerDialog,
         title: i18n.t('Tools:Measurement Color'),
         contentProps: {
-          value: _cssColorToRgba(currentColor),
+          value: Array.isArray(currentColor)
+            ? {
+                r: currentColor[0],
+                g: currentColor[1],
+                b: currentColor[2],
+                a: (currentColor[3] ?? 255) / 255,
+              }
+            : _cssColorToRgba(currentColor),
           onSave: newRgbaColor => {
+            if (!current() || !measurementService.canChange(uid)) return;
             const { r, g, b, a = 1 } = newRgbaColor;
             const cssColor = `rgba(${r}, ${g}, ${b}, ${a})`;
-            // updateMeasurement replaces the annotation styles and sets the contour shape from them
             actions.updateMeasurement({
               uid,
               style: {
-                ...annotation.config.style.getAnnotationToolStyles(uid),
-                isOpenUShapeContour: annotation.state.getAnnotation(uid)?.data?.isOpenUShapeContour,
                 color: cssColor,
                 colorHighlighted: cssColor,
                 colorSelected: cssColor,
@@ -1036,27 +1043,24 @@ function commandsModule({
 
       viewportGridService.setActiveViewportId(viewportId);
     },
-    arrowTextCallback: async ({ callback, data }) => {
+    arrowTextCallback: async ({ callback, data, eventDetails }) => {
       const labelConfig = customizationService.getCustomization('measurementLabels');
-      const renderContent = customizationService.getCustomization('ui.labellingComponent');
-
-      if (!labelConfig) {
-        const label = await callInputDialog({
-          uiDialogService,
-          title: i18n.t('Tools:Edit Arrow Text'),
-          placeholder: data?.data?.label || i18n.t('Tools:Enter new text'),
-          defaultValue: data?.data?.label || '',
-        });
-
-        callback?.(label);
-        return;
-      }
-
-      const value = await callInputDialogAutoComplete({
-        uiDialogService,
-        labelConfig,
-        renderContent,
-      });
+      const signal = eventDetails?.signal;
+      const value = labelConfig
+        ? await callInputDialogAutoComplete({
+            uiDialogService,
+            labelConfig,
+            signal,
+            measurement: data,
+            renderContent: customizationService.getCustomization('ui.labellingComponent'),
+          })
+        : await callInputDialog({
+            uiDialogService,
+            signal,
+            title: i18n.t('Tools:Edit Arrow Text'),
+            placeholder: data?.data?.label || i18n.t('Tools:Enter new text'),
+            defaultValue: data?.data?.label || '',
+          });
       callback?.(value);
     },
 
@@ -1258,6 +1262,10 @@ function commandsModule({
       toolName,
       toolGroupId = null,
       bindings = [{ mouseButton: Enums.MouseBindings.Primary }],
+    }: {
+      toolName: string;
+      toolGroupId?: string;
+      bindings?: ToolTypes.IToolBinding[];
     }) => {
       const { viewports } = viewportGridService.getState();
 
@@ -1417,7 +1425,7 @@ function commandsModule({
     },
 
     /** Jumps the active viewport or the specified one to the given slice index */
-    jumpToImage: ({ imageIndex, viewport: gridViewport }): void => {
+    jumpToImage: ({ imageIndex, viewport: gridViewport }): Promise<void> | undefined => {
       // Get current active viewport (return if none active)
       let viewport;
       if (!gridViewport) {
@@ -1441,9 +1449,7 @@ function commandsModule({
         throw new Error(`Can't jump to ${imageIndex}`);
       }
 
-      // Set slice to last slice
-      const options = { imageIndex: jumpIndex };
-      csUtils.jumpToSlice(viewport.element, options);
+      return csUtils.jumpToSlice(viewport.element, { imageIndex: jumpIndex });
     },
     scroll: (options: ToolTypes.ScrollOptions) => {
       const enabledElement = _getActiveViewportEnabledElement();
@@ -1656,7 +1662,7 @@ function commandsModule({
         // group. getToolInstance logs a warning for an unregistered tool, and a
         // viewport's default tool group does not always include Crosshairs,
         // which made Reset Viewport log a spurious warning.
-        if (toolGroup?.hasTool('Crosshairs')) {
+        if (toolGroup && toolGroup.hasTool('Crosshairs')) {
           crosshairInstances.push(toolGroup.getToolInstance('Crosshairs'));
         }
       };
@@ -1771,13 +1777,12 @@ function commandsModule({
      * @param props.segmentIndex - The index of the segment
      * @param props.type - The type of visibility to toggle
      */
-    toggleSegmentVisibilityCommand: ({ segmentationId, segmentIndex, type }) => {
+    toggleSegmentVisibilityCommand: ({ segmentationId, segmentIndex }) => {
       const { segmentationService, viewportGridService } = servicesManager.services;
       segmentationService.toggleSegmentVisibility(
         viewportGridService.getActiveViewportId(),
         segmentationId,
-        segmentIndex,
-        type
+        segmentIndex
       );
     },
 
@@ -1796,11 +1801,11 @@ function commandsModule({
      * @param props.segmentationId - The ID of the segmentation
      * @param props.type - The type of representation
      */
-    toggleSegmentationVisibilityCommand: ({ segmentationId, type }) => {
+    toggleSegmentationVisibilityCommand: ({ segmentationId }) => {
       const { segmentationService, viewportGridService } = servicesManager.services;
-      segmentationService.toggleSegmentationRepresentationVisibility(
+      segmentationService.toggleSegmentationVisibility(
         viewportGridService.getActiveViewportId(),
-        { segmentationId, type }
+        segmentationId
       );
     },
 
@@ -1873,18 +1878,15 @@ function commandsModule({
      */
     deleteSegmentationCommand: ({ segmentationId }) => {
       const { segmentationService } = servicesManager.services;
-      segmentationService.remove(segmentationId);
+      if (segmentationService.readings.canUnload(segmentationId)) {
+        return segmentationService.readings.unload(segmentationId);
+      }
+      return segmentationService.remove(segmentationId);
     },
 
     /**
-     * Removes a segmentation from the viewport.
-     *
-     * This is the segmentation panel's Remove from Viewport, which lists the
-     * segmentations of the study rather than the layers of one pane, so it is
-     * the global statement: it un-hydrates the display set as well as clearing
-     * it from the active viewport. The per-viewport equivalent is the viewport
-     * data overlay menu's Remove, which runs `removeDisplaySetLayer` without
-     * `unhydrate`.
+     * The panel dismisses the hydrated read across the page. Removing a layer
+     * in a viewport menu only hides it there. Both actions preserve the data.
      *
      * @param props.segmentationId - The ID of the segmentation to remove
      */
@@ -1910,49 +1912,41 @@ function commandsModule({
     },
 
     editSegmentLabel: async ({ segmentationId, segmentIndex }) => {
-      const { segmentationService, uiDialogService } = servicesManager.services;
-      const segmentation = segmentationService.getSegmentation(segmentationId);
-
-      if (!segmentation) {
-        return;
-      }
-
-      const segment = segmentation.segments[segmentIndex];
-
-      callInputDialog({
+      const target = { segmentationId, segmentIndex };
+      const segment = segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
+      if (!segment || !cornerstoneTools.display.check('edit', target).allowed) return;
+      const isCurrent = cstUtils.captureRevision(target);
+      const label = await callInputDialog({
         uiDialogService,
         title: i18n.t('Tools:Edit Segment Label'),
         placeholder: i18n.t('Tools:Enter new label'),
         defaultValue: segment.label,
-      }).then(label => {
-        segmentationService.setSegmentLabel(segmentationId, segmentIndex, label);
       });
+      if (label == null || !isCurrent() || !cornerstoneTools.display.check('edit', target).allowed)
+        return;
+      segmentationService.setSegmentLabel(segmentationId, segmentIndex, label);
     },
 
-    editSegmentationLabel: ({ segmentationId }) => {
-      const { segmentationService, uiDialogService } = servicesManager.services;
+    editSegmentationLabel: async ({ segmentationId }) => {
+      const target = { segmentationId };
       const segmentation = segmentationService.getSegmentation(segmentationId);
-
-      if (!segmentation) {
-        return;
-      }
-
-      const { label } = segmentation;
-
-      callInputDialog({
+      if (!segmentation || !cornerstoneTools.display.check('edit', target).allowed) return;
+      const isCurrent = cstUtils.captureRevision(target);
+      const label = await callInputDialog({
         uiDialogService,
         title: i18n.t('Tools:Edit Segmentation Label'),
         placeholder: i18n.t('Tools:Enter new label'),
-        defaultValue: label,
-      }).then(label => {
-        // The update clears `labelIsGenerated` - the user chose this label.
-        segmentationService.addOrUpdateSegmentation({ segmentationId, label });
+        defaultValue: segmentation.label,
       });
+      if (label == null || !isCurrent() || !cornerstoneTools.display.check('edit', target).allowed)
+        return;
+      segmentationService.addOrUpdateSegmentation({ segmentationId, label });
     },
 
     editSegmentColor: ({ segmentationId, segmentIndex }) => {
-      const { segmentationService, uiDialogService, viewportGridService } =
-        servicesManager.services;
+      const target = { segmentationId, segmentIndex };
+      if (!cornerstoneTools.display.check('edit', target).allowed) return;
+      const isCurrent = cstUtils.captureRevision(target);
       const viewportId = viewportGridService.getActiveViewportId();
       const color = segmentationService.getSegmentColor(viewportId, segmentationId, segmentIndex);
 
@@ -1964,12 +1958,15 @@ function commandsModule({
       };
 
       uiDialogService.show({
+        id: `segment-color-${segmentationId}-${segmentIndex}`,
         content: colorPickerDialog,
         title: i18n.t('Tools:Segment Color'),
         contentProps: {
           value: rgbaColor,
           onSave: newRgbaColor => {
-            const color = [newRgbaColor.r, newRgbaColor.g, newRgbaColor.b, newRgbaColor.a * 255.0];
+            if (!isCurrent() || !cornerstoneTools.display.check('edit', target).allowed) return;
+            const { r, g, b, a = 1 } = newRgbaColor;
+            const color: CoreTypes.Color = [r, g, b, a * 255];
             segmentationService.setSegmentColor(viewportId, segmentationId, segmentIndex, color);
           },
         },
@@ -1983,11 +1980,16 @@ function commandsModule({
       );
     },
 
-    deleteActiveAnnotation: () => {
-      const activeAnnotationsUID = cornerstoneTools.annotation.selection.getAnnotationsSelected();
-      activeAnnotationsUID.forEach(activeAnnotationUID => {
-        measurementService.remove(activeAnnotationUID);
-      });
+    deleteActiveAnnotation: ({ evt }: { evt?: KeyboardEvent } = {}) => {
+      if (evt?.repeat || annotation.state.handleBackspace()) return;
+      const view = segmentationService.getViewportDisplay(
+        viewportGridService.getActiveViewportId()
+      );
+      if (!view) return;
+      const ids = annotation.selection
+        .getAnnotationsSelected()
+        .filter(annotationUID => view.check('delete', { annotationUID }).allowed);
+      if (ids.length) measurementService.removeMany(ids);
     },
     setDisplaySetsForViewports: ({ viewportsToUpdate }) => {
       const { cineService, viewportGridService } = servicesManager.services;
@@ -2110,50 +2112,22 @@ function commandsModule({
         };
       });
     },
-    _handlePreviewAction: action => {
-      // May be undefined when no viewport is enabled (e.g. Escape pressed while
-      // a modal such as Preferences is open).
-      const enabledElement = _getActiveViewportEnabledElement();
-      const previewTools = getPreviewTools({ toolGroupService });
-
-      previewTools.forEach(tool => {
-        try {
-          tool[`${action}Preview`]();
-        } catch (error) {
-          console.debug('Error accepting preview for tool', tool.toolName);
-        }
-      });
-
-      if (segmentAI.enabled) {
-        segmentAI[`${action}Preview`](enabledElement?.viewport?.element);
-      }
-    },
-    acceptPreview: () => {
-      actions._handlePreviewAction('accept');
+    acceptPreview: ({ evt }: { evt?: KeyboardEvent } = {}) => {
+      if (evt?.repeat) return false;
+      const viewport = _getActiveViewportEnabledElement()?.viewport;
+      return viewport ? cornerstoneTools.display.forViewport(viewport).preview.accept() : false;
     },
     rejectPreview: () => {
-      actions._handlePreviewAction('reject');
+      const viewport = _getActiveViewportEnabledElement()?.viewport;
+      return viewport ? cornerstoneTools.display.forViewport(viewport).preview.reject() : false;
     },
-    /**
-     * Generic Escape handler. A single Escape press should discard whatever the
-     * user has in progress, but that can be one of two unrelated things: a
-     * provisional segmentation preview, or an annotation being drawn. Rather
-     * than bind both `rejectPreview` and `cancelMeasurement` to `esc` (Mousetrap
-     * keeps only one handler per key, so the second silently shadows the first),
-     * this command orchestrates both single-purpose commands. Each is a no-op
-     * when its state is not active, so running both is safe and order-independent.
-     */
-    cancelActiveOperation: () => {
-      try {
-        actions.rejectPreview();
-      } catch (error) {
-        console.debug('Error rejecting active preview', error);
-      } finally {
-        actions.cancelMeasurement();
-      }
-    },
+    // One Escape cancels one interaction in the active pane's editable reads.
+    cancelActiveOperation: ({ evt }: { evt?: KeyboardEvent } = {}) =>
+      !evt?.repeat &&
+      !!segmentationService.getViewportDisplay(viewportGridService.getActiveViewportId())?.cancel(),
     clearMarkersForMarkerLabelmap: () => {
-      const { viewport } = _getActiveViewportEnabledElement();
+      const viewport = _getActiveViewportEnabledElement()?.viewport;
+      if (!viewport) return;
       const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroupForViewport(viewport.id);
       const toolInstance = toolGroup.getToolInstance('MarkerLabelmap');
 
@@ -2163,8 +2137,10 @@ function commandsModule({
 
       toolInstance.clearMarkers(viewport);
     },
-    interpolateScrollForMarkerLabelmap: () => {
-      const { viewport } = _getActiveViewportEnabledElement();
+    interpolateScrollForMarkerLabelmap: ({ evt }: { evt?: KeyboardEvent } = {}) => {
+      if (evt?.repeat) return false;
+      const viewport = _getActiveViewportEnabledElement()?.viewport;
+      if (!viewport) return;
       const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroupForViewport(viewport.id);
       const toolInstance = toolGroup.getToolInstance('MarkerLabelmap');
 
@@ -2244,41 +2220,27 @@ function commandsModule({
       const { segmentationService } = servicesManager.services;
       const { activeViewportId } = viewportGridService.getState();
       const activeSegmentation = segmentationService.getActiveSegmentation(activeViewportId);
-      if (!activeSegmentation) {
-        return;
-      }
-      segmentationService.addSegment(activeSegmentation.segmentationId);
+      if (!activeSegmentation) return;
+      const { segmentationId } = activeSegmentation;
+      const view = segmentationService.getViewportDisplay(activeViewportId);
+      if (view?.check('edit', { segmentationId }).allowed)
+        segmentationService.addSegment(segmentationId);
     },
     loadSegmentationDisplaySetsForViewport: ({
       viewportId,
       displaySetInstanceUIDs,
-      // The SEG/RTSTRUCT being hydrated. Passing it lets the target selection
-      // include panes that share its frame of reference rather than only those
-      // hung with the exact referenced display set, and lets it work when there
-      // is no viewport to match against at all.
       derivedDisplaySetInstanceUID,
     }) => {
-      const updatedViewports = getUpdatedViewportsForSegmentation({
-        viewportId,
-        servicesManager,
-        displaySetInstanceUIDs,
-        derivedDisplaySetInstanceUID,
-      });
-
-      if (!updatedViewports?.length) {
-        return;
-      }
-
-      updatedViewports.forEach(({ viewportId: csViewportId }) => {
-        const csViewport = cornerstoneViewportService.getCornerstoneViewport(csViewportId);
-        csViewport?.setNeedsRender?.();
-      });
-
+      const pane = viewportGridService.getState().viewports.get(viewportId);
+      if (!pane || pane.displaySetInstanceUIDs?.[0] !== derivedDisplaySetInstanceUID) return;
       actions.setDisplaySetsForViewports({
-        viewportsToUpdate: updatedViewports.map(viewport => ({
-          viewportId: viewport.viewportId,
-          displaySetInstanceUIDs: viewport.displaySetInstanceUIDs,
-        })),
+        viewportsToUpdate: [
+          {
+            viewportId,
+            displaySetInstanceUIDs,
+            viewportOptions: pane.viewportOptions,
+          },
+        ],
       });
     },
     setViewportOrientation: ({ viewportId, orientation }) => {
@@ -2367,37 +2329,6 @@ function commandsModule({
       ops.rotate(viewport, rotation, rotationMode);
       viewport.render();
     },
-    startRecordingForAnnotationGroup: () => {
-      cornerstoneTools.AnnotationTool.startGroupRecording();
-    },
-    endRecordingForAnnotationGroup: () => {
-      cornerstoneTools.AnnotationTool.endGroupRecording();
-    },
-    triggerCreateAnnotationMemo: ({
-      annotation,
-      FrameOfReferenceUID,
-      options,
-    }: {
-      annotation: ToolTypes.Annotation;
-      FrameOfReferenceUID: string;
-      options: { newAnnotation?: boolean; deleting?: boolean };
-    }): void => {
-      const { newAnnotation, deleting } = options;
-      const renderingEngines = getRenderingEngines();
-      const viewports = renderingEngines.flatMap(re => re.getViewports());
-      const validViewport = viewports.find(
-        vp => vp.getFrameOfReferenceUID() === FrameOfReferenceUID
-      );
-
-      if (!validViewport) {
-        return;
-      }
-
-      cornerstoneTools.AnnotationTool.createAnnotationMemo(validViewport.element, annotation, {
-        newAnnotation,
-        deleting,
-      });
-    },
     activateSelectedSegmentationOfType: ({ segmentationRepresentationType }) => {
       const { segmentationService, viewportGridService } = servicesManager.services;
       const activeViewportId = viewportGridService.getActiveViewportId();
@@ -2459,22 +2390,14 @@ function commandsModule({
         }
       });
     },
-    removeSmallContours: ({ areaThreshold: threshold }) => {
-      const viewportId = viewportGridService.getActiveViewportId();
-      const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-      const activeSegment = segmentationService.getActiveSegment(viewportId);
-
-      if (!activeSegmentation || !activeSegment) {
-        return;
-      }
-
-      const { removeContourIslands } = segmentationUtilities;
-      removeContourIslands(activeSegmentation.segmentationId, activeSegment.segmentIndex, {
-        threshold,
-      });
-      const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-      renderingEngine.render();
-    },
+    removeSmallContours: ({ areaThreshold: threshold }) =>
+      editActiveContours(({ segmentationId, segmentIndex }, viewport) =>
+        segmentationUtilities.removeContourIslands(segmentationId, segmentIndex, {
+          viewport,
+          threshold,
+          recordHistory: true,
+        })
+      ),
     applyLogicalContourOperation: ({
       segmentAInfo,
       segmentBInfo,
@@ -2486,19 +2409,26 @@ function commandsModule({
       resultSegmentInfo: OperatorOptions;
       logicalOperation: LogicalOperation;
     }) => {
-      switch (logicalOperation) {
-        case LogicalOperation.Union:
-          add(segmentAInfo, segmentBInfo, resultSegmentInfo);
-          break;
-        case LogicalOperation.Intersect:
-          intersect(segmentAInfo, segmentBInfo, resultSegmentInfo);
-          break;
-        case LogicalOperation.Subtract:
-          subtract(segmentAInfo, segmentBInfo, resultSegmentInfo);
-          break;
-        default:
-          throw new Error('Unsupported logical operation');
-      }
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(
+        viewportGridService.getActiveViewportId()
+      );
+      if (!viewport) return false;
+      const operators = {
+        [LogicalOperation.Union]: add,
+        [LogicalOperation.Intersect]: intersect,
+        [LogicalOperation.Subtract]: subtract,
+        [LogicalOperation.XOR]: xor,
+      };
+      const combine = operators[logicalOperation];
+      if (!combine) throw new Error('Unsupported logical operation');
+      const index = combine(segmentAInfo, segmentBInfo, {
+        ...resultSegmentInfo,
+        viewport,
+        recordHistory: true,
+      });
+      if (index && !resultSegmentInfo.segmentIndex)
+        segmentationService.setActiveSegment(resultSegmentInfo.segmentationId, index);
+      return index;
     },
     copyContourSegment: ({
       sourceSegmentInfo,
@@ -2507,107 +2437,57 @@ function commandsModule({
       sourceSegmentInfo: SegmentInfo;
       targetSegmentInfo?: SegmentInfo;
     }) => {
-      if (!targetSegmentInfo) {
-        const sourceSegmentation = segmentationService.getSegmentation(
-          sourceSegmentInfo.segmentationId
-        );
-        const sourceCachedStats =
-          sourceSegmentation?.segments?.[sourceSegmentInfo.segmentIndex]?.cachedStats;
-
-        targetSegmentInfo = {
-          segmentationId: sourceSegmentInfo.segmentationId,
-          segmentIndex: segmentationService.getNextAvailableSegmentIndex(
-            sourceSegmentInfo.segmentationId
-          ),
-        };
-
-        // Copy source cachedStats so jump-to-segment navigation works on the duplicate segment.
-        segmentationService.addSegment(targetSegmentInfo.segmentationId, {
-          segmentIndex: targetSegmentInfo.segmentIndex,
-          ...(sourceCachedStats && {
-            cachedStats: csUtils.deepClone(sourceCachedStats) as Record<string, unknown>,
-          }),
-        });
-      }
-
-      copy(sourceSegmentInfo, targetSegmentInfo);
-    },
-    smoothContours: () => {
-      const viewportId = viewportGridService.getActiveViewportId();
-      const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-      const activeSegment = segmentationService.getActiveSegment(viewportId);
-
-      if (!activeSegmentation || !activeSegment) {
-        return;
-      }
-
-      const { smoothContours } = segmentationUtilities;
-      smoothContours(activeSegmentation.segmentationId, activeSegment.segmentIndex);
-
-      const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-      renderingEngine.render();
-    },
-    removeContourHoles: () => {
-      const viewportId = viewportGridService.getActiveViewportId();
-      const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-      const activeSegment = segmentationService.getActiveSegment(viewportId);
-
-      if (!activeSegmentation || !activeSegment) {
-        return;
-      }
-
-      const { removeContourHoles } = segmentationUtilities;
-      removeContourHoles(activeSegmentation.segmentationId, activeSegment.segmentIndex);
-
-      const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-      renderingEngine.render();
-    },
-    decimateContours: () => {
-      const viewportId = viewportGridService.getActiveViewportId();
-      const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-      const activeSegment = segmentationService.getActiveSegment(viewportId);
-
-      if (!activeSegmentation || !activeSegment) {
-        return;
-      }
-
-      const { decimateContours } = segmentationUtilities;
-      decimateContours(activeSegmentation.segmentationId, activeSegment.segmentIndex);
-
-      const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-      renderingEngine.render();
-    },
-    convertContourHoles: () => {
-      const viewportId = viewportGridService.getActiveViewportId();
-      const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-      const activeSegment = segmentationService.getActiveSegment(viewportId);
-
-      if (!activeSegmentation || !activeSegment) {
-        return;
-      }
-
-      const targetSegmentInfo = {
-        segmentationId: activeSegmentation.segmentationId,
-        segmentIndex: segmentationService.getNextAvailableSegmentIndex(
-          activeSegmentation.segmentationId
-        ),
-      };
-
-      segmentationService.addSegment(targetSegmentInfo.segmentationId, {
-        segmentIndex: targetSegmentInfo.segmentIndex,
+      const viewport = _getActiveViewportEnabledElement()?.viewport;
+      if (!viewport) return false;
+      const { segmentationId } = sourceSegmentInfo;
+      const next =
+        !targetSegmentInfo && segmentationService.getNextAvailableSegmentIndex(segmentationId);
+      const index = cornerstoneTools.segmentation.copySegment({
+        from: sourceSegmentInfo,
+        to: targetSegmentInfo ?? { segmentationId },
+        viewport,
+        recordHistory: true,
+        ...(next && {
+          label: `${i18n.t('Segment')} ${next}`,
+          color: cornerstoneTools.display.defaultSegmentColor(next),
+        }),
       });
-
-      const { convertContourHoles } = segmentationUtilities;
-      convertContourHoles(
-        activeSegmentation.segmentationId,
-        activeSegment.segmentIndex,
-        targetSegmentInfo.segmentationId,
-        targetSegmentInfo.segmentIndex
-      );
-
-      const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-      renderingEngine.render();
+      if (index && !targetSegmentInfo) segmentationService.setActiveSegment(segmentationId, index);
+      return index;
     },
+    smoothContours: () =>
+      editActiveContours(({ segmentationId, segmentIndex }, viewport) =>
+        segmentationUtilities.smoothContours(segmentationId, segmentIndex, {
+          viewport,
+          recordHistory: true,
+        })
+      ),
+    removeContourHoles: () =>
+      editActiveContours(({ segmentationId, segmentIndex }, viewport) =>
+        segmentationUtilities.removeContourHoles(segmentationId, segmentIndex, {
+          viewport,
+          recordHistory: true,
+        })
+      ),
+    decimateContours: () =>
+      editActiveContours(({ segmentationId, segmentIndex }, viewport) =>
+        segmentationUtilities.decimateContours(segmentationId, segmentIndex, {
+          viewport,
+          recordHistory: true,
+        })
+      ),
+    convertContourHoles: () =>
+      editActiveContours((from, viewport) => {
+        const { segmentationId } = from;
+        const index = segmentationUtilities.convertContourHoles({
+          from,
+          to: { segmentationId },
+          viewport,
+          recordHistory: true,
+        });
+        if (index) segmentationService.setActiveSegment(segmentationId, index);
+        return index;
+      }),
   };
 
   const definitions = {
@@ -2797,6 +2677,18 @@ function commandsModule({
     toggleSynchronizer: {
       commandFn: actions.toggleSynchronizer,
     },
+    cycleVolumeCropping: {
+      commandFn: actions.cycleVolumeCropping,
+    },
+    toggle3Dhandles: {
+      commandFn: actions.toggle3Dhandles,
+    },
+    togglePlaneRotation: {
+      commandFn: actions.togglePlaneRotation,
+    },
+    setVolumeCroppingDisjointMode: {
+      commandFn: actions.setVolumeCroppingDisjointMode,
+    },
     updateVolumeData: {
       commandFn: actions.updateVolumeData,
     },
@@ -2808,9 +2700,6 @@ function commandsModule({
     },
     updateStoredPositionPresentation: {
       commandFn: actions.updateStoredPositionPresentation,
-    },
-    updateStoredSegmentationPresentation: {
-      commandFn: actions.updateStoredSegmentationPresentation,
     },
     createLabelmapForViewport: {
       commandFn: actions.createLabelmapForViewport,
@@ -2921,9 +2810,6 @@ function commandsModule({
     hydrateSecondaryDisplaySet: actions.hydrateSecondaryDisplaySet,
     loadDisplaySetData: actions.loadDisplaySetData,
     getVolumeIdForDisplaySet: actions.getVolumeIdForDisplaySet,
-    triggerCreateAnnotationMemo: actions.triggerCreateAnnotationMemo,
-    startRecordingForAnnotationGroup: actions.startRecordingForAnnotationGroup,
-    endRecordingForAnnotationGroup: actions.endRecordingForAnnotationGroup,
     toggleSegmentLabel: actions.toggleSegmentLabel,
     jumpToMeasurementViewport: actions.jumpToMeasurementViewport,
     initializeSegmentLabelTool: actions.initializeSegmentLabelTool,

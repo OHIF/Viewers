@@ -2,11 +2,39 @@ import { utils } from '@ohif/core';
 
 const { downloadCsv } = utils;
 
+function getStatistics(cachedStats?: Record<string, unknown>) {
+  const values = new Map<string, unknown>();
+  const stats = cachedStats?.namedStats;
+  if (stats && typeof stats === 'object') {
+    for (const stat of Object.values(stats)) {
+      if (!stat || typeof stat !== 'object') continue;
+      const label = stat.label || stat.name;
+      if (!label) continue;
+      const name = stat.unit ? `${label} (${stat.unit})` : label;
+      if (!values.has(name)) values.set(name, stat.value);
+    }
+  }
+  return values;
+}
+
 export function generateSegmentationCSVReport(
-  segmentationData,
+  segmentationData: {
+    segmentationId?: string;
+    label?: string;
+    activeSegmentIndex?: number;
+    segments?: Record<
+      number,
+      {
+        segmentIndex: number;
+        label?: string;
+        locked?: boolean;
+        cachedStats?: Record<string, unknown>;
+      }
+    >;
+  },
   info: {
     reference: {
-      SeriesNumber: string;
+      SeriesNumber: string | number;
       SeriesInstanceUID: string;
       StudyInstanceUID: string;
       SeriesDate: string;
@@ -67,46 +95,19 @@ export function generateSegmentationCSVReport(
     ]);
     csvRows.push([
       'Active',
-      ...Object.values(segmentationData.segments).map(s => (s.active ? 'Yes' : 'No')),
+      ...Object.values(segmentationData.segments).map(s =>
+        s.segmentIndex === segmentationData.activeSegmentIndex ? 'Yes' : 'No'
+      ),
     ]);
 
     // Add segment statistics
     // First, collect all unique statistics across all segments
-    const allStats = new Set();
-    for (const segment of Object.values(segmentationData.segments)) {
-      if (segment.cachedStats && segment.cachedStats.namedStats) {
-        for (const statKey in segment.cachedStats.namedStats) {
-          const stat = segment.cachedStats.namedStats[statKey];
-          const statLabel = stat.label || stat.name;
-          const statUnit = stat.unit ? ` (${stat.unit})` : '';
-          allStats.add(`${statLabel}${statUnit}`);
-        }
-      }
-    }
-
-    // Then create a row for each statistic
-    for (const statName of allStats) {
-      const statRow = [statName];
-
-      for (const segment of Object.values(segmentationData.segments)) {
-        let statValue = '';
-
-        if (segment.cachedStats && segment.cachedStats.namedStats) {
-          for (const statKey in segment.cachedStats.namedStats) {
-            const stat = segment.cachedStats.namedStats[statKey];
-            const currentStatName = `${stat.label || stat.name}${stat.unit ? ` (${stat.unit})` : ''}`;
-
-            if (currentStatName === statName) {
-              statValue = stat.value !== undefined ? stat.value : '';
-              break;
-            }
-          }
-        }
-
-        statRow.push(statValue);
-      }
-
-      csvRows.push(statRow);
+    const statistics = Object.values(segmentationData.segments).map(segment =>
+      getStatistics(segment.cachedStats)
+    );
+    const names = new Set(statistics.flatMap(values => [...values.keys()]));
+    for (const name of names) {
+      csvRows.push([name, ...statistics.map(values => values.get(name) ?? '')]);
     }
   }
 

@@ -1,7 +1,7 @@
-import { cache } from '@cornerstonejs/core';
+import { cache, utilities, type Types } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
 
-function getRoiStats(displaySet, annotations) {
+function getRoiStats(displaySet, annotations, viewport?: Types.IViewport) {
   const { imageIds } = displaySet;
 
   const ptVolumeInfo = cache.getVolumeContainingImageId(imageIds[0]);
@@ -10,7 +10,7 @@ function getRoiStats(displaySet, annotations) {
     throw new Error('No volume found for display set');
   }
 
-  const { volume } = ptVolumeInfo;
+  const volume = utilities.getViewportVolume(viewport, ptVolumeInfo.volume);
   const { voxelManager } = volume;
 
   // Todo: add support for other strategies
@@ -38,7 +38,8 @@ function getRoiStats(displaySet, annotations) {
 function getThresholdValues(
   annotationUIDs,
   ptDisplaySet,
-  config
+  config,
+  viewport?: Types.IViewport
 ): { ptLower: number; ptUpper: number; ctLower: number; ctUpper: number } {
   if (config.strategy === 'range') {
     return {
@@ -54,7 +55,7 @@ function getThresholdValues(
     csTools.annotation.state.getAnnotation(annotationUID)
   );
 
-  const ptValue = getRoiStats(ptDisplaySet, annotations);
+  const ptValue = getRoiStats(ptDisplaySet, annotations, viewport);
 
   return {
     ctLower: -Infinity,

@@ -1,15 +1,17 @@
 ---
 title: useViewportSegmentations
-summary: A React hook that provides segmentation data and representations for the active viewport with automatic updates when segmentations change.
+summary: Read the segmentation panel rows and time point statistics for one live viewport.
 ---
 
 # useViewportSegmentations
 
-The `useViewportSegmentations` hook provides access to segmentation data and their representations for a specific viewport, with automatic updates when segmentations are modified, removed, or representations change.
+Use `useViewportSegmentations` to build a panel for a specific pane. Each
+row pairs a segmentation with its appearance in that pane. The rows follow
+the pane's collections, scope and dimension group. A row stays in the panel
+when the user closes its eye or scrolls to another slice of the same group.
 
-## Overview
-
-This hook retrieves all segmentations and their representations for a given viewport from the segmentation service. It maps the segmentation data to a display-friendly format, including readable text for statistics. The hook monitors various segmentation and viewport events to update automatically when changes occur.
+Use `useActiveViewportSegmentationRepresentations()` when the panel should
+always follow the active viewport.
 
 ## Import
 
@@ -38,8 +40,9 @@ function SegmentationPanel({ viewportId }) {
   return (
     <div>
       {segmentationsWithRepresentations.map(({ segmentation, representation }) => (
-        <div key={segmentation.id}>
-          <h3>{segmentation.label}</h3>
+        <div key={segmentation.segmentationId}>
+          <h3>{segmentation.label || segmentation.fallbackLabel}</h3>
+          <span>{representation.visible ? 'Shown' : 'Hidden'}</span>
           {Object.entries(segmentation.segments).map(([segmentIndex, segment]) => (
             <div key={segmentIndex}>
               <h4>{segment.label}</h4>
@@ -55,41 +58,45 @@ function SegmentationPanel({ viewportId }) {
 }
 ```
 
-## Parameters
+## Options
 
-- `options` - Configuration options:
-  - `viewportId` (required): The ID of the viewport to get segmentations for
-  - `subscribeToDataModified` (optional): Whether to subscribe to segmentation data modifications (default: false)
-  - `debounceTime` (optional): Debounce time in milliseconds for updates (default: 0)
+| Option | Purpose | Default |
+| --- | --- | --- |
+| `viewportId` | ID of the pane to follow | Required |
+| `subscribeToDataModified` | Refresh on pixel changes, including edits in progress | `false` |
+| `debounceTime` | Group updates over this many milliseconds, with a leading and a trailing refresh | `0` |
 
-## Returns
+## Results
 
-An object with the following properties:
+`disabled` is true while the pane has no display set or the modality is
+`SM`, `OT`, `DOC` or `ECG`. An enabled pane can have an empty list.
 
-- `segmentationsWithRepresentations`: An array of objects with each containing:
-  - `representation`: The segmentation representation in the viewport
-  - `segmentation`: The mapped segmentation data with display-friendly properties:
-    - `label`: The segmentation label
-    - `segments`: Object mapping segment indices to segment data:
-      - `label`: Segment label
-      - `color`: Segment color
-      - `displayText`: Organized text for display with `primary` and `secondary` arrays
+Each item in `segmentationsWithRepresentations` has two parts.
 
-- `disabled`: Boolean indicating if segmentations are disabled for the current modality
+- `segmentation` has the segmentation ID, label and segments. Each segment's
+  `cachedStats` and `displayText.primary` refer to the displayed time point.
+  The `panelSegmentation.readableText` customization chooses the labels for
+  statistics.
+- `representation` has the viewport ID, type, active state and visibility.
+  Use `representation.segments[index]` for the local color, opacity,
+  visibility and edit controls. Two panes can use different settings.
 
-## Events
+Treat the returned rows as snapshots. For example, to change one segment's
+eye from a panel, use the service from `useSystem()`.
 
-The hook automatically updates when any of these events occur:
-- `SEGMENTATION_MODIFIED`
-- `SEGMENTATION_REMOVED`
-- `SEGMENTATION_REPRESENTATION_MODIFIED`
-- `ACTIVE_VIEWPORT_ID_CHANGED`
-- `GRID_STATE_CHANGED`
-- `SEGMENTATION_DATA_MODIFIED` (only if `subscribeToDataModified` is true)
+```js
+const { servicesManager } = useSystem();
+const { segmentationService } = servicesManager.services;
 
-## Implementation Details
+function setVisible(segmentationId, segmentIndex, visible) {
+  segmentationService.setSegmentVisibility(viewportId, segmentationId, segmentIndex, visible);
+}
+```
 
-- The hook excludes certain modalities from segmentation display: 'SM', 'OT', 'DOC', 'ECG'.
-- It uses debouncing to prevent excessive re-renders when multiple segmentation events occur in rapid succession.
-- Segmentation statistics are automatically mapped to readable text using the customization service.
-- Nested statistics are displayed with indentation to maintain hierarchy.
+## Updates
+
+The hook subscribes to the bound display through
+`segmentationService.subscribeToViewport` and follows viewport replacement,
+dimension group changes, grid changes and the active viewport. A camera move
+alone does not rebuild the list. To subscribe outside React, call the cleanup
+function returned by `subscribeToViewport` when the panel closes.

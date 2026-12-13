@@ -41,7 +41,7 @@ const OHIF_WRITER = {
   SoftwareVersions: ['OHIF 3.14.0', 'CS3D 9.9.9'],
 };
 
-function getActions() {
+function getActions(services = {}) {
   const segmentationService = {
     getSegmentation: () => ({ segments: {} }),
     getRepresentationsForSegmentation: () => [{ viewportId: 'viewport' }],
@@ -49,7 +49,11 @@ function getActions() {
   };
   const { actions } = commandsModule({
     servicesManager: {
-      services: { segmentationService, customizationService: { getCustomization: () => {} } },
+      services: {
+        segmentationService,
+        customizationService: { getCustomization: () => {} },
+        ...services,
+      },
     },
     extensionManager: { getActiveDataSourceDefinition: () => ({}) },
     commandsManager: {},
@@ -79,6 +83,30 @@ describe('SEG and RTSTRUCT writer header', () => {
     await getActions().generateContour({ segmentationId: 'seg' });
 
     expect(jest.mocked(generateRTSSFromRepresentation).mock.calls[0][1]).toMatchObject(OHIF_WRITER);
+  });
+
+  it('uses the requested pane for labelmap export, even if the eye is closed', async () => {
+    const left = { id: 'left' };
+    const right = { id: 'right' };
+    const actions = getActions({
+      viewportGridService: { getActiveViewportId: () => 'left' },
+      cornerstoneViewportService: {
+        getCornerstoneViewport: id => ({ left, right })[id],
+      },
+      segmentationService: {
+        getSegmentation: () => ({ segments: {}, representationData: { Labelmap: {} } }),
+        getViewportDisplay: id => ({
+          inspect: () => ({ eligible: id !== 'foreign', visible: false }),
+        }),
+      },
+    });
+    const args = { segmentationId: 'seg' };
+    await actions.generateContour({ ...args, viewportId: 'right' });
+    await actions.generateContour(args);
+    await actions.generateContour({ ...args, options: { viewport: right } });
+    await actions.generateContour({ ...args, viewportId: 'foreign' });
+    const calls = jest.mocked(generateRTSSFromRepresentation).mock.calls;
+    expect(calls.map(([, options]) => options.viewport)).toEqual([right, left, right, undefined]);
   });
 
   it('keeps a writer value that the caller gives', async () => {

@@ -10,7 +10,7 @@ const EXPORT_TOOL_TYPE = {
 function getFilteredCornerstoneToolState(measurementData, additionalFindingTypes) {
   const filteredToolState = {};
 
-  function addToFilteredToolState(annotation, toolType) {
+  function addToFilteredToolState(annotation, toolType, measurementDataI) {
     const imageId = annotation.metadata?.referencedImageId ?? NO_IMAGE_ID;
 
     if (!filteredToolState[imageId]) {
@@ -25,7 +25,6 @@ function getFilteredCornerstoneToolState(measurementData, additionalFindingTypes
       };
     }
 
-    const measurementDataI = measurementData.find(md => md.uid === annotation.annotationUID);
     const toolData = imageIdSpecificToolState[toolType].data;
 
     let { finding } = measurementDataI;
@@ -61,42 +60,16 @@ function getFilteredCornerstoneToolState(measurementData, additionalFindingTypes
     toolData.push(measurement);
   }
 
-  const uidFilter = measurementData.map(md => md.uid);
-  const uids = uidFilter.slice();
-
-  const annotationManager = annotation.state.getAnnotationManager();
-  const framesOfReference = annotationManager.getFramesOfReference();
-
-  for (let i = 0; i < framesOfReference.length; i++) {
-    const frameOfReference = framesOfReference[i];
-
-    const frameOfReferenceAnnotations = annotationManager.getAnnotations(frameOfReference);
-
-    const toolTypes = Object.keys(frameOfReferenceAnnotations);
-
-    for (let j = 0; j < toolTypes.length; j++) {
-      const toolType = toolTypes[j];
-
-      const annotations = frameOfReferenceAnnotations[toolType];
-
-      if (annotations) {
-        for (let k = 0; k < annotations.length; k++) {
-          const annotation = annotations[k];
-          const uidIndex = uids.findIndex(uid => uid === annotation.annotationUID);
-
-          if (uidIndex !== -1) {
-            addToFilteredToolState(annotation, EXPORT_TOOL_TYPE[toolType] ?? toolType);
-            uids.splice(uidIndex, 1);
-
-            if (!uids.length) {
-              return filteredToolState;
-            }
-          }
-        }
-      }
-    }
+  // Export exactly the selected rows, even when a different pane is active.
+  const seen = new Set();
+  for (const measurement of measurementData) {
+    if (seen.has(measurement.uid)) continue;
+    const record = annotation.state.getAnnotation(measurement.uid);
+    if (!record) continue;
+    seen.add(measurement.uid);
+    const tool = record.metadata.toolName;
+    addToFilteredToolState(record, EXPORT_TOOL_TYPE[tool] ?? tool, measurement);
   }
-
   return filteredToolState;
 }
 

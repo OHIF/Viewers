@@ -26,7 +26,7 @@ import {
   PaintFillTool,
   init,
   addTool,
-  annotation,
+  display,
   ReferenceLinesTool,
   TrackballRotateTool,
   AdvancedMagnifyTool,
@@ -45,6 +45,8 @@ import {
   SculptorTool,
   SplineContourSegmentationTool,
   LabelMapEditWithContourTool,
+  VolumeCroppingTool,
+  VolumeCroppingControlTool,
 } from '@cornerstonejs/tools';
 import { LabelmapSlicePropagationTool, MarkerLabelmapTool } from '@cornerstonejs/ai';
 import * as polySeg from '@cornerstonejs/polymorphic-segmentation';
@@ -119,19 +121,9 @@ export default function initCornerstoneTools(configuration = {}) {
   addTool(SculptorTool);
   addTool(SplineContourSegmentationTool);
   addTool(LabelMapEditWithContourTool);
-  // Modify annotation tools to use dashed lines on SR
-  const annotationStyle = {
-    textBoxFontSize: '15px',
-    lineWidth: '1.5',
-  };
-
-  const defaultStyles = annotation.config.style.getDefaultToolStyles();
-  annotation.config.style.setDefaultToolStyles({
-    global: {
-      ...defaultStyles.global,
-      ...annotationStyle,
-    },
-  });
+  addTool(VolumeCroppingTool);
+  addTool(VolumeCroppingControlTool);
+  display.setStyle({ toolName: '*' }, { textBoxFontSize: '15px', lineWidth: '1.5' });
 }
 
 const toolNames = {
@@ -183,6 +175,8 @@ const toolNames = {
   SculptorTool: SculptorTool.toolName,
   SplineContourSegmentation: SplineContourSegmentationTool.toolName,
   LabelMapEditWithContourTool: LabelMapEditWithContourTool.toolName,
+  VolumeCropping: VolumeCroppingTool.toolName,
+  VolumeCroppingControl: VolumeCroppingControlTool.toolName,
 };
 
 export { toolNames };

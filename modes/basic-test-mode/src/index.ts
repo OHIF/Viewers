@@ -52,7 +52,7 @@ const dicompdf = {
 
 const dicomSeg = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-seg.sopClassHandlerModule.dicom-seg',
-  viewport: '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg',
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
 };
 
 const cornerstone = {
@@ -62,7 +62,7 @@ const cornerstone = {
 
 const dicomPmap = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-pmap.sopClassHandlerModule.dicom-pmap',
-  viewport: '@ohif/extension-cornerstone-dicom-pmap.viewportModule.dicom-pmap',
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
 };
 
 const extensionDependencies = {

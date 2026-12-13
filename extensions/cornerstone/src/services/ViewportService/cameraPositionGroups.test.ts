@@ -363,7 +363,9 @@ describe('a volume mount of CornerstoneViewportService in a camera position grou
     const servicesManager = {
       services: {
         displaySetService: { getDisplaySetByUID: jest.fn().mockReturnValue({}) },
-        segmentationService: { clearSegmentationRepresentations: jest.fn() },
+        segmentationService: {
+          readings: { mount: jest.fn(), release: jest.fn(), beforeChange: jest.fn() },
+        },
         syncGroupService: {
           getSynchronizersForViewport: jest.fn().mockReturnValue([synchronizer]),
           getSynchronizer: jest.fn().mockReturnValue(synchronizer),
@@ -402,12 +404,6 @@ describe('a volume mount of CornerstoneViewportService in a camera position grou
       mount.initialViewReference = context.initialViewReference;
       pt.mountAt(takesStart ? (context.initialViewReference as never) : undefined);
     });
-    jest
-      .spyOn(
-        service as unknown as { _processExtraDisplaySetsForViewport: () => unknown[] },
-        '_processExtraDisplaySetsForViewport'
-      )
-      .mockReturnValue([]);
     jest
       .spyOn(service, 'getCornerstoneViewport')
       .mockImplementation(id => panes[id] as unknown as PlanarViewport);
@@ -692,7 +688,9 @@ describe('a volume mount of CornerstoneViewportService in a camera position grou
     const servicesManager = {
       services: {
         displaySetService: { getDisplaySetByUID: jest.fn(uid => displaySets[uid] ?? {}) },
-        segmentationService: { clearSegmentationRepresentations: jest.fn() },
+        segmentationService: {
+          readings: { mount: jest.fn(), release: jest.fn(), beforeChange: jest.fn() },
+        },
         syncGroupService: {
           getSynchronizersForViewport: jest.fn().mockReturnValue([synchronizer]),
           getSynchronizer: jest.fn().mockReturnValue(synchronizer),
@@ -721,12 +719,6 @@ describe('a volume mount of CornerstoneViewportService in a camera position grou
       mount.initialViewReference = context.initialViewReference;
       panes[viewportId].mountAt(context.initialViewReference as never);
     });
-    jest
-      .spyOn(
-        service as unknown as { _processExtraDisplaySetsForViewport: () => unknown[] },
-        '_processExtraDisplaySetsForViewport'
-      )
-      .mockReturnValue([]);
     jest
       .spyOn(service, 'getCornerstoneViewport')
       .mockImplementation(id => panes[id] as unknown as PlanarViewport);

@@ -13,6 +13,7 @@ jest.mock('./segmentationHandlers', () => ({
 
 describe('setUpSegmentationEventHandlers', () => {
   const mockSegmentationService = {
+    readings: { dismiss: jest.fn() },
     EVENTS: {
       SEGMENTATION_ADDED: 'SEGMENTATION_ADDED',
       SEGMENTATION_REMOVED: 'SEGMENTATION_REMOVED',

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { display } from '@cornerstonejs/tools';
 import { ViewportActionArrows } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core/src';
 import { utils } from '../..';
@@ -58,9 +59,14 @@ function NavigationComponent({ viewportId }: { viewportId: string }) {
       setMeasurementSelected(newIndex);
 
       const measurement = measurements[newIndex];
-      cornerstoneViewport.setViewReference({
-        referencedImageId: measurement.imageId,
-      });
+      const view = display.forViewport(cornerstoneViewport);
+      const previous = measurements[measurementSelected]?.annotationUID;
+      if (previous) view.setStyle({ annotationUID: previous }, null);
+      if (measurement.annotationUID)
+        view.setStyle({ annotationUID: measurement.annotationUID }, { color: 'rgb(0, 255, 0)' });
+      cornerstoneViewport.setViewReference(
+        measurement.viewReference ?? { referencedImageId: measurement.imageId }
+      );
       return;
     }
 

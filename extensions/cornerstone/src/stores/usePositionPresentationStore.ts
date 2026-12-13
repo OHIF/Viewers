@@ -97,6 +97,9 @@ function getPositionPresentationId(viewport, viewports, isUpdatingSameViewport) 
   const { id: viewportOptionId, orientation } = viewportOptions;
 
   const positionPresentationArr = [orientation || 'acquisition'];
+  if (viewportOptions.dimensionGroupNumber !== undefined) {
+    positionPresentationArr.push(`group-${viewportOptions.dimensionGroupNumber}`);
+  }
   if (viewportOptionId) {
     positionPresentationArr.push(viewportOptionId);
   }

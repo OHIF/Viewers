@@ -1,213 +1,109 @@
-import React, { useCallback, useEffect, useState, useRef } from 'react';
-import { useCine } from '@ohif/ui-next';
-import { Enums, eventTarget, cache } from '@cornerstonejs/core';
+import React, { useEffect, useState } from 'react';
+import { useCine, type CinePlayer } from '@ohif/ui-next';
+import { useCustomization } from '@ohif/core';
+import { Enums, utilities } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
 import { useAppConfig } from '@state';
 
-function WrappedCinePlayer({
+type Props = withAppTypes<{ enabledVPElement: HTMLElement; viewportId: string }>;
+
+function WrappedCinePlayer(props: Props) {
+  const player = useCustomization<typeof CinePlayer>('cinePlayer');
+  return player ? (
+    <ViewportCine
+      {...props}
+      player={player}
+    />
+  ) : null;
+}
+
+function ViewportCine({
   enabledVPElement,
   viewportId,
   servicesManager,
-}: withAppTypes<{
-  enabledVPElement: HTMLElement;
-  viewportId: string;
-}>) {
-  const { customizationService, displaySetService, viewportGridService } = servicesManager.services;
-  const [{ isCineEnabled, cines }, cineService] = useCine();
+  player: CinePlayerComponent,
+}: Props & { player: typeof CinePlayer }) {
+  const { displaySetService, viewportGridService, cornerstoneViewportService, cineService } =
+    servicesManager.services;
+  const [{ isCineEnabled, cines }] = useCine();
   const [newStackFrameRate, setNewStackFrameRate] = useState(24);
   const [dynamicInfo, setDynamicInfo] = useState(null);
   const [appConfig] = useAppConfig();
-  const isMountedRef = useRef(null);
-
-  const cineHandler = () => {
-    if (!cines?.[viewportId] || !enabledVPElement) {
-      return;
-    }
-
-    const { isPlaying = false, frameRate = 24 } = cines[viewportId];
-    const validFrameRate = Math.max(frameRate, 1);
-
-    return isPlaying
-      ? cineService.playClip(enabledVPElement, { framesPerSecond: validFrameRate, viewportId })
-      : cineService.stopClip(enabledVPElement);
-  };
-
-  const newDisplaySetHandler = useCallback(() => {
-    if (!enabledVPElement || !isCineEnabled) {
-      return;
-    }
-
-    const { viewports } = viewportGridService.getState();
-    const { displaySetInstanceUIDs } = viewports.get(viewportId);
-    let frameRate = 24;
-    let isPlaying = cines[viewportId]?.isPlaying || false;
-    displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
-      const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
-
-      if (displaySet.FrameRate) {
-        // displaySet.FrameRate corresponds to DICOM tag (0018,1063) which is defined as the the frame time in milliseconds
-        // So a bit of math to get the actual frame rate.
-        frameRate = Math.round(1000 / displaySet.FrameRate);
-        isPlaying ||= !!appConfig.autoPlayCine;
-      }
-
-      // check if the displaySet is dynamic and set the dynamic info
-      if (displaySet.isDynamicVolume) {
-        const { dynamicVolumeInfo } = displaySet;
-        const numDimensionGroups = dynamicVolumeInfo.dimensionGroups.length;
-        const label = dynamicVolumeInfo.splittingTag;
-        const dimensionGroupNumber = dynamicVolumeInfo.dimensionGroupNumber || 1;
-        setDynamicInfo({
-          volumeId: displaySet.displaySetInstanceUID,
-          dimensionGroupNumber,
-          numDimensionGroups,
-          label,
-        });
-      } else {
-        setDynamicInfo(null);
-      }
-    });
-
-    if (isPlaying) {
-      cineService.setIsCineEnabled(isPlaying);
-    }
-    cineService.setCine({ id: viewportId, isPlaying: isPlaying || undefined, frameRate });
-    setNewStackFrameRate(frameRate);
-  }, [displaySetService, viewportId, viewportGridService, cines, isCineEnabled, enabledVPElement]);
+  const autoPlay = !!appConfig.autoPlayCine;
+  const cine = cines?.[viewportId];
+  const isPlaying = !!cine?.isPlaying;
+  const fps = cine?.frameRate ?? 24;
 
   useEffect(() => {
-    isMountedRef.current = true;
-
-    newDisplaySetHandler();
-
-    return () => {
-      isMountedRef.current = false;
+    if (!enabledVPElement || !isCineEnabled) return;
+    function readSource() {
+      const pane = viewportGridService.getState().viewports.get(viewportId);
+      if (!pane) return;
+      const sets = pane.displaySetInstanceUIDs
+        .map(id => displaySetService.getDisplaySetByUID(id))
+        .filter(Boolean);
+      const frameTime = sets.find(ds => ds.FrameRate)?.FrameRate;
+      const frameRate = frameTime ? Math.round(1000 / frameTime) : 24;
+      const playing =
+        cineService.getState()?.cines?.[viewportId]?.isPlaying || (frameTime && autoPlay);
+      const source = sets.find(ds => ds.isDynamicVolume);
+      const volume = source && cornerstoneViewportService.getDynamicVolume(viewportId);
+      setDynamicInfo(
+        volume
+          ? {
+              volumeId: volume.volumeId,
+              dimensionGroupNumber: utilities.getViewportDimensionGroup(
+                cornerstoneViewportService.getCornerstoneViewport(viewportId),
+                volume
+              ),
+              numDimensionGroups: volume.numDimensionGroups,
+              label: source.dynamicVolumeInfo?.splittingTag,
+            }
+          : null
+      );
+      if (playing) cineService.setIsCineEnabled(true);
+      cineService.setCine({ id: viewportId, isPlaying: playing || undefined, frameRate });
+      setNewStackFrameRate(frameRate);
+    }
+    const onSource = (event: Types.EventTypes.DisplaySetsChangedEvent) => {
+      if (event.detail.sourceChanged) readSource();
     };
-  }, [isCineEnabled, newDisplaySetHandler]);
-
-  useEffect(() => {
-    if (!isCineEnabled) {
-      return;
-    }
-
-    cineHandler();
-  }, [isCineEnabled, cineHandler, enabledVPElement]);
-
-  /**
-   * Use effect for handling new display set
-   */
-  useEffect(() => {
-    if (!enabledVPElement) {
-      return;
-    }
-
-    const onDisplaySetsChanged = (evt: Types.EventTypes.DisplaySetsChangedEvent) => {
-      if (!evt.detail.sourceChanged) {
-        return;
-      }
-
-      newDisplaySetHandler();
-    };
-
-    enabledVPElement.addEventListener(Enums.Events.DISPLAY_SETS_CHANGED, onDisplaySetsChanged);
-
-    return () => {
-      cineService.setCine({ id: viewportId, isPlaying: false });
-
-      enabledVPElement.removeEventListener(Enums.Events.DISPLAY_SETS_CHANGED, onDisplaySetsChanged);
-    };
-  }, [enabledVPElement, newDisplaySetHandler, viewportId]);
-
-  useEffect(() => {
-    if (!cines || !cines[viewportId] || !enabledVPElement || !isMountedRef.current) {
-      return;
-    }
-
-    cineHandler();
-
-    return () => {
-      cineService.stopClip(enabledVPElement, { viewportId });
-    };
-  }, [cines, viewportId, cineService, enabledVPElement, cineHandler]);
-
-  if (!isCineEnabled) {
-    return null;
-  }
-
-  const cine = cines[viewportId];
-  const isPlaying = cine?.isPlaying || false;
-
-  return (
-    <RenderCinePlayer
-      viewportId={viewportId}
-      cineService={cineService}
-      newStackFrameRate={newStackFrameRate}
-      isPlaying={isPlaying}
-      dynamicInfo={dynamicInfo}
-      customizationService={customizationService}
-    />
-  );
-}
-
-function RenderCinePlayer({
-  viewportId,
-  cineService,
-  newStackFrameRate,
-  isPlaying,
-  dynamicInfo: dynamicInfoProp,
-  customizationService,
-}) {
-  const CinePlayerComponent = customizationService.getCustomization('cinePlayer');
-
-  const [dynamicInfo, setDynamicInfo] = useState(dynamicInfoProp);
-
-  useEffect(() => {
-    setDynamicInfo(dynamicInfoProp);
-  }, [dynamicInfoProp]);
-
-  /**
-   * Use effect for handling 4D time index changed
-   */
-  useEffect(() => {
-    if (!dynamicInfo) {
-      return;
-    }
-
-    const handleDimensionGroupChange = evt => {
-      const { volumeId, dimensionGroupNumber, numDimensionGroups, splittingTag } = evt.detail;
-      setDynamicInfo({ volumeId, dimensionGroupNumber, numDimensionGroups, label: splittingTag });
-    };
-
-    eventTarget.addEventListener(
-      Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_CHANGED,
-      handleDimensionGroupChange
-    );
-
-    return () => {
-      eventTarget.removeEventListener(
-        Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_CHANGED,
-        handleDimensionGroupChange
+    const onGroup = (event: Types.EventTypes.ViewportDimensionGroupChangedEvent) => {
+      const { volumeId, dimensionGroupNumber, numDimensionGroups } = event.detail;
+      setDynamicInfo(current =>
+        current?.volumeId === volumeId
+          ? { ...current, dimensionGroupNumber, numDimensionGroups }
+          : current
       );
     };
-  }, [dynamicInfo]);
+    readSource();
+    enabledVPElement.addEventListener(Enums.Events.DISPLAY_SETS_CHANGED, onSource);
+    enabledVPElement.addEventListener(Enums.Events.VIEWPORT_DIMENSION_GROUP_CHANGED, onGroup);
+    return () => {
+      enabledVPElement.removeEventListener(Enums.Events.DISPLAY_SETS_CHANGED, onSource);
+      enabledVPElement.removeEventListener(Enums.Events.VIEWPORT_DIMENSION_GROUP_CHANGED, onGroup);
+      cineService.setCine({ id: viewportId, isPlaying: false });
+    };
+  }, [
+    enabledVPElement,
+    isCineEnabled,
+    viewportId,
+    autoPlay,
+    cineService,
+    viewportGridService,
+    displaySetService,
+    cornerstoneViewportService,
+  ]);
 
   useEffect(() => {
-    if (!dynamicInfo) {
-      return;
-    }
+    if (!enabledVPElement || !isCineEnabled || !isPlaying) return;
+    cineService.playClip(enabledVPElement, { framesPerSecond: Math.max(fps, 1), viewportId });
+    return () => cineService.stopClip(enabledVPElement, { viewportId });
+  }, [enabledVPElement, isCineEnabled, isPlaying, viewportId, fps, cineService]);
 
-    const { volumeId, dimensionGroupNumber, numDimensionGroups, splittingTag } = dynamicInfo || {};
-    const volume = cache.getVolume(volumeId, true);
-    volume.dimensionGroupNumber = dimensionGroupNumber;
-
-    setDynamicInfo({ volumeId, dimensionGroupNumber, numDimensionGroups, label: splittingTag });
-  }, []);
-
-  const updateDynamicInfo = useCallback(props => {
-    const { volumeId, dimensionGroupNumber } = props;
-    const volume = cache.getVolume(volumeId, true);
-    volume.dimensionGroupNumber = dimensionGroupNumber;
-  }, []);
+  if (!isCineEnabled) return null;
+  const updateDynamicInfo = ({ dimensionGroupNumber }) =>
+    cornerstoneViewportService.setDimensionGroupNumber(viewportId, dimensionGroupNumber);
 
   return (
     <CinePlayerComponent

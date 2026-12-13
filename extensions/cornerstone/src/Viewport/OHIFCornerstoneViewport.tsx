@@ -19,7 +19,6 @@ import CinePlayer from '../components/CinePlayer';
 import type { Types } from '@ohif/core';
 
 import OHIFViewportActionCorners from '../components/OHIFViewportActionCorners';
-import { getViewportPresentations } from '../utils/presentations/getViewportPresentations';
 import { useSynchronizersStore } from '../stores/useSynchronizersStore';
 import ActiveViewportBehavior from '../utils/ActiveViewportBehavior';
 import { WITH_NAVIGATION } from '../services/ViewportService/CornerstoneViewportService';
@@ -36,53 +35,40 @@ const OHIFCornerstoneViewport = React.memo(
     props: withAppTypes<{
       viewportId: string;
       displaySets: AppTypes.DisplaySet[];
-      viewportOptions: AppTypes.ViewportGrid.GridViewportOptions;
+      viewportOptions: AppTypes.ViewportGrid.GridViewportOptions &
+        import('../services/ViewportService/Viewport').PublicViewportOptions;
+      children?: React.ReactNode;
       initialImageIndex: number;
     }>
   ) => {
     const {
       displaySets,
       dataSource,
-      viewportOptions,
-      displaySetOptions,
+      viewportOptions: requestedOptions,
+      displaySetOptions: requestedDisplaySetOptions,
       servicesManager,
       onElementEnabled,
-      // eslint-disable-next-line react/prop-types
       onElementDisabled,
       isJumpToMeasurementDisabled = false,
       // Note: you SHOULD NOT use the initialImageIdOrIndex for manipulation
       // of the imageData in the OHIFCornerstoneViewport. This prop is used
       // to set the initial state of the viewport's first image to render
-      // eslint-disable-next-line react/prop-types
       initialImageIndex,
-      // if the viewport is part of a hanging protocol layout
-      // we should not really rely on the old synchronizers and
-      // you see below we only rehydrate the synchronizers if the viewport
-      // is not part of the hanging protocol layout. HPs should
-      // define their own synchronizers. Since the synchronizers are
-      // viewportId dependent and
-      // eslint-disable-next-line react/prop-types
-      isHangingProtocolLayout,
     } = props;
-    const viewportId = viewportOptions.viewportId;
+    const viewportId = requestedOptions.viewportId;
 
     if (!viewportId) {
       throw new Error('Viewport ID is required');
     }
 
-    // Make sure displaySetOptions has one object per displaySet
-    while (displaySetOptions.length < displaySets.length) {
-      displaySetOptions.push({});
-    }
-
-    // Since we only have support for dynamic data in volume viewports, we should
-    // handle this case here and set the viewportType to volume if any of the
-    // displaySets are dynamic volumes
-    viewportOptions.viewportType = displaySets.some(
-      ds => ds.isDynamicVolume && ds.isReconstructable
-    )
-      ? 'volume'
-      : viewportOptions.viewportType;
+    // Cache loading is free to normalize a private options value. Do not
+    // mutate the protocol or the grid's arrays while rendering.
+    const viewportOptions = {
+      ...requestedOptions,
+      viewportType: displaySets.some(ds => ds.isDynamicVolume && ds.isReconstructable)
+        ? 'volume'
+        : (requestedOptions.viewportType ?? STACK),
+    };
 
     const [scrollbarHeight, setScrollbarHeight] = useState('100px');
     const [enabledVPElement, setEnabledVPElement] = useState(null);
@@ -95,8 +81,8 @@ const OHIFCornerstoneViewport = React.memo(
       toolbarService,
       toolGroupService,
       syncGroupService,
+      viewportGridService,
       cornerstoneViewportService,
-      segmentationService,
       cornerstoneCacheService,
       customizationService,
       measurementService,
@@ -156,10 +142,8 @@ const OHIFCornerstoneViewport = React.memo(
 
         toolGroupService.removeViewportFromToolGroup(viewportId, renderingEngineId);
         syncGroupService.removeViewportFromSyncGroup(viewportId, renderingEngineId, syncGroups);
-
-        segmentationService.clearSegmentationRepresentations(viewportId);
       },
-      [viewportId, segmentationService, syncGroupService, toolGroupService]
+      [viewportId, syncGroupService, toolGroupService]
     );
 
     const elementEnabledHandler = useCallback(
@@ -189,7 +173,10 @@ const OHIFCornerstoneViewport = React.memo(
 
         // we don't need reactivity here so just use state
         const { synchronizersStore } = useSynchronizersStore.getState();
-        if (synchronizersStore?.[viewportId]?.length && !isHangingProtocolLayout) {
+        // Read live, since this handler is registered once on mount and the prop goes stale
+        const { isHangingProtocolLayout: isHPLayout } = viewportGridService.getState();
+        // HPs define their own synchronizers, so only rehydrate the old ones outside of them
+        if (synchronizersStore?.[viewportId]?.length && !isHPLayout) {
           // If the viewport used to have a synchronizer, re apply it again
           _rehydrateSynchronizers(viewportId, syncGroupService);
         }
@@ -274,12 +261,11 @@ const OHIFCornerstoneViewport = React.memo(
     }, [viewportId]);
 
     useEffect(() => {
-      // handle the default viewportType to be stack
-      if (!viewportOptions.viewportType) {
-        viewportOptions.viewportType = STACK;
-      }
-
+      let current = true;
       const loadViewportData = async () => {
+        const displaySetOptions = displaySets.map((_, index) => ({
+          ...requestedDisplaySetOptions?.[index],
+        }));
         const viewportData = await cornerstoneCacheService.createViewportData(
           displaySets,
           viewportOptions,
@@ -287,37 +273,20 @@ const OHIFCornerstoneViewport = React.memo(
           initialImageIndex
         );
 
-        // displaySets is this viewport's new state; the segmentation
-        // presentation needs it to decide which hydrated segmentations are
-        // overlayable on this viewport's background.
-        const presentations = getViewportPresentations(
-          viewportId,
-          viewportOptions,
-          displaySets,
-          displaySetService
-        );
-
-        // Note: This is a hack to get the grid to re-render the OHIFCornerstoneViewport component
-        // Used for segmentation hydration right now, since the logic to decide whether
-        // a viewport needs to render a segmentation lives inside the CornerstoneViewportService
-        // so we need to re-render (force update via change of the needsRerendering) so that React
-        // does the diffing and decides we should render this again (although the id and element has not changed)
-        // so that the CornerstoneViewportService can decide whether to render the segmentation or not. Not that we reached here we can turn it off.
-        if (viewportOptions.needsRerendering) {
-          viewportOptions.needsRerendering = false;
-        }
-
+        if (!current) return;
         cornerstoneViewportService.setViewportData(
           viewportId,
           viewportData,
           viewportOptions,
-          displaySetOptions,
-          presentations
+          displaySetOptions
         );
       };
 
       loadViewportData();
-    }, [viewportOptions, displaySets, dataSource]);
+      return () => {
+        current = false;
+      };
+    }, [requestedOptions, requestedDisplaySetOptions, displaySets, dataSource, initialImageIndex]);
 
     const Notification = customizationService.getCustomization('ui.notificationComponent');
 
@@ -435,6 +404,16 @@ function _rehydrateSynchronizers(viewportId: string, syncGroupService: any) {
 OHIFCornerstoneViewport.displayName = 'OHIFCornerstoneViewport';
 
 function areEqual(prevProps, nextProps) {
+  const before = prevProps.viewportOptions;
+  const after = nextProps.viewportOptions;
+  if (
+    before.readingDisplaySetUID !== after.readingDisplaySetUID ||
+    before.reportInstanceUID !== after.reportInstanceUID ||
+    JSON.stringify(before.display) !== JSON.stringify(after.display) ||
+    JSON.stringify(before.syncGroups) !== JSON.stringify(after.syncGroups) ||
+    before.dimensionGroupNumber !== after.dimensionGroupNumber
+  )
+    return false;
   if (nextProps.needsRerendering) {
     return false;
   }
@@ -472,12 +451,11 @@ function areEqual(prevProps, nextProps) {
   for (let i = 0; i < prevDisplaySets.length; i++) {
     const prevDisplaySet = prevDisplaySets[i];
 
-    const foundDisplaySet = nextDisplaySets.find(
-      nextDisplaySet =>
-        nextDisplaySet.displaySetInstanceUID === prevDisplaySet.displaySetInstanceUID
-    );
-
-    if (!foundDisplaySet) {
+    const foundDisplaySet = nextDisplaySets[i];
+    if (
+      foundDisplaySet.displaySetInstanceUID !== prevDisplaySet.displaySetInstanceUID ||
+      foundDisplaySet.instance?.SOPInstanceUID !== prevDisplaySet.instance?.SOPInstanceUID
+    ) {
       return false;
     }
 

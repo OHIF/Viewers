@@ -1,4 +1,5 @@
-import { utilities as csUtils } from '@cornerstonejs/core';
+import { cache, utilities as csUtils } from '@cornerstonejs/core';
+import type { TimePointScope } from './promptTimePointScope';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 import i18n from '@ohif/i18n';
 import { ServicesManager } from '@ohif/core';
@@ -8,7 +9,6 @@ function _createDefaultSegments(createInitialSegment?: boolean) {
     ? {
         1: {
           label: `${i18n.t('Tools:Segment')} 1`,
-          active: true,
         },
       }
     : {};
@@ -19,6 +19,8 @@ type CreateSegmentationForViewportOptions = {
   label?: string;
   segmentationId?: string;
   createInitialSegment?: boolean;
+  /** For a 4D labelmap; when not set, a dialog asks the user. */
+  timePointScope?: TimePointScope;
 };
 
 type CreateSegmentationForViewportParams = {
@@ -30,14 +32,20 @@ type CreateSegmentationForViewportParams = {
 /**
  * Creates a segmentation for the active viewport
  *
- * The created segmentation will be registered as a display set and also added
- * as a segmentation representation to the viewport.
+ * A new segmentation belongs to the pane's drawing collection. Cornerstone
+ * projects it into every eligible pane.
  */
 export async function createSegmentationForViewport(
   servicesManager: ServicesManager,
   { viewportId, options = {}, segmentationType }: CreateSegmentationForViewportParams
 ): Promise<string | undefined> {
-  const { viewportGridService, displaySetService, segmentationService } = servicesManager.services;
+  const {
+    viewportGridService,
+    displaySetService,
+    segmentationService,
+    uiDialogService,
+    cornerstoneViewportService,
+  } = servicesManager.services;
   const { viewports } = viewportGridService.getState();
   const targetViewportId = viewportId;
 
@@ -61,11 +69,51 @@ export async function createSegmentationForViewport(
 
   const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
 
+  // A 4D labelmap that applies to all time points is one 3D labelmap of the
+  // time point on display.
+  let timePointIndex: number | undefined;
+  let timePointScope: TimePointScope | undefined;
+  if (displaySet.isDynamicVolume && segmentationType === SegmentationRepresentations.Labelmap) {
+    timePointScope = options.timePointScope;
+    if (!timePointScope) {
+      const { promptTimePointScope } = await import('./promptTimePointScope');
+      timePointScope = await promptTimePointScope(uiDialogService);
+    }
+    if (!timePointScope) {
+      return undefined;
+    }
+    // The viewport can show a different series after the dialog closes.
+    const shownDisplaySetUID = viewportGridService.getState().viewports.get(viewportId)
+      ?.displaySetInstanceUIDs?.[0];
+    if (!options.displaySetInstanceUID && shownDisplaySetUID !== displaySetInstanceUID) {
+      return undefined;
+    }
+    if (timePointScope === 'all') {
+      const csViewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      const mounted = csViewport
+        ?.getDisplaySets()
+        .find(set => set.displaySetId === displaySetInstanceUID);
+      const volumeId = (mounted?.options as { volumeId?: string })?.volumeId ?? displaySet.volumeId;
+      const groupNumber =
+        csViewport &&
+        csUtils.getViewportDimensionGroup(
+          csViewport,
+          volumeId ? cache.getVolume(volumeId) : undefined
+        );
+      timePointIndex = (groupNumber || 1) - 1;
+    }
+  }
+
+  const view = segmentationService.getViewportDisplay(viewportId);
+  if (!view?.check('create').allowed) return undefined;
   const segmentationCreationOptions = {
+    collectionId: view.drawTo,
     label,
     segmentationId,
     labelIsGenerated: !options.label,
     segments: _createDefaultSegments(options.createInitialSegment),
+    timePointScope,
+    timePointIndex,
   };
 
   // This will create the segmentation and register it as a display set
@@ -73,11 +121,9 @@ export async function createSegmentationForViewport(
     ? segmentationService.createLabelmapForDisplaySet(displaySet, segmentationCreationOptions)
     : segmentationService.createContourForDisplaySet(displaySet, segmentationCreationOptions));
 
-  // Also add the segmentation representation to the viewport
-  await segmentationService.addSegmentationRepresentation(viewportId, {
-    segmentationId,
-    type: segmentationType,
-  });
+  if (generatedSegmentationId) {
+    segmentationService.setActiveSegmentation(viewportId, generatedSegmentationId);
+  }
 
   return generatedSegmentationId;
 }

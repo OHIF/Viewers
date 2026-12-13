@@ -1,19 +1,19 @@
 import dcmjs from 'dcmjs';
-import { classes, DicomMetadataStore } from '@ohif/core';
+import { utils } from '@ohif/core';
 import { adaptersRT } from '@cornerstonejs/adapters';
-
-const { datasetToBlob } = dcmjs.data;
-const metadataProvider = classes.MetadataProvider;
+import { version as adaptersVersion } from '@cornerstonejs/adapters/version';
 
 export default function dicomRTAnnotationExport(annotations) {
-  const dataset = adaptersRT.Cornerstone3D.RTSS.generateRTSSFromAnnotations(
-    annotations,
-    metadataProvider,
-    DicomMetadataStore
-  );
-  const reportBlob = datasetToBlob(dataset);
+  if (!annotations?.length) return false;
 
-  //Create a URL for the binary.
-  var objectUrl = URL.createObjectURL(reportBlob);
-  window.location.assign(objectUrl);
+  const { date: StructureSetDate, time: StructureSetTime } = utils.getCurrentDicomDateTime();
+  const dataset = adaptersRT.Cornerstone3D.RTSS.generateRTSSFromAnnotations(annotations, {
+    StructureSetDate,
+    StructureSetTime,
+    StructureSetLabel: 'Thresholds',
+    ...utils.getOhifWriterHeader('@cornerstonejs/adapters', 'CS3D', adaptersVersion),
+  });
+
+  utils.downloadBlob(dcmjs.data.datasetToBlob(dataset), { filename: 'thresholds.dcm' });
+  return true;
 }

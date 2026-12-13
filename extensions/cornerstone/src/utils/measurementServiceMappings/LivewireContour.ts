@@ -1,5 +1,5 @@
 import SUPPORTED_TOOLS from './constants/supportedTools';
-import getSOPInstanceAttributes from './utils/getSOPInstanceAttributes';
+import getSOPInstanceAttributes, { getMeasurementSource } from './utils/getSOPInstanceAttributes';
 import { getDisplayUnit } from './utils';
 import { utils } from '@ohif/core';
 import { getIsLocked } from './utils/getIsLocked';
@@ -42,18 +42,8 @@ const LivewireContour = {
       throw new Error(`Tool ${toolName} not supported`);
     }
 
-    const { SOPInstanceUID, SeriesInstanceUID, frameNumber, StudyInstanceUID } =
-      getSOPInstanceAttributes(referencedImageId, displaySetService, annotation);
-
-    let displaySet;
-    if (SOPInstanceUID) {
-      displaySet = displaySetService.getDisplaySetForSOPInstanceUID(
-        SOPInstanceUID,
-        SeriesInstanceUID
-      );
-    } else {
-      displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID);
-    }
+    const { SOPInstanceUID, SeriesInstanceUID, frameNumber, StudyInstanceUID, displaySet } =
+      getMeasurementSource(annotation, displaySetService);
 
     return {
       uid: annotationUID,

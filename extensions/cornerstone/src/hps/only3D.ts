@@ -1,4 +1,4 @@
-import { HYDRATE_SEG_SYNC_GROUP, VOI_SYNC_GROUP } from './mpr';
+import { VOI_SYNC_GROUP } from './mpr';
 import i18n from 'i18next';
 
 export const only3D = {
@@ -48,7 +48,7 @@ export const only3D = {
             orientation: 'coronal',
             customViewportProps: {
               hideOverlays: true,
-              syncGroups: [HYDRATE_SEG_SYNC_GROUP],
+              syncGroups: [],
             },
           },
           displaySets: [

@@ -134,39 +134,36 @@ test.describe('labelmap', () => {
     await pollDigest(page, 'Expected redo to clear its pixels again').toBe(unpainted);
   });
 
-  // Expected to fail until https://github.com/OHIF/Viewers/issues/5781 is fixed.
-  test.fail(
-    'should undo and redo a segment color change',
-    async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
-      const viewport = await viewportPageObject.active;
-      const segment = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(0);
-      const unpainted = await canvasDigest(page);
+  test('should undo and redo a segment color change', async ({
+    page,
+    mainToolbarPageObject,
+    rightPanelPageObject,
+    viewportPageObject,
+  }) => {
+    const viewport = await viewportPageObject.active;
+    const segment = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(0);
+    const unpainted = await canvasDigest(page);
 
-      await viewport.normalizedDragAt(BRUSH_STROKE);
-      const painted = await digestAfterChange(
-        page,
-        unpainted,
-        'Expected the brush stroke to paint'
-      );
-      await expect(segment.rowDataColorHex).toHaveCSS('background-color', DEFAULT_SEGMENT_CSS_RGB);
+    await viewport.normalizedDragAt(BRUSH_STROKE);
+    const painted = await digestAfterChange(page, unpainted, 'Expected the brush stroke to paint');
+    await expect(segment.rowDataColorHex).toHaveCSS('background-color', DEFAULT_SEGMENT_CSS_RGB);
 
-      await segment.actions.changeColor(NEW_SEGMENT_HEX);
-      await expect(segment.rowDataColorHex).toHaveCSS('background-color', NEW_SEGMENT_CSS_RGB);
-      const recolored = await digestAfterChange(
-        page,
-        painted,
-        'Expected the stroke to repaint in the new color'
-      );
+    await segment.actions.changeColor(NEW_SEGMENT_HEX);
+    await expect(segment.rowDataColorHex).toHaveCSS('background-color', NEW_SEGMENT_CSS_RGB);
+    const recolored = await digestAfterChange(
+      page,
+      painted,
+      'Expected the stroke to repaint in the new color'
+    );
 
-      await mainToolbarPageObject.undo.click();
-      await expect(segment.rowDataColorHex).toHaveCSS('background-color', DEFAULT_SEGMENT_CSS_RGB);
-      await pollDigest(page, 'Expected undo to repaint the stroke in its old color').toBe(painted);
+    await mainToolbarPageObject.undo.click();
+    await expect(segment.rowDataColorHex).toHaveCSS('background-color', DEFAULT_SEGMENT_CSS_RGB);
+    await pollDigest(page, 'Expected undo to repaint the stroke in its old color').toBe(painted);
 
-      await mainToolbarPageObject.redo.click();
-      await pollDigest(page, 'Expected redo to paint in the new color').toBe(recolored);
-      await expect(segment.rowDataColorHex).toHaveCSS('background-color', NEW_SEGMENT_CSS_RGB);
-    }
-  );
+    await mainToolbarPageObject.redo.click();
+    await pollDigest(page, 'Expected redo to paint in the new color').toBe(recolored);
+    await expect(segment.rowDataColorHex).toHaveCSS('background-color', NEW_SEGMENT_CSS_RGB);
+  });
 
   test('should undo a brush stroke after the layout changes', async ({
     page,

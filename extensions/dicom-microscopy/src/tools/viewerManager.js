@@ -59,12 +59,19 @@ class ViewerManager extends PubSubService {
     this.onRoiRemoved = this.roiRemovedHandler.bind(this);
     this.onRoiSelected = this.roiSelectedHandler.bind(this);
     this.contextMenuCallback = () => {};
+    this.onDrawPointerUp = event => {
+      // Keep the pointer event for OpenLayers Draw. Its emulated click would also
+      // try to select the temporary sketch point as an ROI before it has a UID.
+      if (this.viewer.isDrawInteractionActive && event.originalEvent.button === 0) {
+        event.preventDefault();
+      }
+    };
 
     // init symbols
     const symbols = Object.getOwnPropertySymbols(this.viewer);
     this._drawingSource = symbols.find(p => p.description === 'drawingSource');
     this._pyramid = symbols.find(p => p.description === 'pyramid');
-    this._map = symbols.find(p => p.description === 'map');
+    this.map = viewer.getMap();
     this._affine = symbols.find(p => p.description === 'affine');
 
     this.registerEvents();
@@ -102,6 +109,7 @@ class ViewerManager extends PubSubService {
    * Registers all the relevant event handlers for the third-party API
    */
   registerEvents() {
+    this.map.on('pointerup', this.onDrawPointerUp);
     this.container.addEventListener(ApiEvents.ROI_ADDED, this.onRoiAdded);
     this.container.addEventListener(ApiEvents.ROI_MODIFIED, this.onRoiModified);
     this.container.addEventListener(ApiEvents.ROI_REMOVED, this.onRoiRemoved);
@@ -112,6 +120,7 @@ class ViewerManager extends PubSubService {
    * Clears all the relevant event handlers for the third-party API
    */
   unregisterEvents() {
+    this.map.un('pointerup', this.onDrawPointerUp);
     this.container.removeEventListener(ApiEvents.ROI_ADDED, this.onRoiAdded);
     this.container.removeEventListener(ApiEvents.ROI_MODIFIED, this.onRoiModified);
     this.container.removeEventListener(ApiEvents.ROI_REMOVED, this.onRoiRemoved);
@@ -346,15 +355,7 @@ class ViewerManager extends PubSubService {
    * @returns {Object} OpenLayers Map component instance
    */
   _getMapView() {
-    const map = this._getMap();
-    return map.getView();
-  }
-
-  _getMap() {
-    const symbols = Object.getOwnPropertySymbols(this.viewer);
-    const _map = symbols.find(s => String(s) === 'Symbol(map)');
-    window['map'] = this.viewer[_map];
-    return this.viewer[_map];
+    return this.map.getView();
   }
 
   /**
@@ -454,7 +455,7 @@ class ViewerManager extends PubSubService {
     minY -= 0.5 * height;
     maxY += 0.5 * height;
 
-    const map = this._getMap();
+    const map = this.map;
     map.getView().fit([minX, minY, maxX, maxY], map.getSize());
   }
 }

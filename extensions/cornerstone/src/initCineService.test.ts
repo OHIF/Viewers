@@ -1,8 +1,11 @@
 import { Enums, cache } from '@cornerstonejs/core';
+import { utilities } from '@cornerstonejs/tools';
 import initCineService from './initCineService';
 
 jest.mock('@cornerstonejs/tools', () => ({
-  utilities: { cine: { playClip: jest.fn(), stopClip: jest.fn() } },
+  utilities: {
+    cine: { playClip: jest.fn(), stopClip: jest.fn(), Events: { CLIP_STOPPED: 'CLIP_STOPPED' } },
+  },
 }));
 
 const DYNAMIC_VOLUME_ID = 'cornerstoneStreamingDynamicImageVolume:pt-4d';
@@ -73,6 +76,48 @@ describe('initCineService: the viewports that a cine of a dynamic volume takes a
     ]);
 
     expect(getSyncedViewports('axial')).toEqual([{ viewportId: 'sagittal' }]);
+  });
+
+  it('pauses the owning player once and removes the listener on stop', () => {
+    const cineService = {
+      setCine: jest.fn(),
+      stopClip: jest.fn(),
+      setServiceImplementation: jest.fn(),
+    };
+    initCineService({ services: { cineService } } as unknown as AppTypes.ServicesManager);
+    const api = cineService.setServiceImplementation.mock.calls[0][0];
+    cineService.stopClip.mockImplementation(api.stopClip);
+    const left = document.createElement('div');
+    const right = document.createElement('div');
+    api.playClip(left, { viewportId: 'left' });
+    api.playClip(left, { viewportId: 'left', framesPerSecond: 15 });
+    api.playClip(right, { viewportId: 'right' });
+    const stopped = () => new CustomEvent(utilities.cine.Events.CLIP_STOPPED);
+    left.dispatchEvent(stopped());
+    left.dispatchEvent(stopped());
+    expect(cineService.setCine.mock.calls).toEqual([[{ id: 'left', isPlaying: false }]]);
+    expect(cineService.stopClip).toHaveBeenCalledWith(left, {
+      viewportId: 'left',
+      stopDynamicCine: false,
+    });
+    api.stopClip(right, { viewportId: 'right' });
+    right.dispatchEvent(stopped());
+    expect(cineService.setCine).toHaveBeenCalledTimes(1);
+    api.playClip(left, { viewportId: 'replacement' });
+    left.dispatchEvent(stopped());
+    expect(cineService.setCine).toHaveBeenLastCalledWith({ id: 'replacement', isPlaying: false });
+  });
+
+  it('keeps independent groups out of synchronized playback in both directions', () => {
+    const getSynced = getSyncedViewportsOf([
+      makeViewport('shared', [DYNAMIC_VOLUME_ID]),
+      Object.assign(makeViewport('local', [DYNAMIC_VOLUME_ID]), {
+        getViewState: () => ({ dimensionGroupNumber: 10 }),
+      }),
+      makeViewport('also-shared', [DYNAMIC_VOLUME_ID]),
+    ]);
+    expect(getSynced('shared')).toEqual([{ viewportId: 'also-shared' }]);
+    expect(getSynced('local')).toEqual([]);
   });
 
   it('finds the dynamic volume behind a static one', () => {

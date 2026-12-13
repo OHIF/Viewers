@@ -1,22 +1,9 @@
 import { Types } from '@ohif/core';
 import { studyWithImages } from './utils/studySelectors';
 import { seriesViewable, seriesWithImages } from './utils/seriesSelectors';
-import { viewportOptions } from './utils/viewportOptions';
+import { viewportOptions as defaults } from './utils/viewportOptions';
 
-/**
- * Sync group configuration for hydrating segmentations across viewports
- * that share the same frame of reference
- * @type {Types.HangingProtocol.SyncGroup}
- */
-export const HYDRATE_SEG_SYNC_GROUP = {
-  type: 'hydrateseg',
-  id: 'sameFORId',
-  source: true,
-  target: true,
-  options: {
-    matchingRules: ['sameFOR'],
-  },
-} as const;
+const viewportOptions = { ...defaults, overlayGroupId: 'mnGrid' };
 
 /**
  * This hanging protocol can be activated on the primary mode by directly
@@ -47,7 +34,8 @@ export const hpMN: Types.HangingProtocol.Protocol = {
     viewportOptions: {
       viewportType: 'stack',
       toolGroupId: 'default',
-      syncGroups: [HYDRATE_SEG_SYNC_GROUP],
+      overlayGroupId: 'mnGrid',
+      syncGroups: [],
     },
     displaySets: [
       {

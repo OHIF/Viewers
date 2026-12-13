@@ -1,21 +1,31 @@
 import { cache } from '@cornerstonejs/core';
+import { getPlanarOr3DViewport } from './viewportTypeGuards';
 import type { Types } from '@cornerstonejs/core';
 
 type ViewportWithVolume = Types.IViewport & { getVolumeId?: () => string | undefined };
 
-/**
- * Gives the dimension group of a view reference to its dynamic volume
- * (`volume.dimensionGroupNumber`) and returns the reference without it.
- *
- * Since Cornerstone3D 6.0 a planar viewport keeps the dimension group of a
- * reference that it is given as its own, and stops following the dimension
- * group of the volume, which OHIF's cine and dimension group slider move.
- * OHIF has no control for a dimension group per viewport, so no viewport gets
- * one: every viewport of a 4D volume shows the dimension group of the volume,
- * and a reference moves the volume, as in OHIF 3.13. The volume is the one
- * that the reference names, else `volumeId`. A number that the volume does
- * not have moves nothing.
- */
+/** An unconfigured pane follows the volume. A number in view state makes
+ * this pane independent, including during playback and measurement jumps. */
+export function localGroup(viewport: Types.IViewport): number | undefined {
+  return (viewport?.getViewState?.() as { dimensionGroupNumber?: number })?.dimensionGroupNumber;
+}
+
+/** Prefer the first dynamic layer, including a PET over a static CT. */
+export function dynamicVolume(viewport: Types.IViewport): Types.IDynamicImageVolume | undefined {
+  for (const id of getPlanarOr3DViewport(viewport)?.getVolumeIds?.() ?? []) {
+    const volume = cache.getVolume(id);
+    if (volume?.isDynamicVolume?.()) return volume as Types.IDynamicImageVolume;
+  }
+}
+
+export function selectGroup(viewport: Types.IViewport, group: number) {
+  const volume = dynamicVolume(viewport);
+  if (!volume || !Number.isInteger(group) || group < 1 || group > volume.numDimensionGroups) return;
+  if (localGroup(viewport) !== undefined) viewport.setViewState({ dimensionGroupNumber: group });
+  else volume.dimensionGroupNumber = group;
+}
+
+/** Forward an explicit jump to all followers of a shared volume. */
 export function giveDimensionGroupToVolume(
   viewReference: Types.ViewReference | undefined,
   volumeId?: string
@@ -40,14 +50,20 @@ export function giveDimensionGroupToVolume(
   return reference;
 }
 
-/**
- * Shows a view reference on a viewport, with its dimension group given to
- * the volume of the viewport and not to the viewport
- * (`giveDimensionGroupToVolume`).
- */
-export function setViewReferenceOnVolumeDimensionGroup(
+/** Change a private group locally. A shared jump moves the volume and
+ * passes only the spatial reference on, keeping the pane synchronized. */
+export function navigateToReference(
   viewport: ViewportWithVolume,
   viewReference: Types.ViewReference
 ): void {
-  viewport.setViewReference(giveDimensionGroupToVolume(viewReference, viewport.getVolumeId?.()));
+  if (localGroup(viewport) !== undefined || viewReference?.dimensionGroupNumber === undefined) {
+    viewport.setViewReference(viewReference);
+    return;
+  }
+  viewport.setViewReference(
+    giveDimensionGroupToVolume(
+      viewReference,
+      dynamicVolume(viewport)?.volumeId ?? viewport.getVolumeId?.()
+    )
+  );
 }

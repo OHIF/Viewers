@@ -1,17 +1,15 @@
 import { Types, metaData, utilities as csUtils } from '@cornerstonejs/core';
-import type { PlanarViewport } from '@cornerstonejs/core';
 import {
-  AnnotationTool,
+  AnnotationDisplayTool,
   annotation,
   drawing,
   utilities,
   Types as cs3DToolsTypes,
 } from '@cornerstonejs/tools';
-import { getTrackingUniqueIdentifiersForElement } from './modules/dicomSRModule';
 import { SCOORDTypes } from '../enums';
 import toolNames from './toolNames';
 
-export default class DICOMSRDisplayTool extends AnnotationTool {
+export default class DICOMSRDisplayTool extends AnnotationDisplayTool {
   static toolName = toolNames.DICOMSRDisplay;
 
   constructor(
@@ -37,11 +35,6 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
     return lines;
   }
 
-  // This tool should not inherit from AnnotationTool and we should not need
-  // to add the following lines.
-  isPointNearTool = () => null;
-  getHandleNearImagePoint = () => null;
-
   renderAnnotation = (enabledElement: Types.IEnabledElement, svgDrawingHelper: any): void => {
     const { viewport } = enabledElement;
     const { element } = viewport;
@@ -59,55 +52,23 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
       return;
     }
 
-    const trackingUniqueIdentifiersForElement = getTrackingUniqueIdentifiersForElement(element);
-
-    const { activeIndex, trackingUniqueIdentifiers } = trackingUniqueIdentifiersForElement;
-
-    const activeTrackingUniqueIdentifier = trackingUniqueIdentifiers[activeIndex];
-
-    // Filter toolData to only render the data for the active SR.
-    const filteredAnnotations = annotations.filter(annotation =>
-      trackingUniqueIdentifiers.includes(annotation.data?.TrackingUniqueIdentifier)
-    );
-
-    const actors = (viewport as PlanarViewport).getActors?.() ?? [];
-
-    if (!actors.length) {
-      return;
-    }
-
     const styleSpecifier: cs3DToolsTypes.AnnotationStyle.StyleSpecifier = {
       toolGroupId: this.toolGroupId,
       toolName: this.getToolName(),
-      viewportId: enabledElement.viewport.id,
+      viewportId: viewport.id,
+      viewport,
     };
-    const { style: annotationStyle } = annotation.config;
-
-    for (let i = 0; i < filteredAnnotations.length; i++) {
-      const annotation = filteredAnnotations[i];
+    for (const annotation of annotations) {
       const annotationUID = annotation.annotationUID;
-      const { renderableData, TrackingUniqueIdentifier } = annotation.data;
+      const { renderableData } = annotation.data;
       const { referencedImageId } = annotation.metadata;
 
       styleSpecifier.annotationUID = annotationUID;
 
-      const groupStyle = annotationStyle.getToolGroupToolStyles(this.toolGroupId)[
-        this.getToolName()
-      ];
-
       const lineWidth = this.getStyle('lineWidth', styleSpecifier, annotation);
       const lineDash = this.getStyle('lineDash', styleSpecifier, annotation);
-      const color =
-        TrackingUniqueIdentifier === activeTrackingUniqueIdentifier
-          ? 'rgb(0, 255, 0)'
-          : this.getStyle('color', styleSpecifier, annotation);
-
-      const options = {
-        color,
-        lineDash,
-        lineWidth,
-        ...groupStyle,
-      };
+      const color = this.getStyle('color', styleSpecifier, annotation);
+      const options = { color, lineDash, lineWidth };
 
       Object.keys(renderableData).forEach(GraphicType => {
         const renderableDataForGraphicType = renderableData[GraphicType];
@@ -122,6 +83,7 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
           case SCOORDTypes.MULTIPOINT:
             renderMethod = this.renderMultipoint;
             break;
+          case SCOORDTypes.POLYGON:
           case SCOORDTypes.POLYLINE:
             renderMethod = this.renderPolyLine;
             break;
@@ -133,7 +95,7 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
             canvasCoordinatesAdapter = utilities.math.ellipse.getCanvasEllipseCorners;
             break;
           default:
-            throw new Error(`Unsupported GraphicType: ${GraphicType}`);
+            return;
         }
 
         const canvasCoordinates = renderMethod(
@@ -235,30 +197,30 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
 
       if (data[1] !== undefined) {
         canvasCoordinates.push(viewport.worldToCanvas(data[1]));
+      } else if (!referencedImageId) {
+        const [x, y] = canvasCoordinates.at(-1);
+        canvasCoordinates.push([x + 24, y + 24]);
+      } else {
+        // We get the other point for the arrow by using the image size
+        const imagePixelModule = metaData.get('imagePixelModule', referencedImageId);
+
+        let xOffset = 10;
+        let yOffset = 10;
+
+        if (imagePixelModule) {
+          const { columns, rows } = imagePixelModule;
+          xOffset = columns / 10;
+          yOffset = rows / 10;
+        }
+
+        const imagePoint = csUtils.worldToImageCoords(referencedImageId, point);
+        const arrowEnd = csUtils.imageToWorldCoords(referencedImageId, [
+          imagePoint[0] + xOffset,
+          imagePoint[1] + yOffset,
+        ]);
+
+        canvasCoordinates.push(viewport.worldToCanvas(arrowEnd));
       }
-      else{
-         // We get the other point for the arrow by using the image size
-      const imagePixelModule = metaData.get('imagePixelModule', referencedImageId);
-
-      let xOffset = 10;
-      let yOffset = 10;
-
-      if (imagePixelModule) {
-        const { columns, rows } = imagePixelModule;
-        xOffset = columns / 10;
-        yOffset = rows / 10;
-      }
-
-      const imagePoint = csUtils.worldToImageCoords(referencedImageId, point);
-      const arrowEnd = csUtils.imageToWorldCoords(referencedImageId, [
-        imagePoint[0] + xOffset,
-        imagePoint[1] + yOffset,
-      ]);
-
-      canvasCoordinates.push(viewport.worldToCanvas(arrowEnd));
-        
-      }
-     
 
       const arrowUID = `${index}`;
 
@@ -267,8 +229,8 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
         svgDrawingHelper,
         annotationUID,
         arrowUID,
-        canvasCoordinates[1],
-        canvasCoordinates[0],
+        canvasCoordinates.at(-1),
+        canvasCoordinates.at(-2),
         {
           color: options.color,
           width: options.lineWidth,
@@ -339,7 +301,7 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
     canvasCoordinatesAdapter,
     annotation,
     styleSpecifier,
-    options = {}
+    options: { color?: unknown } = {}
   ) {
     if (!canvasCoordinates || !annotation) {
       return;
@@ -347,7 +309,7 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
 
     const { annotationUID, data = {} } = annotation;
     const { labels } = data;
-    const { color } = options;
+    const color = typeof options.color === 'string' ? options.color : undefined;
 
     let adaptedCanvasCoordinates = canvasCoordinates;
     // adapt coordinates if there is an adapter

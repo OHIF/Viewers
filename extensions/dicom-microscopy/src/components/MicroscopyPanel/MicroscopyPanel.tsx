@@ -90,7 +90,7 @@ const formatLength = (length, unit) => {
 };
 
 interface IMicroscopyPanelProps extends WithTranslation {
-  viewports: unknown[];
+  viewports: ReadonlyMap<string, { displaySetInstanceUIDs: string[] }>;
   activeViewportId: string;
 
   //
@@ -112,22 +112,16 @@ interface IMicroscopyPanelProps extends WithTranslation {
 function MicroscopyPanel(props: IMicroscopyPanelProps) {
   const { microscopyService } = props.servicesManager.services;
 
-  const [studyInstanceUID, setStudyInstanceUID] = useState(null as string | null);
   const [roiAnnotations, setRoiAnnotations] = useState([] as any[]);
   const [selectedAnnotation, setSelectedAnnotation] = useState(null as any);
   const { servicesManager, extensionManager } = props;
 
   const { uiDialogService, displaySetService } = servicesManager.services;
 
-  useEffect(() => {
-    const viewport = props.viewports.get(props.activeViewportId);
-    if (viewport?.displaySetInstanceUIDs[0]) {
-      const displaySet = displaySetService.getDisplaySetByUID(viewport.displaySetInstanceUIDs[0]);
-      if (displaySet) {
-        setStudyInstanceUID(displaySet.StudyInstanceUID);
-      }
-    }
-  }, [props.viewports, props.activeViewportId]);
+  const displaySetUID = props.viewports.get(props.activeViewportId)?.displaySetInstanceUIDs[0];
+  const studyInstanceUID = displaySetUID
+    ? displaySetService.getDisplaySetByUID(displaySetUID)?.StudyInstanceUID
+    : undefined;
 
   useEffect(() => {
     const onAnnotationUpdated = () => {
@@ -165,7 +159,7 @@ function MicroscopyPanel(props: IMicroscopyPanelProps) {
       unsubscribeAnnotationSelected();
       unsubscribeAnnotationRemoved();
     };
-  }, [studyInstanceUID]);
+  }, [studyInstanceUID, microscopyService]);
 
   /**
    * On clicking "Save Annotations" button, prompt an input modal for the
@@ -173,21 +167,19 @@ function MicroscopyPanel(props: IMicroscopyPanelProps) {
    *
    * @returns
    */
-  const promptSave = () => {
+  const promptSave = async () => {
     const annotations = microscopyService.getAnnotationsForStudy(studyInstanceUID);
 
     if (!annotations || saving) {
       return;
     }
 
-    callInputDialog({
+    const value = await callInputDialog({
       uiDialogService,
       title: 'Enter description of the Series',
       defaultValue: '',
-      onSave: (value: string) => {
-        saveFunction(value);
-      },
     });
+    if (value != null) await saveFunction(value);
   };
 
   const getAllDisplaySets = (studyMetadata: any) => {
@@ -244,11 +236,8 @@ function MicroscopyPanel(props: IMicroscopyPanelProps) {
    */
   const onDeleteCurrentSRHandler = async () => {
     try {
-      const activeViewport = props.viewports[props.activeViewportId];
-      const { StudyInstanceUID } = activeViewport;
-
-      // TODO: studies?
-      const study = DicomMetadataStore.getStudy(StudyInstanceUID);
+      if (!studyInstanceUID) return;
+      const study = DicomMetadataStore.getStudy(studyInstanceUID);
 
       const lastDerivedDisplaySet = study.derivedDisplaySets.sort((ds1: any, ds2: any) => {
         const dateTime1 = Number(`${ds1.SeriesDate}${ds1.SeriesTime}`);

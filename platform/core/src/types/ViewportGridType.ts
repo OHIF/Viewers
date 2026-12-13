@@ -3,6 +3,8 @@ export interface GridViewportOptions {
   viewportId?: string;
   viewportType?: string;
   toolGroupId?: string;
+  /** Share explicit mask overlays between projections of the same source. */
+  overlayGroupId?: string;
   presentationIds?: AppTypes.PresentationIds;
   flipHorizontal?: boolean;
   //

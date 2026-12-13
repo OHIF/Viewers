@@ -1,5 +1,5 @@
 import React from 'react';
-import getSopClassHandlerModule from './getSopClassHandlerModule';
+import getSopClassHandlerModule, { releaseReports } from './getSopClassHandlerModule';
 import { srProtocol } from './getHangingProtocolModule';
 import onModeEnter from './onModeEnter';
 import getCommandsModule from './commandsModule';
@@ -32,6 +32,7 @@ const dicomSRExtension = {
   id,
 
   onModeEnter,
+  onModeExit: releaseReports,
 
   preRegistration,
 

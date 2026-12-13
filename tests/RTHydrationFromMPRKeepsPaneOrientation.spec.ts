@@ -68,7 +68,7 @@ for (const orientation of ['sagittal', 'coronal']) {
       const { viewportGridService, segmentationService } = (window as any).services;
 
       return [...viewportGridService.getState().viewports.keys()].every(
-        viewportId => segmentationService.getSegmentationRepresentations(viewportId).length > 0
+        viewportId => segmentationService.getDrawnSegmentations(viewportId).length > 0
       );
     });
     await waitForViewportsRendered(page, { timeout: 60000 });

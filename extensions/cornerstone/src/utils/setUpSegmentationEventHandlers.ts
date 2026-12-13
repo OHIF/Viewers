@@ -1,3 +1,4 @@
+import { useSegmentationPresentationStore } from '../stores/useSegmentationPresentationStore';
 import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 
 import {
@@ -7,11 +8,18 @@ import {
 } from './segmentationHandlers';
 
 export const setUpSegmentationEventHandlers = ({ servicesManager, commandsManager }) => {
-  const { segmentationService, customizationService, displaySetService, viewportGridService } =
-    servicesManager.services;
+  const {
+    segmentationService,
+    customizationService,
+    displaySetService,
+    viewportGridService,
+    cornerstoneViewportService,
+  } = servicesManager.services;
 
   const { unsubscribe: unsubscribeSegmentationDataModifiedHandler } =
     setupSegmentationDataModifiedHandler({
+      cornerstoneViewportService,
+      viewportGridService,
       segmentationService,
       customizationService,
       commandsManager,
@@ -34,7 +42,9 @@ export const setUpSegmentationEventHandlers = ({ servicesManager, commandsManage
       const label = segmentation.label;
       const imageIds =
         segmentation.representationData?.Labelmap?.imageIds ??
-        segmentation.representationData?.Contour?.imageIds;
+        segmentation.representationData?.Contour?.referencedImageIds ??
+        segmentation.representationData?.Contour?.imageIds ??
+        [];
 
       // Create a display set for the segmentation
       const segmentationDisplaySet = {
@@ -50,6 +60,8 @@ export const setUpSegmentationEventHandlers = ({ servicesManager, commandsManage
         isOverlayDisplaySet: true,
         label,
         madeInClient: true,
+        referencedDisplaySetInstanceUID: segmentation.source?.displaySetId,
+        FrameOfReferenceUID: segmentation.source?.FrameOfReferenceUID,
         segmentationId: segmentationId,
         isDerived: true,
       };
@@ -63,24 +75,9 @@ export const setUpSegmentationEventHandlers = ({ servicesManager, commandsManage
     ({ segmentationId }) => {
       const displaySet = displaySetService.getDisplaySetByUID(segmentationId);
 
-      // Remove the display set layer from all viewports that have it
+      useSegmentationPresentationStore.getState().forgetSegmentation(segmentationId);
       if (displaySet) {
-        // This is the global removal path (the segmentation is gone from state,
-        // e.g. deleted from the segmentation panel), so clear the global
-        // "show this wherever it logically belongs" state. It must happen
-        // outside the loop below: that loop only visits viewports carrying the
-        // segmentation as an explicit layer, and a hydrated segmentation is
-        // never listed in a viewport's displaySetInstanceUIDs - only the
-        // referenced volume is. Recording `hydrated: false` rather than just
-        // dropping the entry keeps the store a statement of desired state, so a
-        // viewport created later converges on "not shown" instead of replaying
-        // an earlier `hydrated: true`.
-        displaySet.isHydrated = false;
-
-        commandsManager.runCommand('updateStoredSegmentationPresentation', {
-          displaySet,
-          hydrated: false,
-        });
+        segmentationService.readings.dismiss(displaySet);
 
         const state = viewportGridService.getState();
         const viewports = state.viewports;

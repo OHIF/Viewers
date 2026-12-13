@@ -2,7 +2,12 @@ import { PubSubService } from '../_shared/pubSubServiceInterface';
 
 type PresentationIdProvider = (
   id: string,
-  { viewport, viewports, isUpdatingSameViewport }
+  context: {
+    viewport: AppTypes.ViewportGrid.Viewport;
+    viewports: AppTypes.ViewportGrid.Viewports;
+    isUpdatingSameViewport: boolean;
+    servicesManager: AppTypes.ServicesManager;
+  }
 ) => unknown;
 
 class ViewportGridService extends PubSubService {

@@ -1,20 +1,18 @@
-import type { PlanarViewport, VolumeViewport3D } from '@cornerstonejs/core';
 import {
   cache,
   Enums as csEnums,
   eventTarget,
   geometryLoader,
-  getEnabledElementByViewportId,
   imageLoader,
   Types as csTypes,
   metaData,
   utilities as csUtilities,
 } from '@cornerstonejs/core';
-import { ViewportType } from '@cornerstonejs/core/enums';
 
 import {
   Enums as csToolsEnums,
   segmentation as cstSegmentation,
+  display,
   Types as cstTypes,
 } from '@cornerstonejs/tools';
 
@@ -28,7 +26,6 @@ jest.mock('@cornerstonejs/core', () => ({
     ...jest.requireActual('@cornerstonejs/core').utilities,
     getClosestStackImageIndexForPoint: jest.fn(),
   },
-  getEnabledElementByViewportId: jest.fn(),
   eventTarget: {
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),
@@ -37,56 +34,34 @@ jest.mock('@cornerstonejs/core', () => ({
 
 jest.mock('@cornerstonejs/tools', () => ({
   ...jest.requireActual('@cornerstonejs/tools'),
+  display: {
+    check: jest.fn(),
+    set: jest.fn(),
+    forViewport: jest.fn(),
+    setLocked: jest.fn(),
+    setReadOnly: jest.fn(),
+    setVisible: jest.fn(),
+    setStyle: jest.fn(),
+    getStyle: jest.fn(),
+    getSegmentColor: jest.fn(),
+  },
   segmentation: {
     ...jest.requireActual('@cornerstonejs/tools').segmentation,
-    activeSegmentation: {
-      getActiveSegmentation: jest.fn(),
-      setActiveSegmentation: jest.fn(),
-    },
     addSegmentations: jest.fn(),
-    config: {
-      color: {
-        getSegmentIndexColor: jest.fn(),
-        setSegmentIndexColor: jest.fn(),
-      },
-      visibility: {
-        getHiddenSegmentIndices: jest.fn(),
-        getSegmentIndexVisibility: jest.fn(),
-        setSegmentIndexVisibility: jest.fn(),
-        setSegmentationRepresentationVisibility: jest.fn(),
-      },
-      style: {
-        hasCustomStyle: jest.fn(),
-        getRenderInactiveSegmentations: jest.fn(),
-        getStyle: jest.fn(),
-        resetToGlobalStyle: jest.fn(),
-        setRenderInactiveSegmentations: jest.fn(),
-        setStyle: jest.fn(),
-      },
-    },
+    addSegment: jest.fn(),
+    updateSegment: jest.fn(),
     getLabelmapImageIds: jest.fn(),
     helpers: { convertStackToVolumeLabelmap: jest.fn() },
     removeSegment: jest.fn(),
-    removeSegmentationRepresentations: jest.fn(),
     segmentIndex: {
       setActiveSegmentIndex: jest.fn(),
     },
-    segmentLocking: {
-      isSegmentIndexLocked: jest.fn(),
-      setSegmentIndexLocked: jest.fn(),
-    },
+    removeAllSegmentations: jest.fn(),
+    removeSegmentation: jest.fn(),
     state: {
-      addColorLUT: jest.fn(),
       getSegmentation: jest.fn(),
       getSegmentations: jest.fn(),
-      getSegmentationRepresentationsBySegmentationId: jest.fn(),
-      getSegmentationRepresentations: jest.fn(),
-      getViewportIdsWithSegmentation: jest.fn(),
-      removeAllSegmentations: jest.fn(),
-      removeSegmentation: jest.fn(),
-      updateLabelmapSegmentationImageReferences: jest.fn(),
     },
-    triggerSegmentationEvents: { triggerSegmentationRepresentationModified: jest.fn() },
   },
 }));
 
@@ -97,6 +72,7 @@ const serviceManagerMock = {
         VIEWPORT_DATA_CHANGED: 'event::cornerstoneViewportService:viewportDataChanged',
       },
       getCornerstoneViewport: jest.fn(),
+      getViewportIds: jest.fn(),
       getPresentations: jest.fn(),
       setPresentations: jest.fn(),
       subscribe: jest.fn(),
@@ -118,47 +94,28 @@ const serviceManagerMock = {
 describe('SegmentationService', () => {
   let service: SegmentationServiceClass;
   const viewportId = 'viewportId';
-  const mockCornerstoneRepresentations = [
-    {
-      segmentationId: 'd7682642-c41d-abe5-3c78-716191336ab1',
-      type: 'Labelmap',
-      active: true,
-      visible: true,
-      colorLUTIndex: 0,
-      segments: {
-        '1': { visible: true },
-      },
-      config: {
-        cfun: { nodes: [] },
-        ofun: { nodes: [] },
-        colorLUTIndex: 0,
-        colorLUTOrIndex: 0,
-      },
-    },
-    {
-      segmentationId: 'd7682642-c41d-abe5-3c78-716191336ab2',
-      type: 'Labelmap',
-      active: true,
-      visible: true,
-      colorLUTIndex: 0,
-      segments: {
-        '1': { visible: true },
-      },
-      config: {
-        cfun: { nodes: [] },
-        ofun: { nodes: [] },
-        colorLUTIndex: 0,
-        colorLUTOrIndex: 0,
-      },
-    },
-  ];
+  const viewportService = serviceManagerMock.services.cornerstoneViewportService;
+  const view = {
+    inspect: jest.fn(),
+    list: jest.fn(),
+    getSegmentColor: jest.fn(),
+    getStyle: jest.fn(),
+    check: jest.fn(),
+    setVisible: jest.fn(),
+    update: jest.fn(),
+    snapshot: jest.fn(),
+    setStyle: jest.fn(),
+    resetStyles: jest.fn(),
+    activeSegmentationId: undefined as string | undefined,
+    renderInactiveSegmentations: true,
+  };
   const mockCornerstoneSegmentation = {
     segmentationId: '1d6ce0c8-aeae-6890-1cc6-b39560866811',
     label: 'Segmentation',
     cachedStats: {},
+    activeSegmentIndex: 1,
     segments: {
       '1': {
-        active: true,
         cachedStats: {},
         label: 'Segment 1',
         locked: false,
@@ -167,30 +124,15 @@ describe('SegmentationService', () => {
     },
     representationData: { Labelmap: {} },
   };
-  const mockVolumeCornerstoneSegmentation = {
-    ...mockCornerstoneSegmentation,
-    representationData: { Labelmap: { volumeId: 'volumeId' } },
-  };
-  const mockCornerstoneStackViewport = {
-    element: {
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-    },
-    id: viewportId,
-    type: ViewportType.PLANAR,
-    getFrameOfReferenceUID: jest.fn(),
-    getViewReference: jest.fn(),
-  };
-  const mockCornerstoneVolumeViewport = {
-    id: viewportId,
-    type: ViewportType.VOLUME_3D,
-    getFrameOfReferenceUID: jest.fn(),
-    setViewReference: jest.fn(),
-    render: jest.fn(),
-  };
-  const representations = [
+  const representations: SegmentationRepresentation[] = [
     {
-      ...mockCornerstoneRepresentations[0],
+      segmentationId: mockCornerstoneSegmentation.segmentationId,
+      type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      visible: true,
+      active: true,
+      canEdit: true,
+      canChange: true,
+      canDelete: true,
       viewportId: 'viewportId',
       id: 'test-id',
       label: 'Test Segmentation',
@@ -199,17 +141,55 @@ describe('SegmentationService', () => {
         1: {
           color: [255, 0, 0, 1],
           opacity: 1,
+          canEdit: true,
+          canLock: true,
+          canChange: true,
+          canDelete: true,
           segmentIndex: 1,
           visible: true,
         },
       },
     },
-  ] as SegmentationRepresentation[];
+  ];
 
   beforeEach(() => {
     service = new SegmentationServiceClass({ servicesManager: serviceManagerMock });
 
     jest.clearAllMocks();
+    jest.mocked(display.check).mockReturnValue({ allowed: true });
+    viewportService.getViewportIds.mockReturnValue([viewportId]);
+    viewportService.getCornerstoneViewport.mockReturnValue({
+      id: viewportId,
+      renderingEngineId: 'engine',
+    });
+    jest.mocked(display.forViewport).mockReturnValue(view as unknown as cstTypes.ViewportDisplay);
+  });
+
+  it('follows a replaced viewport even when its id stayed the same', () => {
+    const notify = jest.fn();
+    const first = jest.fn();
+    const second = jest.fn();
+    const unsubscribe = jest.fn();
+    const subscribe = jest.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    jest.mocked(display.forViewport).mockReturnValue({ subscribe } as never);
+    viewportService.subscribe.mockReturnValue({ unsubscribe });
+    const stop = service.subscribeToViewport(viewportId, notify);
+    const mounted = viewportService.subscribe.mock.calls.at(-1)[1];
+    expect(subscribe).toHaveBeenCalledWith(notify);
+    mounted({ viewportId: 'neighbor' });
+    expect(notify).not.toHaveBeenCalled();
+    expect(first).not.toHaveBeenCalled();
+    viewportService.getCornerstoneViewport.mockReturnValue({
+      id: viewportId,
+      renderingEngineId: 'engine',
+    });
+    mounted({ viewportId });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledTimes(1);
+    stop();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   it('should instantiate the service properly', () => {
@@ -231,7 +211,11 @@ describe('SegmentationService', () => {
     it('should add event listeners', () => {
       service.onModeEnter();
 
-      expect(eventTarget.addEventListener).toHaveBeenCalledTimes(8);
+      expect(eventTarget.addEventListener).toHaveBeenCalledTimes(6);
+      expect(eventTarget.addEventListener).toHaveBeenCalledWith(
+        csToolsEnums.Events.DISPLAY_MODIFIED,
+        expect.any(Function)
+      );
 
       expect(eventTarget.addEventListener).toHaveBeenCalledWith(
         csToolsEnums.Events.SEGMENTATION_MODIFIED,
@@ -243,18 +227,6 @@ describe('SegmentationService', () => {
       );
       expect(eventTarget.addEventListener).toHaveBeenCalledWith(
         csToolsEnums.Events.SEGMENTATION_DATA_MODIFIED,
-        expect.any(Function)
-      );
-      expect(eventTarget.addEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_MODIFIED,
-        expect.any(Function)
-      );
-      expect(eventTarget.addEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_ADDED,
-        expect.any(Function)
-      );
-      expect(eventTarget.addEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_REMOVED,
         expect.any(Function)
       );
       expect(eventTarget.addEventListener).toHaveBeenCalledWith(
@@ -274,7 +246,15 @@ describe('SegmentationService', () => {
 
       service.onModeExit();
 
-      expect(eventTarget.removeEventListener).toHaveBeenCalledTimes(7);
+      expect(eventTarget.removeEventListener).toHaveBeenCalledTimes(6);
+      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
+        csToolsEnums.Events.DISPLAY_MODIFIED,
+        expect.any(Function)
+      );
+      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
+        csToolsEnums.Events.ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
+        expect.any(Function)
+      );
 
       expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
         csToolsEnums.Events.SEGMENTATION_MODIFIED,
@@ -286,18 +266,6 @@ describe('SegmentationService', () => {
       );
       expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
         csToolsEnums.Events.SEGMENTATION_DATA_MODIFIED,
-        expect.any(Function)
-      );
-      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_MODIFIED,
-        expect.any(Function)
-      );
-      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_ADDED,
-        expect.any(Function)
-      );
-      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_REMOVED,
         expect.any(Function)
       );
       expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
@@ -325,227 +293,208 @@ describe('SegmentationService', () => {
     });
   });
 
-  describe('getPresentation', () => {
-    it('should properly retrieve the segmentation presentations', () => {
+  describe('the viewport display', () => {
+    const { segmentationId } = mockCornerstoneSegmentation;
+    const target = { segmentationId };
+    const child = { segmentationId, segmentIndex: 1 };
+    const eligible = {
+      target,
+      mode: 'edit',
+      eye: true,
+      wouldDraw: true,
+      eligible: true,
+      representation: 'Labelmap',
+    };
+    beforeEach(() => {
       jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValueOnce(
-          mockCornerstoneRepresentations as cstTypes.SegmentationRepresentation[]
-        );
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-      jest
-        .spyOn(cstSegmentation.config.color, 'getSegmentIndexColor')
-        .mockReturnValue([0, 0, 0, 1]);
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'getSegmentIndexVisibility')
-        .mockReturnValue(true);
-      jest.spyOn(cstSegmentation.config.style, 'getStyle').mockReturnValue({});
-
-      const returnedPresentations = service.getPresentation(viewportId);
-
-      // config is empty due to _toOHIFSegmentationRepresentation returning empty config
-      expect(returnedPresentations).toEqual([
-        {
-          config: {},
-          hydrated: true,
-          segmentationId: 'd7682642-c41d-abe5-3c78-716191336ab1',
-          type: 'Labelmap',
-        },
-        {
-          config: {},
-          hydrated: true,
-          segmentationId: 'd7682642-c41d-abe5-3c78-716191336ab2',
-          type: 'Labelmap',
-        },
-      ]);
+        .mocked(cstSegmentation.state.getSegmentation)
+        .mockReturnValue(mockCornerstoneSegmentation);
+      view.list.mockReturnValue([eligible]);
+      view.inspect.mockReturnValue({ ...eligible, target: child });
+      view.check.mockReturnValue({ allowed: true });
+      view.getSegmentColor.mockReturnValue([1, 2, 3, 255]);
+      view.getStyle.mockReturnValue({ fillAlpha: 0.6 });
+      view.activeSegmentationId = segmentationId;
     });
 
-    it('should ignore when representation is undefined', () => {
-      jest.spyOn(service, 'getSegmentationRepresentations').mockReturnValueOnce([undefined]);
-
-      const returnedPresentations = service.getPresentation(viewportId);
-
-      expect(returnedPresentations).toEqual([]);
+    it('reflects a closed parent in the panel without changing the child eye', () => {
+      view.list.mockReturnValue([{ ...eligible, eye: false, wouldDraw: false }]);
+      const [row] = service.getPanelSegmentations(viewportId);
+      expect(view.list).toHaveBeenCalledWith('segmentation');
+      expect(row).toMatchObject({
+        active: true,
+        visible: false,
+        canEdit: true,
+        segmentationId,
+        segments: { 1: { color: [1, 2, 3, 255], visible: false, opacity: 255 } },
+        styles: { fillAlpha: 0.6 },
+      });
+      expect(service.getDrawnSegmentations(viewportId)).toEqual([]);
+      view.list.mockReturnValue([{ ...eligible, wouldDraw: false, reason: 'inactive' }]);
+      expect(service.getPanelSegmentations(viewportId)[0].visible).toBe(true);
+      expect(service.getPanelSegmentations(viewportId)[0].segments[1].visible).toBe(true);
+      expect(view.setVisible).not.toHaveBeenCalled();
+      expect(service.getDrawnSegmentations(viewportId)).toEqual([]);
     });
-  });
 
-  describe('getRepresentationsForSegmentation', () => {
-    it('should call cornerstone to get representations for a segmentation', () => {
-      service.getRepresentationsForSegmentation('segmentationId');
-
-      expect(
-        cstSegmentation.state.getSegmentationRepresentationsBySegmentationId
-      ).toHaveBeenCalledWith('segmentationId');
+    it('offers unlock on a locked row, protects its parent from deletion, and respects sign-off', () => {
+      jest.mocked(display.check).mockReturnValue({ allowed: false, reason: 'locked' });
+      view.inspect.mockReturnValue({ ...eligible, target: child, locked: true });
+      expect(service.getPanelSegmentations(viewportId)[0]).toMatchObject({
+        canChange: true,
+        canDelete: false,
+        segments: { 1: { canChange: false, canDelete: false, canLock: true } },
+      });
+      view.inspect.mockReturnValue({ ...eligible, target: child, readOnly: true });
+      expect(service.getPanelSegmentations(viewportId)[0].segments[1].canLock).toBe(false);
     });
-  });
 
-  describe('getSegmentationRepresentations', () => {
-    it('should properly map cornerstone representations to OHIF representations', () => {
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValueOnce(
-          mockCornerstoneRepresentations as cstTypes.SegmentationRepresentation[]
-        );
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-      jest
-        .spyOn(cstSegmentation.config.color, 'getSegmentIndexColor')
-        .mockReturnValue([0, 0, 0, 1]);
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'getSegmentIndexVisibility')
-        .mockReturnValue(true);
-      jest.spyOn(cstSegmentation.config.style, 'getStyle').mockReturnValue({});
+    it('does not synthesize panel rows for other readers or the wrong frame', () => {
+      view.list.mockReturnValue([]);
+      expect(service.getPanelSegmentations(viewportId)).toEqual([]);
+      expect(service.getDrawnSegmentations(viewportId)).toEqual([]);
+    });
 
-      const returnedPresentations = service.getSegmentationRepresentations(viewportId);
-
-      expect(returnedPresentations).toEqual([
-        {
-          active: true,
-          colorLUTIndex: 0,
-          config: {},
-          id: 'd7682642-c41d-abe5-3c78-716191336ab1-Labelmap-viewportId',
-          label: 'Segmentation',
-          segmentationId: 'd7682642-c41d-abe5-3c78-716191336ab1',
-          segments: {
-            '1': {
-              color: [0, 0, 0, 1],
-              opacity: 1,
-              segmentIndex: 1,
-              visible: true,
-            },
+    it.each(['Labelmap', 'Contour', 'Surface'])(
+      'uses the actual %s choice and the pane permissions',
+      representation => {
+        view.list.mockReturnValue([{ ...eligible, mode: 'view', representation }]);
+        view.inspect.mockReturnValue({ ...eligible, mode: 'view' });
+        view.check.mockReturnValue({ allowed: false, reason: 'view' });
+        expect(service.getDrawnSegmentations(viewportId)).toMatchObject([
+          {
+            type: representation,
+            canEdit: false,
+            canChange: true,
+            segments: { 1: { canEdit: false, canChange: true, canLock: true } },
           },
-          styles: {},
-          type: 'Labelmap',
-          viewportId: 'viewportId',
-          visible: true,
-        },
-        {
-          active: true,
-          colorLUTIndex: 0,
-          config: {},
-          id: 'd7682642-c41d-abe5-3c78-716191336ab2-Labelmap-viewportId',
-          label: 'Segmentation',
-          segmentationId: 'd7682642-c41d-abe5-3c78-716191336ab2',
-          segments: {
-            '1': {
-              color: [0, 0, 0, 1],
-              opacity: 1,
-              segmentIndex: 1,
-              visible: true,
-            },
-          },
-          styles: {},
-          type: 'Labelmap',
-          viewportId: 'viewportId',
-          visible: true,
-        },
-      ]);
+        ]);
+        expect(service.getPanelSegmentations(viewportId, { segmentationId: 'other' })).toEqual([]);
+        expect(service.getPanelSegmentations(viewportId, { type: 'other' as never })).toEqual([]);
+        expect(view.getStyle).toHaveBeenCalledWith(target, representation);
+      }
+    );
 
-      expect(cstSegmentation.state.getSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.getSegmentationRepresentations).toHaveBeenCalledWith(
-        viewportId,
-        {}
-      );
-
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledTimes(2);
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledWith(
-        mockCornerstoneRepresentations[0].segmentationId
-      );
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledWith(
-        mockCornerstoneRepresentations[1].segmentationId
-      );
-
-      expect(cstSegmentation.config.color.getSegmentIndexColor).toHaveBeenCalledTimes(2);
-      expect(cstSegmentation.config.color.getSegmentIndexColor).toHaveBeenCalledWith(
-        viewportId,
-        mockCornerstoneRepresentations[0].segmentationId,
-        mockCornerstoneSegmentation.segments['1'].segmentIndex
-      );
-      expect(cstSegmentation.config.color.getSegmentIndexColor).toHaveBeenCalledWith(
-        viewportId,
-        mockCornerstoneRepresentations[1].segmentationId,
-        mockCornerstoneSegmentation.segments['1'].segmentIndex
-      );
-
-      expect(cstSegmentation.config.visibility.getSegmentIndexVisibility).toHaveBeenCalledTimes(2);
-      expect(cstSegmentation.config.visibility.getSegmentIndexVisibility).toHaveBeenCalledWith(
-        viewportId,
-        {
-          segmentationId: mockCornerstoneRepresentations[0].segmentationId,
-          type: mockCornerstoneRepresentations[0].type,
-        },
-        mockCornerstoneSegmentation.segments['1'].segmentIndex
-      );
-      expect(cstSegmentation.config.visibility.getSegmentIndexVisibility).toHaveBeenCalledWith(
-        viewportId,
-        {
-          segmentationId: mockCornerstoneRepresentations[1].segmentationId,
-          type: mockCornerstoneRepresentations[1].type,
-        },
-        mockCornerstoneSegmentation.segments['1'].segmentIndex
-      );
-
-      expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledTimes(2);
-      expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledWith({
-        viewportId,
-        segmentationId: mockCornerstoneRepresentations[0].segmentationId,
-        type: 'Labelmap',
+    it('restores only presentation and selection and never the previous reading policy', () => {
+      view.snapshot.mockReturnValue({
+        drawTo: 'team',
+        collections: { team: 'edit' },
+        overrides: [{ target, visible: false }],
+        renderInactiveSegmentations: false,
+        scope: { contour: [] },
       });
-      expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledWith({
-        viewportId,
-        segmentationId: mockCornerstoneRepresentations[1].segmentationId,
-        type: 'Labelmap',
+      expect(service.getPresentation(viewportId)).toEqual({
+        activeSegmentationId: segmentationId,
+        overrides: [{ target, visible: false }],
+        renderInactiveSegmentations: false,
+        scope: { contour: [] },
       });
     });
 
-    it('should throw an error if the segmentation is not found', () => {
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValueOnce(
-          mockCornerstoneRepresentations as cstTypes.SegmentationRepresentation[]
-        );
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(null as cstTypes.Segmentation);
-
-      expect(() => service.getSegmentationRepresentations(viewportId)).toThrow(
-        `Segmentation with ID ${mockCornerstoneRepresentations[0].segmentationId} not found.`
-      );
+    it('retains an explicit choice while the requested overlay loads', () => {
+      view.snapshot.mockReturnValue({ activeSegmentationId: 'loading' });
+      expect(service.getPresentation(viewportId)).toEqual({ activeSegmentationId: 'loading' });
     });
 
-    it('should forward the specifier to the cornerstone getSegmentationRepresentations', () => {
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValueOnce(
-          mockCornerstoneRepresentations as cstTypes.SegmentationRepresentation[]
-        );
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-      jest
-        .spyOn(cstSegmentation.config.color, 'getSegmentIndexColor')
-        .mockReturnValue([0, 0, 0, 1]);
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'getSegmentIndexVisibility')
-        .mockReturnValue(true);
-      jest.spyOn(cstSegmentation.config.style, 'getStyle').mockReturnValue({});
-
-      service.getSegmentationRepresentations(viewportId, {
-        segmentationId: mockCornerstoneRepresentations[0].segmentationId,
-        type: mockCornerstoneRepresentations[0].type as csToolsEnums.SegmentationRepresentations,
-      });
-
-      expect(cstSegmentation.state.getSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.getSegmentationRepresentations).toHaveBeenCalledWith(
-        viewportId,
-        {
-          segmentationId: mockCornerstoneRepresentations[0].segmentationId,
-          type: mockCornerstoneRepresentations[0].type,
-        }
+    it('does not read or write a disabled pane or fall through to shared settings', () => {
+      viewportService.getCornerstoneViewport.mockReturnValue(null);
+      expect(service.getPresentation(viewportId)).toBeUndefined();
+      expect(service.getDrawnSegmentations(viewportId)).toEqual([]);
+      expect(service.getActiveSegmentation(viewportId)).toBeNull();
+      service.setStyle(
+        { viewportId, segmentationId, type: csToolsEnums.SegmentationRepresentations.Labelmap },
+        { fillAlpha: 0.9 }
       );
+      expect(display.setStyle).not.toHaveBeenCalled();
+    });
+
+    it('chooses the active mask even when its eye is closed', () => {
+      service.setActiveSegmentation(viewportId, segmentationId);
+      expect(view.update).toHaveBeenCalledWith({ activeSegmentationId: segmentationId });
+      expect(service.getActiveSegmentation(viewportId)).toBe(mockCornerstoneSegmentation);
+      view.activeSegmentationId = undefined;
+      expect(service.getActiveSegmentation(viewportId)).toBeNull();
+    });
+
+    it('isolates an explicitly shown row after hiding all rows in one pane', () => {
+      view.inspect.mockImplementation(target => ({
+        ...eligible,
+        target,
+        eye: !!target.segmentIndex,
+        visible: false,
+      }));
+      service.toggleSegmentVisibility(viewportId, segmentationId, 1);
+      expect(view.update).toHaveBeenCalledWith({
+        overrides: [
+          { target, visible: true },
+          ...Object.keys(mockCornerstoneSegmentation.segments)
+            .map(Number)
+            .filter(Boolean)
+            .map(segmentIndex => ({
+              target: { segmentationId, segmentIndex },
+              visible: segmentIndex === 1,
+            })),
+        ],
+      });
+      expect(display.setVisible).not.toHaveBeenCalled();
+    });
+
+    it('shows every row when the bulk eye starts in a mixed state', () => {
+      const sibling = { segmentationId, segmentIndex: 2 };
+      jest.mocked(cstSegmentation.state.getSegmentation).mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segments: {
+          ...mockCornerstoneSegmentation.segments,
+          2: { ...mockCornerstoneSegmentation.segments[1], segmentIndex: 2 },
+        },
+      });
+      view.inspect.mockImplementation(item => ({
+        ...eligible,
+        target: item,
+        eye: item.segmentIndex !== 2,
+      }));
+      service.toggleSegmentationVisibility(viewportId, segmentationId);
+      expect(view.update).toHaveBeenCalledWith({ overrides: [{ target: sibling, visible: true }] });
+      expect(view.setVisible).not.toHaveBeenCalled();
+    });
+
+    it('toggles only the requested eye', () => {
+      view.inspect.mockImplementation(item => ({
+        ...eligible,
+        target: item,
+        eye: !!item.segmentIndex,
+      }));
+      service.toggleSegmentationVisibility(viewportId, segmentationId);
+      expect(view.setVisible).toHaveBeenCalledWith(target, true);
+      view.inspect.mockReturnValue({ ...eligible, visible: false, target: child });
+      service.toggleSegmentVisibility(viewportId, segmentationId, 1);
+      expect(view.setVisible).toHaveBeenLastCalledWith(child, false);
+      service.setSegmentVisibility(viewportId, segmentationId, 1, true);
+      expect(view.setVisible).toHaveBeenLastCalledWith(child, true);
+      expect(display.setVisible).not.toHaveBeenCalled();
+    });
+
+    it('keeps inactive and style choices local and supports style reset', () => {
+      const type = csToolsEnums.SegmentationRepresentations.Labelmap;
+      service.setRenderInactiveSegmentations(viewportId, false);
+      expect(view.update).toHaveBeenCalledWith({ renderInactiveSegmentations: false });
+      view.renderInactiveSegmentations = false;
+      expect(service.getRenderInactiveSegmentations(viewportId)).toBe(false);
+      service.setStyle({ viewportId, ...child, type }, { fillAlpha: 0.6 });
+      expect(view.setStyle).toHaveBeenCalledWith(child, { fillAlpha: 0.6 }, type);
+      expect(service.getStyle({ viewportId, ...child, type })).toEqual({ fillAlpha: 0.6 });
+      jest.mocked(display.getStyle).mockReturnValue({ fillAlpha: 0.2 });
+      expect(service.hasCustomStyles({ viewportId, ...child, type })).toBe(true);
+      service.resetToGlobalStyle();
+      expect(view.resetStyles).toHaveBeenCalledTimes(1);
+    });
+
+    it('enumerates displayed panes in the OHIF engine only', () => {
+      viewportService.getViewportIds.mockReturnValue(['left', 'right']);
+      view.inspect
+        .mockReturnValueOnce(eligible)
+        .mockReturnValueOnce({ ...eligible, wouldDraw: false });
+      expect(service.getViewportIdsWithSegmentation(segmentationId)).toEqual(['left']);
     });
   });
 
@@ -555,7 +504,15 @@ describe('SegmentationService', () => {
 
       service.destroy();
 
-      expect(eventTarget.removeEventListener).toHaveBeenCalledTimes(7);
+      expect(eventTarget.removeEventListener).toHaveBeenCalledTimes(6);
+      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
+        csToolsEnums.Events.DISPLAY_MODIFIED,
+        expect.any(Function)
+      );
+      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
+        csToolsEnums.Events.ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
+        expect.any(Function)
+      );
 
       expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
         csToolsEnums.Events.SEGMENTATION_MODIFIED,
@@ -570,367 +527,11 @@ describe('SegmentationService', () => {
         expect.any(Function)
       );
       expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_MODIFIED,
-        expect.any(Function)
-      );
-      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_ADDED,
-        expect.any(Function)
-      );
-      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
-        csToolsEnums.Events.SEGMENTATION_REPRESENTATION_REMOVED,
-        expect.any(Function)
-      );
-      expect(eventTarget.removeEventListener).toHaveBeenCalledWith(
         csToolsEnums.Events.SEGMENTATION_ADDED,
         expect.any(Function)
       );
 
       expect(service.reset).toHaveBeenCalled();
-    });
-  });
-
-  describe('addSegmentationRepresentation', () => {
-    describe('stack viewport', () => {
-      it('should add a non volume segmentation representation to stack viewport through Cornerstone updateLabelmapSegmentationImageReferences', async () => {
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-        jest
-          .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-          // only needed interfaces for the addSegmentationRepresentation call
-          .mockReturnValue(mockCornerstoneStackViewport as unknown as PlanarViewport);
-        jest
-          .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
-          .mockReturnValue('labelmapImageId');
-        jest
-          .spyOn(cstSegmentation, 'addSegmentationRepresentations')
-          .mockReturnValueOnce(undefined);
-
-        const callback = jest.fn();
-        service.subscribe(service.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, callback);
-
-        await service.addSegmentationRepresentation(viewportId, {
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-        });
-
-        expect(
-          cstSegmentation.state.updateLabelmapSegmentationImageReferences
-        ).toHaveBeenCalledTimes(1);
-        expect(
-          cstSegmentation.state.updateLabelmapSegmentationImageReferences
-        ).toHaveBeenCalledWith(viewportId, mockCornerstoneSegmentation.segmentationId);
-
-        // this will be called directly because there's no OHIF conversion needed
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-          {
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            config: { colorLUTOrIndex: undefined }, // expected since _segmentationIdToColorLUTIndexMap wasn't previous set
-          },
-        ]);
-
-        expect(callback).toHaveBeenCalledTimes(1);
-        expect(callback).toHaveBeenCalledWith({
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-        });
-      });
-    });
-
-    describe('planar viewport', () => {
-      // A PlanarViewport exposes setDisplaySets / setDisplaySetAppearance /
-      // setViewState. It has NO getViewPresentation: the viewport must never be
-      // recreated as a volume viewport.
-      const makeViewport = () => ({
-        element: { addEventListener: jest.fn(), removeEventListener: jest.fn() },
-        id: viewportId,
-        type: ViewportType.PLANAR,
-        setDisplaySets: jest.fn(),
-        setDisplaySetAppearance: jest.fn(),
-        setViewState: jest.fn(),
-      });
-
-      it('renders the labelmap in place and never promotes the viewport (resolver maps in place)', async () => {
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-        jest
-          .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-          .mockReturnValue(makeViewport() as unknown as PlanarViewport);
-        jest
-          .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
-          .mockReturnValue('labelmapImageId');
-        jest
-          .spyOn(cstSegmentation, 'addSegmentationRepresentations')
-          .mockReturnValueOnce(undefined);
-        const callback = jest.fn();
-        service.subscribe(service.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, callback);
-
-        await service.addSegmentationRepresentation(viewportId, {
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-        });
-
-        // the in-place resolver is consulted...
-        expect(
-          cstSegmentation.state.updateLabelmapSegmentationImageReferences
-        ).toHaveBeenCalledWith(viewportId, mockCornerstoneSegmentation.segmentationId);
-
-        // ...but the viewport is NEVER recreated as a volume viewport
-        expect(
-          serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-        ).not.toHaveBeenCalled();
-
-        // the representation is added in place, synchronously
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-          {
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            config: { colorLUTOrIndex: undefined },
-          },
-        ]);
-
-        expect(callback).toHaveBeenCalledWith({
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-        });
-      });
-
-      it('never promotes the viewport even when the in-place resolver cannot map', async () => {
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-        jest
-          .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-          .mockReturnValue(makeViewport() as unknown as PlanarViewport);
-        // resolver fails (FrameOfReference mismatch / mount-timing race): the
-        // viewport must still not be recreated.
-        jest
-          .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
-          .mockReturnValue(undefined);
-        jest
-          .spyOn(cstSegmentation, 'addSegmentationRepresentations')
-          .mockReturnValueOnce(undefined);
-
-        await service.addSegmentationRepresentation(viewportId, {
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-        });
-
-        expect(
-          serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-        ).not.toHaveBeenCalled();
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      });
-
-      describe('a labelmap that the resolver cannot map onto a stack', () => {
-        const labelmapImageId = 'labelmap-image-1';
-
-        /** A stack of the frame of reference `frame-1` that shows the image `pt-1`. */
-        const makeStack = () => ({
-          ...makeViewport(),
-          getFrameOfReferenceUID: () => 'frame-1',
-          getImageIds: () => ['pt-1'],
-        });
-
-        /** A labelmap whose first image is of `frameOfReferenceUID` and made for `referencedImageId`. */
-        const mockLabelmap = (frameOfReferenceUID: string, referencedImageId: string) => {
-          jest.spyOn(cstSegmentation, 'getLabelmapImageIds').mockReturnValue([labelmapImageId]);
-          jest.spyOn(cache, 'getImage').mockImplementation(imageId =>
-            imageId === labelmapImageId
-              ? ({
-                  FrameOfReferenceUID: frameOfReferenceUID,
-                  referencedImageId,
-                } as unknown as csTypes.IImage)
-              : undefined
-          );
-        };
-
-        beforeEach(() => {
-          jest
-            .spyOn(cstSegmentation.state, 'getSegmentation')
-            .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-          jest
-            .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-            .mockReturnValue(makeStack() as unknown as PlanarViewport);
-          jest
-            .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
-            .mockReturnValue(undefined);
-          jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
-        });
-
-        afterEach(() => {
-          jest.restoreAllMocks();
-        });
-
-        it.each([
-          ['of other images of its frame of reference', 'frame-1', 'ct-1'],
-          ['of another frame of reference', 'frame-2', 'ct-1'],
-          ['made for an image that it shows', 'frame-1', 'pt-1'],
-        ])(
-          'adds a labelmap %s in place: Cornerstone3D cuts it at the plane of the image, the stack is not mounted again',
-          async (_name, frameOfReferenceUID, referencedImageId) => {
-            mockLabelmap(frameOfReferenceUID, referencedImageId);
-
-            await service.addSegmentationRepresentation(viewportId, {
-              segmentationId: mockCornerstoneSegmentation.segmentationId,
-              type: csToolsEnums.SegmentationRepresentations.Labelmap,
-            });
-
-            expect(
-              serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
-            ).not.toHaveBeenCalled();
-            expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-            expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(
-              viewportId,
-              [
-                {
-                  type: csToolsEnums.SegmentationRepresentations.Labelmap,
-                  segmentationId: mockCornerstoneSegmentation.segmentationId,
-                  config: { colorLUTOrIndex: undefined },
-                },
-              ]
-            );
-          }
-        );
-      });
-    });
-
-    describe('volume viewport', () => {
-      it('adds a labelmap that is asked for on a 3D viewport as a surface', async () => {
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-        jest
-          .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-          // only needed interfaces for the addSegmentationRepresentation call
-          .mockReturnValue(mockCornerstoneVolumeViewport as unknown as PlanarViewport);
-        jest
-          .spyOn(cstSegmentation, 'addSegmentationRepresentations')
-          .mockReturnValueOnce(undefined);
-
-        const callback = jest.fn();
-        service.subscribe(service.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, callback);
-
-        await service.addSegmentationRepresentation(viewportId, {
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-        });
-
-        expect(serviceManagerMock.services.viewportGridService.getState).not.toHaveBeenCalled();
-
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(
-          cstSegmentation.state.updateLabelmapSegmentationImageReferences
-        ).not.toHaveBeenCalled();
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-          {
-            type: csToolsEnums.SegmentationRepresentations.Surface,
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            config: { colorLUTOrIndex: undefined },
-          },
-        ]);
-
-        expect(callback).toHaveBeenCalledTimes(1);
-        expect(callback).toHaveBeenCalledWith({
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-        });
-      });
-
-      it('should add a surface segmentation representation to volume viewport without need for handling', async () => {
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-        jest
-          .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-          // only needed interfaces for the addSegmentationRepresentation call
-          .mockReturnValue({
-            ...mockCornerstoneVolumeViewport,
-            type: ViewportType.VOLUME_3D,
-          } as unknown as VolumeViewport3D);
-        jest
-          .spyOn(cstSegmentation, 'addSegmentationRepresentations')
-          .mockReturnValueOnce(undefined);
-
-        await service.addSegmentationRepresentation(viewportId, {
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-        });
-
-        expect(serviceManagerMock.services.viewportGridService.getState).not.toHaveBeenCalled();
-
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-          {
-            type: csToolsEnums.SegmentationRepresentations.Surface,
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            config: { colorLUTOrIndex: undefined },
-          },
-        ]);
-      });
-
-      it('should add a volume segmentation representation to volume viewport through SegmentationService handling', async () => {
-        mockCornerstoneVolumeViewport.type = ViewportType.PLANAR;
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockVolumeCornerstoneSegmentation as cstTypes.Segmentation);
-        jest
-          .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-          .mockReturnValue(mockCornerstoneVolumeViewport as unknown as PlanarViewport);
-        jest
-          .spyOn(cstSegmentation, 'addSegmentationRepresentations')
-          .mockReturnValueOnce(undefined);
-
-        const callback = jest.fn();
-        service.subscribe(service.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, callback);
-
-        await service.addSegmentationRepresentation(viewportId, {
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-        });
-
-        expect(serviceManagerMock.services.viewportGridService.getState).not.toHaveBeenCalled();
-
-        expect(mockCornerstoneVolumeViewport.getFrameOfReferenceUID).not.toHaveBeenCalled();
-
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-          {
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-            segmentationId: mockCornerstoneSegmentation.segmentationId,
-            config: { colorLUTOrIndex: undefined },
-          },
-        ]);
-
-        expect(callback).toHaveBeenCalledTimes(1);
-        expect(callback).toHaveBeenCalledWith({
-          segmentationId: mockCornerstoneSegmentation.segmentationId,
-        });
-        mockCornerstoneVolumeViewport.type = ViewportType.VOLUME_3D;
-      });
-    });
-
-    it('should early return if the viewport is not found', () => {
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-      jest
-        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-        .mockReturnValue(null);
-      jest.spyOn(console, 'warn').mockReturnValue(undefined);
-
-      const callback = jest.fn();
-      service.subscribe(service.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, callback);
-
-      service.addSegmentationRepresentation(viewportId, {
-        segmentationId: mockCornerstoneSegmentation.segmentationId,
-      });
-
-      expect(console.warn).toHaveBeenCalledTimes(1);
-      expect(console.warn).toHaveBeenCalledWith(`Viewport with id ${viewportId} not found.`);
-
-      expect(callback).not.toHaveBeenCalled();
     });
   });
 
@@ -962,19 +563,18 @@ describe('SegmentationService', () => {
 
       expect(service.addOrUpdateSegmentation).toHaveBeenCalledTimes(1);
       expect(service.addOrUpdateSegmentation).toHaveBeenCalledWith({
-        config: {
-          cachedStats: {
-            info: 'S1: Series Description',
-          },
-          label: 'Segmentation 2',
-          // The caller gave no label, so the service invented this one.
-          labelIsGenerated: true,
-          fallbackLabel: 'S:1 SEG',
-          segments: {
-            '1': {
-              active: true,
-              label: 'Segment 1',
-            },
+        collectionId: 'default',
+        source: {},
+        cachedStats: {
+          info: 'S1: Series Description',
+        },
+        label: 'Segmentation 2',
+        // The caller gave no label, so the service invented this one.
+        labelIsGenerated: true,
+        fallbackLabel: 'S:1 SEG',
+        segments: {
+          '1': {
+            label: 'Segment 1',
           },
         },
         representation: {
@@ -1015,7 +615,7 @@ describe('SegmentationService', () => {
         const add = jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
 
         await service.createLabelmapForDisplaySet(displaySet, options);
-        return (add.mock.calls[0][0] as cstTypes.SegmentationPublicInput).config;
+        return add.mock.calls[0][0] as cstTypes.SegmentationPublicInput;
       };
 
       it('marks a label that the service invents', async () => {
@@ -1066,11 +666,11 @@ describe('SegmentationService', () => {
         segments: {
           1: {
             label: 'Custom Segment 1',
-            active: true,
           },
         },
         FrameOfReferenceUID: 'frameOfReferenceUID',
         label: 'Segmentation 2',
+        timePointScope: 'each' as const,
       };
 
       const retrievedSegmentationId = await service.createLabelmapForDisplaySet(
@@ -1079,29 +679,31 @@ describe('SegmentationService', () => {
       );
 
       expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenCalledTimes(1);
-      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenCalledWith('timePoint2');
+      // One RLE labelmap image for each frame of every time point.
+      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenCalledWith(['imageId'], {
+        voxelRepresentation: csEnums.VoxelManagerEnum.RLE,
+      });
 
       expect(service.addOrUpdateSegmentation).toHaveBeenCalledTimes(1);
       expect(service.addOrUpdateSegmentation).toHaveBeenCalledWith({
-        config: {
-          cachedStats: {
-            info: 'S1: Series Description',
-          },
-          label: 'Segmentation 2',
-          // The caller gave the label, so the label is not a generated one.
-          labelIsGenerated: false,
-          fallbackLabel: 'S:1 SEG',
-          segments: {
-            '1': {
-              active: true,
-              label: 'Custom Segment 1',
-            },
+        collectionId: 'default',
+        source: { FrameOfReferenceUID: 'frameOfReferenceUID' },
+        cachedStats: {
+          info: 'S1: Series Description',
+        },
+        label: 'Segmentation 2',
+        // The caller gave the label, so the label is not a generated one.
+        labelIsGenerated: false,
+        fallbackLabel: 'S:1 SEG',
+        segments: {
+          '1': {
+            label: 'Custom Segment 1',
           },
         },
         representation: {
           data: {
             imageIds: ['imageId'],
-            referencedImageIds: 'timePoint2',
+            referencedImageIds: ['imageId'],
           },
           type: 'Labelmap',
         },
@@ -1111,49 +713,49 @@ describe('SegmentationService', () => {
       expect(retrievedSegmentationId).toEqual(segmentationId);
     });
 
-    it('should create a dedicated color LUT and remember its index so every viewport representation reuses it', async () => {
+    it('creates one labelmap of the middle time point for a dynamic volume by default', async () => {
       const displaySet = {
-        imageIds: ['imageId'],
-        isDynamicVolume: false,
-        SeriesNumber: 1,
-        SeriesDescription: 'Series Description',
+        imageIds: ['a1', 'a2', 'b1', 'b2', 'c1', 'c2'],
+        isDynamicVolume: true,
+        dynamicVolumeInfo: {
+          dimensionGroups: [
+            ['a1', 'a2'],
+            ['b1', 'b2'],
+            ['c1', 'c2'],
+          ],
+        },
       } as unknown as AppTypes.DisplaySet;
-
       jest
         .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
-        .mockReturnValue([{ imageId: 'imageId' }] as csTypes.IImage[]);
+        .mockReturnValue([] as csTypes.IImage[]);
       jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
       jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
-      jest.mocked(cstSegmentation.state.addColorLUT).mockReturnValue(7);
 
-      const segmentationId = await service.createLabelmapForDisplaySet(displaySet);
+      await service.createLabelmapForDisplaySet(displaySet);
+      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenLastCalledWith([
+        'b1',
+        'b2',
+      ]);
 
-      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledWith([[0, 0, 0, 0]]);
-      expect(service['_segmentationIdToColorLUTIndexMap'].get(segmentationId)).toBe(7);
+      await service.createLabelmapForDisplaySet(displaySet, { timePointIndex: 2 });
+      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenLastCalledWith([
+        'c1',
+        'c2',
+      ]);
     });
 
-    it('should keep the existing color LUT when called again with the same segmentation id', async () => {
-      const displaySet = {
-        imageIds: ['imageId'],
-        isDynamicVolume: false,
-        SeriesNumber: 1,
-        SeriesDescription: 'Series Description',
-      } as unknown as AppTypes.DisplaySet;
-
-      jest
-        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
-        .mockReturnValue([{ imageId: 'imageId' }] as csTypes.IImage[]);
-      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
-      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
-      jest.mocked(cstSegmentation.state.addColorLUT).mockReturnValueOnce(7).mockReturnValueOnce(8);
-
-      const segmentationId = await service.createLabelmapForDisplaySet(displaySet);
-      await service.createLabelmapForDisplaySet(displaySet, { segmentationId });
-
-      // Updating an existing segmentation must not strand the representations
-      // already rendering it on the previous LUT.
-      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledTimes(1);
-      expect(service['_segmentationIdToColorLUTIndexMap'].get(segmentationId)).toBe(7);
+    it('keeps segment colors and collection when the caller supplies them', async () => {
+      jest.mocked(imageLoader.createAndCacheDerivedLabelmapImages).mockReturnValue([]);
+      jest.mocked(cstSegmentation.state.getSegmentations).mockReturnValue([]);
+      const add = jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+      const segments = { 1: { label: 'A', color: [12, 13, 14, 255] as csTypes.Color } };
+      await service.createLabelmapForDisplaySet({ imageIds: ['i'] } as AppTypes.DisplaySet, {
+        collectionId: 'reader',
+        segments,
+      });
+      expect(add).toHaveBeenCalledWith(
+        expect.objectContaining({ collectionId: 'reader', segments })
+      );
     });
   });
 
@@ -1289,13 +891,6 @@ describe('SegmentationService', () => {
       expect(voxelManager.setScalarData).toHaveBeenCalledTimes(2);
       expect(voxelManager.setScalarData).toHaveBeenCalledWith([1, 0, 0]);
 
-      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledWith([
-        [0, 0, 0, 0],
-        [255, 0, 0, 255],
-        [0, 255, 0, 255],
-      ]);
-
       expect(callback).toHaveBeenCalledTimes(1);
       expect(callback).toHaveBeenCalledWith({
         segmentationId,
@@ -1303,44 +898,45 @@ describe('SegmentationService', () => {
       });
 
       const expectedSegmentation = {
-        config: {
-          label: segDisplaySet.SeriesDescription,
-          fallbackLabel: 'S:1 SEG',
-          segments: {
-            '1': {
-              active: false,
-              cachedStats: {
-                algorithmName: 'OHIF Brush',
-                algorithmType: 'MANUAL',
-                category: 'Segmented Property Category Code Sequence',
-                center: {
-                  image: [0, 0, 0],
-                  world: [0, 0, 0],
-                },
-                modifiedTime: '2025-01-01',
-                type: 'Segmented Property Category Code Sequence',
+        collectionId: segDisplaySet.displaySetInstanceUID,
+        activeSegmentIndex: 1,
+        source: { displaySetId: 'existent-display-set-uid' },
+        label: segDisplaySet.SeriesDescription,
+        fallbackLabel: 'S:1 SEG',
+        segments: {
+          '1': {
+            cachedStats: {
+              algorithmName: 'OHIF Brush',
+              algorithmType: 'MANUAL',
+              category: 'Segmented Property Category Code Sequence',
+              center: {
+                image: [0, 0, 0],
+                world: [0, 0, 0],
               },
-              label: 'Segment 1',
-              locked: false,
-              segmentIndex: 1,
+              modifiedTime: '2025-01-01',
+              type: 'Segmented Property Category Code Sequence',
             },
-            '2': {
-              active: false,
-              cachedStats: {
-                algorithmName: 'OHIF Brush',
-                algorithmType: 'MANUAL',
-                category: 'Segmented Property Category Code Sequence',
-                center: {
-                  image: [200, 200, 200],
-                  world: [200, 200, 200],
-                },
-                modifiedTime: '2025-01-01',
-                type: 'Segmented Property Type Code Sequence',
+            label: 'Segment 1',
+            locked: false,
+            segmentIndex: 1,
+            color: [255, 0, 0, 255],
+          },
+          '2': {
+            cachedStats: {
+              algorithmName: 'OHIF Brush',
+              algorithmType: 'MANUAL',
+              category: 'Segmented Property Category Code Sequence',
+              center: {
+                image: [200, 200, 200],
+                world: [200, 200, 200],
               },
-              label: 'Segment 2',
-              locked: false,
-              segmentIndex: 2,
+              modifiedTime: '2025-01-01',
+              type: 'Segmented Property Type Code Sequence',
             },
+            label: 'Segment 2',
+            locked: false,
+            segmentIndex: 2,
+            color: [0, 255, 0, 255],
           },
         },
         representation: {
@@ -1500,6 +1096,74 @@ describe('SegmentationService', () => {
     });
   });
 
+  describe('loading a shared read', () => {
+    const registry = serviceManagerMock.services.displaySetService.getDisplaySetByUID;
+    const read = {
+      displaySetInstanceUID: 'mask',
+      SOPInstanceUID: '1',
+      Modality: 'SEG',
+      instance: {},
+      referencedDisplaySetInstanceUID: 'source',
+    } as AppTypes.DisplaySet;
+    let register: jest.SpyInstance;
+    beforeEach(() => {
+      registry.mockImplementation(id => (id === 'mask' ? read : undefined));
+      jest.mocked(cstSegmentation.state.getSegmentation).mockReturnValue(undefined);
+      register = jest
+        .spyOn(service, 'createSegmentationForSEGDisplaySet')
+        .mockResolvedValue('mask');
+    });
+    afterEach(() => {
+      registry.mockReset();
+      register.mockRestore();
+    });
+    it('decodes once when a data-only request is joined by two viewports', async () => {
+      const decode = jest.fn().mockResolvedValue({ labelMapImages: [[]] });
+      const first = service.loadRead(read, decode, false);
+      const second = service.loadRead(read, decode);
+      expect(service.loadRead(read, decode)).toBe(first);
+      expect(first).toBe(second);
+      await first;
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(read.loading).toBe(false);
+    });
+    it('clears a rejected job and permits retry', async () => {
+      const decode = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('test decoder'))
+        .mockResolvedValue({});
+      await expect(service.loadRead(read, decode)).rejects.toThrow('test decoder');
+      expect(read.loading).toBe(false);
+      await service.loadRead(read, decode);
+      expect(register).toHaveBeenCalledTimes(1);
+    });
+    it('discards a late decode after a display set with the same UID replaced it', async () => {
+      let finish: (data: object) => void;
+      const first = service.loadRead(
+        read,
+        () =>
+          new Promise(resolve => {
+            finish = resolve;
+          })
+      );
+      await Promise.resolve();
+      registry.mockReturnValue({ ...read });
+      finish({ firstSegmentedSliceImageId: 'stale' });
+      await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+      expect(read.firstSegmentedSliceImageId).toBeUndefined();
+      expect(register).not.toHaveBeenCalled();
+    });
+    it('stops registration if the study changes during decoding', async () => {
+      const load = service.loadRead(read, async () => {
+        service.onModeExit();
+        return {};
+      });
+      await expect(load).rejects.toMatchObject({ name: 'AbortError' });
+      expect(register).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createSegmentationForRTDisplaySet', () => {
     it('should throw an error if the type is not contour', async () => {
       await expect(
@@ -1588,7 +1252,7 @@ describe('SegmentationService', () => {
 
       const allRTStructData = [
         {
-          data: {},
+          data: [],
           id: 'id3',
           color: [255, 0, 0, 255],
           group: 'group3',
@@ -1596,7 +1260,7 @@ describe('SegmentationService', () => {
           geometryId: 'geometryId3',
         },
         {
-          data: {},
+          data: [],
           id: 'id2',
           color: [0, 255, 0, 255],
           group: 'group2',
@@ -1604,7 +1268,7 @@ describe('SegmentationService', () => {
           geometryId: 'geometryId2',
         },
         {
-          data: {},
+          data: [],
           id: 'id1',
           color: [0, 0, 255, 255],
           group: 'group1',
@@ -1645,7 +1309,7 @@ describe('SegmentationService', () => {
       expect(MapROIContoursToRTStructData.mapROIContoursToRTStructData).toHaveBeenCalledTimes(1);
       expect(MapROIContoursToRTStructData.mapROIContoursToRTStructData).toHaveBeenCalledWith(
         rtStructDisplaySet.structureSet,
-        rtStructDisplaySet.displaySetInstanceUID
+        expect.stringMatching(new RegExp('^' + rtStructDisplaySet.displaySetInstanceUID + ':.+$'))
       );
 
       expect(geometryLoader.createAndCacheGeometry).toHaveBeenCalledTimes(3);
@@ -1664,17 +1328,10 @@ describe('SegmentationService', () => {
 
       expect(segmentLoadingCompleteCallback).toHaveBeenCalledTimes(3);
       expect(segmentLoadingCompleteCallback).toHaveBeenCalledWith({
+        segmentationId,
         percentComplete: expect.any(Number),
         numSegments: 3,
       });
-
-      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledWith([
-        [0, 0, 0, 0],
-        [0, 0, 255, 255],
-        [0, 255, 0, 255],
-        [255, 0, 0, 255],
-      ]);
 
       expect(segmentationLoadingCompleteCallback).toHaveBeenCalledTimes(1);
       expect(segmentationLoadingCompleteCallback).toHaveBeenCalledWith({
@@ -1683,54 +1340,59 @@ describe('SegmentationService', () => {
       });
 
       const expectedSegmentation = {
-        config: {
-          label: rtStructDisplaySet.SeriesDescription,
-          fallbackLabel: 'S:1 RTSTRUCT',
-          segments: {
-            '1': {
-              active: false,
-              cachedStats: {
-                center: {
-                  world: [0, 0, 0],
-                },
-                modifiedTime: rtStructDisplaySet.SeriesDate,
+        collectionId: rtStructDisplaySet.displaySetInstanceUID,
+        activeSegmentIndex: 1,
+        source: {
+          displaySetId: 'existent-display-set-uid',
+          FrameOfReferenceUID: 'frameOfReferenceUID',
+        },
+        label: rtStructDisplaySet.SeriesDescription,
+        fallbackLabel: 'S:1 RTSTRUCT',
+        segments: {
+          '1': {
+            cachedStats: {
+              center: {
+                world: [0, 0, 0],
               },
-              group: 'group1',
-              label: 'id1',
-              locked: false,
-              segmentIndex: 1,
+              modifiedTime: rtStructDisplaySet.SeriesDate,
             },
-            '2': {
-              active: false,
-              cachedStats: {
-                center: {
-                  world: [0, 0, 0],
-                },
-                modifiedTime: rtStructDisplaySet.SeriesDate,
+            group: 'group1',
+            label: 'id1',
+            locked: false,
+            segmentIndex: 1,
+            color: [0, 0, 255, 255],
+          },
+          '2': {
+            cachedStats: {
+              center: {
+                world: [0, 0, 0],
               },
-              group: 'group2',
-              label: 'id2',
-              locked: false,
-              segmentIndex: 2,
+              modifiedTime: rtStructDisplaySet.SeriesDate,
             },
-            '3': {
-              active: false,
-              cachedStats: {
-                center: {
-                  world: [0, 0, 0],
-                },
-                modifiedTime: rtStructDisplaySet.SeriesDate,
+            group: 'group2',
+            label: 'id2',
+            locked: false,
+            segmentIndex: 2,
+            color: [0, 255, 0, 255],
+          },
+          '3': {
+            cachedStats: {
+              center: {
+                world: [0, 0, 0],
               },
-              group: 'group3',
-              label: 'id3',
-              locked: false,
-              segmentIndex: 3,
+              modifiedTime: rtStructDisplaySet.SeriesDate,
             },
+            group: 'group3',
+            label: 'id3',
+            locked: false,
+            segmentIndex: 3,
+            color: [255, 0, 0, 255],
           },
         },
         representation: {
           data: {
             geometryIds: ['geometryId1', 'geometryId2', 'geometryId3'],
+            referencedImageIds: ['referencedImageId1', 'referencedImageId2'],
           },
           type: csToolsEnums.SegmentationRepresentations.Contour,
         },
@@ -1749,7 +1411,7 @@ describe('SegmentationService', () => {
       expect(rtStructDisplaySet).toEqual(expectedRtStructDisplaySet);
     });
 
-    it('should ignore when a segment fails to initialize', async () => {
+    it('rejects the load without a completion event if no contour succeeds', async () => {
       const segmentationId = 'segmentationId';
       const rtStructDisplaySet = {
         modality: 'RTSTRUCT',
@@ -1770,7 +1432,7 @@ describe('SegmentationService', () => {
 
       const allRTStructData = [
         {
-          data: {},
+          data: [],
           id: 'id3',
           color: [255, 0, 0, 255],
           group: 'group3',
@@ -1805,7 +1467,7 @@ describe('SegmentationService', () => {
           type: csToolsEnums.SegmentationRepresentations.Contour,
           segmentationId,
         })
-      ).resolves.not.toThrow();
+      ).rejects.toThrow('No contour geometry');
 
       expect(segmentLoadingCompleteCallback).not.toHaveBeenCalled();
 
@@ -1815,9 +1477,9 @@ describe('SegmentationService', () => {
         expect.any(Error)
       );
 
-      expect(segmentationLoadingCompleteCallback).toHaveBeenCalledTimes(1);
+      expect(segmentationLoadingCompleteCallback).not.toHaveBeenCalled();
 
-      expect(service.addOrUpdateSegmentation).toHaveBeenCalledTimes(1);
+      expect(service.addOrUpdateSegmentation).not.toHaveBeenCalled();
     });
   });
 
@@ -1830,9 +1492,7 @@ describe('SegmentationService', () => {
           type: csToolsEnums.SegmentationRepresentations.Labelmap,
           data: {},
         },
-        config: {
-          label: 'Segmentation 1',
-        },
+        label: 'Segmentation 1',
       };
 
       jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue(undefined);
@@ -1851,9 +1511,7 @@ describe('SegmentationService', () => {
       const segmentationId = 'segmentationId';
       const segmentationData = {
         segmentationId,
-        config: {
-          label: 'Segmentation 1',
-        },
+        label: 'Segmentation 1',
       };
 
       jest
@@ -1885,9 +1543,7 @@ describe('SegmentationService', () => {
       }) as unknown as ReturnType<SegmentationServiceClass['getSegmentation']>;
 
     beforeEach(() => {
-      jest.mocked(getEnabledElementByViewportId).mockReturnValue({
-        viewport: jumpViewport,
-      } as unknown as ReturnType<typeof getEnabledElementByViewportId>);
+      viewportService.getCornerstoneViewport.mockReturnValue(jumpViewport);
     });
 
     it('moves the viewport to the centre of the segment', () => {
@@ -1908,54 +1564,22 @@ describe('SegmentationService', () => {
     });
   });
 
-  describe('setActiveSegmentation', () => {
-    it('should set the active segmentation for a viewport', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-
-      service.setActiveSegmentation(viewportId, segmentationId);
-
-      expect(cstSegmentation.activeSegmentation.setActiveSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.activeSegmentation.setActiveSegmentation).toHaveBeenCalledWith(
-        viewportId,
-        segmentationId
-      );
-    });
-  });
-
-  describe('getActiveSegmentation', () => {
-    it('should get the active segmentation for a viewport', () => {
-      const viewportId = 'viewportId';
-
-      service.getActiveSegmentation(viewportId);
-
-      expect(cstSegmentation.activeSegmentation.getActiveSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.activeSegmentation.getActiveSegmentation).toHaveBeenCalledWith(
-        viewportId
-      );
-    });
-  });
-
   describe('getActiveSegment', () => {
     it('should return undefined if no active segmentation', () => {
       const viewportId = 'viewportId';
-      jest.spyOn(cstSegmentation.activeSegmentation, 'getActiveSegmentation').mockReturnValue(null);
+      jest.spyOn(service, 'getActiveSegmentation').mockReturnValue(null);
 
       const activeSegment = service.getActiveSegment(viewportId);
 
-      expect(cstSegmentation.activeSegmentation.getActiveSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.activeSegmentation.getActiveSegmentation).toHaveBeenCalledWith(
-        viewportId
-      );
+      expect(service.getActiveSegmentation).toHaveBeenCalledTimes(1);
+      expect(service.getActiveSegmentation).toHaveBeenCalledWith(viewportId);
 
       expect(activeSegment).toBeUndefined();
     });
 
     it('should find and return the active segment', () => {
       const viewportId = 'viewportId';
-      jest
-        .spyOn(cstSegmentation.activeSegmentation, 'getActiveSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation);
+      jest.spyOn(service, 'getActiveSegmentation').mockReturnValue(mockCornerstoneSegmentation);
 
       const activeSegment = service.getActiveSegment(viewportId);
 
@@ -1963,437 +1587,76 @@ describe('SegmentationService', () => {
     });
   });
 
-  describe('hasCustomStyles', () => {
-    it('should return true if the segmentation has custom styles', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-      const type = csToolsEnums.SegmentationRepresentations.Contour;
-
-      jest.spyOn(cstSegmentation.config.style, 'hasCustomStyle').mockReturnValue(true);
-
-      const hasCustomStyles = service.hasCustomStyles({ viewportId, segmentationId, type });
-
-      expect(cstSegmentation.config.style.hasCustomStyle).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.style.hasCustomStyle).toHaveBeenCalledWith({
-        viewportId,
-        segmentationId,
-        type,
-      });
-
-      expect(hasCustomStyles).toBe(true);
-    });
-  });
-
-  describe('getStyle', () => {
-    it('should return the style for the segmentation', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-      const type = csToolsEnums.SegmentationRepresentations.Contour;
-      const segmentIndex = 1;
-
-      jest.spyOn(cstSegmentation.config.style, 'getStyle').mockReturnValue({});
-
-      const style = service.getStyle({ viewportId, segmentationId, type, segmentIndex });
-
-      expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledWith({
-        viewportId,
-        segmentationId,
-        type,
-        segmentIndex,
-      });
-
-      expect(style).toEqual({});
-    });
-  });
-
-  describe('setStyle', () => {
-    it('should set the style for the segmentation', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-      const type = csToolsEnums.SegmentationRepresentations.Contour;
-      const segmentIndex = 1;
-      const style = {
-        fillAlpha: 0.5,
-        outlineWidth: 2,
-        renderOutline: true,
-        renderFill: true,
-      };
-
-      jest.spyOn(cstSegmentation.config.style, 'setStyle').mockReturnValue(undefined);
-
-      service.setStyle({ viewportId, segmentationId, type, segmentIndex }, style);
-
-      expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-        {
-          viewportId,
-          segmentationId,
-          type,
-          segmentIndex,
-        },
-        style,
-        true
-      );
-    });
-  });
-
-  describe('resetToGlobalStyle', () => {
-    it('should reset the style for the segmentation', () => {
-      jest.spyOn(cstSegmentation.config.style, 'resetToGlobalStyle').mockReturnValue(undefined);
-
-      service.resetToGlobalStyle();
-
-      expect(cstSegmentation.config.style.resetToGlobalStyle).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.style.resetToGlobalStyle).toHaveBeenCalledWith();
-    });
-  });
-
-  describe('addSegment', () => {
-    it('should throw an error if the segment index is 0', () => {
-      const segmentationId = 'segmentationId';
-      const config = {
-        segmentIndex: 0,
-      };
-
-      expect(() => service.addSegment(segmentationId, config)).toThrow(
-        'Segment index 0 is reserved for "no label"'
-      );
-    });
-
-    it('should add a new segment with next available index if not provided', () => {
-      const segmentationId = 'segmentationId';
-      const config = {
-        label: 'New Segment 2',
-        visibility: true,
-      };
-
+  describe('editing segments', () => {
+    const segmentationId = 'mask';
+    const target = { segmentationId, segmentIndex: 1 };
+    const color: csTypes.Color = [255, 0, 120, 255];
+    beforeEach(() => {
       jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
+        .mocked(cstSegmentation.state.getSegmentation)
         .mockReturnValue(mockCornerstoneSegmentation);
-      jest.spyOn(cstSegmentation, 'updateSegmentations').mockReturnValue(undefined);
-      jest.spyOn(cstSegmentation.segmentIndex, 'setActiveSegmentIndex').mockReturnValue(undefined);
-      jest
-        .spyOn(cstSegmentation.state, 'getViewportIdsWithSegmentation')
-        .mockReturnValue(['viewportId']);
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'setSegmentIndexVisibility')
-        .mockReturnValue(undefined);
+    });
 
-      service.addSegment(segmentationId, config);
-
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledTimes(2);
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledWith(segmentationId);
-
-      expect(cstSegmentation.updateSegmentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.updateSegmentations).toHaveBeenCalledWith([
-        {
-          segmentationId,
-          payload: {
-            segments: {
-              ...mockCornerstoneSegmentation.segments,
-              '2': {
-                label: 'New Segment 2',
-                segmentIndex: 2,
-                cachedStats: {},
-                locked: false,
-                ...config,
-              },
-            },
-          },
-        },
-      ]);
-
-      expect(cstSegmentation.segmentIndex.setActiveSegmentIndex).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.segmentIndex.setActiveSegmentIndex).toHaveBeenCalledWith(
-        segmentationId,
+    it('reserves zero and asks Cornerstone for one undoable creation', () => {
+      expect(() => service.addSegment(segmentationId, { segmentIndex: 0 })).toThrow(
+        'index 0 is reserved'
+      );
+      jest.mocked(cstSegmentation.addSegment).mockReturnValue(2);
+      expect(service.addSegment(segmentationId, { label: 'Liver', visibility: false, color })).toBe(
         2
       );
-
-      expect(cstSegmentation.state.getViewportIdsWithSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.getViewportIdsWithSegmentation).toHaveBeenCalledWith(
-        segmentationId
+      expect(cstSegmentation.addSegment).toHaveBeenCalledWith(
+        segmentationId,
+        expect.objectContaining({ segmentIndex: 2, label: 'Liver', color }),
+        { recordHistory: true }
       );
-
-      expect(cstSegmentation.config.visibility.setSegmentIndexVisibility).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.visibility.setSegmentIndexVisibility).toHaveBeenCalledWith(
-        'viewportId',
-        { segmentationId, type: undefined },
-        2,
-        config.visibility
-      );
+      expect(display.setVisible).toHaveBeenCalledWith({ segmentationId, segmentIndex: 2 }, false);
     });
 
-    it('should set properties if segment index already exists', () => {
-      const segmentationId = 'segmentationId';
-      const config = {
-        segmentIndex: 1,
-        isLocked: false,
-        active: true,
-        color: [255, 0, 0, 255] as csTypes.Color,
-      };
-
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation);
-      jest.spyOn(cstSegmentation, 'updateSegmentations').mockReturnValue(undefined);
-      jest.spyOn(cstSegmentation.segmentIndex, 'setActiveSegmentIndex').mockReturnValue(undefined);
-      jest.spyOn(service, 'getViewportIdsWithSegmentation').mockReturnValue(['viewportId']);
-      jest
-        .spyOn(cstSegmentation.segmentLocking, 'setSegmentIndexLocked')
-        .mockReturnValue(undefined);
-      jest.spyOn(cstSegmentation.config.color, 'setSegmentIndexColor').mockReturnValue(undefined);
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValue([{ colorLUTIndex: 1 }] as cstTypes.SegmentationRepresentation[]);
-
-      service.addSegment(segmentationId, config);
-
-      expect(cstSegmentation.updateSegmentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.updateSegmentations).toHaveBeenCalledWith([
-        {
-          segmentationId,
-          payload: {
-            segments: {
-              ...mockCornerstoneSegmentation.segments,
-              '1': {
-                label: 'Segment 1',
-                segmentIndex: 1,
-                cachedStats: {},
-                locked: false,
-                active: true,
-                ...config,
-              },
-            },
-          },
-        },
-      ]);
-
-      expect(cstSegmentation.segmentLocking.setSegmentIndexLocked).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.segmentLocking.setSegmentIndexLocked).toHaveBeenCalledWith(
-        segmentationId,
-        1,
-        config.isLocked
-      );
-
-      expect(cstSegmentation.config.color.setSegmentIndexColor).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.color.setSegmentIndexColor).toHaveBeenCalledWith(
-        'viewportId',
-        segmentationId,
-        1,
-        config.color
-      );
+    it('does not change an eye when a guarded creation fails', () => {
+      jest.mocked(cstSegmentation.addSegment).mockReturnValue(false);
+      expect(service.addSegment(segmentationId, { visibility: true })).toBe(false);
+      expect(display.setVisible).not.toHaveBeenCalled();
     });
-  });
 
-  describe('removeSegment', () => {
-    it('should remove the segment', () => {
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      jest.spyOn(cstSegmentation, 'removeSegment').mockReturnValue(undefined);
-
-      service.removeSegment(segmentationId, segmentIndex);
-
-      expect(cstSegmentation.removeSegment).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.removeSegment).toHaveBeenCalledWith(segmentationId, segmentIndex, {
+    it('deletes with one history record unless explicitly skipped', () => {
+      service.removeSegment(segmentationId, 1);
+      service.removeSegment(segmentationId, 2, { skipRecordingHistory: true });
+      expect(cstSegmentation.removeSegment).toHaveBeenNthCalledWith(1, segmentationId, 1, {
         recordHistory: true,
       });
-    });
-  });
-
-  describe('setSegmentVisibility', () => {
-    it('should set the visibility of the segment', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      const isVisible = true;
-      const type = csToolsEnums.SegmentationRepresentations.Contour;
-
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'setSegmentIndexVisibility')
-        .mockReturnValue(undefined);
-
-      service.setSegmentVisibility(viewportId, segmentationId, segmentIndex, isVisible, type);
-
-      expect(cstSegmentation.config.visibility.setSegmentIndexVisibility).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.visibility.setSegmentIndexVisibility).toHaveBeenCalledWith(
-        viewportId,
-        { segmentationId, type },
-        segmentIndex,
-        isVisible
-      );
-    });
-  });
-
-  describe('setSegmentLocked', () => {
-    it('should set the locked status of the segment', () => {
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      const isLocked = true;
-
-      jest
-        .spyOn(cstSegmentation.segmentLocking, 'setSegmentIndexLocked')
-        .mockReturnValue(undefined);
-
-      service.setSegmentLocked(segmentationId, segmentIndex, isLocked);
-
-      expect(cstSegmentation.segmentLocking.setSegmentIndexLocked).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.segmentLocking.setSegmentIndexLocked).toHaveBeenCalledWith(
-        segmentationId,
-        segmentIndex,
-        isLocked
-      );
-    });
-  });
-
-  describe('toggleSegmentLocked', () => {
-    it('should toggle the locked status of the segment', () => {
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      const isLocked = true;
-
-      jest.spyOn(cstSegmentation.segmentLocking, 'isSegmentIndexLocked').mockReturnValue(isLocked);
-      jest
-        .spyOn(cstSegmentation.segmentLocking, 'setSegmentIndexLocked')
-        .mockReturnValue(undefined);
-
-      service.toggleSegmentLocked(segmentationId, segmentIndex);
-
-      expect(cstSegmentation.segmentLocking.isSegmentIndexLocked).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.segmentLocking.isSegmentIndexLocked).toHaveBeenCalledWith(
-        segmentationId,
-        segmentIndex
-      );
-
-      expect(cstSegmentation.segmentLocking.setSegmentIndexLocked).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.segmentLocking.setSegmentIndexLocked).toHaveBeenCalledWith(
-        segmentationId,
-        segmentIndex,
-        !isLocked
-      );
-    });
-  });
-
-  describe('toggleSegmentVisibility', () => {
-    it('should toggle the visibility of the segment', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      const isVisible = true;
-      const type = csToolsEnums.SegmentationRepresentations.Contour;
-
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'getSegmentIndexVisibility')
-        .mockReturnValue(isVisible);
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'setSegmentIndexVisibility')
-        .mockReturnValue(undefined);
-
-      service.toggleSegmentVisibility(viewportId, segmentationId, segmentIndex, type);
-
-      expect(cstSegmentation.config.visibility.getSegmentIndexVisibility).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.visibility.getSegmentIndexVisibility).toHaveBeenCalledWith(
-        viewportId,
-        { segmentationId, type },
-        segmentIndex
-      );
-
-      expect(cstSegmentation.config.visibility.setSegmentIndexVisibility).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.visibility.setSegmentIndexVisibility).toHaveBeenCalledWith(
-        viewportId,
-        { segmentationId, type },
-        segmentIndex,
-        !isVisible
-      );
-    });
-  });
-
-  describe('setSegmentColor', () => {
-    const viewportId = 'viewportId';
-    const segmentationId = 'segmentationId';
-    const segmentIndex = 1;
-    const color = [255, 0, 0, 255] as csTypes.Color;
-
-    it('should set the color of the segment', () => {
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValue([{ colorLUTIndex: 1 }] as cstTypes.SegmentationRepresentation[]);
-      jest.spyOn(cstSegmentation.config.color, 'setSegmentIndexColor').mockReturnValue(undefined);
-
-      service.setSegmentColor(viewportId, segmentationId, segmentIndex, color);
-
-      expect(cstSegmentation.state.getSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.getSegmentationRepresentations).toHaveBeenCalledWith(
-        viewportId,
-        { segmentationId }
-      );
-
-      expect(cstSegmentation.config.color.setSegmentIndexColor).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.color.setSegmentIndexColor).toHaveBeenCalledWith(
-        viewportId,
-        segmentationId,
-        segmentIndex,
-        color
-      );
-    });
-
-    it('should set the color of the segment with the colorLUTIndex', async () => {
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
-        .mockReturnValue([{ colorLUTIndex: 1 }] as cstTypes.SegmentationRepresentation[]);
-      jest.spyOn(cstSegmentation.config.color, 'setSegmentIndexColor').mockReturnValue(undefined);
-
-      service.setSegmentColor(viewportId, segmentationId, segmentIndex, color);
-
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation as cstTypes.Segmentation);
-      jest
-        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
-        // only needed interfaces for the addSegmentationRepresentation call
-        .mockReturnValue(mockCornerstoneStackViewport as unknown as PlanarViewport);
-      jest
-        .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
-        .mockReturnValue('labelmapImageId');
-      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValueOnce(undefined);
-
-      await service.addSegmentationRepresentation(viewportId, {
-        segmentationId: segmentationId,
-        type: csToolsEnums.SegmentationRepresentations.Labelmap,
-        config: { blendMode: csEnums.BlendModes.COMPOSITE },
-        suppressEvents: true,
+      expect(cstSegmentation.removeSegment).toHaveBeenNthCalledWith(2, segmentationId, 2, {
+        recordHistory: false,
       });
-
-      expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith(viewportId, [
-        {
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          segmentationId: segmentationId,
-          config: { colorLUTOrIndex: 1, blendMode: csEnums.BlendModes.COMPOSITE },
-        },
-      ]);
     });
-  });
 
-  describe('getSegmentColor', () => {
-    it('should get the color of the segment', () => {
-      const viewportId = 'viewportId';
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      const color = [255, 0, 0, 255] as csTypes.Color;
+    it('uses user locks for both setter and toggle without changing app restrictions', () => {
+      service.setSegmentLocked(segmentationId, 1, false);
+      service.toggleSegmentLocked(segmentationId, 1);
+      expect(display.setLocked).toHaveBeenNthCalledWith(1, target, false);
+      expect(display.setLocked).toHaveBeenNthCalledWith(2, target, true);
+      expect(display.setReadOnly).not.toHaveBeenCalled();
+    });
 
-      jest.spyOn(cstSegmentation.config.color, 'getSegmentIndexColor').mockReturnValue(color);
-
-      const returnedColor = service.getSegmentColor(viewportId, segmentationId, segmentIndex);
-
-      expect(cstSegmentation.config.color.getSegmentIndexColor).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.color.getSegmentIndexColor).toHaveBeenCalledWith(
-        viewportId,
-        segmentationId,
-        segmentIndex
+    it('keeps labels and export colors on the segment after the last viewport closes', () => {
+      service.setSegmentLabel(segmentationId, 1, 'Liver');
+      service.setSegmentColor(viewportId, segmentationId, 1, color);
+      expect(cstSegmentation.updateSegment).toHaveBeenCalledWith(
+        target,
+        { label: 'Liver' },
+        { recordHistory: true }
       );
-
-      expect(returnedColor).toEqual(color);
+      expect(cstSegmentation.updateSegment).toHaveBeenCalledWith(
+        target,
+        { color },
+        { recordHistory: true }
+      );
+      view.getSegmentColor.mockReturnValue([1, 2, 3, 255]);
+      expect(service.getSegmentColor(viewportId, segmentationId, 1)).toEqual([1, 2, 3, 255]);
+      viewportService.getCornerstoneViewport.mockReturnValue(null);
+      jest.mocked(display.getSegmentColor).mockReturnValue(color);
+      expect(service.getSegmentColor(viewportId, segmentationId, 1)).toEqual(color);
+      expect(display.getSegmentColor).toHaveBeenCalledWith(target);
     });
   });
 
@@ -2435,37 +1698,6 @@ describe('SegmentationService', () => {
     });
   });
 
-  describe('setSegmentLabel', () => {
-    it('should set the label of the segment', () => {
-      const segmentationId = 'segmentationId';
-      const segmentIndex = 1;
-      const label = 'New Segment 1';
-
-      jest
-        .spyOn(cstSegmentation.state, 'getSegmentation')
-        .mockReturnValue(mockCornerstoneSegmentation);
-      jest.spyOn(cstSegmentation, 'updateSegmentations').mockReturnValue(undefined);
-
-      service.setSegmentLabel(segmentationId, segmentIndex, label);
-
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledWith(segmentationId);
-
-      expect(cstSegmentation.updateSegmentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.updateSegmentations).toHaveBeenCalledWith([
-        {
-          segmentationId,
-          payload: {
-            segments: {
-              ...mockCornerstoneSegmentation.segments,
-              [segmentIndex]: { ...mockCornerstoneSegmentation.segments[segmentIndex], label },
-            },
-          },
-        },
-      ]);
-    });
-  });
-
   describe('setActiveSegment', () => {
     it('should set the active segment for the segmentation', () => {
       const segmentationId = 'segmentationId';
@@ -2480,45 +1712,6 @@ describe('SegmentationService', () => {
         segmentationId,
         segmentIndex
       );
-    });
-  });
-
-  describe('setRenderInactiveSegmentations', () => {
-    it('should set the render inactive segmentations for the viewport', () => {
-      const viewportId = 'viewportId';
-      const renderInactive = true;
-
-      jest
-        .spyOn(cstSegmentation.config.style, 'setRenderInactiveSegmentations')
-        .mockReturnValue(undefined);
-
-      service.setRenderInactiveSegmentations(viewportId, renderInactive);
-
-      expect(cstSegmentation.config.style.setRenderInactiveSegmentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.style.setRenderInactiveSegmentations).toHaveBeenCalledWith(
-        viewportId,
-        renderInactive
-      );
-    });
-  });
-
-  describe('getRenderInactiveSegmentations', () => {
-    it('should get the render inactive segmentations for the viewport', () => {
-      const viewportId = 'viewportId';
-      const renderInactive = true;
-
-      jest
-        .spyOn(cstSegmentation.config.style, 'getRenderInactiveSegmentations')
-        .mockReturnValue(renderInactive);
-
-      const returnedRenderInactive = service.getRenderInactiveSegmentations(viewportId);
-
-      expect(cstSegmentation.config.style.getRenderInactiveSegmentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.style.getRenderInactiveSegmentations).toHaveBeenCalledWith(
-        viewportId
-      );
-
-      expect(returnedRenderInactive).toEqual(renderInactive);
     });
   });
 
@@ -2552,148 +1745,27 @@ describe('SegmentationService', () => {
     });
   });
 
-  describe('toggleSegmentationRepresentationVisibility', () => {
-    it('should toggle the visibility of the segmentation representation', () => {
-      jest.spyOn(service, 'getSegmentationRepresentations').mockReturnValue(representations);
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'getHiddenSegmentIndices')
-        .mockReturnValue(new Set());
-      jest
-        .spyOn(cstSegmentation.config.visibility, 'setSegmentationRepresentationVisibility')
-        .mockReturnValue(undefined);
-
-      service.toggleSegmentationRepresentationVisibility(viewportId, {
-        segmentationId: representations[0].segmentationId,
-        type: representations[0].type,
-      });
-
-      expect(service.getSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      expect(service.getSegmentationRepresentations).toHaveBeenCalledWith(viewportId, {
-        segmentationId: representations[0].segmentationId,
-        type: representations[0].type,
-      });
-
-      expect(cstSegmentation.config.visibility.getHiddenSegmentIndices).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.config.visibility.getHiddenSegmentIndices).toHaveBeenCalledWith(
-        viewportId,
-        {
-          segmentationId: representations[0].segmentationId,
-          type: representations[0].type,
-        }
-      );
-
-      expect(
-        cstSegmentation.config.visibility.setSegmentationRepresentationVisibility
-      ).toHaveBeenCalledTimes(1);
-      expect(
-        cstSegmentation.config.visibility.setSegmentationRepresentationVisibility
-      ).toHaveBeenCalledWith(
-        viewportId,
-        {
-          segmentationId: representations[0].segmentationId,
-          type: representations[0].type,
-        },
-        false
-      );
-    });
-  });
-
-  describe('setSegmentationRepresentationVisibility', () => {
-    it('should early return if the representation is not found', () => {
-      jest.spyOn(service, 'getSegmentationRepresentations').mockReturnValueOnce([]);
-      jest.spyOn(console, 'debug').mockReturnValue(undefined);
-      jest.spyOn(cstSegmentation.config.visibility, 'setSegmentationRepresentationVisibility');
-
-      service['_setSegmentationRepresentationVisibility'](
-        viewportId,
-        representations[0].segmentationId,
-        representations[0].type,
-        true
-      );
-
-      expect(console.debug).toHaveBeenCalledTimes(1);
-      expect(console.debug).toHaveBeenCalledWith(
-        'No segmentation representation found for the given viewportId and segmentationId'
-      );
-
-      expect(
-        cstSegmentation.config.visibility.setSegmentationRepresentationVisibility
-      ).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('getViewportIdsWithSegmentation', () => {
-    it('should get the viewport ids with the segmentation', () => {
-      const segmentationId = 'segmentationId';
-      const viewportIds = ['viewportId1', 'viewportId2'];
-
-      jest
-        .spyOn(cstSegmentation.state, 'getViewportIdsWithSegmentation')
-        .mockReturnValue(viewportIds);
-
-      const returnedViewportIds = service.getViewportIdsWithSegmentation(segmentationId);
-
-      expect(cstSegmentation.state.getViewportIdsWithSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.getViewportIdsWithSegmentation).toHaveBeenCalledWith(
-        segmentationId
-      );
-
-      expect(returnedViewportIds).toEqual(viewportIds);
-    });
-  });
-
-  describe('clearSegmentationRepresentations', () => {
-    it('should clear the segmentation representations', () => {
-      const viewportId = 'viewportId';
-      jest.spyOn(service, 'removeRepresentationsFromViewport').mockReturnValue(undefined);
-
-      service.clearSegmentationRepresentations(viewportId);
-
-      expect(service.removeRepresentationsFromViewport).toHaveBeenCalledTimes(1);
-      expect(service.removeRepresentationsFromViewport).toHaveBeenCalledWith(viewportId);
-    });
-  });
-
   describe('remove', () => {
     it('should remove the segmentation', () => {
       const segmentationId = 'segmentationId';
 
-      jest.spyOn(cstSegmentation.state, 'removeSegmentation').mockReturnValue(undefined);
+      jest.spyOn(cstSegmentation, 'removeSegmentation').mockReturnValue(undefined);
 
       service.remove(segmentationId);
 
-      expect(cstSegmentation.state.removeSegmentation).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.removeSegmentation).toHaveBeenCalledWith(segmentationId);
+      expect(cstSegmentation.removeSegmentation).toHaveBeenCalledTimes(1);
+      expect(cstSegmentation.removeSegmentation).toHaveBeenCalledWith(segmentationId);
     });
   });
 
   describe('removeAllSegmentations', () => {
     it('should remove all segmentations', () => {
-      jest.spyOn(cstSegmentation.state, 'removeAllSegmentations').mockReturnValue(undefined);
+      jest.spyOn(cstSegmentation, 'removeAllSegmentations').mockReturnValue(undefined);
 
       service.removeAllSegmentations();
 
-      expect(cstSegmentation.state.removeAllSegmentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.state.removeAllSegmentations).toHaveBeenCalledWith();
-    });
-  });
-
-  describe('removeRepresentationsFromViewport', () => {
-    it('should remove the segmentation representations', () => {
-      const viewportId = 'viewportId';
-      const specifier = {
-        segmentationId: 'segmentationId',
-        type: csToolsEnums.SegmentationRepresentations.Labelmap,
-      };
-      jest.spyOn(cstSegmentation, 'removeSegmentationRepresentations').mockReturnValue(undefined);
-
-      service.removeRepresentationsFromViewport(viewportId, specifier);
-
-      expect(cstSegmentation.removeSegmentationRepresentations).toHaveBeenCalledTimes(1);
-      expect(cstSegmentation.removeSegmentationRepresentations).toHaveBeenCalledWith(
-        viewportId,
-        specifier
-      );
+      expect(cstSegmentation.removeAllSegmentations).toHaveBeenCalledTimes(1);
+      expect(cstSegmentation.removeAllSegmentations).toHaveBeenCalledWith();
     });
   });
 
@@ -2737,8 +1809,7 @@ describe('SegmentationService', () => {
 
       jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue(segmentationWithCenter);
       jest.spyOn(service, 'getViewportIdsWithSegmentation');
-      // @ts-expect-error - mock only needed properties
-      getEnabledElementByViewportId.mockReturnValue({ viewport });
+      viewportService.getCornerstoneViewport.mockReturnValue(viewport);
       jest.spyOn(service, 'highlightSegment').mockReturnValue(undefined);
 
       service.jumpToSegmentCenter(segmentationId, segmentIndex, viewportId);
@@ -2787,8 +1858,7 @@ describe('SegmentationService', () => {
       };
 
       jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue(segmentationWithCenter);
-      // @ts-expect-error - mock only needed properties
-      getEnabledElementByViewportId.mockReturnValue({ viewport });
+      viewportService.getCornerstoneViewport.mockReturnValue(viewport);
       jest.spyOn(service, 'highlightSegment').mockReturnValue(undefined);
 
       service.jumpToSegmentCenter(segmentationId, segmentIndex, viewportId);
@@ -2825,8 +1895,7 @@ describe('SegmentationService', () => {
       };
 
       jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue(segmentationWithCenter);
-      // @ts-expect-error - mock only needed properties
-      getEnabledElementByViewportId.mockReturnValue({ viewport });
+      viewportService.getCornerstoneViewport.mockReturnValue(viewport);
       jest.spyOn(service, 'highlightSegment').mockReturnValue(undefined);
       (csUtilities.getClosestStackImageIndexForPoint as jest.Mock).mockReturnValue(2);
 
@@ -2864,8 +1933,7 @@ describe('SegmentationService', () => {
         .spyOn(cstSegmentation.state, 'getSegmentation')
         .mockReturnValue(segmentationWithNamedStatsCenter);
       jest.spyOn(service, 'getViewportIdsWithSegmentation').mockReturnValue([viewportId]);
-      // @ts-expect-error - mock only needed properties
-      getEnabledElementByViewportId.mockReturnValue({ viewport });
+      viewportService.getCornerstoneViewport.mockReturnValue(viewport);
       jest.spyOn(service, 'highlightSegment').mockReturnValue(undefined);
 
       service.jumpToSegmentCenter(
@@ -2899,476 +1967,209 @@ describe('SegmentationService', () => {
   });
 
   describe('highlightSegment', () => {
-    describe('LABELMAP Segmentation', () => {
-      it('should correctly handle scenario where viewportId is provided', () => {
-        const segmentIndex = 1;
-        const viewportId = 'viewportId';
-        const initialFillAlpha = 0.3;
-        const animationDuration = 750;
-        const animationFunctionConstant = 0.85;
-        const easingFunction = jest.fn(() => animationFunctionConstant);
-
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation);
-        jest.spyOn(service, 'getViewportIdsWithSegmentation');
-        jest.spyOn(service, 'getSegmentationRepresentations').mockReturnValue(representations);
-        jest.spyOn(cstSegmentation.config.style, 'getStyle').mockReturnValue({
-          fillAlpha: initialFillAlpha,
-        });
-        jest.spyOn(window, 'requestAnimationFrame').mockReturnValue(undefined);
-        jest.spyOn(EasingFunctionMap, 'get').mockReturnValue(easingFunction);
-
-        service.highlightSegment(
-          representations[0].segmentationId,
-          segmentIndex,
-          viewportId,
-          0.9,
-          animationDuration,
-          false,
-          EasingFunctionEnum.EASE_IN_OUT
-        );
-
-        expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.state.getSegmentation).toHaveBeenCalledWith(
-          representations[0].segmentationId
-        );
-
-        expect(service.getViewportIdsWithSegmentation).not.toHaveBeenCalled();
-
-        expect(service.getSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(service.getSegmentationRepresentations).toHaveBeenCalledWith(viewportId, {
-          segmentationId: representations[0].segmentationId,
-        });
-
-        expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledWith({
-          viewportId,
-          segmentationId: representations[0].segmentationId,
-          type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          segmentIndex,
-        });
-
-        expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
-        expect(window.requestAnimationFrame).toHaveBeenCalledWith(expect.any(Function));
-
-        const animationCallback = jest.mocked(window.requestAnimationFrame).mock.calls[0][0];
-
-        // during animation call
-        animationCallback(0);
-
-        expect(EasingFunctionMap.get).toHaveBeenCalledTimes(1);
-        expect(EasingFunctionMap.get).toHaveBeenCalledWith(EasingFunctionEnum.EASE_IN_OUT);
-
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-          {
-            segmentationId: representations[0].segmentationId,
-            segmentIndex,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          },
-          {
-            fillAlpha: animationFunctionConstant,
-          }
-        );
-
-        expect(easingFunction).toHaveBeenCalledTimes(1);
-        expect(easingFunction).toHaveBeenCalledWith(0, initialFillAlpha);
-
-        expect(window.requestAnimationFrame).toHaveBeenCalledTimes(2);
-        expect(window.requestAnimationFrame).toHaveBeenCalledWith(expect.any(Function));
-
-        // end of animation call
-        animationCallback(animationDuration);
-
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledTimes(3);
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-          {
-            segmentationId: representations[0].segmentationId,
-            segmentIndex,
-            type: csToolsEnums.SegmentationRepresentations.Labelmap,
-          },
-          {},
-          false
-        );
-
-        expect(window.requestAnimationFrame).not.toHaveBeenCalledTimes(3);
-      });
-
-      it('should throw if hideOthers is true', () => {
-        const segmentIndex = 1;
-
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation);
-        jest.spyOn(service, 'getViewportIdsWithSegmentation').mockReturnValue([viewportId]);
-        jest.spyOn(service, 'getSegmentationRepresentations').mockReturnValue(representations);
-
-        expect(() =>
-          service.highlightSegment(representations[0].segmentationId, segmentIndex)
-        ).toThrow('hideOthers is not working right now');
-
-        expect(service.getViewportIdsWithSegmentation).toHaveBeenCalledTimes(1);
-        expect(service.getViewportIdsWithSegmentation).toHaveBeenCalledWith(
-          representations[0].segmentationId
-        );
-
-        expect(service.getSegmentationRepresentations).toHaveBeenCalledTimes(1);
-        expect(service.getSegmentationRepresentations).toHaveBeenCalledWith(viewportId, {
-          segmentationId: representations[0].segmentationId,
-        });
-      });
+    const segmentationId = 'example';
+    const { Labelmap, Contour } = csToolsEnums.SegmentationRepresentations;
+    const target = { segmentationId, segmentIndex: 1 };
+    const sibling = { segmentationId, segmentIndex: 2 };
+    const views = {
+      left: { getStyle: jest.fn(), setHighlight: jest.fn() },
+      right: { getStyle: jest.fn(), setHighlight: jest.fn() },
+    };
+    let panes: { left: { id: string }; right: { id: string } };
+    let frames: FrameRequestCallback[];
+    let mask;
+    let types;
+    const advance = (time: number) => {
+      const scheduled = frames;
+      frames = [];
+      for (const frame of scheduled) frame(time);
+    };
+    const flash = (index = 1, pane: string = 'left', hideOthers = false) =>
+      service.highlightSegment(
+        segmentationId,
+        index,
+        pane,
+        0.9,
+        750,
+        hideOthers,
+        EasingFunctionEnum.LINEAR
+      );
+    beforeEach(() => {
+      frames = [];
+      jest
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation(callback => frames.push(callback));
+      panes = { left: { id: 'left' }, right: { id: 'right' } };
+      types = { left: Labelmap, right: Labelmap };
+      mask = { segmentationId, segments: { 1: { segmentUID: 'a' }, 2: { segmentUID: 'b' } } };
+      jest.mocked(cstSegmentation.state.getSegmentation).mockReturnValue(mask);
+      viewportService.getCornerstoneViewport.mockImplementation(id => panes[id]);
+      jest
+        .mocked(display.forViewport)
+        .mockImplementation(pane => views['id' in pane ? pane.id : pane.viewportId]);
+      jest.spyOn(service, 'getViewportIdsWithSegmentation').mockReturnValue(['left', 'right']);
+      jest.spyOn(service, 'getPanelSegmentations').mockImplementation(
+        id =>
+          [
+            {
+              type: types[id],
+              segmentationId,
+              active: true,
+              segments: mask.segments,
+            },
+          ] as SegmentationRepresentation[]
+      );
+      views.left.getStyle.mockReturnValue({ fillAlpha: 0.3, outlineWidth: 2 });
+      views.right.getStyle.mockReturnValue({ fillAlpha: 0.5, outlineWidth: 1 });
     });
-
-    describe('CONTOUR Segmentation', () => {
-      it('should correctly handle scenario where viewportId is provided', () => {
-        const segmentIndex = 1;
-        const viewportId = 'viewportId';
-        const initialOutlineWidth = 3;
-        const animationDuration = 750;
-        const animationFunctionConstant = 5;
-        const easingFunction = jest.fn(() => animationFunctionConstant);
-
-        const contourRepresentations = [
-          {
-            ...representations[0],
-            type: csToolsEnums.SegmentationRepresentations.Contour,
-          },
-        ];
-
-        jest
-          .spyOn(cstSegmentation.state, 'getSegmentation')
-          .mockReturnValue(mockCornerstoneSegmentation);
-        jest.spyOn(service, 'getViewportIdsWithSegmentation');
-        jest
-          .spyOn(service, 'getSegmentationRepresentations')
-          .mockReturnValue(contourRepresentations);
-        jest.spyOn(cstSegmentation.config.style, 'getStyle').mockReturnValue({
-          outlineWidth: initialOutlineWidth,
-        });
-        jest.spyOn(window, 'requestAnimationFrame').mockReturnValue(undefined);
-        jest.spyOn(EasingFunctionMap, 'get').mockReturnValue(easingFunction);
-        jest.spyOn(cstSegmentation.config.style, 'resetToGlobalStyle').mockReturnValue(undefined);
-
-        service.highlightSegment(
-          contourRepresentations[0].segmentationId,
-          segmentIndex,
-          viewportId,
-          0.9,
-          animationDuration,
-          false,
-          EasingFunctionEnum.LINEAR
-        );
-
-        expect(service.getViewportIdsWithSegmentation).not.toHaveBeenCalled();
-
-        expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.config.style.getStyle).toHaveBeenCalledWith({
-          type: csToolsEnums.SegmentationRepresentations.Contour,
-        });
-
-        expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
-        expect(window.requestAnimationFrame).toHaveBeenCalledWith(expect.any(Function));
-
-        const animationCallback = jest.mocked(window.requestAnimationFrame).mock.calls[0][0];
-        const approximateStartTime = performance.now();
-
-        // during animation call
-        animationCallback(approximateStartTime + 200);
-
-        expect(EasingFunctionMap.get).toHaveBeenCalledTimes(1);
-        expect(EasingFunctionMap.get).toHaveBeenCalledWith(EasingFunctionEnum.LINEAR);
-
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-          {
-            segmentationId: contourRepresentations[0].segmentationId,
-            segmentIndex,
-            type: csToolsEnums.SegmentationRepresentations.Contour,
-          },
-          {
-            outlineWidth: animationFunctionConstant,
-          }
-        );
-
-        expect(easingFunction).toHaveBeenCalledTimes(1);
-        expect(easingFunction).toHaveBeenCalledWith(expect.any(Number), initialOutlineWidth, 5);
-
-        expect(window.requestAnimationFrame).toHaveBeenCalledTimes(2);
-        expect(window.requestAnimationFrame).toHaveBeenCalledWith(expect.any(Function));
-
-        // end of animation call
-        animationCallback(approximateStartTime + animationDuration);
-
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledTimes(2);
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenLastCalledWith(
-          {
-            segmentationId: contourRepresentations[0].segmentationId,
-            segmentIndex,
-            type: csToolsEnums.SegmentationRepresentations.Contour,
-          },
-          {},
-          false
-        );
-        expect(cstSegmentation.config.style.resetToGlobalStyle).not.toHaveBeenCalled();
-
-        expect(window.requestAnimationFrame).not.toHaveBeenCalledTimes(3);
-      });
+    afterEach(() => {
+      expect(display.setStyle).not.toHaveBeenCalled();
+      jest.restoreAllMocks();
     });
-
-    describe('when highlights overlap', () => {
-      const segmentationId = 'segmentationId';
-      const defaultFillAlpha = 0.5;
-      const labelmapKey = (segmentIndex: number) => `${segmentIndex}:Labelmap`;
-      let frames: FrameRequestCallback[];
-      let styles: Map<string, Record<string, number>>;
-
-      // Runs every queued animation frame once; the callbacks queue the next frames.
-      const runFrame = (timestamp: number) => {
-        const pending = frames;
-        frames = [];
-        pending.forEach(callback => callback(timestamp));
-      };
-
-      const fillAlphaOf = (segmentIndex: number) =>
-        styles.get(labelmapKey(segmentIndex))?.fillAlpha ?? defaultFillAlpha;
-
-      const mockRepresentation = (type: csToolsEnums.SegmentationRepresentations) => {
-        jest
-          .spyOn(service, 'getSegmentationRepresentations')
-          .mockReturnValue([{ segmentationId, type }] as SegmentationRepresentation[]);
-      };
-
-      beforeEach(() => {
-        frames = [];
-        jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
-          frames.push(callback);
-          return frames.length;
-        });
-        jest.mocked(cstSegmentation.state.getSegmentation).mockReturnValue({
-          segments: {},
-        } as unknown as cstTypes.Segmentation);
-
-        // A per-segment style store, so a temporary highlight value is observable as
-        // the start value of the next highlight that reads it.
-        styles = new Map();
-        jest
-          .mocked(cstSegmentation.config.style.setStyle)
-          .mockImplementation(({ segmentIndex, type }, style, merge = true) => {
-            const key = `${segmentIndex}:${type}`;
-            styles.set(key, merge ? { ...styles.get(key), ...style } : style);
-          });
-        jest
-          .mocked(cstSegmentation.config.style.getStyle)
-          .mockImplementation(({ segmentIndex, type }) =>
-            type === 'Contour' ? { outlineWidth: 2 } : { fillAlpha: fillAlphaOf(segmentIndex) }
-          );
-        // Linear from the start value, so a frame's value shows the start it used.
-        jest
-          .spyOn(EasingFunctionMap, 'get')
-          .mockReturnValue((progress: number, start: number) => start + progress);
+    it('pulses between the local alpha and the requested value and leaves saved styles alone', () => {
+      const ease = jest.spyOn(EasingFunctionMap, 'get');
+      flash();
+      advance(0);
+      expect(views.left.getStyle).toHaveBeenCalledWith(target, Labelmap);
+      expect(views.left.setHighlight).toHaveBeenLastCalledWith(
+        target,
+        expect.objectContaining({ fillAlpha: 0.3 })
+      );
+      advance(375);
+      expect(ease).toHaveBeenCalledWith(EasingFunctionEnum.LINEAR);
+      expect(views.left.setHighlight.mock.lastCall[1].fillAlpha).toBeCloseTo(0.9, 3);
+      advance(750);
+      expect(views.left.setHighlight).toHaveBeenLastCalledWith(target, null);
+      expect(views.right.setHighlight).not.toHaveBeenCalled();
+      expect(frames).toHaveLength(0);
+    });
+    it('can hide siblings for the duration of the pulse without touching saved eyes', () => {
+      flash(1, 'left', true);
+      advance(0);
+      expect(views.left.setHighlight).toHaveBeenCalledWith(
+        sibling,
+        expect.objectContaining({ fillAlpha: 0, renderOutline: false })
+      );
+      advance(750);
+      expect(views.left.setHighlight).toHaveBeenCalledWith(sibling, null);
+      expect(display.setVisible).not.toHaveBeenCalled();
+    });
+    it('pulses the selected contour width on its own pane', () => {
+      types.left = Contour;
+      flash();
+      advance(0);
+      advance(375);
+      expect(views.left.getStyle).toHaveBeenCalledWith(target, Contour);
+      expect(views.left.setHighlight.mock.lastCall[1].outlineWidth).toBeCloseTo(10, 3);
+      advance(750);
+      expect(views.left.setHighlight).toHaveBeenLastCalledWith(target, null);
+    });
+    it.each([Labelmap, Contour])('clears a superseded %s before the next frame', type => {
+      types.left = type;
+      flash();
+      advance(0);
+      advance(375);
+      flash(2);
+      expect(views.left.setHighlight).toHaveBeenLastCalledWith(target, null);
+      views.left.setHighlight.mockClear();
+      advance(500);
+      expect(views.left.setHighlight).toHaveBeenCalledTimes(1);
+      expect(views.left.setHighlight).toHaveBeenCalledWith(sibling, expect.anything());
+    });
+    it('keeps an animation in progress if the same selection is repeated', () => {
+      flash();
+      advance(0);
+      flash();
+      expect(frames).toHaveLength(1);
+      advance(750);
+      expect(frames).toHaveLength(0);
+    });
+    it('reads the true local fill on immediate reselection', () => {
+      flash();
+      advance(0);
+      advance(375);
+      flash(2);
+      flash();
+      advance(500);
+      expect(views.left.setHighlight).toHaveBeenLastCalledWith(
+        target,
+        expect.objectContaining({ fillAlpha: 0.3 })
+      );
+    });
+    it('can retry an animation after an exception', () => {
+      flash();
+      views.left.setHighlight.mockImplementationOnce(() => {
+        throw new Error('frame failed');
       });
-
-      afterEach(() => {
-        jest.mocked(window.requestAnimationFrame).mockRestore();
-        jest.mocked(EasingFunctionMap.get).mockRestore();
+      expect(() => advance(0)).toThrow('frame failed');
+      flash();
+      expect(frames).toHaveLength(1);
+    });
+    it('clears the temporary style on an error in a later frame', () => {
+      flash();
+      advance(0);
+      views.left.setHighlight.mockImplementationOnce(() => {
+        throw new Error('frame failed');
       });
-
-      it('stops a superseded labelmap highlight and resets its fill at once', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        runFrame(375);
-        expect(fillAlphaOf(1)).toBe(defaultFillAlpha + 0.5);
-
-        service.highlightSegment(segmentationId, 2, viewportId, 0.9, 750, false);
-
-        expect(styles.get(labelmapKey(1))).toEqual({});
-        expect(frames).toHaveLength(2);
-        runFrame(400);
-        expect(frames).toHaveLength(1);
-        expect(styles.get(labelmapKey(1))).toEqual({});
-        expect(fillAlphaOf(2)).toBe(defaultFillAlpha);
-      });
-
-      it('stops a superseded contour highlight without resetting every other style', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Contour);
-
-        service.highlightSegment(segmentationId, 1, viewportId);
-        runFrame(performance.now());
-        service.highlightSegment(segmentationId, 2, viewportId);
-        jest.mocked(cstSegmentation.config.style.setStyle).mockClear();
-
-        runFrame(performance.now());
-
-        expect(frames).toHaveLength(1);
-        expect(cstSegmentation.config.style.resetToGlobalStyle).not.toHaveBeenCalled();
-        expect(styles.get('1:Contour')).toEqual({});
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledTimes(1);
-        expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-          { segmentationId, segmentIndex: 2, type: 'Contour' },
-          expect.objectContaining({ outlineWidth: expect.any(Number) })
-        );
-      });
-
-      it('continues a running highlight when the same segment is selected again', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        runFrame(375);
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-
-        expect(frames).toHaveLength(1);
-        runFrame(750);
-        expect(frames).toHaveLength(0);
-        expect(styles.get(labelmapKey(1))).toEqual({});
-      });
-
-      it('starts a reselected segment from its real fill, even before the next frame', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        runFrame(375);
-        service.highlightSegment(segmentationId, 2, viewportId, 0.9, 750, false);
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(400);
-
-        expect(fillAlphaOf(1)).toBe(defaultFillAlpha);
-        runFrame(1150);
-        expect(frames).toHaveLength(0);
-        expect(styles.get(labelmapKey(1))).toEqual({});
-      });
-
-      it('highlights a segment again after its highlight failed mid-animation', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        jest.mocked(cstSegmentation.config.style.setStyle).mockImplementationOnce(() => {
-          throw new Error('segmentation is gone');
-        });
-        expect(() => runFrame(0)).toThrow('segmentation is gone');
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-
-        expect(frames).toHaveLength(1);
-      });
-
-      it('resets the temporary style when a frame fails after an earlier frame applied it', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        expect(styles.get(labelmapKey(1))).not.toEqual({});
-
-        jest.mocked(cstSegmentation.config.style.setStyle).mockImplementationOnce(() => {
+      expect(() => advance(375)).toThrow('frame failed');
+      expect(views.left.setHighlight).toHaveBeenLastCalledWith(target, null);
+    });
+    it('preserves the initial error if cleanup also fails', () => {
+      flash();
+      advance(0);
+      views.left.setHighlight
+        .mockImplementationOnce(() => {
           throw new Error('frame failed');
+        })
+        .mockImplementationOnce(() => {
+          throw new Error('reset failed');
         });
-        expect(() => runFrame(375)).toThrow('frame failed');
-
-        expect(styles.get(labelmapKey(1))).toEqual({});
-      });
-
-      it('reports the frame error when resetting the style also fails', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        jest
-          .mocked(cstSegmentation.config.style.setStyle)
-          .mockImplementationOnce(() => {
-            throw new Error('frame failed');
-          })
-          .mockImplementationOnce(() => {
-            throw new Error('reset failed');
-          });
-
-        expect(() => runFrame(375)).toThrow('frame failed');
-      });
-
-      it('forgets the highlights of a removed segmentation', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        (
-          service as unknown as {
-            _onSegmentationRemovedFromSource: (evt: { detail: { segmentationId: string } }) => void;
-          }
-        )._onSegmentationRemovedFromSource({ detail: { segmentationId } });
-        runFrame(375);
-        expect(frames).toHaveLength(0);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-
-        expect(frames).toHaveLength(1);
-      });
-
-      it('replays the highlight when a segment whose highlight finished is selected again', () => {
-        mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-        runFrame(0);
-        runFrame(750);
-        service.highlightSegment(segmentationId, 1, viewportId, 0.9, 750, false);
-
-        expect(frames).toHaveLength(1);
-      });
-
-      describe('when one jump highlights several viewports', () => {
-        beforeEach(() => {
-          jest.mocked(cstSegmentation.state.getSegmentation).mockReturnValue({
-            segments: { 1: { cachedStats: { center: { world: [10, 10, 10] } } } },
-          } as unknown as cstTypes.Segmentation);
-          jest
-            .spyOn(service, 'getViewportIdsWithSegmentation')
-            .mockReturnValue(['viewportId1', 'viewportId2']);
-          // @ts-expect-error - mock only needed properties
-          getEnabledElementByViewportId.mockReturnValue({
-            viewport: { setViewReference: jest.fn(), render: jest.fn() },
-          });
-        });
-
-        it('runs one animation for the style the viewports share', () => {
-          mockRepresentation(csToolsEnums.SegmentationRepresentations.Labelmap);
-
-          service.jumpToSegmentCenter(segmentationId, 1);
-          runFrame(0);
-
-          expect(frames).toHaveLength(1);
-          expect(fillAlphaOf(1)).toBe(defaultFillAlpha);
-        });
-
-        it('animates both a labelmap and a contour viewport', () => {
-          jest.spyOn(service, 'getSegmentationRepresentations').mockImplementation(
-            id =>
-              [
-                {
-                  segmentationId,
-                  type:
-                    id === 'viewportId1'
-                      ? csToolsEnums.SegmentationRepresentations.Labelmap
-                      : csToolsEnums.SegmentationRepresentations.Contour,
-                },
-              ] as SegmentationRepresentation[]
-          );
-
-          service.jumpToSegmentCenter(segmentationId, 1);
-          runFrame(performance.now());
-
-          expect(frames).toHaveLength(2);
-          expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-            { segmentationId, segmentIndex: 1, type: 'Labelmap' },
-            expect.objectContaining({ fillAlpha: expect.any(Number) })
-          );
-          expect(cstSegmentation.config.style.setStyle).toHaveBeenCalledWith(
-            { segmentationId, segmentIndex: 1, type: 'Contour' },
-            expect.objectContaining({ outlineWidth: expect.any(Number) })
-          );
-        });
-      });
+      expect(() => advance(375)).toThrow('frame failed');
+    });
+    it('stops on segmentation removal and accepts a new selection', () => {
+      flash();
+      advance(0);
+      service['_onSegmentationRemovedFromSource'](
+        new CustomEvent('removed', { detail: { segmentationId } })
+      );
+      advance(375);
+      expect(frames).toHaveLength(0);
+      flash();
+      expect(frames).toHaveLength(1);
+    });
+    it('replays a completed selection', () => {
+      flash();
+      advance(0);
+      advance(750);
+      flash();
+      expect(frames).toHaveLength(1);
+    });
+    it('animates two labelmaps with independent fill settings', () => {
+      service.highlightSegment(segmentationId, 1);
+      advance(0);
+      expect(views.left.setHighlight.mock.lastCall[1].fillAlpha).toBe(0.3);
+      expect(views.right.setHighlight.mock.lastCall[1].fillAlpha).toBe(0.5);
+      flash(2);
+      advance(375);
+      expect(views.right.setHighlight.mock.lastCall[0]).toEqual(target);
+      expect(views.left.setHighlight.mock.lastCall[0]).toEqual(sibling);
+    });
+    it('animates labelmap and contour appearances of the same data', () => {
+      types.right = Contour;
+      service.highlightSegment(segmentationId, 1);
+      advance(0);
+      expect(views.left.setHighlight.mock.lastCall[1]).toHaveProperty('fillAlpha');
+      expect(views.right.setHighlight.mock.lastCall[1]).toHaveProperty('outlineWidth');
+    });
+    it('stops on replacement of a pane or reuse of a segment index', () => {
+      service.highlightSegment(segmentationId, 1);
+      advance(0);
+      panes.left = { id: 'left' };
+      advance(250);
+      expect(frames).toHaveLength(1);
+      mask.segments[1] = { segmentUID: 'replacement' };
+      advance(500);
+      expect(frames).toHaveLength(0);
     });
   });
 
@@ -3381,8 +2182,9 @@ describe('SegmentationService', () => {
 
       service.onModeEnter();
 
-      const _onSegmentationDataModifiedFromSource = jest.mocked(eventTarget.addEventListener).mock
-        .calls[2][1];
+      const _onSegmentationDataModifiedFromSource = jest
+        .mocked(eventTarget.addEventListener)
+        .mock.calls.find(([event]) => event === csToolsEnums.Events.SEGMENTATION_DATA_MODIFIED)[1];
 
       _onSegmentationDataModifiedFromSource({
         detail: {
@@ -3397,22 +2199,22 @@ describe('SegmentationService', () => {
     });
   });
 
-  describe('_onSegmentationRepresentationModifiedFromSource', () => {
+  describe('_onDisplayModified', () => {
     it('should broadcast the event', () => {
       jest.spyOn(eventTarget, 'addEventListener').mockReturnValue(undefined);
 
       const callback = jest.fn();
-      service.subscribe(service.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, callback);
+      service.subscribe(service.EVENTS.DISPLAY_MODIFIED, callback);
 
       service.onModeEnter();
 
-      const _onSegmentationRepresentationModifiedFromSource = jest.mocked(
-        eventTarget.addEventListener
-      ).mock.calls[3][1];
+      const _onDisplayModified = jest
+        .mocked(eventTarget.addEventListener)
+        .mock.calls.find(([event]) => event === csToolsEnums.Events.DISPLAY_MODIFIED)[1];
 
-      _onSegmentationRepresentationModifiedFromSource({
+      _onDisplayModified({
         detail: {
-          segmentationId: 'segmentationId',
+          target: { segmentationId: 'segmentationId' },
           viewportId: 'viewportId',
         },
       });
@@ -3434,8 +2236,9 @@ describe('SegmentationService', () => {
 
       service.onModeEnter();
 
-      const _onSegmentationModifiedFromSource = jest.mocked(eventTarget.addEventListener).mock
-        .calls[0][1];
+      const _onSegmentationModifiedFromSource = jest
+        .mocked(eventTarget.addEventListener)
+        .mock.calls.find(([event]) => event === csToolsEnums.Events.SEGMENTATION_MODIFIED)[1];
 
       _onSegmentationModifiedFromSource({
         detail: {
@@ -3459,8 +2262,9 @@ describe('SegmentationService', () => {
 
       service.onModeEnter();
 
-      const _onSegmentationAddedFromSource = jest.mocked(eventTarget.addEventListener).mock
-        .calls[6][1];
+      const _onSegmentationAddedFromSource = jest
+        .mocked(eventTarget.addEventListener)
+        .mock.calls.find(([event]) => event === csToolsEnums.Events.SEGMENTATION_ADDED)[1];
 
       _onSegmentationAddedFromSource({
         detail: {

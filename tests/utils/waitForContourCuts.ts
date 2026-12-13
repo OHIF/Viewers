@@ -22,27 +22,32 @@ export async function waitForContourCuts(
   await page.waitForFunction(
     ({ expectedViewportIds, minimumPanes }) => {
       const { cornerstoneTools, services } = window as any;
-      const { segmentation, Enums } = cornerstoneTools;
+      const { display, segmentation, Enums } = cornerstoneTools;
       const engine = services.cornerstoneViewportService.getRenderingEngine();
-      const contoursOf = (viewportId: string) =>
-        segmentation.state.getSegmentationRepresentations(viewportId, {
-          type: Enums.SegmentationRepresentations.Contour,
-        });
       const panes = engine
         .getViewports()
-        .map(viewport => ({ viewportId: viewport.id, representations: contoursOf(viewport.id) }))
-        .filter(({ representations }) => representations.length);
+        .map(viewport => ({
+          viewport,
+          contours: display
+            .forViewport(viewport)
+            .list('segmentation')
+            .filter(
+              item =>
+                item.wouldDraw && item.representation === Enums.SegmentationRepresentations.Contour
+            ),
+        }))
+        .filter(({ contours }) => contours.length);
 
       const shown =
         panes.length >= minimumPanes &&
-        (expectedViewportIds ?? []).every(id => panes.some(({ viewportId }) => viewportId === id));
+        (expectedViewportIds ?? []).every(id => panes.some(({ viewport }) => viewport.id === id));
 
       return (
         shown &&
-        panes.every(({ viewportId, representations }) =>
-          representations.every(
-            ({ segmentationId }) =>
-              segmentation.getContourCutsState(viewportId, segmentationId) === 'complete'
+        panes.every(({ viewport, contours }) =>
+          contours.every(
+            ({ target }) =>
+              segmentation.getContourCutsState(viewport, target.segmentationId) === 'complete'
           )
         )
       );

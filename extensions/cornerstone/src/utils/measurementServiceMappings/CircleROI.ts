@@ -1,6 +1,6 @@
 import SUPPORTED_TOOLS from './constants/supportedTools';
 import { getDisplayUnit } from './utils';
-import getSOPInstanceAttributes from './utils/getSOPInstanceAttributes';
+import { getMeasurementSource, measurementTargetIds } from './utils/getSOPInstanceAttributes';
 import { utils } from '@ohif/core';
 import { getStatisticDisplayString } from './utils/getValueDisplayString';
 import { getIsLocked } from './utils/getIsLocked';
@@ -33,22 +33,8 @@ const CircleROI = {
       throw new Error('Tool not supported');
     }
 
-    const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID } = getSOPInstanceAttributes(
-      referencedImageId,
-      displaySetService,
-      annotation
-    );
-
-    let displaySet;
-
-    if (SOPInstanceUID) {
-      displaySet = displaySetService.getDisplaySetForSOPInstanceUID(
-        SOPInstanceUID,
-        SeriesInstanceUID
-      );
-    } else {
-      displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID)[0];
-    }
+    const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID, displaySet } =
+      getMeasurementSource(annotation, displaySetService);
 
     const { points, textBox } = data.handles;
 
@@ -84,9 +70,9 @@ const CircleROI = {
 
 function getMappedAnnotations(annotation, displaySetService) {
   const { metadata, data } = annotation;
-  const { cachedStats={} } = data;
+  const { cachedStats = {} } = data;
   const { referencedImageId } = metadata;
-  const targets = Object.keys(cachedStats);
+  const targets = measurementTargetIds(annotation);
 
   if (!targets.length) {
     return [];
@@ -94,16 +80,13 @@ function getMappedAnnotations(annotation, displaySetService) {
 
   const annotations = [];
   const addedModalities = new Set();
-  Object.keys(cachedStats).forEach(targetId => {
+  targets.forEach(targetId => {
     const targetStats = cachedStats[targetId];
 
-    const { SOPInstanceUID, SeriesInstanceUID, frameNumber } = getSOPInstanceAttributes(
-      referencedImageId,
-      displaySetService,
-      annotation
+    const { SOPInstanceUID, SeriesInstanceUID, frameNumber, displaySet } = getMeasurementSource(
+      annotation,
+      displaySetService
     );
-
-    const displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID)[0];
 
     const { SeriesNumber } = displaySet;
     const { mean, stdDev, max, area, Modality, areaUnit, modalityUnit, perimeter, radiusUnit } =

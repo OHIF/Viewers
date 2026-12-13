@@ -172,6 +172,7 @@ const bindings = [
     commandName: 'deleteActiveAnnotation',
     label: 'Delete Annotation',
     keys: ['backspace'],
+    aliases: ['del', 'shift+del', 'shift+backspace'],
   },
   {
     commandName: 'acceptPreview',

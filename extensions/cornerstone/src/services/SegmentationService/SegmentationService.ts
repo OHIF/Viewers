@@ -1,9 +1,9 @@
+import { calculateSegmentStats } from '../../utils/updateSegmentationStats';
 import {
   cache,
   Enums as csEnums,
   eventTarget,
   geometryLoader,
-  getEnabledElementByViewportId,
   imageLoader,
   Types as csTypes,
   utilities as csUtils,
@@ -14,6 +14,7 @@ import type { PlanarViewport } from '@cornerstonejs/core';
 import {
   Enums as csToolsEnums,
   segmentation as cstSegmentation,
+  display,
   Types as cstTypes,
   annotation as cstAnnotation,
   utilities as cstUtils,
@@ -22,43 +23,43 @@ import {
 import { PubSubService, Types as OHIFTypes } from '@ohif/core';
 import i18n from '@ohif/i18n';
 
-import { VOLUME_LOADER_SCHEME } from '../../constants';
 import { mapROIContoursToRTStructData } from './RTSTRUCT/mapROIContoursToRTStructData';
-import { SegmentationPresentation, SegmentationPresentationItem } from '../../types/Presentation';
+import type { SegmentationPresentation } from '../../types/Presentation';
 import { EasingFunctionEnum, EasingFunctionMap } from '../../utils/transitions';
 import { ViewReference } from '@cornerstonejs/core/types';
-import { classifyAndPrepareLabelmapAdd } from './classifyAndPrepareLabelmapAdd';
+import { ViewportReadings } from './ViewportReadings';
 import { assembleSegmentationDataForSEG } from './assembleSegmentationDataForSEG';
-import { isVolumeViewport3D } from '../../utils/viewportTypeGuards';
-import { setViewReferenceOnVolumeDimensionGroup } from '../../utils/viewReferenceDimensionGroup';
+import { statisticsGroup, statsForGroup } from '../../utils/segmentStatistics';
+import { navigateToReference } from '../../utils/viewReferenceDimensionGroup';
 
-const { DefaultHistoryMemo } = csUtils.HistoryMemo;
-
-const {
-  Labelmap: LABELMAP,
-  Contour: CONTOUR,
-  Surface: SURFACE,
-} = csToolsEnums.SegmentationRepresentations;
-
-const {
-  state: { addColorLUT },
-} = cstSegmentation;
+const { Labelmap: LABELMAP, Contour: CONTOUR } = csToolsEnums.SegmentationRepresentations;
 
 export type SegmentRepresentation = {
   segmentIndex: number;
   color: csTypes.Color;
   opacity: number;
   visible: boolean;
+  canEdit: boolean;
+  canChange: boolean;
+  canDelete: boolean;
+  canLock: boolean;
 };
 
 export type SegmentationData = cstTypes.Segmentation;
 
-export type SegmentationRepresentation = cstTypes.SegmentationRepresentation & {
+export type SegmentationRepresentation = {
+  segmentationId: string;
+  type: csToolsEnums.SegmentationRepresentations;
+  active: boolean;
+  visible: boolean;
+  canEdit: boolean;
+  canChange: boolean;
+  canDelete: boolean;
   viewportId: string;
   id: string;
   label: string;
   fallbackLabel?: string;
-  styles: cstTypes.RepresentationStyle;
+  styles: cstTypes.DisplayStyle;
   segments: {
     [key: number]: SegmentRepresentation;
   };
@@ -69,6 +70,22 @@ export type SegmentationInfo = {
   representation?: SegmentationRepresentation;
 };
 
+type StyleSpecifier = {
+  type: csToolsEnums.SegmentationRepresentations;
+  viewportId?: string;
+  segmentationId?: string;
+  segmentIndex?: number;
+};
+
+function styleTarget(
+  segmentationId: string | undefined,
+  segmentIndex: number | undefined,
+  type: csToolsEnums.SegmentationRepresentations
+): cstTypes.StyleTarget {
+  if (!segmentationId) return type;
+  return segmentIndex == null ? { segmentationId } : { segmentationId, segmentIndex };
+}
+
 const EVENTS = {
   SEGMENTATION_MODIFIED: 'event::segmentation_modified',
   // fired when the segmentation is added
@@ -78,11 +95,8 @@ const EVENTS = {
   // fired when the segmentation is removed
   SEGMENTATION_REMOVED: 'event::segmentation_removed',
   //
-  // fired when segmentation representation is added
-  SEGMENTATION_REPRESENTATION_MODIFIED: 'event::segmentation_representation_modified',
-  // fired when segmentation representation is removed
-  SEGMENTATION_REPRESENTATION_REMOVED: 'event::segmentation_representation_removed',
-  //
+  // A presentation, visibility or access setting changed.
+  DISPLAY_MODIFIED: 'event::segmentation_display_modified',
   // LOADING EVENTS
   // fired when the active segment is loaded in SEG or RTSTRUCT
   SEGMENT_LOADING_COMPLETE: 'event::segment_loading_complete',
@@ -96,19 +110,13 @@ const EVENTS = {
 
 const VALUE_TYPES = {};
 
-// A selected segment's highlight: animating, or finished and still selected.
 type SegmentHighlight = {
   segmentationId: string;
-  segmentIndex: number;
+  segment: cstTypes.Segment;
+  viewport: csTypes.IViewport;
   type: csToolsEnums.SegmentationRepresentations;
-  state: 'highlighting' | 'selected';
+  stop: () => void;
 };
-
-const segmentHighlightKey = (
-  segmentationId: string,
-  segmentIndex: number,
-  type: csToolsEnums.SegmentationRepresentations
-) => `${segmentationId}:${segmentIndex}:${type}`;
 
 class SegmentationService extends PubSubService {
   static REGISTRATION = {
@@ -119,21 +127,25 @@ class SegmentationService extends PubSubService {
     },
   };
 
-  private _segmentationIdToColorLUTIndexMap: Map<string, number>;
   private _segmentationGroupStatsMap: Map<string, any>;
+  readonly readings: ViewportReadings;
+  private loads = new WeakMap<
+    AppTypes.DisplaySet,
+    {
+      current: () => boolean;
+      register: boolean;
+      promise: Promise<void>;
+    }
+  >();
   readonly servicesManager: AppTypes.ServicesManager;
-  // The highlighted segment's animation state, keyed by segmentHighlightKey. A
-  // segment that is not selected has no entry. Each highlight runs as a
-  // requestAnimationFrame loop that stops as soon as its entry is no longer current.
   private _segmentHighlights = new Map<string, SegmentHighlight>();
   readonly EVENTS = EVENTS;
 
   constructor({ servicesManager }) {
     super(EVENTS);
 
-    this._segmentationIdToColorLUTIndexMap = new Map();
-
     this.servicesManager = servicesManager;
+    this.readings = new ViewportReadings(servicesManager);
 
     this._segmentationGroupStatsMap = new Map();
   }
@@ -175,88 +187,117 @@ class SegmentationService extends PubSubService {
     return cstSegmentation.state.getSegmentations();
   }
 
-  public getPresentation(viewportId: string): SegmentationPresentation {
-    const segmentationPresentations: SegmentationPresentation = [];
-    const segmentationsMap = new Map<string, SegmentationPresentationItem>();
+  /** The actual instance disambiguates two engines with the same viewport ID. */
+  public getViewportDisplay(viewportId: string) {
+    const viewport =
+      this.servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+    if (viewport && !viewport.isDestroyed) return display.forViewport(viewport);
+  }
 
-    const representations = this.getSegmentationRepresentations(viewportId);
-    for (const representation of representations) {
-      if (!representation) {
-        continue;
+  /** A viewport id can be mounted again with a new instance. Subscribe
+   * again when its images are ready, even if the id never changed. */
+  public subscribeToViewport(viewportId: string, notify: (event?: Event) => void) {
+    const { cornerstoneViewportService: service } = this.servicesManager.services;
+    let stop = this.getViewportDisplay(viewportId)?.subscribe(notify);
+    const mounted = service.subscribe(
+      service.EVENTS.VIEWPORT_DATA_CHANGED,
+      ({ viewportId: id }) => {
+        if (id !== viewportId) return;
+        stop?.();
+        stop = this.getViewportDisplay(viewportId)?.subscribe(notify);
+        notify();
       }
+    );
+    return () => {
+      stop?.();
+      mounted.unsubscribe();
+    };
+  }
 
-      const { segmentationId, type } = representation;
+  public getPresentation(viewportId: string): SegmentationPresentation | undefined {
+    const view = this.getViewportDisplay(viewportId);
+    if (!view) return;
+    const { collections, drawTo, ...presentation } = view.snapshot();
+    return {
+      ...presentation,
+      activeSegmentationId: presentation.activeSegmentationId ?? view.activeSegmentationId,
+    };
+  }
 
-      segmentationsMap.set(segmentationId, {
+  /** An eye-off or inactive segmentation is still a panel row. */
+  public getPanelSegmentations(
+    viewportId: string,
+    filter: { segmentationId?: string; type?: csToolsEnums.SegmentationRepresentations } = {}
+  ): SegmentationRepresentation[] {
+    return this._listSegmentations(viewportId, false, filter);
+  }
+
+  /** The overlay menu lists only what can draw in this viewport. */
+  public getDrawnSegmentations(viewportId: string): SegmentationRepresentation[] {
+    return this._listSegmentations(viewportId, true, {});
+  }
+
+  private _listSegmentations(
+    viewportId: string,
+    drawn: boolean,
+    filter: { segmentationId?: string; type?: csToolsEnums.SegmentationRepresentations }
+  ): SegmentationRepresentation[] {
+    const view = this.getViewportDisplay(viewportId);
+    if (!view) return [];
+    const rows: SegmentationRepresentation[] = [];
+    const active = view.activeSegmentationId;
+    for (const item of view.list('segmentation')) {
+      const {
+        representation: type,
+        target: { segmentationId },
+      } = item;
+      if (
+        !type ||
+        !segmentationId ||
+        (drawn && !item.wouldDraw) ||
+        (filter.segmentationId && segmentationId !== filter.segmentationId) ||
+        (filter.type && type !== filter.type)
+      )
+        continue;
+      const mask = this.getSegmentation(segmentationId);
+      if (!mask) continue;
+      const segments: Record<number, SegmentRepresentation> = {};
+      for (const segmentIndex of Object.keys(mask.segments).map(Number)) {
+        if (!segmentIndex) continue;
+        const target = { segmentationId, segmentIndex };
+        const color = view.getSegmentColor(target);
+        const status = view.inspect(target);
+        if (!status) continue;
+        segments[segmentIndex] = {
+          segmentIndex,
+          color,
+          opacity: color[3],
+          visible: item.eye && status.eye,
+          canEdit: status.mode === 'edit' && !status.readOnly && !status.locked,
+          canChange: !status.locked && !status.readOnly,
+          canDelete: display.check('delete', target).allowed,
+          canLock: !status.readOnly,
+        };
+      }
+      rows.push({
+        id: JSON.stringify([viewportId, segmentationId]),
         segmentationId,
+        viewportId,
         type,
-        hydrated: true,
-        config: representation.config || {},
+        segments,
+        label: mask.label,
+        fallbackLabel: mask.fallbackLabel,
+        visible: item.eye,
+        active: active === segmentationId,
+        canEdit: item.mode === 'edit' && !item.readOnly && !item.locked,
+        canChange: !item.locked && !item.readOnly,
+        canDelete:
+          display.check('delete', { segmentationId }).allowed ||
+          this.readings.canUnload(segmentationId),
+        styles: view.getStyle({ segmentationId }, type),
       });
     }
-
-    // Check inside the removedDisplaySetAndRepresentationMaps to see if any of the representations are not hydrated
-    // const hydrationMap = this._segmentationRepresentationHydrationMaps.get(presentationId);
-
-    // if (hydrationMap) {
-    //   hydrationMap.forEach(rep => {
-    //     segmentationsMap.set(rep.segmentationId, {
-    //       segmentationId: rep.segmentationId,
-    //       type: rep.type,
-    //       hydrated: rep.hydrated,
-    //       config: rep.config || {},
-    //     });
-    //   });
-    // }
-
-    // // Convert the Map to an array
-    segmentationPresentations.push(...segmentationsMap.values());
-
-    return segmentationPresentations;
-  }
-
-  public getRepresentationsForSegmentation(
-    segmentationId: string
-  ): { viewportId: string; representations: any[] }[] {
-    const representations =
-      cstSegmentation.state.getSegmentationRepresentationsBySegmentationId(segmentationId);
-
-    return representations;
-  }
-
-  /**
-   * Retrieves segmentation representations (labelmap, contour, surface) based on specified criteria.
-   *
-   * @param viewportId - The ID of the viewport.
-   * @param specifier - An object containing optional `segmentationId` and `type` to filter the representations.
-   * @returns An array of `SegmentationRepresentation` matching the criteria, or an empty array if none are found.
-   *
-   * @remarks
-   * This method filters the segmentation representations according to the provided `specifier`:
-   * - **No `segmentationId` or `type` provided**: Returns all representations associated with the given `viewportId`.
-   * - **Only `segmentationId` provided**: Returns all representations with that `segmentationId`, regardless of `viewportId`.
-   * - **Only `type` provided**: Returns all representations of that `type` associated with the given `viewportId`.
-   * - **Both `segmentationId` and `type` provided**: Returns representations matching both criteria, regardless of `viewportId`.
-   */
-  public getSegmentationRepresentations(
-    viewportId: string,
-    specifier: {
-      segmentationId?: string;
-      type?: csToolsEnums.SegmentationRepresentations;
-    } = {}
-  ): SegmentationRepresentation[] {
-    // Get all representations for the viewportId
-    const representations = cstSegmentation.state.getSegmentationRepresentations(
-      viewportId,
-      specifier
-    );
-
-    // Map to our SegmentationRepresentation type
-    const ohifRepresentations = representations.map(repr =>
-      this._toOHIFSegmentationRepresentation(viewportId, repr)
-    );
-
-    return ohifRepresentations;
+    return rows;
   }
 
   public destroy = () => {
@@ -276,108 +317,24 @@ class SegmentationService extends PubSubService {
     );
 
     eventTarget.removeEventListener(
-      csToolsEnums.Events.SEGMENTATION_REPRESENTATION_MODIFIED,
-      this._onSegmentationRepresentationModifiedFromSource
-    );
-
-    eventTarget.removeEventListener(
-      csToolsEnums.Events.SEGMENTATION_REPRESENTATION_ADDED,
-      this._onSegmentationRepresentationModifiedFromSource
-    );
-
-    eventTarget.removeEventListener(
-      csToolsEnums.Events.SEGMENTATION_REPRESENTATION_REMOVED,
-      this._onSegmentationRepresentationRemovedFromSource
-    );
-
-    eventTarget.removeEventListener(
       csToolsEnums.Events.SEGMENTATION_ADDED,
       this._onSegmentationAddedFromSource
     );
 
+    eventTarget.removeEventListener(csToolsEnums.Events.DISPLAY_MODIFIED, this._onDisplayModified);
+    eventTarget.removeEventListener(
+      csToolsEnums.Events.ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
+      this._onAnnotationCutMergeProcessCompletedFromSource
+    );
+    this.loads = new WeakMap();
+    this.readings.clear();
+    for (const animation of this._segmentHighlights.values()) animation.stop();
+    this._segmentationGroupStatsMap.clear();
     this.reset();
   };
 
-  public async addSegmentationRepresentation(
-    viewportId: string,
-    {
-      segmentationId,
-      predecessorImageId,
-      type,
-      config,
-      suppressEvents = false,
-    }: {
-      segmentationId: string;
-      predecessorImageId?: string;
-      type?: csToolsEnums.SegmentationRepresentations;
-      config?: {
-        blendMode?: csEnums.BlendModes;
-        useSliceRendering?: boolean;
-      };
-      suppressEvents?: boolean;
-    }
-  ): Promise<void> {
-    const segmentation = this.getSegmentation(segmentationId);
-
-    if (!segmentation) {
-      console.warn(
-        `addSegmentationRepresentation: segmentation "${segmentationId}" is not in state yet`
-      );
-      return;
-    }
-
-    if (!segmentation.predecessorImageId && predecessorImageId) {
-      segmentation.predecessorImageId = predecessorImageId;
-    }
-    const csViewport = this.getAndValidateViewport(viewportId);
-
-    if (!csViewport) {
-      return;
-    }
-
-    // A stale/invalid segmentationId yields no segmentation; fail fast with a clear
-    // message instead of dereferencing representationData deep inside the labelmap
-    // classification below.
-    if (!segmentation) {
-      throw new Error(
-        `SegmentationService: cannot add representation - segmentation "${segmentationId}" not found.`
-      );
-    }
-
-    const colorLUTIndex = this._segmentationIdToColorLUTIndexMap.get(segmentationId);
-
-    const defaultRepresentationType: csToolsEnums.SegmentationRepresentations = isVolumeViewport3D(
-      csViewport
-    )
-      ? SURFACE
-      : LABELMAP;
-    let representationTypeToUse = type || defaultRepresentationType;
-
-    if (representationTypeToUse === LABELMAP) {
-      const classification = await classifyAndPrepareLabelmapAdd(
-        csViewport,
-        viewportId,
-        segmentationId,
-        representationTypeToUse
-      );
-      representationTypeToUse = classification.representationTypeToUse;
-    }
-
-    await this._addSegmentationRepresentation(
-      viewportId,
-      segmentationId,
-      representationTypeToUse,
-      colorLUTIndex,
-      config
-    );
-
-    if (!suppressEvents) {
-      this._broadcastEvent(this.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, { segmentationId });
-    }
-  }
-
   /**
-   * Creates an labelmap segmentation for a given display set
+   * Creates a labelmap segmentation for a given display set
    *
    * @param displaySet - The display set to create the segmentation for.
    * @param options - Optional parameters for creating the segmentation.
@@ -395,6 +352,11 @@ class SegmentationService extends PubSubService {
       label?: string;
       /** The caller invented the label, so the user has not chosen a name. */
       labelIsGenerated?: boolean;
+      collectionId?: string;
+      /** One shared mask by default. Choose 'each' to edit groups independently. */
+      timePointScope?: 'all' | 'each';
+      /** Zero-based source group for a shared labelmap. */
+      timePointIndex?: number;
     }
   ): Promise<string> {
     return this._createSegmentationForDisplaySet(displaySet, LABELMAP, options);
@@ -409,6 +371,7 @@ class SegmentationService extends PubSubService {
       label?: string;
       /** The caller invented the label, so the user has not chosen a name. */
       labelIsGenerated?: boolean;
+      collectionId?: string;
     }
   ): Promise<string> {
     return this._createSegmentationForDisplaySet(displaySet, CONTOUR, options);
@@ -424,7 +387,7 @@ class SegmentationService extends PubSubService {
    */
   private async _createSegmentationForDisplaySet(
     displaySet: AppTypes.DisplaySet,
-    segmentationType: SegmentationRepresentations,
+    segmentationType: csToolsEnums.SegmentationRepresentations,
     options?: {
       segmentationId?: string;
       segments?: { [segmentIndex: number]: Partial<cstTypes.Segment> };
@@ -432,74 +395,131 @@ class SegmentationService extends PubSubService {
       label?: string;
       /** The caller invented the label, so the user has not chosen a name. */
       labelIsGenerated?: boolean;
+      collectionId?: string;
+      /** One shared mask by default. Choose 'each' to edit groups independently. */
+      timePointScope?: 'all' | 'each';
+      /** Zero-based source group for a shared labelmap. */
+      timePointIndex?: number;
     }
   ): Promise<string> {
     // Todo: random does not makes sense, make this better, like
     // labelmap 1, 2, 3 etc
     const segmentationId = options?.segmentationId ?? `${csUtils.uuidv4()}`;
 
-    const isDynamicVolume = displaySet.isDynamicVolume;
-
-    let referenceImageIds = displaySet.imageIds;
-    if (isDynamicVolume) {
-      // get the middle timepoint for referenceImageIds
-      const dimensionGroups = displaySet.dynamicVolumeInfo.dimensionGroups;
-      const middleTimePoint = dimensionGroups[Math.floor(dimensionGroups.length / 2)];
-      referenceImageIds = middleTimePoint;
+    const groups = displaySet.isDynamicVolume && displaySet.dynamicVolumeInfo?.dimensionGroups;
+    const separate =
+      groups?.length && segmentationType === LABELMAP && options?.timePointScope === 'each';
+    const referenceImageIds =
+      groups?.length && !separate
+        ? groups[options?.timePointIndex ?? Math.floor(groups.length / 2)]
+        : displaySet.imageIds;
+    if (!referenceImageIds?.length) {
+      throw new Error(
+        'Cannot create a segmentation without source images for this dimension group'
+      );
     }
-
-    const derivedImages = await imageLoader.createAndCacheDerivedLabelmapImages(referenceImageIds);
+    const derivedImages =
+      segmentationType === CONTOUR
+        ? []
+        : await (separate
+            ? imageLoader.createAndCacheDerivedLabelmapImages(referenceImageIds, {
+                voxelRepresentation: csEnums.VoxelManagerEnum.RLE,
+              })
+            : imageLoader.createAndCacheDerivedLabelmapImages(referenceImageIds));
 
     const segs = this.getSegmentations();
     const label = options?.label || `Segmentation ${segs.length + 1}`;
 
-    const segImageIds = derivedImages.map(image => image.imageId);
-
+    const segments =
+      options?.segments && Object.keys(options.segments).length > 0
+        ? options.segments
+        : { 1: { label: `${i18n.t('Segment')} 1` } };
     const segmentationPublicInput: cstTypes.SegmentationPublicInput = {
       segmentationId,
+      label,
+      segments,
+      collectionId: options?.collectionId ?? 'default',
+      source: {
+        FrameOfReferenceUID: options?.FrameOfReferenceUID ?? displaySet.FrameOfReferenceUID,
+        displaySetId: displaySet.displaySetInstanceUID,
+      },
       representation: {
         type: segmentationType,
-        data: {
-          imageIds: segImageIds,
-          // referencedVolumeId: this._getVolumeIdForDisplaySet(displaySet),
-          referencedImageIds: referenceImageIds,
-        },
-      },
-      config: {
-        label,
-        // Explicit, because `label` below always has a value by this point.
-        labelIsGenerated: options?.labelIsGenerated ?? !options?.label,
-        fallbackLabel: `S:${displaySet.SeriesNumber} ${displaySet.Modality}`,
-        segments:
-          options?.segments && Object.keys(options.segments).length > 0
-            ? options.segments
+        data:
+          segmentationType === CONTOUR
+            ? { geometryIds: [], referencedImageIds: displaySet.imageIds }
             : {
-                1: {
-                  label: `${i18n.t('Segment')} 1`,
-                  active: true,
-                },
+                imageIds: derivedImages.map(image => image.imageId),
+                referencedImageIds: referenceImageIds,
               },
-        cachedStats: {
-          info: `S${displaySet.SeriesNumber}: ${displaySet.SeriesDescription}`,
-        },
       },
+      labelIsGenerated: options?.labelIsGenerated ?? !options?.label,
+      fallbackLabel: `S:${displaySet.SeriesNumber} ${displaySet.Modality}`,
+      cachedStats: { info: `S${displaySet.SeriesNumber}: ${displaySet.SeriesDescription}` },
     };
-
-    // Create a dedicated color LUT up front and remember its index so that every
-    // representation of this segmentation (one per viewport) reuses the same LUT.
-    // Otherwise each viewport would get its own default LUT copy and editing a
-    // segment color on one viewport would not be reflected on the others (the
-    // segment color appears to revert to the default when interacting elsewhere).
-    // The caller may pass the id of an existing segmentation, which this method
-    // updates rather than replaces; keep its LUT so representations already
-    // rendering it don't diverge from the ones created afterwards.
-    if (!this._segmentationIdToColorLUTIndexMap.has(segmentationId)) {
-      const colorLUTIndex = addColorLUT([[0, 0, 0, 0]] as csTypes.ColorLUT);
-      this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
-    }
-
     this.addOrUpdateSegmentation(segmentationPublicInput);
     return segmentationId;
+  }
+
+  /** Share one decode between panes. A display set object can be reused for
+   * a new SOP instance, so neither the UID nor a global promise is sufficient. */
+  loadRead(
+    read: AppTypes.DisplaySet,
+    decode: (isCurrent: () => boolean) => Promise<object>,
+    register = true
+  ): Promise<void> {
+    const pending = this.loads.get(read);
+    if (pending?.current()) {
+      pending.register ||= register;
+      return pending.promise;
+    }
+    const {
+      displaySetInstanceUID: id,
+      SOPInstanceUID: sop,
+      instance,
+      referencedDisplaySetInstanceUID: reference,
+    } = read;
+    const existing = cstSegmentation.state.getSegmentation(id);
+    if (read.isLoaded && existing) return Promise.resolve();
+    const registry = this.servicesManager.services.displaySetService;
+    const source = registry.getDisplaySetByUID(reference);
+    const registered = registry.getDisplaySetByUID(id);
+    const current = () =>
+      this.loads.get(read)?.current === current &&
+      read.instance === instance &&
+      read.SOPInstanceUID === sop &&
+      read.displaySetInstanceUID === id &&
+      read.referencedDisplaySetInstanceUID === reference &&
+      (!registered || registry.getDisplaySetByUID(id) === read) &&
+      registry.getDisplaySetByUID(reference) === source;
+    const check = () => {
+      if (!current())
+        throw new DOMException('The read changed while it was loading.', 'AbortError');
+      if (cstSegmentation.state.getSegmentation(id)) {
+        throw new Error('A different segmentation already uses this display set ID.');
+      }
+    };
+    read.loading = true;
+    const promise = Promise.resolve()
+      .then(async () => {
+        check();
+        const decoded = await decode(current);
+        check();
+        Object.assign(read, decoded);
+        if (!this.loads.get(read).register) return;
+        if (read.Modality === 'RTSTRUCT') {
+          await this.createSegmentationForRTDisplaySet(read, { type: CONTOUR, check });
+        } else {
+          await this.createSegmentationForSEGDisplaySet(read);
+        }
+      })
+      .finally(() => {
+        if (this.loads.get(read)?.current !== current) return;
+        this.loads.delete(read);
+        read.loading = false;
+      });
+    this.loads.set(read, { current, register, promise });
+    return promise;
   }
 
   public async createSegmentationForSEGDisplaySet(
@@ -579,11 +599,9 @@ class SegmentationService extends PubSubService {
     const segmentsInfo = segDisplaySet.segMetadata.data;
 
     const segments: { [segmentIndex: string]: cstTypes.Segment } = {};
-    const colorLUT = [];
 
     segmentsInfo.forEach((segmentInfo, index) => {
       if (index === 0) {
-        colorLUT.push([0, 0, 0, 0]);
         return;
       }
 
@@ -597,8 +615,6 @@ class SegmentationService extends PubSubService {
         rgba,
       } = segmentInfo;
 
-      colorLUT.push(rgba);
-
       const segmentIndex = Number(SegmentNumber);
 
       const centroid = segDisplaySet.centroids?.get(index);
@@ -607,9 +623,9 @@ class SegmentationService extends PubSubService {
 
       segments[segmentIndex] = {
         segmentIndex,
+        color: rgba,
         label: SegmentLabel || `Segment ${SegmentNumber}`,
         locked: false,
-        active: false,
         cachedStats: {
           center: {
             image: [imageCentroidXYZ.x, imageCentroidXYZ.y, imageCentroidXYZ.z],
@@ -628,9 +644,6 @@ class SegmentationService extends PubSubService {
       };
     });
 
-    const colorLUTIndex = addColorLUT(colorLUT);
-    this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
-
     // An overlapping SEG is registered as multiple labelmap layers (slice
     // rendering), and any other SEG as a single layer.
     const seg = assembleSegmentationDataForSEG({
@@ -643,14 +656,13 @@ class SegmentationService extends PubSubService {
       segments,
     });
 
-    segDisplaySet.isLoaded = true;
-
-    // Add the segmentation to cornerstone state BEFORE broadcasting that loading is
-    // complete. Subscribers (e.g. CornerstoneViewportService) react synchronously and
-    // call addSegmentationRepresentation, which now early-returns when the segmentation
-    // is not yet in cornerstone state. Broadcasting first would make that guard always
-    // fire on initial load, silently preventing the representation from being attached.
+    seg.source = {
+      displaySetId: referencedDisplaySetInstanceUID,
+      FrameOfReferenceUID: referencedDisplaySet.FrameOfReferenceUID,
+    };
+    seg.predecessorImageId = segDisplaySet.instance?.imageId;
     this.addOrUpdateSegmentation(seg);
+    segDisplaySet.isLoaded = true;
 
     this._broadcastEvent(EVENTS.SEGMENTATION_LOADING_COMPLETE, {
       segmentationId,
@@ -663,6 +675,7 @@ class SegmentationService extends PubSubService {
   public async createSegmentationForRTDisplaySet(
     rtDisplaySet,
     options: {
+      check?: () => void;
       segmentationId?: string;
       type: csToolsEnums.SegmentationRepresentations;
     } = {
@@ -692,19 +705,24 @@ class SegmentationService extends PubSubService {
       rtDisplaySet.referencedDisplaySetInstanceUID
     );
 
-    const referencedImageIdsWithGeometry = Array.from(structureSet.ReferencedSOPInstanceUIDsSet);
-
-    const referencedImageIds = referencedDisplaySet.imageIds;
-    // find the first image id that contains a referenced SOP instance UID
-    const firstSegmentedSliceImageId =
-      referencedImageIds?.find(imageId =>
-        referencedImageIdsWithGeometry.some(referencedId =>
-          imageId.includes(referencedId as string)
-        )
-      ) || null;
-
-    rtDisplaySet.firstSegmentedSliceImageId = firstSegmentedSliceImageId;
-
+    const referencedImageIds = referencedDisplaySet.imageIds ?? [];
+    const frameOfReferenceUID =
+      structureSet.frameOfReferenceUID ??
+      rtDisplaySet.FrameOfReferenceUID ??
+      referencedDisplaySet.FrameOfReferenceUID;
+    // Match SOP + frame, independently of the image-id scheme. A missing
+    // frame in a multiframed instance is resolved by plane in Cornerstone.
+    const byInstance = new Map<string, Map<number, string>>();
+    for (const imageId of referencedImageIds) {
+      const instance = metaData.get('instance', imageId);
+      const uid = instance?.SOPInstanceUID;
+      if (!uid) continue;
+      if (!byInstance.has(uid)) byInstance.set(uid, new Map());
+      byInstance.get(uid).set(Number(instance.frameNumber ?? 1), imageId);
+    }
+    // Opening the report follows the order of its source images. ROI order
+    // and the order of contour points vary across RT writers.
+    const segmentedFrames = new Set<string>();
     if (!structureSet.ROIContours?.length) {
       throw new Error(
         'The structureSet does not contain any ROIContours. Please ensure the structureSet is loaded first.'
@@ -712,102 +730,112 @@ class SegmentationService extends PubSubService {
     }
 
     // Map ROI contours to RT Struct Data
-    const allRTStructData = mapROIContoursToRTStructData(structureSet, rtDisplaySetUID);
+    // The geometry cache can outlive a cancelled read of the same display set.
+    const allRTStructData = mapROIContoursToRTStructData(
+      structureSet,
+      rtDisplaySetUID + ':' + csUtils.uuidv4()
+    );
 
     // Sort by segmentIndex for consistency
     allRTStructData.sort((a, b) => a.segmentIndex - b.segmentIndex);
 
-    const geometryIds = allRTStructData.map(({ geometryId }) => geometryId);
-
-    // Initialize SegmentationPublicInput similar to SEG function
-    const segmentation: cstTypes.SegmentationPublicInput = {
-      segmentationId,
-      representation: {
-        type: CONTOUR,
-        data: {
-          geometryIds,
-        },
-      },
-      config: {
-        label: rtDisplaySet.SeriesDescription,
-        fallbackLabel: `S:${rtDisplaySet.SeriesNumber} ${rtDisplaySet.Modality}`,
-      },
-    };
-
-    const segments: { [segmentIndex: string]: cstTypes.Segment } = {};
-    let segmentsCachedStats = {};
-
-    // Create colorLUT array for RT structures
-    const colorLUT = [[0, 0, 0, 0]]; // First entry is transparent for index 0
-
+    const geometryIds: string[] = [];
+    const segments: Record<number, cstTypes.Segment & { group?: unknown }> = {};
     // Process each segment similarly to the SEG function
     for (let i = 0; i < allRTStructData.length; i++) {
       const rtStructData = allRTStructData[i];
 
       const { data, id, color, segmentIndex, geometryId, group } = rtStructData;
 
-      // Add the color to the colorLUT array
-      colorLUT.push(color);
+      for (const contour of data ?? []) {
+        const images = byInstance.get(contour.referencedSOPInstanceUID);
+        if (!images) continue;
+        contour.referencedImageId = contour.referencedFrameNumber
+          ? images.get(contour.referencedFrameNumber)
+          : images.size === 1
+            ? images.values().next().value
+            : undefined;
+      }
 
+      options.check?.();
+      let geometry: csTypes.IGeometry;
       try {
-        const geometry = await geometryLoader.createAndCacheGeometry(geometryId, {
+        geometry = await geometryLoader.createAndCacheGeometry(geometryId, {
           geometryData: {
             data,
             id,
             color,
-            frameOfReferenceUID: structureSet.frameOfReferenceUID,
+            frameOfReferenceUID,
             segmentIndex,
           },
           type: csEnums.GeometryType.CONTOUR,
         });
-
-        const contourSet = geometry.data as csTypes.IContourSet;
-        const centroid = contourSet.centroid;
-
-        segmentsCachedStats = {
-          center: { world: centroid },
-          modifiedTime: rtDisplaySet.SeriesDate, // Using SeriesDate as modifiedTime
-        };
-
-        segments[segmentIndex] = {
-          label: id,
-          segmentIndex,
-          cachedStats: segmentsCachedStats,
-          locked: false,
-          active: false,
-          group,
-        };
-
-        // Broadcast segment loading progress
-        const numInitialized = Object.keys(segmentsCachedStats).length;
-        const percentComplete = Math.round((numInitialized / allRTStructData.length) * 100);
-        this._broadcastEvent(EVENTS.SEGMENT_LOADING_COMPLETE, {
-          percentComplete,
-          numSegments: allRTStructData.length,
-        });
       } catch (e) {
         console.warn(`Error initializing contour for segment ${segmentIndex}:`, e);
-        continue; // Continue processing other segments even if one fails
+        continue;
       }
+      options.check?.();
+      const contourSet = geometry.data as csTypes.IContourSet;
+      const centroid = contourSet.centroid;
+
+      geometryIds.push(geometryId);
+      for (const contour of data ?? []) {
+        if (contour.referencedImageId) segmentedFrames.add(contour.referencedImageId);
+      }
+      const segmentsCachedStats = {
+        center: { world: centroid },
+        modifiedTime: rtDisplaySet.SeriesDate, // Using SeriesDate as modifiedTime
+      };
+
+      segments[segmentIndex] = {
+        label: id,
+        segmentIndex,
+        color,
+        cachedStats: segmentsCachedStats,
+        locked: false,
+        group,
+      };
+
+      // Broadcast segment loading progress
+      const numInitialized = geometryIds.length;
+      const percentComplete = Math.round((numInitialized / allRTStructData.length) * 100);
+      this._broadcastEvent(EVENTS.SEGMENT_LOADING_COMPLETE, {
+        segmentationId,
+        percentComplete,
+        numSegments: allRTStructData.length,
+      });
     }
 
-    // Create and register the colorLUT
-    const colorLUTIndex = addColorLUT(colorLUT);
-    this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
-
-    // Assign processed segments to segmentation config
-    segmentation.config.segments = segments;
-
-    // Broadcast segmentation loading complete event
-    this._broadcastEvent(EVENTS.SEGMENTATION_LOADING_COMPLETE, {
+    options.check?.();
+    if (!geometryIds.length) throw new Error('No contour geometry was loaded for the RTSTRUCT');
+    if (!segmentedFrames.size) {
+      for (const uid of structureSet.ReferencedSOPInstanceUIDsSet ?? []) {
+        const images = byInstance.get(uid);
+        if (images?.size === 1) {
+          segmentedFrames.add(images.values().next().value);
+        }
+      }
+    }
+    rtDisplaySet.firstSegmentedSliceImageId =
+      referencedImageIds.find(id => segmentedFrames.has(id)) ?? null;
+    this.addOrUpdateSegmentation({
       segmentationId,
-      rtDisplaySet,
+      collectionId: rtDisplaySetUID,
+      segments,
+      source: {
+        FrameOfReferenceUID: frameOfReferenceUID,
+        displaySetId: rtDisplaySet.referencedDisplaySetInstanceUID,
+      },
+      activeSegmentIndex: Object.keys(segments)
+        .map(Number)
+        .find(index => index > 0),
+      label: rtDisplaySet.SeriesDescription,
+      fallbackLabel: `S:${rtDisplaySet.SeriesNumber} ${rtDisplaySet.Modality}`,
+      predecessorImageId: rtDisplaySet.instance?.imageId,
+      representation: { type: CONTOUR, data: { geometryIds, referencedImageIds } },
     });
-
-    // Mark the RT display set as loaded
     rtDisplaySet.isLoaded = true;
-    // Add or update the segmentation in the state
-    this.addOrUpdateSegmentation(segmentation);
+    this._broadcastEvent(EVENTS.SEGMENTATION_LOADING_COMPLETE, { segmentationId, rtDisplaySet });
 
     return segmentationId;
   }
@@ -845,7 +873,7 @@ class SegmentationService extends PubSubService {
   }
 
   public setActiveSegmentation(viewportId: string, segmentationId: string): void {
-    cstSegmentation.activeSegmentation.setActiveSegmentation(viewportId, segmentationId);
+    this.getViewportDisplay(viewportId)?.update({ activeSegmentationId: segmentationId });
   }
 
   /**
@@ -859,7 +887,8 @@ class SegmentationService extends PubSubService {
    * Returns null if no segmentation is active in the viewport.
    */
   public getActiveSegmentation(viewportId: string): cstTypes.Segmentation | null {
-    return cstSegmentation.activeSegmentation.getActiveSegmentation(viewportId);
+    const id = this.getViewportDisplay(viewportId)?.activeSegmentationId;
+    return id ? (this.getSegmentation(id) ?? null) : null;
   }
 
   /**
@@ -880,58 +909,36 @@ class SegmentationService extends PubSubService {
       return;
     }
 
-    const { segments } = activeSegmentation;
-
-    let activeSegment;
-    for (const segment of Object.values(segments)) {
-      if (segment.active) {
-        activeSegment = segment;
-        break;
-      }
-    }
-
-    return activeSegment;
+    const { segments, activeSegmentIndex } = activeSegmentation;
+    return activeSegmentIndex ? segments[activeSegmentIndex] : undefined;
   }
 
-  public hasCustomStyles(specifier: {
-    viewportId: string;
-    segmentationId: string;
-    type: csToolsEnums.SegmentationRepresentations;
-  }): boolean {
-    return cstSegmentation.config.style.hasCustomStyle(specifier);
+  public hasCustomStyles(specifier: StyleSpecifier) {
+    return !csUtils.deepEqual(this.getStyle(specifier), display.getStyle(specifier.type));
   }
 
-  public getStyle = (specifier: {
-    viewportId: string;
-    segmentationId: string;
-    type: csToolsEnums.SegmentationRepresentations;
-    segmentIndex?: number;
-  }) => {
-    const style = cstSegmentation.config.style.getStyle(specifier);
-
-    return style;
+  public getStyle = ({ viewportId, segmentationId, segmentIndex, type }: StyleSpecifier) => {
+    const settings = viewportId ? this.getViewportDisplay(viewportId) : display;
+    return (
+      settings?.getStyle(styleTarget(segmentationId, segmentIndex, type), type) ??
+      display.getStyle(type)
+    );
   };
 
-  public setStyle = (
-    specifier: {
-      type: csToolsEnums.SegmentationRepresentations;
-      viewportId?: string;
-      segmentationId?: string;
-      segmentIndex?: number;
-    },
-    style: cstTypes.LabelmapStyle | cstTypes.ContourStyle | cstTypes.SurfaceStyle,
-    merge: boolean = true
-  ) => {
-    cstSegmentation.config.style.setStyle(specifier, style, merge);
-    this._broadcastEvent(EVENTS.SEGMENTATION_STYLE_MODIFIED, {
-      specifier,
-      style,
-      merge,
-    });
+  public setStyle = (specifier: StyleSpecifier, style: cstTypes.DisplayStyle, merge = true) => {
+    const { viewportId, segmentationId, segmentIndex, type } = specifier;
+    const settings = viewportId ? this.getViewportDisplay(viewportId) : display;
+    if (!settings) return;
+    const target = styleTarget(segmentationId, segmentIndex, type);
+    if (!merge) settings.setStyle(target, null, type);
+    if (Object.keys(style).length) settings.setStyle(target, style, type);
+    this._broadcastEvent(EVENTS.SEGMENTATION_STYLE_MODIFIED, { specifier, style, merge });
   };
 
   public resetToGlobalStyle = () => {
-    cstSegmentation.config.style.resetToGlobalStyle();
+    const { cornerstoneViewportService } = this.servicesManager.services;
+    for (const id of cornerstoneViewportService.getViewportIds())
+      this.getViewportDisplay(id)?.resetStyles();
   };
 
   public getNextAvailableSegmentIndex(segmentationId: string): number {
@@ -943,20 +950,7 @@ class SegmentationService extends PubSubService {
     return segmentKeys.length === 0 ? 1 : Math.max(...segmentKeys.map(Number)) + 1;
   }
 
-  /**
-   * Adds a new segment to the specified segmentation.
-   * @param segmentationId - The ID of the segmentation to add the segment to.
-   * @param viewportId: The ID of the viewport to add the segment to, it is used to get the representation, if it is not
-   * provided, the first available representation for the segmentationId will be used.
-   * @param config - An object containing the configuration options for the new segment.
-   *   - segmentIndex: (optional) The index of the segment to add. If not provided, the next available index will be used.
-   *   - properties: (optional) An object containing the properties of the new segment.
-   *     - label: (optional) The label of the new segment. If not provided, a default label will be used.
-   *     - color: (optional) The color of the new segment in RGB format. If not provided, a default color will be used.
-   *     - visibility: (optional) Whether the new segment should be visible. If not provided, the segment will be visible by default.
-   *     - isLocked: (optional) Whether the new segment should be locked for editing. If not provided, the segment will not be locked by default.
-   *     - active: (optional) Whether the new segment should be the active segment to be edited. If not provided, the segment will not be active by default.
-   */
+  /** Cornerstone owns metadata, label bindings, pixels and undo as one edit. */
   public addSegment(
     segmentationId: string,
     config: {
@@ -964,162 +958,39 @@ class SegmentationService extends PubSubService {
       label?: string;
       isLocked?: boolean;
       active?: boolean;
-      color?: csTypes.Color; // Add color type
-      visibility?: boolean; // Add visibility option
+      color?: csTypes.Color;
+      visibility?: boolean;
       cachedStats?: Record<string, unknown>;
     } = {}
-  ): void {
-    if (config?.segmentIndex === 0) {
+  ): number | false {
+    const { isLocked, active, visibility, ...properties } = config;
+    const segmentIndex =
+      properties.segmentIndex ?? this.getNextAvailableSegmentIndex(segmentationId);
+    if (segmentIndex === 0)
       throw new Error(i18n.t('Segment') + ' index 0 is reserved for "no label"');
-    }
-
-    const csSegmentation = this.getCornerstoneSegmentation(segmentationId);
-
-    let segmentIndex = config.segmentIndex;
-    if (!segmentIndex) {
-      segmentIndex = this.getNextAvailableSegmentIndex(segmentationId);
-    }
-
-    // update the segmentation
-    if (!config.label) {
-      config.label = `${i18n.t('Segment')} ${segmentIndex}`;
-    }
-
-    const currentSegments = csSegmentation.segments;
-
-    cstSegmentation.updateSegmentations([
+    const index = cstSegmentation.addSegment(
+      segmentationId,
       {
-        segmentationId,
-        payload: {
-          segments: {
-            ...currentSegments,
-            [segmentIndex]: {
-              ...currentSegments[segmentIndex],
-              segmentIndex,
-              cachedStats: {},
-              locked: false,
-              ...config,
-            },
-          },
-        },
+        ...properties,
+        segmentIndex,
+        locked: isLocked,
+        label: properties.label ?? `${i18n.t('Segment')} ${segmentIndex}`,
       },
-    ]);
-
-    this.setActiveSegment(segmentationId, segmentIndex);
-
-    // Apply additional configurations
-    if (config.isLocked !== undefined) {
-      this._setSegmentLockedStatus(segmentationId, segmentIndex, config.isLocked);
-    }
-
-    // Get all viewports that have this segmentation
-    const viewportIds = this.getViewportIdsWithSegmentation(segmentationId);
-
-    viewportIds.forEach(viewportId => {
-      // Set color if provided
-      if (config.color !== undefined) {
-        this.setSegmentColor(viewportId, segmentationId, segmentIndex, config.color);
-      }
-
-      // Set visibility if provided
-      if (config.visibility !== undefined) {
-        this.setSegmentVisibility(viewportId, segmentationId, segmentIndex, config.visibility);
-      }
-    });
+      { recordHistory: true, select: active }
+    );
+    if (index && visibility !== undefined)
+      display.setVisible({ segmentationId, segmentIndex: index }, visibility);
+    return index;
   }
 
-  /**
-   * Creates a memo that records the current state of a segment (segmentationId/segmentIndex)
-   * so that undo can restore it via addSegment and redo can call removeSegment again
-   * without recording history.
-   *
-   * @param segmentationId - The ID of the segmentation.
-   * @param segmentIndex - The index of the segment (must still exist when called).
-   * @param _options - Reserved (e.g. deleting) for future use.
-   * @returns A Memo with restoreMemo(undo): undo => addSegment, redo => removeSegment (skipRecordingHistory).
-   */
-  public createSegmentIndexMemo(
-    segmentationId: string,
-    segmentIndex: number,
-    _options?: { deleting?: boolean }
-  ): csTypes.Memo | null {
-    const csSegmentation = this.getCornerstoneSegmentation(segmentationId);
-    const segment = csSegmentation?.segments?.[segmentIndex];
-    if (!segment) {
-      return null;
-    }
-
-    let color: csTypes.Color | undefined;
-    let visibility: boolean | undefined;
-    const viewportIds = this.getViewportIdsWithSegmentation(segmentationId);
-    if (viewportIds.length > 0) {
-      const firstViewportId = viewportIds[0];
-      const representations = this.getSegmentationRepresentations(firstViewportId, {
-        segmentationId,
-      });
-      const repType = representations[0]?.type ?? LABELMAP;
-      color = this.getSegmentColor(firstViewportId, segmentationId, segmentIndex);
-      visibility = cstSegmentation.config.visibility.getSegmentIndexVisibility(
-        firstViewportId,
-        { segmentationId, type: repType },
-        segmentIndex
-      );
-    }
-
-    const segmentState = {
-      segmentIndex,
-      label: segment.label,
-      isLocked: segment.locked,
-      active: segment.active,
-      color,
-      visibility,
-    };
-
-    const service = this;
-    const memo: csTypes.Memo = {
-      id: csUtils.uuidv4(),
-      operationType: 'segmentIndex',
-      restoreMemo(undo?: boolean) {
-        if (undo === true) {
-          service.addSegment(segmentationId, segmentState);
-        } else {
-          // Redo: remove the segment via cornerstone without recording history
-          cstSegmentation.removeSegment(segmentationId, segmentIndex, { recordHistory: false });
-        }
-      },
-    };
-    return memo;
-  }
-
-  /**
-   * Removes a segment from a segmentation and updates the active segment index if necessary.
-   *
-   * @param segmentationId - The ID of the segmentation containing the segment to remove.
-   * @param segmentIndex - The index of the segment to remove.
-   * @param options - Optional. skipRecordingHistory: if true, do not push undo memo (used when redoing).
-   *
-   * @remarks
-   * This method performs the following actions:
-   * 1. Clears the segment value in the Cornerstone segmentation.
-   * 2. Updates all related segmentation representations to remove the segment.
-   * 3. If the removed segment was the active segment, it updates the active segment index.
-   *
-   */
   public removeSegment(
     segmentationId: string,
     segmentIndex: number,
     options?: { skipRecordingHistory?: boolean }
-  ): void {
-    let memo;
-    if (!options?.skipRecordingHistory) {
-      memo = this.createSegmentIndexMemo(segmentationId, segmentIndex, { deleting: true });
-      DefaultHistoryMemo.startGroupRecording();
-      cstSegmentation.removeSegment(segmentationId, segmentIndex, { recordHistory: true });
-      DefaultHistoryMemo.push(memo);
-      DefaultHistoryMemo.endGroupRecording();
-    } else {
-      cstSegmentation.removeSegment(segmentationId, segmentIndex, { recordHistory: false });
-    }
+  ) {
+    return cstSegmentation.removeSegment(segmentationId, segmentIndex, {
+      recordHistory: !options?.skipRecordingHistory,
+    });
   }
 
   public setSegmentVisibility(
@@ -1129,7 +1000,7 @@ class SegmentationService extends PubSubService {
     isVisible: boolean,
     type?: csToolsEnums.SegmentationRepresentations
   ): void {
-    this._setSegmentVisibility(viewportId, segmentationId, segmentIndex, isVisible, type);
+    this.getViewportDisplay(viewportId)?.setVisible({ segmentationId, segmentIndex }, isVisible);
   }
 
   /**
@@ -1144,37 +1015,37 @@ class SegmentationService extends PubSubService {
    * A locked segment cannot be modified or edited.
    */
   public setSegmentLocked(segmentationId: string, segmentIndex: number, isLocked: boolean): void {
-    this._setSegmentLockedStatus(segmentationId, segmentIndex, isLocked);
+    display.setLocked({ segmentationId, segmentIndex }, isLocked);
   }
 
-  /**
-   * Toggles the locked state of a segment in a segmentation.
-   * @param segmentationId - The ID of the segmentation.
-   * @param segmentIndex - The index of the segment to toggle.
-   */
-  public toggleSegmentLocked(segmentationId: string, segmentIndex: number): void {
-    const isLocked = cstSegmentation.segmentLocking.isSegmentIndexLocked(
-      segmentationId,
-      segmentIndex
-    );
-    this._setSegmentLockedStatus(segmentationId, segmentIndex, !isLocked);
+  public toggleSegmentLocked(segmentationId: string, segmentIndex: number) {
+    const segment = this.getSegmentation(segmentationId)?.segments[segmentIndex];
+    return !!segment && display.setLocked({ segmentationId, segmentIndex }, !segment.locked);
   }
 
-  public toggleSegmentVisibility(
-    viewportId: string,
-    segmentationId: string,
-    segmentIndex: number,
-    type: csToolsEnums.SegmentationRepresentations
-  ): void {
-    const isVisible = cstSegmentation.config.visibility.getSegmentIndexVisibility(
-      viewportId,
-      {
-        segmentationId,
-        type,
-      },
-      segmentIndex
-    );
-    this._setSegmentVisibility(viewportId, segmentationId, segmentIndex, !isVisible, type);
+  public toggleSegmentVisibility(viewportId: string, segmentationId: string, segmentIndex: number) {
+    const view = this.getViewportDisplay(viewportId);
+    const target = { segmentationId, segmentIndex };
+    const segment = view?.inspect(target);
+    if (!segment?.eligible) return;
+    if (view.inspect({ segmentationId })?.eye === false) {
+      // The reader hid all rows, then asked to see this one. Reopen the
+      // parent and isolate this segment in one viewport update.
+      const indices = Object.keys(this.getSegmentation(segmentationId).segments)
+        .map(Number)
+        .filter(Boolean);
+      view.update({
+        overrides: [
+          { target: { segmentationId }, visible: true },
+          ...indices.map(index => ({
+            target: { segmentationId, segmentIndex: index },
+            visible: index === segmentIndex,
+          })),
+        ],
+      });
+      return;
+    }
+    view.setVisible(target, !segment.eye);
   }
 
   /**
@@ -1195,38 +1066,18 @@ class SegmentationService extends PubSubService {
     segmentIndex: number,
     color: csTypes.Color
   ): void {
-    const segmentationRepresentations = this.getSegmentationRepresentations(viewportId, {
-      segmentationId,
-    });
-    const { colorLUTIndex } = segmentationRepresentations[0];
-    this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
-
-    cstSegmentation.config.color.setSegmentIndexColor(
-      viewportId,
-      segmentationId,
-      segmentIndex,
-      color
+    cstSegmentation.updateSegment(
+      { segmentationId, segmentIndex },
+      { color },
+      { recordHistory: true }
     );
   }
 
-  /**
-   * Gets the current color of a specific segment in a segmentation.
-   *
-   * @param viewportId - The ID of the viewport containing the segmentation
-   * @param segmentationId - The ID of the segmentation containing the segment
-   * @param segmentIndex - The index of the segment to get the color for
-   * @returns An array of 4 numbers representing the RGBA color values of the segment
-   *
-   * @remarks
-   * This method retrieves the current color of a specific segment within a segmentation.
-   * The returned color is an array of 4 numbers representing RGBA values.
-   */
   public getSegmentColor(viewportId: string, segmentationId: string, segmentIndex: number) {
-    return cstSegmentation.config.color.getSegmentIndexColor(
-      viewportId,
+    return (this.getViewportDisplay(viewportId) ?? display).getSegmentColor({
       segmentationId,
-      segmentIndex
-    );
+      segmentIndex,
+    });
   }
 
   /**
@@ -1266,7 +1117,11 @@ class SegmentationService extends PubSubService {
    * The label is used to identify and describe the segment in the UI.
    */
   public setSegmentLabel(segmentationId: string, segmentIndex: number, label: string) {
-    this._setSegmentLabel(segmentationId, segmentIndex, label);
+    return cstSegmentation.updateSegment(
+      { segmentationId, segmentIndex },
+      { label },
+      { recordHistory: true }
+    );
   }
 
   /**
@@ -1293,7 +1148,7 @@ class SegmentationService extends PubSubService {
    * for comparing or viewing multiple segmentations simultaneously.
    */
   public setRenderInactiveSegmentations(viewportId: string, renderInactive: boolean): void {
-    cstSegmentation.config.style.setRenderInactiveSegmentations(viewportId, renderInactive);
+    this.getViewportDisplay(viewportId)?.update({ renderInactiveSegmentations: renderInactive });
   }
 
   /**
@@ -1306,8 +1161,24 @@ class SegmentationService extends PubSubService {
    * in the specified viewport. Returns true if inactive segmentations are visible.
    */
   public getRenderInactiveSegmentations(viewportId: string): boolean {
-    return cstSegmentation.config.style.getRenderInactiveSegmentations(viewportId);
+    return (
+      this.getViewportDisplay(viewportId)?.renderInactiveSegmentations ??
+      display.renderInactiveSegmentations
+    );
   }
+  /** Exports can start during a debounce. Compute directly from committed
+   * pixels and let the caller check the revision before publishing. */
+  public async getSegmentStatistics(segmentationId: string, viewportId: string) {
+    const { cornerstoneViewportService, customizationService } = this.servicesManager.services;
+    const result = await calculateSegmentStats({
+      segmentationId,
+      segmentation: this.getSegmentation(segmentationId),
+      readableText: customizationService.getCustomization('panelSegmentation.readableText'),
+      viewport: cornerstoneViewportService.getCornerstoneViewport(viewportId),
+    });
+    return result?.changes;
+  }
+
   /**
    * Sets statistics for a group of segmentations
    * @param segmentationIds - Array of segmentation IDs that form the group
@@ -1317,8 +1188,8 @@ class SegmentationService extends PubSubService {
    * This method stores statistical data for a group of related segmentations.
    * The stats are stored using a composite key created from the sorted and joined
    */
-  public setSegmentationGroupStats(segmentationIds: string[], stats: any) {
-    const groupId = this.getGroupId(segmentationIds);
+  public setSegmentationGroupStats(segmentationIds: string[], stats: any, group?: number) {
+    const groupId = this.getGroupId(segmentationIds, group);
     this._segmentationGroupStatsMap.set(groupId, stats);
   }
 
@@ -1327,46 +1198,45 @@ class SegmentationService extends PubSubService {
    * @param segmentationIds - Array of segmentation IDs that form the group
    * @returns The stored statistics object for the segmentation group if found, undefined otherwise
    */
-  public getSegmentationGroupStats(segmentationIds: string[]) {
-    const groupId = this.getGroupId(segmentationIds);
+  public getSegmentationGroupStats(segmentationIds: string[], group?: number) {
+    const groupId = this.getGroupId(segmentationIds, group);
     return this._segmentationGroupStatsMap.get(groupId);
   }
 
-  private getGroupId(segmentationIds: string[]) {
-    return segmentationIds.sort().join(',');
+  private getGroupId(segmentationIds: string[], group?: number) {
+    return JSON.stringify([group, [...segmentationIds].sort()]);
   }
 
-  /**
-   * Toggles the visibility of a segmentation in the state, and broadcasts the event.
-   * Note: this method does not update the segmentation state in the source. It only
-   * updates the state, and there should be separate listeners for that.
-   * @param ids segmentation ids
-   */
-  public toggleSegmentationRepresentationVisibility = (
-    viewportId: string,
-    {
-      segmentationId,
-      type,
-    }: { segmentationId: string; type: csToolsEnums.SegmentationRepresentations }
-  ): void => {
-    this._toggleSegmentationRepresentationVisibility(viewportId, segmentationId, type);
-  };
+  private invalidateGroupStats(segmentationId: string) {
+    for (const key of this._segmentationGroupStatsMap.keys()) {
+      const [, ids] = JSON.parse(key);
+      if (ids.includes(segmentationId)) this._segmentationGroupStatsMap.delete(key);
+    }
+  }
 
-  public getViewportIdsWithSegmentation = (segmentationId: string): string[] => {
-    const viewportIds = cstSegmentation.state.getViewportIdsWithSegmentation(segmentationId);
-    return viewportIds;
-  };
+  public toggleSegmentationVisibility(viewportId: string, segmentationId: string) {
+    const view = this.getViewportDisplay(viewportId);
+    const target = { segmentationId };
+    const mask = view?.inspect(target);
+    if (!mask?.eligible) return;
+    const hidden = Object.keys(this.getSegmentation(segmentationId).segments)
+      .map(Number)
+      .filter(Boolean)
+      .map(segmentIndex => ({ segmentationId, segmentIndex }))
+      .filter(child => view.inspect(child)?.eye === false);
+    // The panel control means "show all" for a mixed selection.
+    if (!hidden.length) {
+      view.setVisible(target, !mask.eye);
+      return;
+    }
+    const targets: cstTypes.DisplayTarget[] = mask.eye ? hidden : [target, ...hidden];
+    view.update({ overrides: targets.map(target => ({ target, visible: true })) });
+  }
 
-  /**
-   * Clears segmentation representations from the viewport.
-   * Unlike removeRepresentationsFromViewport, this doesn't update
-   * removed display set and representation maps.
-   * We track removed segmentations manually to avoid re-adding them
-   * when the display set is added again.
-   * @param viewportId - The viewport ID to clear segmentation representations from.
-   */
-  public clearSegmentationRepresentations(viewportId: string): void {
-    this.removeRepresentationsFromViewport(viewportId);
+  public getViewportIdsWithSegmentation(segmentationId: string) {
+    return this.servicesManager.services.cornerstoneViewportService
+      .getViewportIds()
+      .filter(id => this.getViewportDisplay(id)?.inspect({ segmentationId })?.wouldDraw);
   }
 
   /**
@@ -1374,32 +1244,11 @@ class SegmentationService extends PubSubService {
    * @param segmentationId - The ID of the segmentation to remove.
    */
   public remove(segmentationId: string): void {
-    cstSegmentation.state.removeSegmentation(segmentationId);
+    cstSegmentation.removeSegmentation(segmentationId);
   }
 
   public removeAllSegmentations(): void {
-    cstSegmentation.state.removeAllSegmentations();
-  }
-
-  /**
-   * Removes segmentation representations from the viewport.
-   * @param viewportId - The viewport id to remove the segmentation representations from.
-   * @param specifier - The specifier to remove the segmentation representations.
-   *
-   * @remarks
-   * If no specifier is provided, all segmentation representations for the viewport are removed.
-   * If a segmentationId specifier is provided, only the segmentation representation with the specified segmentationId and type are removed.
-   * If a type specifier is provided, only the segmentation representation with the specified type are removed.
-   * If both a segmentationId and type specifier are provided, only the segmentation representation with the specified segmentationId and type are removed.
-   */
-  public removeRepresentationsFromViewport(
-    viewportId: string,
-    specifier: {
-      segmentationId?: string;
-      type?: csToolsEnums.SegmentationRepresentations;
-    } = {}
-  ): void {
-    cstSegmentation.removeSegmentationRepresentations(viewportId, specifier);
+    cstSegmentation.removeAllSegmentations();
   }
 
   /**
@@ -1432,7 +1281,7 @@ class SegmentationService extends PubSubService {
       : this.getViewportIdsWithSegmentation(segmentationId);
 
     viewportIds.forEach(viewportId => {
-      const representations = this.getSegmentationRepresentations(viewportId, {
+      const representations = this.getPanelSegmentations(viewportId, {
         segmentationId,
       });
 
@@ -1445,7 +1294,15 @@ class SegmentationService extends PubSubService {
 
       // For contours, check if we have a segment center.
       const center =
-        type === CONTOUR ? this._getSegmentCenter(segmentationId, segmentIndex) : undefined;
+        type === CONTOUR
+          ? this._getSegmentCenter(
+              this.getSegmentation(segmentationId),
+              segmentIndex,
+              this.servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(
+                viewportId
+              )
+            )
+          : undefined;
       const canUseSegmentCenter = type !== CONTOUR || !!center;
       if (canUseSegmentCenter) {
         this.jumpToSegmentCenter(
@@ -1462,7 +1319,8 @@ class SegmentationService extends PubSubService {
         return;
       }
 
-      const { viewport } = getEnabledElementByViewportId(viewportId);
+      const viewport =
+        this.servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
       if (!viewport) {
         return;
       }
@@ -1514,7 +1372,7 @@ class SegmentationService extends PubSubService {
         return;
       }
       const viewRef = viewRefs.get(nearestSliceIndex);
-      setViewReferenceOnVolumeDimensionGroup(viewport, viewRef);
+      navigateToReference(viewport, viewRef);
       viewport.render();
     });
   }
@@ -1534,26 +1392,28 @@ class SegmentationService extends PubSubService {
     animationFunctionType: EasingFunctionEnum = EasingFunctionEnum.EASE_IN_OUT,
     center?: { image?: csTypes.Point3; world: csTypes.Point3 }
   ): void {
-    const resolvedCenter = center ?? this._getSegmentCenter(segmentationId, segmentIndex);
-    if (!resolvedCenter?.world?.every(Number.isFinite)) {
+    const segmentation = center ? undefined : this.getSegmentation(segmentationId);
+    if (!center && !segmentation?.segments[segmentIndex]?.cachedStats) {
       console.warn('No center found for segmentation', segmentationId, segmentIndex);
       return;
     }
-
-    const { world } = resolvedCenter as { world: csTypes.Point3 };
-
-    // need to find which viewports are displaying the segmentation
     const viewportIds = viewportId
       ? [viewportId]
       : this.getViewportIdsWithSegmentation(segmentationId);
 
     viewportIds.forEach(viewportId => {
-      const { viewport } = getEnabledElementByViewportId(viewportId);
+      const viewport =
+        this.servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
       if (!viewport) {
         return;
       }
 
-      cstUtils.navigatePlanarViewportToPoint(viewport, world);
+      const resolvedCenter = center ?? this._getSegmentCenter(segmentation, segmentIndex, viewport);
+      if (!resolvedCenter?.world?.every(Number.isFinite)) {
+        console.warn('No center found for segmentation', segmentationId, segmentIndex);
+        return;
+      }
+      cstUtils.navigatePlanarViewportToPoint(viewport, resolvedCenter.world);
       viewport.render();
 
       highlightSegment &&
@@ -1569,195 +1429,120 @@ class SegmentationService extends PubSubService {
     });
   }
 
+  /** One independent animation per pane. A flash changes only transient
+   * rendering state and never restores a stale presentation snapshot. */
   public highlightSegment(
     segmentationId: string,
     segmentIndex: number,
     viewportId?: string,
     alpha = 0.9,
     animationLength = 750,
-    hideOthers = true,
+    hideOthers = false,
     animationFunctionType: EasingFunctionEnum = EasingFunctionEnum.EASE_IN_OUT
   ): void {
-    const csSegmentation = this.getCornerstoneSegmentation(segmentationId);
+    const segment = this.getCornerstoneSegmentation(segmentationId)?.segments[segmentIndex];
+    if (!segment) return;
+    const target = { segmentationId, segmentIndex };
+    const { cornerstoneViewportService: panes } = this.servicesManager.services;
+    const ids = viewportId ? [viewportId] : this.getViewportIdsWithSegmentation(segmentationId);
 
-    this._endSegmentHighlightsOtherThan(segmentationId, segmentIndex);
-
-    const viewportIds = viewportId
-      ? [viewportId]
-      : this.getViewportIdsWithSegmentation(segmentationId);
-
-    viewportIds.forEach(viewportId => {
-      const segmentationRepresentation = this.getSegmentationRepresentations(viewportId, {
+    for (const id of ids) {
+      const viewport = panes.getCornerstoneViewport(id);
+      const view = this.getViewportDisplay(id);
+      if (!view) continue;
+      const [row] = this.getPanelSegmentations(id, { segmentationId });
+      if (!row || (row.type !== LABELMAP && row.type !== CONTOUR)) continue;
+      const previous = this._segmentHighlights.get(id);
+      if (
+        previous?.viewport === viewport &&
+        previous.segment === segment &&
+        previous.type === row.type
+      )
+        continue;
+      previous?.stop();
+      const base = view.getStyle(target, row.type);
+      const easing = EasingFunctionMap.get(animationFunctionType);
+      const siblings = hideOthers
+        ? Object.keys(row.segments)
+            .map(Number)
+            .filter(n => n > 0 && n !== segmentIndex)
+            .map(index => ({ segmentationId, segmentIndex: index }))
+        : [];
+      let start: number;
+      const animation: SegmentHighlight = {
         segmentationId,
-      });
-
-      const representation = segmentationRepresentation[0];
-      const { type } = representation;
-      const segments = csSegmentation.segments;
-
-      // Viewports showing the same representation type share the segment's style, and
-      // so one animation. Selecting the segment again while it animates continues it.
-      const key = segmentHighlightKey(segmentationId, segmentIndex, type);
-      if (this._segmentHighlights.get(key)?.state === 'highlighting') {
-        return;
-      }
-      const highlight: SegmentHighlight = {
-        segmentationId,
-        segmentIndex,
-        type,
-        state: 'highlighting',
+        segment,
+        viewport,
+        type: row.type,
+        stop: () => {
+          if (this._segmentHighlights.get(id) !== animation) return;
+          this._segmentHighlights.delete(id);
+          if (viewport.isDestroyed) return;
+          for (const sibling of siblings) view.setHighlight(sibling, null);
+          view.setHighlight(target, null);
+        },
       };
-
-      const highlightFn =
-        type === LABELMAP ? this._highlightLabelmap.bind(this) : this._highlightContour.bind(this);
-
-      const adjustedAlpha = type === LABELMAP ? alpha : 1 - alpha;
-
-      highlightFn(
-        segmentIndex,
-        adjustedAlpha,
-        hideOthers,
-        segments,
-        viewportId,
-        animationLength,
-        representation,
-        animationFunctionType,
-        highlight
-      );
-      // Registered only once the animation is set up, so a highlight that throws
-      // does not leave the segment looking as if it were still animating.
-      this._segmentHighlights.set(key, highlight);
-    });
-  }
-
-  /**
-   * Deselects every highlighted segment but the given one. A segment still
-   * animating has its temporary style reset now, not on its loop's next frame,
-   * so a highlight that starts right after reads the segment's real style.
-   */
-  private _endSegmentHighlightsOtherThan(segmentationId: string, segmentIndex: number): void {
-    this._segmentHighlights.forEach((highlight, key) => {
-      if (highlight.segmentationId === segmentationId && highlight.segmentIndex === segmentIndex) {
-        return;
-      }
-      this._segmentHighlights.delete(key);
-      if (highlight.state === 'highlighting') {
-        this._resetSegmentHighlightStyle(highlight);
-      }
-    });
-  }
-
-  private _isCurrentSegmentHighlight(highlight: SegmentHighlight): boolean {
-    const { segmentationId, segmentIndex, type } = highlight;
-    return (
-      this._segmentHighlights.get(segmentHighlightKey(segmentationId, segmentIndex, type)) ===
-      highlight
-    );
-  }
-
-  /**
-   * Wraps a highlight's animation frame so it runs only while the highlight is
-   * current. A frame that throws ends the highlight, so the segment can be
-   * highlighted again, and resets the temporary style an earlier frame may have
-   * applied, since nothing else will once the highlight is forgotten.
-   */
-  private _segmentHighlightFrame(
-    highlight: SegmentHighlight,
-    frame: FrameRequestCallback
-  ): FrameRequestCallback {
-    return (time: number) => {
-      if (!this._isCurrentSegmentHighlight(highlight)) {
-        return;
-      }
-      try {
-        frame(time);
-      } catch (error) {
-        const { segmentationId, segmentIndex, type } = highlight;
-        this._segmentHighlights.delete(segmentHighlightKey(segmentationId, segmentIndex, type));
-        if (this.getCornerstoneSegmentation(segmentationId)) {
-          try {
-            this._resetSegmentHighlightStyle(highlight);
-          } catch {
-            // The frame's error is the one to report.
+      const frame = (time: number) => {
+        if (this._segmentHighlights.get(id) !== animation) return;
+        try {
+          const current = this.getCornerstoneSegmentation(segmentationId)?.segments[segmentIndex];
+          if (
+            !current ||
+            current.segmentUID !== segment.segmentUID ||
+            panes.getCornerstoneViewport(id) !== viewport ||
+            viewport.isDestroyed
+          ) {
+            animation.stop();
+            return;
           }
+          if (start === undefined) {
+            start = time;
+            for (const sibling of siblings)
+              view.setHighlight(sibling, {
+                renderFill: true,
+                renderFillInactive: true,
+                fillAlpha: 0,
+                fillAlphaInactive: 0,
+                renderOutline: false,
+                renderOutlineInactive: false,
+              });
+          }
+          const progress = animationLength > 0 ? (time - start) / animationLength : 1;
+          if (progress >= 1) {
+            animation.stop();
+            return;
+          }
+          const pulse = 1 - Math.abs(2 * easing(progress) - 1);
+          if (row.type === LABELMAP) {
+            const initial =
+              (row.active ? base.fillAlpha : base.fillAlphaInactive) ?? base.fillAlpha ?? 0;
+            const fill = initial + (alpha - initial) * pulse;
+            view.setHighlight(target, { fillAlpha: fill, fillAlphaInactive: fill });
+          } else {
+            const width =
+              ((row.active ? base.outlineWidth : base.outlineWidthInactive) ??
+                base.outlineWidth ??
+                1) *
+              (1 + 4 * pulse);
+            view.setHighlight(target, {
+              outlineWidth: width,
+              outlineWidthInactive: width,
+              outlineWidthAutoGenerated: width,
+            });
+          }
+          requestAnimationFrame(frame);
+        } catch (error) {
+          try {
+            animation.stop();
+          } catch {
+            /* Preserve the first rendering error. */
+          }
+          throw error;
         }
-        throw error;
-      }
-    };
-  }
-
-  private _completeSegmentHighlight(highlight: SegmentHighlight): void {
-    highlight.state = 'selected';
-    this._resetSegmentHighlightStyle(highlight);
-  }
-
-  private _resetSegmentHighlightStyle({ segmentationId, segmentIndex, type }: SegmentHighlight) {
-    cstSegmentation.config.style.setStyle({ segmentationId, segmentIndex, type }, {}, false);
-  }
-
-  private getAndValidateViewport(viewportId: string) {
-    const csViewport =
-      this.servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
-    if (!csViewport) {
-      console.warn(`Viewport with id ${viewportId} not found.`);
-      return null;
+      };
+      this._segmentHighlights.set(id, animation);
+      requestAnimationFrame(frame);
     }
-    return csViewport;
-  }
-
-  /**
-   * Sets the visibility of a segmentation representation.
-   *
-   * @param viewportId - The ID of the viewport.
-   * @param segmentationId - The ID of the segmentation.
-   * @param isVisible - The new visibility state.
-   */
-  private _setSegmentationRepresentationVisibility(
-    viewportId: string,
-    segmentationId: string,
-    type: csToolsEnums.SegmentationRepresentations,
-    isVisible: boolean
-  ): void {
-    const representations = this.getSegmentationRepresentations(viewportId, {
-      segmentationId,
-      type,
-    });
-    const representation = representations[0];
-
-    if (!representation) {
-      console.debug(
-        'No segmentation representation found for the given viewportId and segmentationId'
-      );
-      return;
-    }
-
-    cstSegmentation.config.visibility.setSegmentationRepresentationVisibility(
-      viewportId,
-      {
-        segmentationId,
-        type,
-      },
-      isVisible
-    );
-  }
-
-  private async _addSegmentationRepresentation(
-    viewportId: string,
-    segmentationId: string,
-    representationType: csToolsEnums.SegmentationRepresentations,
-    colorLUTIndex: number,
-    config?: {
-      blendMode?: csEnums.BlendModes;
-      useSliceRendering?: boolean;
-    }
-  ): Promise<void> {
-    const representation = {
-      type: representationType,
-      segmentationId,
-      config: { colorLUTOrIndex: colorLUTIndex, ...config },
-    };
-
-    cstSegmentation.addSegmentationRepresentations(viewportId, [representation]);
   }
 
   private addSegmentationToSource(segmentationPublicInput: cstTypes.SegmentationPublicInput) {
@@ -1771,74 +1556,8 @@ class SegmentationService extends PubSubService {
     cstSegmentation.updateSegmentations([{ segmentationId, payload }]);
   }
 
-  private _toOHIFSegmentationRepresentation(
-    viewportId: string,
-    csRepresentation: cstTypes.SegmentationRepresentation
-  ): SegmentationRepresentation {
-    const { segmentationId, type, active, visible } = csRepresentation;
-    const { colorLUTIndex } = csRepresentation;
-
-    const segmentsRepresentations: { [segmentIndex: number]: SegmentRepresentation } = {};
-
-    const segmentation = cstSegmentation.state.getSegmentation(segmentationId);
-
-    if (!segmentation) {
-      throw new Error(`Segmentation with ID ${segmentationId} not found.`);
-    }
-
-    const segmentIds = Object.keys(segmentation.segments);
-
-    for (const segmentId of segmentIds) {
-      const segmentIndex = parseInt(segmentId, 10);
-
-      const color = cstSegmentation.config.color.getSegmentIndexColor(
-        viewportId,
-        segmentationId,
-        segmentIndex
-      );
-
-      const isVisible = cstSegmentation.config.visibility.getSegmentIndexVisibility(
-        viewportId,
-        {
-          segmentationId,
-          type,
-        },
-        segmentIndex
-      );
-
-      segmentsRepresentations[segmentIndex] = {
-        color,
-        segmentIndex,
-        opacity: color[3],
-        visible: isVisible,
-      };
-    }
-
-    const styles = cstSegmentation.config.style.getStyle({
-      viewportId,
-      segmentationId,
-      type,
-    });
-
-    const id = `${segmentationId}-${type}-${viewportId}`;
-
-    return {
-      id: id,
-      segmentationId,
-      label: segmentation.label,
-      fallbackLabel: segmentation.fallbackLabel,
-      active,
-      type,
-      visible,
-      segments: segmentsRepresentations,
-      styles,
-      viewportId,
-      colorLUTIndex,
-      config: {},
-    };
-  }
-
   private _initSegmentationService() {
+    eventTarget.addEventListener(csToolsEnums.Events.DISPLAY_MODIFIED, this._onDisplayModified);
     eventTarget.addEventListener(
       csToolsEnums.Events.SEGMENTATION_MODIFIED,
       this._onSegmentationModifiedFromSource
@@ -1852,21 +1571,6 @@ class SegmentationService extends PubSubService {
     eventTarget.addEventListener(
       csToolsEnums.Events.SEGMENTATION_DATA_MODIFIED,
       this._onSegmentationDataModifiedFromSource
-    );
-
-    eventTarget.addEventListener(
-      csToolsEnums.Events.SEGMENTATION_REPRESENTATION_MODIFIED,
-      this._onSegmentationRepresentationModifiedFromSource
-    );
-
-    eventTarget.addEventListener(
-      csToolsEnums.Events.SEGMENTATION_REPRESENTATION_ADDED,
-      this._onSegmentationRepresentationModifiedFromSource
-    );
-
-    eventTarget.addEventListener(
-      csToolsEnums.Events.SEGMENTATION_REPRESENTATION_REMOVED,
-      this._onSegmentationRepresentationRemovedFromSource
     );
 
     eventTarget.addEventListener(
@@ -1884,154 +1588,21 @@ class SegmentationService extends PubSubService {
     return cstSegmentation.state.getSegmentation(segmentationId);
   }
 
-  private _highlightLabelmap(
-    segmentIndex: number,
-    alpha: number,
-    hideOthers: boolean,
-    segments: cstTypes.Segment[],
-    viewportId: string,
-    animationLength: number,
-    representation: cstTypes.SegmentationRepresentation,
-    animationFunctionType: EasingFunctionEnum,
-    highlight: SegmentHighlight
-  ) {
-    const { segmentationId } = representation;
-    const newSegmentSpecificConfig = {
-      fillAlpha: alpha,
-    };
-
-    if (hideOthers) {
-      throw new Error('hideOthers is not working right now');
-    }
-
-    const { fillAlpha } = this.getStyle({
-      viewportId,
-      segmentationId,
-      type: LABELMAP,
-      segmentIndex,
-    }) as cstTypes.LabelmapStyle;
-
-    let startTime: number = null;
-    const animation = this._segmentHighlightFrame(highlight, (timestamp: number) => {
-      if (startTime === null) {
-        startTime = timestamp;
-      }
-
-      const elapsed = timestamp - startTime;
-      const progress = Math.min(elapsed / animationLength, 1);
-
-      const easingFunction = EasingFunctionMap.get(animationFunctionType);
-
-      cstSegmentation.config.style.setStyle(
-        {
-          segmentationId,
-          segmentIndex,
-          type: LABELMAP,
-        },
-        {
-          fillAlpha: easingFunction(progress, fillAlpha),
-        }
-      );
-
-      if (progress < 1) {
-        requestAnimationFrame(animation);
-      } else {
-        this._completeSegmentHighlight(highlight);
-      }
-    });
-
-    requestAnimationFrame(animation);
-  }
-
-  private _highlightContour(
-    segmentIndex: number,
-    alpha: number,
-    hideOthers: boolean,
-    segments: cstTypes.Segment[],
-    viewportId: string,
-    animationLength: number,
-    representation: cstTypes.SegmentationRepresentation,
-    animationFunctionType: EasingFunctionEnum,
-    highlight: SegmentHighlight
-  ) {
-    const { segmentationId } = representation;
-    const startTime = performance.now();
-
-    const prevStyle = cstSegmentation.config.style.getStyle({
-      type: CONTOUR,
-    }) as cstTypes.ContourStyle;
-
-    const prevOutlineWidth = prevStyle.outlineWidth;
-
-    const animate = this._segmentHighlightFrame(highlight, (currentTime: number) => {
-      const progress = (currentTime - startTime) / animationLength;
-      if (progress >= 1) {
-        this._completeSegmentHighlight(highlight);
-        return;
-      }
-
-      const OUTLINE_ANIMATION_SCALE_FACTOR = 5;
-      const easingFunction = EasingFunctionMap.get(animationFunctionType);
-
-      cstSegmentation.config.style.setStyle(
-        {
-          segmentationId,
-          segmentIndex,
-          type: CONTOUR,
-        },
-        {
-          outlineWidth: easingFunction(progress, prevOutlineWidth, OUTLINE_ANIMATION_SCALE_FACTOR),
-        }
-      );
-
-      requestAnimationFrame(animate);
-    });
-
-    requestAnimationFrame(animate);
-  }
-
-  private _toggleSegmentationRepresentationVisibility = (
-    viewportId: string,
-    segmentationId: string,
-    type: csToolsEnums.SegmentationRepresentations
-  ): void => {
-    const segmentsHidden = cstSegmentation.config.visibility.getHiddenSegmentIndices(viewportId, {
-      segmentationId,
-      type,
-    });
-
-    const currentVisibility = segmentsHidden.size === 0;
-    this._setSegmentationRepresentationVisibility(
-      viewportId,
-      segmentationId,
-      type,
-      !currentVisibility
-    );
-  };
-
   private _setActiveSegment(segmentationId: string, segmentIndex: number) {
     cstSegmentation.segmentIndex.setActiveSegmentIndex(segmentationId, segmentIndex);
   }
 
-  private _getVolumeIdForDisplaySet(displaySet) {
-    const volumeLoaderSchema = displaySet.volumeLoaderSchema ?? VOLUME_LOADER_SCHEME;
-
-    return `${volumeLoaderSchema}:${displaySet.displaySetInstanceUID}`;
-  }
-
   private _getSegmentCenter(
-    segmentationId: string,
-    segmentIndex: number
+    segmentation: cstTypes.Segmentation,
+    segmentIndex: number,
+    viewport: csTypes.IViewport
   ): { image?: csTypes.Point3; world: csTypes.Point3 } | undefined {
-    const segmentation = this.getSegmentation(segmentationId);
-
-    if (!segmentation) {
-      return;
-    }
-
+    if (!segmentation) return;
     const { segments } = segmentation;
-
-    const { cachedStats } = segments[segmentIndex];
+    const cachedStats = statsForGroup(
+      segments[segmentIndex]?.cachedStats,
+      statisticsGroup(viewport, segmentation)
+    );
 
     if (cachedStats?.center) {
       const { center } = cachedStats;
@@ -2046,63 +1617,20 @@ class SegmentationService extends PubSubService {
     }
   }
 
-  private _setSegmentLockedStatus(segmentationId: string, segmentIndex: number, isLocked: boolean) {
-    cstSegmentation.segmentLocking.setSegmentIndexLocked(segmentationId, segmentIndex, isLocked);
-  }
-
-  private _setSegmentVisibility(
-    viewportId: string,
-    segmentationId: string,
-    segmentIndex: number,
-    isVisible: boolean,
-    type?: csToolsEnums.SegmentationRepresentations
-  ) {
-    cstSegmentation.config.visibility.setSegmentIndexVisibility(
-      viewportId,
-      {
-        segmentationId,
-        type,
-      },
-      segmentIndex,
-      isVisible
-    );
-  }
-
-  private _setSegmentLabel(segmentationId: string, segmentIndex: number, segmentLabel: string) {
-    const segmentation = this.getCornerstoneSegmentation(segmentationId);
-    const { segments } = segmentation;
-
-    segments[segmentIndex].label = segmentLabel;
-
-    cstSegmentation.updateSegmentations([
-      {
-        segmentationId,
-        payload: {
-          segments,
-        },
-      },
-    ]);
-  }
-
   private _onSegmentationDataModifiedFromSource = evt => {
-    const { segmentationId } = evt.detail;
-    this._broadcastEvent(this.EVENTS.SEGMENTATION_DATA_MODIFIED, {
-      segmentationId,
-    });
+    if (!evt.detail.voxelsUnchanged) this.invalidateGroupStats(evt.detail.segmentationId);
+    this._broadcastEvent(this.EVENTS.SEGMENTATION_DATA_MODIFIED, evt.detail);
   };
 
-  private _onSegmentationRepresentationModifiedFromSource = evt => {
-    const { segmentationId, viewportId } = evt.detail;
-    this._broadcastEvent(this.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, {
-      segmentationId,
-      viewportId,
-    });
-  };
-
-  private _onSegmentationRepresentationRemovedFromSource = evt => {
-    const { segmentationId, viewportId } = evt.detail;
-    this._broadcastEvent(this.EVENTS.SEGMENTATION_REPRESENTATION_REMOVED, {
-      segmentationId,
+  private _onDisplayModified = (event: cstTypes.EventTypes.DisplayModifiedEventType) => {
+    const { target, viewportId, renderingEngineId } = event.detail;
+    if (viewportId && renderingEngineId) {
+      const viewport =
+        this.servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      if (!viewport || viewport.renderingEngineId !== renderingEngineId) return;
+    }
+    this._broadcastEvent(this.EVENTS.DISPLAY_MODIFIED, {
+      segmentationId: target?.segmentationId,
       viewportId,
     });
   };
@@ -2132,11 +1660,10 @@ class SegmentationService extends PubSubService {
   ) => {
     const { segmentationId } = evt.detail;
 
-    this._segmentHighlights.forEach((highlight, key) => {
-      if (highlight.segmentationId === segmentationId) {
-        this._segmentHighlights.delete(key);
-      }
-    });
+    this.invalidateGroupStats(segmentationId);
+    for (const animation of this._segmentHighlights.values()) {
+      if (animation.segmentationId === segmentationId) animation.stop();
+    }
 
     this._broadcastEvent(this.EVENTS.SEGMENTATION_REMOVED, {
       segmentationId,

@@ -132,8 +132,10 @@ guide.
   loaded, and then that image. 3.13 first showed a copy of another slice of the
   PET (up to 27 slices away, then a neighbour) for half a second to a second
   while the PET loaded.
-- A 3D point of an SR (`SCOORD3D`) shows on no image of a stack, as in 3.13; a
-  jump to it from the measurement panel shows it in a volume.
+- A 3D point in a structured report (`SCOORD3D`) can appear in a stack or
+  a volume. It keeps its position in the frame of reference. Jumping to it
+  in a stack selects the closest slice. A planar `POLYGON` follows the
+  plane of its points.
 
 Against 3.13 with `?useNextViewports`, one more change: a pane in which an
 RTSTRUCT is hydrated keeps its viewport type and its orientation, as it does in
@@ -171,6 +173,86 @@ another plane, or that should load the whole series at once; anything else
 can be `'stack'`. A display set added from the data overlay menu keeps the
 type of the pane, except an RTSTRUCT of another display set, which still
 makes the pane `'volume'`.
+
+### Put two time points side by side
+
+Give each pane a one-based `dimensionGroupNumber` in `viewportOptions`.
+The example below uses one dynamic display set twice. The first pane
+starts at group 10 and the second at group 20. The two panes share the
+source volume. Moving one keeps the other at its own time point.
+
+```ts
+const viewports = [10, 20].map(dimensionGroupNumber => ({
+  viewportOptions: {
+    viewportType: 'volume',
+    dimensionGroupNumber,
+    display: {
+      scope: {
+        measurement: ['displaySet', 'dimensionGroup'],
+        contour: ['displaySet', 'dimensionGroup'],
+        labelmap: ['displaySet', 'dimensionGroup'],
+      },
+    },
+  },
+  displaySets: [{ id: 'dynamicSeries' }],
+}));
+```
+
+Use the ID of the protocol's display set selector for `dynamicSeries`.
+Omit `dimensionGroupNumber` for panes that should follow the time point
+of the shared volume. A saved position for an independent pane can
+restore the last group that the reader visited.
+
+A 3D pane uses surfaces by default. To project the mask for the current
+phase, set `viewportOptions.display.representation` to `'Labelmap'` on
+the `'volume3d'` pane. This also shows a pending brush preview when its
+group matches. A saved choice for the same pane takes precedence.
+
+The `display` field takes Cornerstone tools' `Types.DisplaySettings`.
+A scope lists the keys that must agree on one source of a viewport.
+Measurements already use both keys shown above. The example also requires
+a matching display set for contours and labelmaps. Their default scope
+uses only `dimensionGroup` so registered series in the same frame of
+reference can share them. Geometry, slice and representation checks still
+apply. A finding with no time point can span groups.
+
+### Choose which readings appear together
+
+New findings go to the built-in `default` collection. A protocol can give
+a pane its own collection map. For example, the following pane can compare a
+previous read with new work. The single editable collection automatically
+receives drawings.
+
+```ts
+const viewportOptions = {
+  display: {
+    collections: { default: 'edit', [priorReadId]: 'view' },
+  },
+};
+```
+
+Use the actual collection ID of the prior read. The map replaces the inherited map. Omitted collections
+stay hidden unless a `'*'` entry includes them. If several collections are
+editable, use `drawTo` to choose one for new drawings. Without that setting
+the pane uses an editable `default`. If neither is available, choose a
+destination before drawing. You can still edit an existing finding.
+
+A SEG or RTSTRUCT opened for review shows its own collection. Hydrating it
+makes that read available in compatible panes. Other compatible overlays
+stay in place. A protocol that specifies its own map keeps control of its
+readings. Loading an SR keeps the stored shapes separate from the tracked
+measurements of that report revision. Use the collection ID on the
+measurement when referring to the loaded revision.
+
+### Export threshold regions from a reading
+
+The TMTV command `createTMTVRTReport` exports rectangle and circle
+threshold regions from the active pane's drawing collection and phase.
+To export a different reading shown in the same pane, call
+`commandsManager.runCommand('createTMTVRTReport', { collectionId: priorReadId })`.
+An empty reading produces no file. Regions on other slices of the same
+reading are included. Closing a visibility eye leaves the region in the
+report. New PET labelmaps use the active pane's drawing collection.
 
 ### The opacity of a colormap in a hanging protocol
 
@@ -307,6 +389,76 @@ stretch" in the Cornerstone3D 6 guide.
 8. Rebuild a runtime plugin that imports Cornerstone3D: see
    [Runtime plugins](#runtime-plugins-must-be-rebuilt-against-cornerstone3d-6).
 
+### Display, editing and segmentation panels
+
+Use `segmentationService.getViewportDisplay(viewportId)` for the
+live Cornerstone viewport. It returns `undefined` while the viewport is
+unmounted. Resolve it again when the viewport is replaced. In a custom
+React panel, [useViewportSegmentations](../../platform/hooks/useViewportSegmentations.md)
+handles that subscription.
+
+```ts
+const { segmentationService } = servicesManager.services;
+const target = { segmentationId, segmentIndex: 2 };
+const view = segmentationService.getViewportDisplay(viewportId);
+
+if (view) {
+  const status = view.inspect(target);
+  if (status?.eligible) {
+    view.setVisible(target, !status.eye);
+  }
+  const decision = view.check('paint', target);
+  if ('reason' in decision) {
+    console.log(decision.reason);
+  }
+}
+```
+
+| Task | API |
+| --- | --- |
+| List loaded segmentations, including other panes | `segmentationService.getSegmentations()` |
+| List eligible rows, including rows with the eye closed | `segmentationService.getPanelSegmentations(viewportId)` |
+| Apply the pane's visibility and representation settings | `segmentationService.getDrawnSegmentations(viewportId)` |
+| Refresh a panel across remounts | `segmentationService.subscribeToViewport(viewportId, refresh)` returns a cleanup function |
+| Set the active segmentation | `segmentationService.setActiveSegmentation(viewportId, segmentationId)` |
+| Inherit the eye setting again | `view.setVisible(target, null)` |
+| Get statistics for the displayed time point | `await segmentationService.getSegmentStatistics(segmentationId, viewportId)` |
+
+A panel row is a snapshot. To change it, call the service or the bound view.
+An eligible row can be off the current slice. `view.inspect(target).eye`
+is the target's own switch. `visible` also accounts for the parent and
+the presentation. Hiding a segmentation preserves the switches of its segments.
+
+Use `display.setLocked(target, true)` from `@cornerstonejs/tools` for
+a user lock. An application can protect data with
+`display.setReadOnly(target, true)`. Reopening it leaves the user lock
+intact. A pane's `'view'` mode affects edits from that pane. Tracking an
+existing measurement and changing its geometry are separate actions.
+
+### Create a 4D mask and resolve previews
+
+```ts
+await commandsManager.runCommand('createLabelmapForViewport', {
+  viewportId,
+  options: { label: 'Lesion', timePointScope: 'each' },
+});
+```
+
+Use `'each'` for an independent mask per time point, or `'all'` to share
+one mask across the acquisition. Omitting the choice in the viewport
+command opens the prompt on a dynamic series. The lower-level
+`segmentationService.createLabelmapForDisplaySet` defaults to a shared mask.
+The viewport command picks up the drawing destination and the current group.
+Pass the viewport when computing statistics, even for a shared mask. The
+pixels under that mask can change between groups.
+
+Use `view.preview.pending` to enable the preview controls. Call
+`view.preview.accept()` to apply a draft as one edit or
+`view.preview.reject()` to discard it. The `acceptPreview` and
+`rejectPreview` commands operate on the active viewport. The
+`cancelActiveOperation` command handles one Escape at a time. The draft
+stays out of statistics and DICOM export. Segment 255 is an ordinary label.
+
 ### Removed and renamed exports of `@ohif/extension-cornerstone`
 
 | 3.13 | 3.14 |
@@ -370,7 +522,7 @@ extension (`extensions/cornerstone/src/`) changes its imports:
 | `NextViewportBackend` and `IViewportBackend`, in `services/ViewportService/backends/` | The mount of each family is `CornerstoneViewportService._setDisplaySets`; the mount options of a stack and of volumes are `mountStack` and `mountVolumes` of `services/ViewportService/viewportMounts.ts`; the presentations are `getPositionPresentation`, `setPositionPresentation`, `getLutPresentation` and `setLutPresentation` of `services/ViewportService/viewportPresentations.ts` |
 | `IViewportServiceInternals` | Removed: `CornerstoneViewportService` implements `IViewportService` of `@ohif/core` only |
 | `nextViewportOperations` and `IViewportOperations`, in `services/ViewportService/backends/` | `viewportOperations`, in `services/ViewportService/viewportOperations.ts`; its `getViewPlaneNormal(viewport)` is `viewport.getViewReference()?.viewPlaneNormal` |
-| `NextSegmentationBackend` and `ISegmentationBackend`, in `services/SegmentationService/backends/` | The functions `classifyAndPrepareLabelmapAdd` and `assembleSegmentationDataForSEG`, in `services/SegmentationService/`; its `jumpToSegmentCenter(viewport, world)` is `viewport.setViewReference({ cameraFocalPoint: world })` |
+| `NextSegmentationBackend` and `ISegmentationBackend` | Use `segmentationService` to create or load data and `getViewportDisplay(viewportId)` to control its appearance. The SEG writer uses `assembleSegmentationDataForSEG`. Use `viewport.setViewReference({ cameraFocalPoint: world })` to jump to a point. |
 | `LegacyViewportAdapter`, `LEGACY_OPACITY_GAMMA`, `LegacyViewportBackend`, `legacyViewportOperations`, `LegacySegmentationBackend` | Removed: their `next` counterparts above are the one path |
 | `utils/nextViewports.ts` | `utils/viewportRendering.ts` (the render backend), without the switch |
 | `utils/nextViewportPolicies.ts` | `utils/viewportPolicies.ts` |
@@ -601,13 +753,12 @@ with, and its histogram spans `getScalarRange` of the display set (of the time
 point on display for a dynamic volume). The range of the threshold menu is
 `viewport.getScalarRange(displaySetInstanceUID)`.
 
-The capture mounts every display set of the viewport that is not the labelmap
-of a segmentation, each with the options of its mount (`getDisplaySets()` of
-every viewport family gives them, with the `volumeId` of a 3D viewport, so no
-volume is loaded again) and its overrides, and adds the segmentations of the
-viewport once through their representations, so a fusion keeps its PET. Its
-framing is relative to the fit, so a capture of another size shows the same
-part of the image.
+The capture mounts the source display sets with their options and appearance.
+It copies the view reference, including the displayed dimension group, and
+applies `display.forViewport(viewport).snapshot('effective')` to the capture
+viewport. The same display rules draw the segmentations there. A fusion
+retains its PET layer. Framing is relative to the fit, so a capture of
+another size shows the same part of the image.
 
 ## Runtime plugins must be rebuilt against Cornerstone3D 6
 

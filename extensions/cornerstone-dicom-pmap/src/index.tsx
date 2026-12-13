@@ -2,36 +2,26 @@ import { id } from './id';
 import React from 'react';
 import getSopClassHandlerModule from './getSopClassHandlerModule';
 
-const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './viewports/OHIFCornerstonePMAPViewport');
-});
+const OHIFCornerstoneViewport = React.lazy(async () => ({
+  default: (await import('@ohif/extension-cornerstone')).OHIFCornerstoneViewport,
+}));
 
-const OHIFCornerstonePMAPViewport = props => {
-  return (
-    <React.Suspense fallback={<div>Loading...</div>}>
-      <Component {...props} />
-    </React.Suspense>
-  );
-};
-
-/**
- * You can remove any of the following modules if you don't need them.
- */
 const extension = {
   id,
   getViewportModule({ servicesManager, extensionManager, commandsManager }) {
-    const ExtendedOHIFCornerstonePMAPViewport = props => {
+    function Viewport(props) {
       return (
-        <OHIFCornerstonePMAPViewport
-          servicesManager={servicesManager}
-          extensionManager={extensionManager}
-          commandsManager={commandsManager}
-          {...props}
-        />
+        <React.Suspense fallback={<div>Loading...</div>}>
+          <OHIFCornerstoneViewport
+            {...props}
+            servicesManager={servicesManager}
+            commandsManager={commandsManager}
+            extensionManager={extensionManager}
+          />
+        </React.Suspense>
       );
-    };
-
-    return [{ name: 'dicom-pmap', component: ExtendedOHIFCornerstonePMAPViewport }];
+    }
+    return [{ name: 'dicom-pmap', component: Viewport }];
   },
   getSopClassHandlerModule,
 };

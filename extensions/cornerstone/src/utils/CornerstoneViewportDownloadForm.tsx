@@ -1,11 +1,11 @@
-import { useSystem, utils } from '@ohif/core';
+import { useCustomization, useSystem, utils } from '@ohif/core';
 import React, { useEffect, useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import { displaySetRegistry, getEnabledElement } from '@cornerstonejs/core';
 import type { Types } from '@cornerstonejs/core';
-import { ToolGroupManager, segmentation, Enums } from '@cornerstonejs/tools';
+import type capture from '../customizations/captureViewportModalCustomization';
+import { ToolGroupManager, display } from '@cornerstonejs/tools';
 import { getEnabledElement as OHIFgetEnabledElement } from '../state';
-import { setViewReferenceOnVolumeDimensionGroup } from './viewReferenceDimensionGroup';
 
 const { downloadUrl } = utils;
 
@@ -28,10 +28,6 @@ type ViewportDownloadFormProps = {
   activeViewportId: string;
 };
 
-type SegmentationRepresentations = ReturnType<
-  typeof segmentation.state.getViewportSegmentationRepresentations
->;
-
 /**
  * Whether a display set that a viewport shows is the labelmap of a
  * segmentation: the tools register it with a reference of kind
@@ -51,8 +47,20 @@ function isSegmentationLayer(displaySetId: string): boolean {
  * reference, then its framing. The framing is relative to the fit, so a
  * capture of another size shows the same part of the image.
  */
-function showSourceView(viewport: Types.IViewport, downloadViewport: Types.IViewport): void {
-  setViewReferenceOnVolumeDimensionGroup(downloadViewport, viewport.getViewReference());
+function showSourceView(
+  viewport: Types.IViewport,
+  downloadViewport: Types.IViewport,
+  showAnnotations = true
+): void {
+  // Copy the selected phase to the capture, without moving any other pane.
+  downloadViewport.setViewReference(viewport.getViewReference());
+  const settings = display.forViewport(viewport).snapshot('effective');
+  if (!showAnnotations) {
+    settings.overrides = settings.overrides?.map(item =>
+      item.target.annotationUID ? { ...item, visible: false } : item
+    );
+  }
+  display.forViewport(downloadViewport).set(settings);
 
   const framing = viewport.getViewFraming();
   if (framing) {
@@ -66,8 +74,7 @@ function showSourceView(viewport: Types.IViewport, downloadViewport: Types.IView
  * Mounts on the capture viewport every display set of the source viewport
  * that is not the labelmap of a segmentation, each with the options of its
  * mount (orientation, volume, role) and the appearance that a user set on it, shows
- * the view of the source, and adds the segmentation representations of the
- * source once.
+ * the view of the source and copies the same collection, eye and style settings.
  *
  * Module scope on purpose: the optional chaining inside this try/catch is a
  * React Compiler limitation ("value blocks within a try/catch") that bails the
@@ -76,7 +83,7 @@ function showSourceView(viewport: Types.IViewport, downloadViewport: Types.IView
 async function mountCaptureViewport(
   viewport: Types.IViewport,
   downloadViewport: Types.IViewport,
-  segmentationRepresentations: SegmentationRepresentations | undefined
+  showAnnotations = true
 ): Promise<void> {
   try {
     const layers = viewport
@@ -92,53 +99,38 @@ async function mountCaptureViewport(
 
     await downloadViewport.setDisplaySets(...layers);
 
-    showSourceView(viewport, downloadViewport);
-
-    segmentationRepresentations?.forEach(segRepresentation => {
-      const { segmentationId, colorLUTIndex, type } = segRepresentation;
-
-      if (type === Enums.SegmentationRepresentations.Labelmap) {
-        segmentation.addLabelmapRepresentationToViewportMap({
-          [downloadViewport.id]: [
-            {
-              segmentationId,
-              type: Enums.SegmentationRepresentations.Labelmap,
-              config: { colorLUTOrIndex: colorLUTIndex },
-            },
-          ],
-        });
-      }
-
-      if (type === Enums.SegmentationRepresentations.Contour) {
-        segmentation.addContourRepresentationToViewportMap({
-          [downloadViewport.id]: [
-            {
-              segmentationId,
-              type: Enums.SegmentationRepresentations.Contour,
-              config: { colorLUTOrIndex: colorLUTIndex },
-            },
-          ],
-        });
-      }
-    });
+    if (!downloadViewport.isDestroyed) showSourceView(viewport, downloadViewport, showAnnotations);
   } catch (error) {
     console.error('Error loading image:', error);
   }
 }
 
-const CornerstoneViewportDownloadForm = ({
+type CaptureModal = (typeof capture)['ohif.captureViewportModal'];
+
+function CornerstoneViewportDownloadForm(props: ViewportDownloadFormProps) {
+  const Modal = useCustomization<CaptureModal>('ohif.captureViewportModal');
+  return (
+    <CaptureViewport
+      {...props}
+      Modal={Modal}
+    />
+  );
+}
+
+const CaptureViewport = ({
   hide,
+  Modal,
   activeViewportId: activeViewportIdProp,
-}: ViewportDownloadFormProps) => {
+}: ViewportDownloadFormProps & { Modal: CaptureModal }) => {
   const { servicesManager } = useSystem();
-  const { customizationService, cornerstoneViewportService } = servicesManager.services;
+  const { cornerstoneViewportService } = servicesManager.services;
   const [showAnnotations, setShowAnnotations] = useState(true);
   const [viewportDimensions, setViewportDimensions] = useState({
     width: DEFAULT_SIZE,
     height: DEFAULT_SIZE,
   });
 
-  const warningState = customizationService.getCustomization('viewportDownload.warningMessage') as {
+  const warningState = useCustomization('viewportDownload.warningMessage') as {
     enabled: boolean;
     value: string;
   };
@@ -152,32 +144,8 @@ const CornerstoneViewportDownloadForm = ({
   const toolGroup = ToolGroupManager.getToolGroupForViewport(activeViewportId, renderingEngineId);
   const captureMount = useRef<{ viewport: Types.IViewport; mounted: Promise<void> } | null>(null);
 
-  useEffect(() => {
-    const toolModeAndBindings = Object.keys(toolGroup.toolOptions).reduce((acc, toolName) => {
-      const tool = toolGroup.toolOptions[toolName];
-      const { mode, bindings } = tool;
-
-      return {
-        ...acc,
-        [toolName]: { mode, bindings },
-      };
-    }, {});
-
-    return () => {
-      Object.keys(toolModeAndBindings).forEach(toolName => {
-        const { mode, bindings } = toolModeAndBindings[toolName];
-        try {
-          toolGroup.setToolMode(toolName, mode, { bindings });
-        } catch (error) {
-          // Handle errors when restoring tool mode during cleanup (e.g., when tool state is undefined)
-          console.debug('Error restoring tool mode during cleanup:', toolName, error);
-        }
-      });
-    };
-  }, []);
-
   const handleEnableViewport = (viewportElement: HTMLElement) => {
-    if (!viewportElement) {
+    if (!(viewportElement instanceof HTMLDivElement)) {
       return;
     }
 
@@ -194,83 +162,49 @@ const CornerstoneViewportDownloadForm = ({
     };
 
     renderingEngine.enableElement(viewportInput);
+    toolGroup?.addViewport(VIEWPORT_ID, renderingEngineId);
   };
 
   const handleDisableViewport = async () => {
+    captureMount.current = null;
+    toolGroup?.removeViewports(renderingEngineId, VIEWPORT_ID);
     renderingEngine.disableElement(VIEWPORT_ID);
   };
 
-  const handleLoadImage = async () => {
-    if (!activeViewportElement) {
-      return;
-    }
-
-    const activeViewportEnabledElement = getEnabledElement(activeViewportElement);
-    const downloadViewport = renderingEngine.getViewport(VIEWPORT_ID);
-    if (!activeViewportEnabledElement || !downloadViewport) {
-      return;
-    }
-
-    const { viewport } = activeViewportEnabledElement;
-
-    if (captureMount.current?.viewport === downloadViewport) {
-      await captureMount.current.mounted;
-      showSourceView(viewport, downloadViewport);
-      return;
-    }
-
-    const segmentationRepresentations =
-      segmentation.state.getViewportSegmentationRepresentations(activeViewportId);
-    const mounted = mountCaptureViewport(viewport, downloadViewport, segmentationRepresentations);
-
-    captureMount.current = { viewport: downloadViewport, mounted };
-
-    return mounted;
-  };
-
-  const handleToggleAnnotations = (show: boolean) => {
-    const activeViewportEnabledElement = getEnabledElement(activeViewportElement);
-    if (!activeViewportEnabledElement) {
-      return;
-    }
-
-    const downloadViewport = renderingEngine.getViewport(VIEWPORT_ID);
-    if (!downloadViewport) {
-      return;
-    }
-
-    const { viewportId: activeViewportId, renderingEngineId } = activeViewportEnabledElement;
-    const { id: downloadViewportId } = downloadViewport;
-
-    const toolGroup = ToolGroupManager.getToolGroupForViewport(activeViewportId, renderingEngineId);
-    toolGroup.addViewport(downloadViewportId, renderingEngineId);
-
-    const toolInstances = toolGroup.getToolInstances();
-    const toolInstancesArray = Object.values(toolInstances);
-
-    toolInstancesArray.forEach(toolInstance => {
-      if (toolInstance.constructor.isAnnotation !== false) {
-        if (show) {
-          toolGroup.setToolEnabled(toolInstance.toolName);
-        } else {
-          toolGroup.setToolDisabled(toolInstance.toolName);
-        }
-      }
-    });
-  };
-
   useEffect(() => {
-    if (viewportDimensions.width && viewportDimensions.height) {
-      setTimeout(() => {
-        handleToggleAnnotations(showAnnotations);
-        // we need a resize here to make suer annotations world to canvas
-        // are properly calculated
-        renderingEngine.resize();
-        handleLoadImage();
-        renderingEngine.render();
-      }, 100);
+    if (!viewportDimensions.width || !viewportDimensions.height) return;
+    async function loadImage() {
+      if (!activeViewportElement) {
+        return;
+      }
+
+      const activeViewportEnabledElement = getEnabledElement(activeViewportElement);
+      const downloadViewport = renderingEngine.getViewport(VIEWPORT_ID);
+      if (!activeViewportEnabledElement || !downloadViewport) {
+        return;
+      }
+
+      const { viewport } = activeViewportEnabledElement;
+
+      if (captureMount.current?.viewport === downloadViewport) {
+        await captureMount.current.mounted;
+        if (!downloadViewport.isDestroyed)
+          showSourceView(viewport, downloadViewport, showAnnotations);
+        return;
+      }
+
+      const mounted = mountCaptureViewport(viewport, downloadViewport, showAnnotations);
+
+      captureMount.current = { viewport: downloadViewport, mounted };
+
+      return mounted;
     }
-  }, [viewportDimensions, showAnnotations]);
+    const frame = requestAnimationFrame(() => {
+      renderingEngine.resize();
+      void loadImage();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [viewportDimensions, showAnnotations, renderingEngine, activeViewportElement]);
 
   const handleDownload = async (baseFilename: string, fileType: string) => {
     const divForDownloadViewport = document.querySelector(
@@ -329,12 +263,8 @@ const CornerstoneViewportDownloadForm = ({
     }
   };
 
-  const ViewportDownloadFormNew = customizationService.getCustomization(
-    'ohif.captureViewportModal'
-  );
-
   return (
-    <ViewportDownloadFormNew
+    <Modal
       onClose={hide}
       defaultSize={DEFAULT_SIZE}
       fileTypeOptions={FILE_TYPE_OPTIONS}

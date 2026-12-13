@@ -67,6 +67,21 @@ describe('the position presentation', () => {
   const restore = (viewport, positionPresentation: PositionPresentation) =>
     setPositionPresentation(viewport as unknown as Types.IViewport, positionPresentation);
 
+  it('remembers the local group and leaves followers at the live group on remount', () => {
+    const viewport = makeFramedViewport(Enums.ViewportType.PLANAR);
+    viewport.getViewReference.mockReturnValue({ ...viewReference, dimensionGroupNumber: 20 });
+    expect(store(viewport, planarInfo).viewReference).toEqual(viewReference);
+    Object.assign(viewport, { getViewState: () => ({ dimensionGroupNumber: 20 }) });
+    expect(store(viewport, planarInfo)).toMatchObject({
+      dimensionGroupNumber: 20,
+      viewReference: { dimensionGroupNumber: 20 },
+    });
+    const mip = Object.assign(makeFramedViewport(Enums.ViewportType.VOLUME_3D), {
+      getViewState: () => ({ dimensionGroupNumber: 10 }),
+    });
+    expect(store(mip, info3D)).toMatchObject({ dimensionGroupNumber: 10, viewReference: null });
+  });
+
   it('stores the view reference and the framing of a planar viewport, how it fits too', () => {
     const framing = {
       zoom: 2,

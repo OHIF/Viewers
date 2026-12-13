@@ -1,9 +1,16 @@
-/* eslint-disable @typescript-eslint/no-namespace */
 import type { ComponentType } from 'react';
+import type { LabellingFlow } from '@ohif/ui-next';
 
 declare global {
   namespace AppTypes {
     interface Customizations {
+      measurementLabels?: {
+        labelOnMeasure?: boolean;
+        exclusive?: boolean;
+        items?: { label: string; value: string }[];
+      };
+      'ui.labellingComponent': typeof LabellingFlow;
+
       /**
        * The right side of the viewer header's menu bar, ahead of the settings
        * menu. `items` is an ordered list of components — undo/redo and patient

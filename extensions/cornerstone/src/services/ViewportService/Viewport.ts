@@ -1,4 +1,4 @@
-import { Types, Enums, getEnabledElementByViewportId, utilities } from '@cornerstonejs/core';
+import { Types, Enums, getEnabledElementByIds, utilities } from '@cornerstonejs/core';
 import { StackViewportData, VolumeViewportData } from '../../types/CornerstoneCacheService';
 import getCornerstoneBlendMode from '../../utils/getCornerstoneBlendMode';
 import getCornerstoneOrientation from '../../utils/getCornerstoneOrientation';
@@ -15,6 +15,8 @@ export type InitialImageOptions = {
 };
 
 export type ViewportOptions = {
+  /** Start on this 1-based group and navigate independently of the volume. */
+  dimensionGroupNumber?: number;
   id?: string;
   viewportType: Enums.ViewportType;
   toolGroupId: string;
@@ -38,10 +40,14 @@ export type ViewportOptions = {
 };
 
 export type PublicViewportOptions = {
+  /** Start on this 1-based group and navigate independently of the volume. */
+  dimensionGroupNumber?: number;
+  display?: import('@cornerstonejs/tools').Types.DisplaySettings;
+  readingDisplaySetUID?: string;
   id?: string;
   viewportType?: string;
   toolGroupId?: string;
-  presentationIds?: string[];
+  presentationIds?: AppTypes.PresentationIds;
   viewportId?: string;
   orientation?: Enums.OrientationAxis;
   background?: Types.Point3;
@@ -171,7 +177,7 @@ const dataContains = ({ data, displaySetUID, imageId, viewport }): boolean => {
   }
 
   if (imageId && data.volumeId) {
-    const isAcquisition = !!viewport.getCurrentImageId();
+    const isAcquisition = !!viewport?.getCurrentImageId?.();
 
     if (!isAcquisition) {
       return false;
@@ -216,7 +222,7 @@ class ViewportInfo {
       return false;
     }
 
-    const { viewport } = getEnabledElementByViewportId(this.viewportId) || {};
+    const viewport = getEnabledElementByIds(this.viewportId, this.renderingEngineId)?.viewport;
 
     if (this.viewportData.data.length) {
       return !!this.viewportData.data.find(data =>

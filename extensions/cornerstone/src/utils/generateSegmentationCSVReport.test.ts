@@ -123,18 +123,17 @@ describe('generateSegmentationCSVReport', () => {
     const segmentationData = {
       segmentationId: 'seg-123',
       label: 'Test Segmentation',
+      activeSegmentIndex: 2,
       segments: {
         '1': {
           segmentIndex: 1,
           label: 'Segment 1',
           locked: true,
-          active: false,
         },
         '2': {
           segmentIndex: 2,
           label: 'Segment 2',
           locked: false,
-          active: true,
         },
       },
     };
@@ -152,12 +151,12 @@ describe('generateSegmentationCSVReport', () => {
     const segmentationData = {
       segmentationId: 'seg-123',
       label: 'Test Segmentation',
+      activeSegmentIndex: 1,
       segments: {
         '1': {
           segmentIndex: 1,
           label: 'Segment 1',
           locked: false,
-          active: true,
           cachedStats: {
             namedStats: {
               mean: {
@@ -214,12 +213,12 @@ describe('generateSegmentationCSVReport', () => {
   it('should handle segments without cachedStats', () => {
     const segmentationData = {
       segmentationId: 'seg-123',
+      activeSegmentIndex: 1,
       segments: {
         '1': {
           segmentIndex: 1,
           label: 'Segment 1',
           locked: false,
-          active: true,
         },
       },
     };

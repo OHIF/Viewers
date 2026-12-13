@@ -11,6 +11,7 @@ jest.mock('@ohif/core', () => ({
       XRayRadiationDoseSR: 'xray-radiation-dose-sr',
     },
     sortStudyInstances: jest.fn(),
+    sortDisplaySetsCopy: (sets: unknown[]) => [...sets],
     getLatestInstanceDateTime: () => ({}),
     guid: () => 'display-set-1',
   },
@@ -40,6 +41,8 @@ jest.mock('./utils/isRehydratable', () => ({ __esModule: true, default: jest.fn(
 
 import getSopClassHandlerModule, {
   _checkIfCanAddMeasurementsToDisplaySet,
+  _processNonGeometricallyDefinedMeasurement,
+  releaseReports,
 } from './getSopClassHandlerModule';
 import { SOPClassHandlerId } from './id';
 
@@ -47,12 +50,19 @@ const servicesManager = {
   services: { customizationService: { getCustomization: () => undefined } },
 };
 
-const srWithOneMeasurementOn = (SOPInstanceUID: string) => ({
+const srWithOneMeasurementOn = (SOPInstanceUID: string, ReferencedFrameNumber?: number[]) => ({
   SOPClassUID: 'comprehensive-sr',
   measurements: [
     {
       loaded: false,
-      coords: [{ ReferencedSOPSequence: { ReferencedSOPInstanceUID: SOPInstanceUID } }],
+      coords: [
+        {
+          ReferencedSOPSequence: {
+            ReferencedSOPInstanceUID: SOPInstanceUID,
+            ReferencedFrameNumber,
+          },
+        },
+      ],
     },
   ],
 });
@@ -164,9 +174,137 @@ describe('_checkIfCanAddMeasurementsToDisplaySet', () => {
       displaySetInstanceUID: 'nm',
     });
   });
+
+  // An empty ReferencedFrameNumber is invalid DICOM, but some writers emit it;
+  // dcmjs 1.0 naturalizes it as [], and 0.52 gave null. Both mean frame 1.
+  it('places a measurement with an empty ReferencedFrameNumber on frame 1', () => {
+    const srDisplaySet = srWithOneMeasurementOn('sop-1', []);
+    const imageId = 'wadors:https://host/studies/st/series/se/instances/sop-1/frames/1';
+    const dataSource = { getImageIdsForDisplaySet: jest.fn(() => [imageId]) };
+    mockGetUIDsFromImageID.mockReturnValue({ SOPInstanceUID: 'sop-1', frameNumber: '1' });
+
+    _checkIfCanAddMeasurementsToDisplaySet(
+      srDisplaySet as never,
+      { displaySetInstanceUID: 'ct', Modality: 'CT' } as never,
+      dataSource,
+      servicesManager as never
+    );
+
+    expect(srDisplaySet.measurements[0]).toMatchObject({ loaded: true, imageId, frameNumber: 1 });
+  });
+});
+
+describe('_processNonGeometricallyDefinedMeasurement', () => {
+  // Cornerstone3D adds a HAS CONCEPT MOD calibration item to each NUM of a
+  // calibrated SR. Only the first NUM also has the SCOORD.
+  it('keeps the labels of a calibrated SR with several NUM items', () => {
+    const calibration = { ValueType: 'CODE', RelationshipType: 'HAS CONCEPT MOD' };
+    const num = (CodeMeaning, NumericValue, ContentSequence?) => ({
+      ValueType: 'NUM',
+      ConceptNameCodeSequence: { CodeMeaning },
+      MeasuredValueSequence: { NumericValue, MeasurementUnitsCodeSequence: { CodeValue: 'mm' } },
+      ContentSequence,
+    });
+    const scoord = { ValueType: 'SCOORD', GraphicType: 'CIRCLE', GraphicData: [0, 0, 1, 1] };
+    const measurement = _processNonGeometricallyDefinedMeasurement([
+      { ValueType: 'UIDREF', UID: 'uid-1', ConceptNameCodeSequence: {} },
+      {
+        ValueType: 'TEXT',
+        TextValue: 'tracking',
+        ConceptNameCodeSequence: { CodeValue: '112039' },
+      },
+      num('Perimeter', [6.28], [scoord, calibration]),
+      num('Area', [3.14], calibration),
+      num('Radius', [], calibration),
+      num('Mean', [1, 2, 3]),
+      { ...num('Max', [], calibration), MeasuredValueSequence: [] },
+    ]);
+
+    expect(measurement.coords).toHaveLength(1);
+    expect(measurement.labels).toEqual([
+      { label: 'Perimeter', value: '6.28 mm' },
+      { label: 'Area', value: '3.14 mm' },
+      { label: 'Radius', value: ' mm' },
+      { label: 'Mean', value: '1.00, 2.00, 3.00 mm' },
+    ]);
+  });
 });
 
 describe('getSopClassHandlerModule', () => {
+  afterEach(() => releaseReports());
+
+  function makeReport() {
+    const report = (id: string) => ({
+      StudyInstanceUID: 'study',
+      SeriesInstanceUID: 'series',
+      SOPClassUID: 'enhanced-sr',
+      SOPInstanceUID: id,
+      imageId: 'dicom:' + id,
+      ContentSequence: [{ ValueType: 'CONTAINER', GraphicData: { BulkDataURI: id } }],
+    });
+    const bulkDataURI = jest.fn();
+    const mapped = jest.fn().mockReturnValue([]);
+    const handlers = getSopClassHandlerModule({
+      servicesManager: {
+        services: {
+          displaySetService: { activeDisplaySets: [] },
+          measurementService: { getSourceMappings: mapped },
+        },
+      },
+      extensionManager: { getDataSources: () => [{ retrieve: { bulkDataURI } }] },
+    } as never);
+    const [ds] = handlers[0].getDisplaySetsFromSeries([report('one')]);
+    return { ds, report, bulkDataURI, mapped };
+  }
+
+  it('deduplicates concurrent opens and keeps an already accepted report accepted', async () => {
+    const { ds, bulkDataURI, mapped } = makeReport();
+    bulkDataURI.mockResolvedValue(new Float32Array(3));
+    await Promise.all([ds.load(), ds.load()]);
+    ds.isHydrated = true;
+    await ds.load();
+    expect(bulkDataURI).toHaveBeenCalledTimes(1);
+    expect(mapped).toHaveBeenCalledTimes(1);
+    expect(ds.isHydrated).toBe(true);
+  });
+
+  it('discards the first response if a newer SOP in the same series loaded first', async () => {
+    const { ds, report, bulkDataURI, mapped } = makeReport();
+    let finish: () => void;
+    bulkDataURI
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finish = () => resolve(new Float32Array(3));
+          })
+      )
+      .mockResolvedValue(new Float32Array(3));
+    const first = ds.load();
+    await Promise.resolve();
+    ds.addInstances([report('two')]);
+    expect(ds.SOPInstanceUID).toBe('two');
+    expect(ds.predecessorImageId).toBe('dicom:two');
+    await ds.load();
+    ds.isHydrated = true;
+    finish();
+    await first;
+    expect(mapped).toHaveBeenCalledTimes(1);
+    expect(ds.isHydrated).toBe(true);
+  });
+
+  it('clears the failed request for retry and drops work that finishes after mode exit', async () => {
+    const { ds, bulkDataURI, mapped } = makeReport();
+    bulkDataURI
+      .mockRejectedValueOnce(new Error('bad response'))
+      .mockResolvedValue(new Float32Array(3));
+    await expect(ds.load()).rejects.toThrow('bad response');
+    const retry = ds.load();
+    await Promise.resolve();
+    releaseReports();
+    await retry;
+    expect(mapped).not.toHaveBeenCalled();
+    expect(ds.isLoaded).toBe(false);
+  });
   // No handler listed the X-Ray Radiation Dose SR SOP class, so the viewer showed
   // a dose report as an unsupported series. The report holds no TID 1500
   // measurements, so it belongs in the SR text viewport.

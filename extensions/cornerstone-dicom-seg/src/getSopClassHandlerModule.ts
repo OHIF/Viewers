@@ -1,12 +1,13 @@
 import { utils, Types as OhifTypes, DicomMetadataStore, classes, log } from '@ohif/core';
 import i18n from '@ohif/i18n';
 import { metaData, eventTarget, utilities as csUtils } from '@cornerstonejs/core';
-import { CONSTANTS, segmentation as cstSegmentation } from '@cornerstonejs/tools';
+import { display } from '@cornerstonejs/tools';
 import { adaptersSEG, Enums } from '@cornerstonejs/adapters';
 
 import { SOPClassHandlerId } from './id';
 import { dicomlabToRGB } from './utils/dicomlabToRGB';
 import { getSegmentationParserType } from './utils/segmentationConfig';
+import { hasPerFrameFunctionalGroups } from './utils/hasPerFrameFunctionalGroups';
 import {
   getFrameIndexFromImageId,
   isLocalSchemeImageId,
@@ -15,8 +16,6 @@ import {
 
 const sopClassUids = ['1.2.840.10008.5.1.4.1.1.66.4', '1.2.840.10008.5.1.4.1.1.66.7'];
 const LABELMAP_SEG_SOP_CLASS_UID = '1.2.840.10008.5.1.4.1.1.66.7';
-
-const loadPromises = {};
 
 const SEG_LOAD_LOG_PREFIX = '[SEG load]';
 
@@ -352,8 +351,10 @@ function _extendDisplaySet(
     displaySet.FrameOfReferenceUID = referencedDisplaySet.FrameOfReferenceUID;
   }
 
-  displaySet.load = async ({ headers }) =>
-    await _load(displaySet, servicesManager, extensionManager, headers);
+  displaySet.load = () =>
+    servicesManager.services.segmentationService.loadRead(displaySet, current =>
+      _loadSegments({ extensionManager, servicesManager, segDisplaySet: displaySet, current })
+    );
 
   return true;
 }
@@ -374,67 +375,12 @@ function _getDisplaySetsFromSeries(
   return [displaySet];
 }
 
-function _load(
-  segDisplaySet,
-  servicesManager: AppTypes.ServicesManager,
-  extensionManager,
-  headers
-) {
-  const { SOPInstanceUID } = segDisplaySet;
-  const { segmentationService } = servicesManager.services;
-
-  if (
-    (segDisplaySet.loading || segDisplaySet.isLoaded) &&
-    loadPromises[SOPInstanceUID] &&
-    _segmentationExists(segDisplaySet)
-  ) {
-    return loadPromises[SOPInstanceUID];
-  }
-
-  segDisplaySet.loading = true;
-
-  // We don't want to fire multiple loads, so we'll wait for the first to finish
-  // and also return the same promise to any other callers.
-  loadPromises[SOPInstanceUID] = new Promise(async (resolve, reject) => {
-    if (!segDisplaySet.segments || Object.keys(segDisplaySet.segments).length === 0) {
-      try {
-        await _loadSegments({
-          extensionManager,
-          servicesManager,
-          segDisplaySet,
-          headers,
-        });
-      } catch (e) {
-        segDisplaySet.loading = false;
-        return reject(e);
-      }
-    }
-
-    segmentationService
-      .createSegmentationForSEGDisplaySet(segDisplaySet)
-      .then(() => {
-        segDisplaySet.loading = false;
-        resolve();
-      })
-      .catch(error => {
-        segDisplaySet.loading = false;
-        reject(error);
-      });
-  });
-
-  // Expose the in-flight load promise so observers (e.g. the viewport service
-  // waiting to attach the representation) can react to a load failure without
-  // re-invoking load().
-  segDisplaySet.loadingPromise = loadPromises[SOPInstanceUID];
-
-  return loadPromises[SOPInstanceUID];
-}
-
 async function _loadSegments({
   extensionManager,
   servicesManager,
   segDisplaySet,
-}: withAppTypes<{ segDisplaySet: AppTypes.DisplaySet }>) {
+  current,
+}: withAppTypes<{ segDisplaySet: AppTypes.DisplaySet; current: () => boolean }>) {
   const { segmentationService, uiNotificationService, customizationService } =
     servicesManager.services;
   const instance = segDisplaySet.instance as Record<string, unknown>;
@@ -472,9 +418,6 @@ async function _loadSegments({
     throw new Error('referencedDisplaySet has no imageIds');
   }
 
-  (segDisplaySet as AppTypes.DisplaySet & { referencedImageIds?: string[] }).referencedImageIds =
-    imageIds;
-
   if (!referencedDisplaySet.imageIds?.length) {
     referencedDisplaySet.imageIds = imageIds;
   }
@@ -501,12 +444,13 @@ async function _loadSegments({
 
   const tolerance = 0.001;
   const onProgress = evt => {
+    if (!current() || evt.detail.SOPInstanceUID !== segDisplaySet.SOPInstanceUID) return;
     const { percentComplete } = evt.detail;
     segmentationService._broadcastEvent(segmentationService.EVENTS.SEGMENT_LOADING_COMPLETE, {
+      segmentationId: segDisplaySet.displaySetInstanceUID,
       percentComplete,
     });
   };
-  eventTarget.addEventListener(Enums.Events.SEGMENTATION_LOAD_PROGRESS, onProgress);
 
   // Fetch the whole SEG instance as a single Part 10 object and register its
   // per-frame compressed pixels into the Cornerstone3D frame registry, so the
@@ -525,20 +469,40 @@ async function _loadSegments({
     ) as boolean | undefined) ??
     true;
 
+  // A non-conformant DICOMweb server can leave PerFrameFunctionalGroupsSequence
+  // out of the JSON metadata.
+  // The Part 10 prefetch is then the only source of the sequence.
+  const hasPerFrame = hasPerFrameFunctionalGroups(instance);
+
   let prefetch;
-  if (loadMultiframeAsPart10) {
-    prefetch = dataSource.retrieve?.prefetchInstanceFrames?.({
-      instance,
-      imageId: segImageIdForMetadata,
-    });
-
-    if (prefetch?.done) {
-      await prefetch.done;
-    }
-  }
-
   let results;
   try {
+    if (loadMultiframeAsPart10 || !hasPerFrame) {
+      prefetch = dataSource.retrieve?.prefetchInstanceFrames?.({
+        instance,
+        imageId: segImageIdForMetadata,
+      });
+
+      const prefetched = prefetch?.done ? await prefetch.done : false;
+      if (!hasPerFrame && prefetched) {
+        const part10 = metaData.get('naturalized', segImageIdForMetadata);
+        if (part10?.PerFrameFunctionalGroupsSequence) {
+          instance.PerFrameFunctionalGroupsSequence = part10.PerFrameFunctionalGroupsSequence;
+          // Rebuild the cached frame views (dcmjs frameDataset) with the new items.
+          delete instance._frameDatasets;
+        }
+      }
+    }
+
+    if (!hasPerFrameFunctionalGroups(instance)) {
+      throw new Error(
+        `SEG ${instance.SOPInstanceUID} has no PerFrameFunctionalGroupsSequence in its metadata, ` +
+          'and the Part 10 fetch did not supply it (loadMultiframeAsPart10: false or a failed fetch).'
+      );
+    }
+
+    if (!current()) throw new DOMException('The read changed while loading.', 'AbortError');
+    eventTarget.addEventListener(Enums.Events.SEGMENTATION_LOAD_PROGRESS, onProgress);
     results = await adaptersSEG.Cornerstone3D.Segmentation.createFromDicomSegImageId(
       imageIds,
       segImageIdForMetadata,
@@ -558,6 +522,7 @@ async function _loadSegments({
     prefetch?.cancel?.();
   }
 
+  if (!current()) throw new DOMException('The read changed while loading.', 'AbortError');
   let usedRecommendedDisplayCIELabValue = true;
   const resultsTyped = results as {
     segMetadata: { data: { rgba?: number[]; RecommendedDisplayCIELabValue?: number[] }[] };
@@ -570,7 +535,7 @@ async function _loadSegments({
         data.rgba = dicomlabToRGB(data.rgba);
       } else {
         usedRecommendedDisplayCIELabValue = false;
-        data.rgba = CONSTANTS.COLOR_LUT[i % CONSTANTS.COLOR_LUT.length];
+        data.rgba = display.defaultSegmentColor(i);
       }
     }
   });
@@ -586,22 +551,17 @@ async function _loadSegments({
     });
   }
 
-  Object.assign(segDisplaySet, results);
-
-  const labelMapImageIds = (results as { labelMapImages?: { imageId: string }[][] })
-    .labelMapImages?.flat()
+  const labelMapImageIds = (results as { labelMapImages?: { imageId: string }[][] }).labelMapImages
+    ?.flat()
     .map(image => image.imageId);
 
   log.debug(SEG_LOAD_LOG_PREFIX, 'SEG parse complete', {
     SOPInstanceUID: segDisplaySet.SOPInstanceUID,
     labelMapImageCount: labelMapImageIds?.length ?? 0,
     labelMapImageIds,
-    segmentIndices: Object.keys(segDisplaySet.segments || {}),
+    segmentIndices: Object.keys(results.segments || {}),
   });
-}
-
-function _segmentationExists(segDisplaySet) {
-  return cstSegmentation.state.getSegmentation(segDisplaySet.displaySetInstanceUID);
+  return { ...results, referencedImageIds: imageIds };
 }
 
 function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) {

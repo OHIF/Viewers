@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { eventTarget } from '@cornerstonejs/core';
+import { Enums, type Types } from '@cornerstonejs/tools';
 import debounce from 'lodash.debounce';
 import { useSystem } from '@ohif/core';
 import i18n from '@ohif/i18n';
@@ -67,9 +69,12 @@ export function useMeasurements({ measurementFilter } = { measurementFilter: () 
   useEffect(() => {
     const updateDisplayMeasurements = () => {
       const measurements = measurementService.getMeasurements(measurementFilter);
-      const mappedMeasurements = measurements.map(m =>
-        mapMeasurementToDisplay(m, displaySetService)
-      );
+      const mappedMeasurements = measurements.map(m => ({
+        ...mapMeasurementToDisplay(m, displaySetService),
+        canChange: measurementService.canChange(m.uid),
+        canDelete: measurementService.canChange(m.uid, 'delete'),
+        canLock: measurementService.canChange(m.uid, 'lock'),
+      }));
       setDisplayMeasurements(prevMeasurements => {
         if (JSON.stringify(prevMeasurements) !== JSON.stringify(mappedMeasurements)) {
           return mappedMeasurements;
@@ -94,7 +99,12 @@ export function useMeasurements({ measurementFilter } = { measurementFilter: () 
       evt => measurementService.subscribe(evt, debouncedUpdate).unsubscribe
     );
 
+    const accessChanged = ({ detail }: Types.EventTypes.DisplayModifiedEventType) => {
+      if (!detail.viewportId && !detail.target?.segmentationId) debouncedUpdate();
+    };
+    eventTarget.addEventListener(Enums.Events.DISPLAY_MODIFIED, accessChanged);
     return () => {
+      eventTarget.removeEventListener(Enums.Events.DISPLAY_MODIFIED, accessChanged);
       subscriptions.forEach(unsub => unsub());
       debouncedUpdate.cancel();
     };

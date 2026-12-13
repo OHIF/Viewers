@@ -85,6 +85,9 @@ import { useTranslation } from 'react-i18next';
 interface DataRowProps {
   number: number | null;
   disableEditing: boolean;
+  canChange?: boolean;
+  canDelete?: boolean;
+  canLock?: boolean;
   description: string;
   details?: { primary: string[]; secondary: string[] };
   //
@@ -129,6 +132,9 @@ const DataRowComponent = ({
   isSecondarySelected = false,
   isVisible = true,
   disableEditing = false,
+  canChange = !isLocked,
+  canDelete = canChange,
+  canLock = true,
   className,
   children,
   ref,
@@ -147,6 +153,13 @@ const DataRowComponent = ({
 
   const handleAction = (action: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (
+      disableEditing ||
+      ((action === 'Rename' || action === 'Color') && !canChange) ||
+      (action === 'Delete' && !canDelete) ||
+      (action === 'Lock' && !canLock)
+    )
+      return;
     switch (action) {
       case 'Rename':
         onRename(e);
@@ -361,7 +374,10 @@ const DataRowComponent = ({
                 onCloseAutoFocus={e => e.preventDefault()}
               >
                 <>
-                  <DropdownMenuItem onClick={e => handleAction('Rename', e)}>
+                  <DropdownMenuItem
+                    disabled={!canChange}
+                    onClick={e => handleAction('Rename', e)}
+                  >
                     <Icons.Rename className="text-foreground" />
                     <span
                       className="pl-2"
@@ -381,7 +397,10 @@ const DataRowComponent = ({
                       </span>
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem onClick={e => handleAction('Delete', e)}>
+                  <DropdownMenuItem
+                    disabled={!canDelete}
+                    onClick={e => handleAction('Delete', e)}
+                  >
                     <Icons.Delete className="text-foreground" />
                     <span
                       className="pl-2"
@@ -391,7 +410,10 @@ const DataRowComponent = ({
                     </span>
                   </DropdownMenuItem>
                   {onColor && (
-                    <DropdownMenuItem onClick={e => handleAction('Color', e)}>
+                    <DropdownMenuItem
+                      disabled={!canChange}
+                      onClick={e => handleAction('Color', e)}
+                    >
                       <Icons.ColorChange className="text-foreground" />
                       <span
                         className="pl-2"
@@ -401,7 +423,10 @@ const DataRowComponent = ({
                       </span>
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem onClick={e => handleAction('Lock', e)}>
+                  <DropdownMenuItem
+                    disabled={!canLock}
+                    onClick={e => handleAction('Lock', e)}
+                  >
                     <Icons.Lock className="text-foreground" />
                     <span
                       className="pl-2"

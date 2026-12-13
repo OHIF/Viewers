@@ -1,3 +1,4 @@
+import { getViewportPresentations } from '../../utils/presentations/getViewportPresentations';
 import { vec3 } from 'gl-matrix';
 import { PubSubService } from '@ohif/core';
 import { Types as OhifTypes } from '@ohif/core';
@@ -12,7 +13,7 @@ import {
   metaData,
 } from '@cornerstonejs/core';
 
-import { utilities as csToolsUtils, Enums as csToolsEnums } from '@cornerstonejs/tools';
+import { utilities as csToolsUtils, display } from '@cornerstonejs/tools';
 import type { Synchronizer } from '@cornerstonejs/tools';
 import { IViewportService } from './IViewportService';
 import { RENDERING_ENGINE_ID } from './constants';
@@ -30,7 +31,6 @@ import {
   PositionPresentation,
   Presentations,
   SegmentationPresentation,
-  SegmentationPresentationItem,
 } from '../../types/Presentation';
 
 import JumpPresets from '../../utils/JumpPresets';
@@ -45,9 +45,12 @@ import {
   isVolumeViewport3D,
 } from '../../utils/viewportTypeGuards';
 import { BlendModes } from '@cornerstonejs/core/enums';
-import { isAutoHydrateViewportType } from '../../utils/autoHydrateViewportTypes';
 import { getViewportDataShape } from '../../utils/viewportDataShape';
-import { setViewReferenceOnVolumeDimensionGroup } from '../../utils/viewReferenceDimensionGroup';
+import {
+  navigateToReference,
+  dynamicVolume,
+  selectGroup,
+} from '../../utils/viewReferenceDimensionGroup';
 import type { ViewportShape } from '../../utils/viewportDataShape';
 import { mountStack, mountVolumes } from './viewportMounts';
 import { viewportOperations } from './viewportOperations';
@@ -233,6 +236,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    * @param viewportId - The viewportId to disable
    */
   public disableElement(viewportId: string): void {
+    this.servicesManager.services.segmentationService.readings.release(viewportId);
     this.renderingEngine?.disableElement(viewportId);
 
     // clean up
@@ -257,10 +261,11 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     const { lutPresentation, positionPresentation, segmentationPresentation } = presentations;
 
-    // Always set the segmentation presentation first, since there might be some
-    // lutpresentation states that need to be set on the segmentation
-    // Todo: i think we should even await this
-    this._setSegmentationPresentation(viewport, segmentationPresentation);
+    if (segmentationPresentation) {
+      this.servicesManager.services.segmentationService
+        .getViewportDisplay(viewportId)
+        ?.update(segmentationPresentation);
+    }
 
     setLutPresentation(viewport, lutPresentation);
     setPositionPresentation(viewport, { ...positionPresentation, viewportId });
@@ -298,7 +303,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const { setLutPresentation } = useLutPresentationStore.getState();
     const { setPositionPresentation } = usePositionPresentationStore.getState();
     const { setSynchronizers } = useSynchronizersStore.getState();
-    const { syncSegmentationPresentation } = useSegmentationPresentationStore.getState();
+    const { setSegmentationPresentation } = useSegmentationPresentationStore.getState();
 
     if (lutPresentationId) {
       setLutPresentation(lutPresentationId, lutPresentation);
@@ -308,14 +313,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       setPositionPresentation(positionPresentationId, positionPresentation);
     }
 
-    if (segmentationPresentationId) {
-      syncSegmentationPresentation(
-        segmentationPresentationId,
-        (segmentationPresentation ?? []).map(item => ({
-          ...item,
-          hydrated: this._getInitialHydrationForSync(item.segmentationId),
-        }))
-      );
+    if (segmentationPresentationId && segmentationPresentation) {
+      setSegmentationPresentation(segmentationPresentationId, segmentationPresentation);
     }
 
     if (synchronizers?.length) {
@@ -375,6 +374,25 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
   ): Presentations {
     const shape = getViewportDataShape(viewportData);
 
+    // A report can choose the initial stack image. An MPR pane keeps its
+    // own slice and orientation, including before the first rendered frame.
+    const readUID = publicViewportOptions?.readingDisplaySetUID;
+    if (shape === 'stack' && readUID) {
+      const referencedImageId =
+        this.servicesManager.services.displaySetService.getDisplaySetByUID(
+          readUID
+        )?.firstSegmentedSliceImageId;
+      if (referencedImageId && viewportData.data[0]?.imageIds?.includes(referencedImageId)) {
+        return {
+          ...presentations,
+          positionPresentation: {
+            viewportType: 'stack',
+            viewReference: { referencedImageId },
+          },
+        };
+      }
+    }
+
     if (
       (shape !== 'stack' && shape !== 'volume') ||
       isPositionForMount(presentations.positionPresentation, shape, viewportData)
@@ -394,6 +412,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       !source ||
       shown?.sourceDisplaySetInstanceUID !== source ||
       shown.shape !== shape ||
+      shown.dimensionGroupNumber !== publicViewportOptions.dimensionGroupNumber ||
       (shape === 'volume' && orientation !== shown.orientation)
     ) {
       return presentations;
@@ -422,6 +441,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     return {
       sourceDisplaySetInstanceUID,
+      dimensionGroupNumber: viewportInfo.getViewportOptions().dimensionGroupNumber,
       orientation: viewportInfo.getOrientation(),
       shape: viewportInfo.getDataShape(),
       positionPresentation,
@@ -457,28 +477,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
   }
 
   /**
-   * The `hydrated` to record for a segmentation the presentation store has not
-   * heard of yet (`syncSegmentationPresentation` keeps the recorded value for
-   * one it has).
-   *
-   * Hydration is owned by the hydration paths exactly when they can record it,
-   * and `updateStoredSegmentationPresentation` keys the store by the referenced
-   * display set - so a segmentation whose display set has one gets `null` ("no
-   * statement"), leaving it to the hydration prompt, the segmentation panel and
-   * the study browser to say whether it belongs in the standard view. Anything
-   * else - a segmentation drawn in the client, or one whose display set has not
-   * been registered yet - has no other record, so the viewport it lives in is
-   * the authority and it is recorded as shown.
-   */
-  private _getInitialHydrationForSync(segmentationId: string): boolean | null {
-    const { displaySetService } = this.servicesManager.services;
-
-    const displaySet = displaySetService.getDisplaySetByUID(segmentationId);
-
-    return displaySet?.referencedDisplaySetInstanceUID ? null : true;
-  }
-
-  /**
    * Sets the viewport data for a viewport.
    * @param viewportId - The ID of the viewport to set the data for.
    * @param viewportData - The viewport data to set.
@@ -503,31 +501,37 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       }
     }
 
-    // This is the old viewportInfo, which may have old options but we might be
-    // using its viewport (same viewportId as the new viewportInfo)
     const viewportInfo = this.viewportsById.get(viewportId);
+    if (!viewportInfo) {
+      throw new Error('element is not enabled for the given viewportId');
+    }
+
+    // Adding a layer can retain the same presentation key. Save the latest
+    // choice before looking up that key, including on an in-place remount.
+    this.storePresentation({ viewportId });
     const mountPresentations = this._withShownPosition(
       viewportId,
       viewportData,
       publicViewportOptions,
-      presentations
+      presentations ?? getViewportPresentations(publicViewportOptions)
     );
 
-    // We should store the presentation for the current viewport since we can't only
-    // rely to store it WHEN the viewport is disabled since we might keep around the
-    // same viewport/element and just change the viewportData for it (drag and drop etc.)
-    // the disableElement storePresentation handle would not be called in this case
-    // and we would lose the presentation.
-    this.storePresentation({ viewportId: viewportInfo.getViewportId() });
-
-    // Todo: i don't like this here, move it
-    this.servicesManager.services.segmentationService.clearSegmentationRepresentations(
-      viewportInfo.getViewportId()
-    );
-
-    if (!viewportInfo) {
-      throw new Error('element is not enabled for the given viewportId');
-    }
+    const { viewportGridService, displaySetService, segmentationService } =
+      this.servicesManager.services;
+    const grid = viewportGridService.getState().viewports.get(viewportId);
+    const readingId = publicViewportOptions.readingDisplaySetUID;
+    const uids = readingId
+      ? [readingId]
+      : grid?.displaySetInstanceUIDs?.length
+        ? grid.displaySetInstanceUIDs
+        : viewportData.data.map(item => item.displaySetInstanceUID);
+    const reading = {
+      displaySets: uids.map(id => displaySetService.getDisplaySetByUID(id)).filter(Boolean),
+      viewportType: grid?.viewportOptions?.viewportType ?? publicViewportOptions.viewportType,
+      display: publicViewportOptions.display,
+      overlayGroupId: grid?.viewportOptions?.overlayGroupId,
+    };
+    segmentationService.readings.beforeChange(viewportId, reading.displaySets);
 
     // override the viewportOptions and displaySetOptions with the public ones
     // since those are the newly set ones, we set them here so that it handles defaults
@@ -578,18 +582,27 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     this.viewportsById.set(viewportId, viewportInfo);
 
     const viewport = renderingEngine.getViewport(viewportId);
-    const displaySetPromise = this._setDisplaySets(
-      viewport,
-      viewportData,
-      viewportInfo,
-      mountPresentations
-    );
+    // The new instance receives its policy before the first source mounts.
+    const { segmentationPresentation, ...images } = mountPresentations ?? {};
+    segmentationService.readings.mount(viewport, reading, segmentationPresentation);
+    // Loading images is asynchronous. Do not reapply the old selection
+    // after the user picks a segment or another overlay finishes loading.
+    const displaySetPromise = this._setDisplaySets(viewport, viewportData, viewportInfo, images);
 
     // The broadcast event here ensures that listeners have a valid, up to date
     // viewport to access.  Doing it too early can result in exceptions or
     // invalid data.
     displaySetPromise.then(
       () => {
+        if (this.getCornerstoneViewport(viewportId) !== viewport) return;
+        if (
+          getPlanarOr3DViewport(viewport)?.getDisplaySetAppearance()?.blendMode ===
+          BlendModes.MAXIMUM_INTENSITY_BLEND
+        ) {
+          segmentationService.getViewportDisplay(viewportId)?.setStyle('Labelmap', {
+            blendMode: BlendModes.LABELMAP_EDGE_PROJECTION_BLEND,
+          });
+        }
         this._broadcastEvent(this.EVENTS.VIEWPORT_DATA_CHANGED, {
           viewportData,
           viewportId,
@@ -619,6 +632,14 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const viewport = this.renderingEngine.getViewport(viewportId);
 
     return viewport;
+  }
+
+  public getDynamicVolume(viewportId: string) {
+    return dynamicVolume(this.getCornerstoneViewport(viewportId));
+  }
+
+  public setDimensionGroupNumber(viewportId: string, group: number) {
+    selectGroup(this.getCornerstoneViewport(viewportId), group);
   }
 
   /**
@@ -661,39 +682,46 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    *          was initiated.
    * @return the viewportId that the measurement should be displayed in.
    */
-  public findNavigationCompatibleViewportId(activeViewportId: string, metadata): string {
-    // First check if the active viewport can just be navigated to show the given item
-    const activeViewport = this.getCornerstoneViewport(activeViewportId);
-    if (!activeViewport) {
-      console.warn('No active viewport found for', activeViewportId);
-    }
-    if (activeViewport?.isReferenceViewable(metadata, WITH_NAVIGATION)) {
+  public findNavigationCompatibleViewportId(
+    activeViewportId: string,
+    metadata,
+    annotationUID?: string
+  ): string {
+    const ids = this.measurementViewports(annotationUID, false);
+    if (
+      ids.includes(activeViewportId) &&
+      this.getCornerstoneViewport(activeViewportId)?.isReferenceViewable(metadata, WITH_NAVIGATION)
+    ) {
       return activeViewportId;
     }
-
-    // Next, see if any viewport could be navigated to show the given item,
-    // without considering orientation changes.
-    for (const id of this.viewportsById.keys()) {
-      const viewport = this.getCornerstoneViewport(id);
-      if (viewport?.isReferenceViewable(metadata, WITH_NAVIGATION)) {
+    for (const id of ids) {
+      if (
+        id !== activeViewportId &&
+        this.getCornerstoneViewport(id)?.isReferenceViewable(metadata, WITH_NAVIGATION)
+      )
         return id;
-      }
     }
-
-    // Compute view-plane alignment scores for all viewports to prefer the one
-    // requiring the least orientation change when navigation-only is not possible.
-    const viewportAlignmentData = this.getViewportAlignmentData(metadata);
-
-    // See if any viewport could show this with an orientation change
-    for (const { viewportId: id } of viewportAlignmentData) {
-      const viewport = this.getCornerstoneViewport(id);
-      if (viewport?.isReferenceViewable(metadata, WITH_ORIENTATION)) {
+    for (const { viewportId: id } of this.getViewportAlignmentData(metadata, ids)) {
+      if (this.getCornerstoneViewport(id)?.isReferenceViewable(metadata, WITH_ORIENTATION))
         return id;
-      }
     }
-
-    // No luck, need to update the viewport itself
     return null;
+  }
+
+  /** Navigation can change the slice or orientation. A replacement can also
+   * change the source and scope, but cannot opt a pane into a hidden read. */
+  private measurementViewports(annotationUID: string | undefined, replacing: boolean) {
+    const { readings } = this.servicesManager.services.segmentationService;
+    const ids = [...this.viewportsById.keys()];
+    return ids.filter(id => {
+      const viewport = this.getCornerstoneViewport(id);
+      if (!viewport || viewport.isDestroyed) return false;
+      if (readings.isReview(id)) return !replacing && ids.length === 1;
+      if (!annotationUID) return true;
+      const item = display.forViewport(viewport).inspect({ annotationUID });
+      if (!item) return true;
+      return replacing ? item.mode !== 'hidden' : item.visible && item.reason !== 'tool';
+    });
   }
 
   /**
@@ -704,15 +732,15 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    * filled than the viewport normal since it is created from data points on
    * rehydration.
    */
-  public getViewportAlignmentData(metadata) {
+  public getViewportAlignmentData(metadata, ids: Iterable<string> = this.viewportsById.keys()) {
     const viewportAlignmentData = [];
     const { viewPlaneNormal: refViewPlaneNormal, planeRestriction } = metadata;
     const inPlaneVector1 = planeRestriction?.inPlaneVector1;
     const inPlaneVector2 = planeRestriction?.inPlaneVector2;
 
-    for (const id of this.viewportsById.keys()) {
+    for (const id of ids) {
       const viewport = this.getCornerstoneViewport(id);
-      const viewPlaneNormal = viewport.getViewReference()?.viewPlaneNormal;
+      const viewPlaneNormal = viewport?.getViewReference()?.viewPlaneNormal;
 
       if (!viewPlaneNormal) {
         continue;
@@ -742,6 +770,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    * Orchestrates the search strategies in order of preference.
    */
   public findUpdateableViewportConfiguration(activeViewportId: string, measurement) {
+    const ids = this.measurementViewports(measurement.uid, true);
+    if (!ids.length) return null;
     const { metadata, displaySetInstanceUID } = measurement;
     const { displaySetService } = this.servicesManager.services;
     const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
@@ -753,7 +783,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const volumeMatch = this.findViewportShowingVolume(
       metadata,
       displaySetInstanceUID,
-      viewportType
+      viewportType,
+      ids
     );
     if (volumeMatch) {
       return volumeMatch;
@@ -763,7 +794,8 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const compatibleMatch = this.findViewportConvertibleToVolume(
       metadata,
       displaySetInstanceUID,
-      viewportType
+      viewportType,
+      ids
     );
     if (compatibleMatch) {
       return compatibleMatch;
@@ -773,15 +805,16 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const orientationMatch = this.findViewportWithMatchingOrientation(
       metadata,
       displaySetInstanceUID,
-      viewportType
+      viewportType,
+      ids
     );
     if (orientationMatch) {
       return orientationMatch;
     }
 
-    // 5. Fallback: Use the active viewport
+    // Use the active pane if it admits this collection.
     return {
-      viewportId: activeViewportId,
+      viewportId: ids.includes(activeViewportId) ? activeViewportId : ids[0],
       displaySetInstanceUID,
       viewportOptions: { viewportType },
     };
@@ -813,12 +846,17 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    * Find viewports that could be updated to be volumes to show this view.
    * Prefers a viewport already showing the right display set.
    */
-  public findViewportShowingVolume(metadata, displaySetInstanceUID, viewportType) {
+  public findViewportShowingVolume(
+    metadata,
+    displaySetInstanceUID,
+    viewportType,
+    ids: Iterable<string> = this.viewportsById.keys()
+  ) {
     if (!metadata.volumeId) {
       return null;
     }
 
-    for (const id of this.viewportsById.keys()) {
+    for (const id of ids) {
       const viewport = this.getCornerstoneViewport(id);
       if (viewport?.isReferenceViewable(metadata, { asVolume: true, withNavigation: true })) {
         return {
@@ -835,11 +873,16 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
    * Find a viewport that could be converted to a volume to show this annotation,
    * already showing the right display set.
    */
-  public findViewportConvertibleToVolume(metadata, displaySetInstanceUID, viewportType) {
+  public findViewportConvertibleToVolume(
+    metadata,
+    displaySetInstanceUID,
+    viewportType,
+    ids: Iterable<string> = this.viewportsById.keys()
+  ) {
     const { viewportGridService } = this.servicesManager.services;
     const altMetadata = { ...metadata, volumeId: null, referencedImageId: null };
 
-    for (const id of this.viewportsById.keys()) {
+    for (const id of ids) {
       const viewport = this.getCornerstoneViewport(id);
       const viewportDisplaySetUID = viewportGridService.getDisplaySetsUIDsForViewport(id)?.[0];
 
@@ -866,8 +909,13 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
   /**
    * Find a viewport with the closest orientation but on a different display set.
    */
-  public findViewportWithMatchingOrientation(metadata, displaySetInstanceUID, viewportType) {
-    const viewportAlignmentData = this.getViewportAlignmentData(metadata);
+  public findViewportWithMatchingOrientation(
+    metadata,
+    displaySetInstanceUID,
+    viewportType,
+    ids: Iterable<string> = this.viewportsById.keys()
+  ) {
+    const viewportAlignmentData = this.getViewportAlignmentData(metadata, ids);
     if (viewportAlignmentData?.length) {
       return {
         ...viewportAlignmentData[0],
@@ -923,7 +971,7 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
 
     const viewReference = viewportInfo.getViewReference();
     if (viewReference) {
-      setViewReferenceOnVolumeDimensionGroup(viewport, viewReference);
+      navigateToReference(viewport, viewReference);
     }
   }
 
@@ -966,8 +1014,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       presentations.lutPresentation?.appearances?.[displaySetInstanceUIDs[0]] ??
       getDisplaySetOptionsAppearance(displaySetOptions[0]);
 
-    const overlayProcessingResults = this._processExtraDisplaySetsForViewport(viewport);
-
     const referencedImageId = presentations?.positionPresentation?.viewReference?.referencedImageId;
     if (referencedImageId && imageIds) {
       initialImageIndexToUse = imageIds.indexOf(referencedImageId);
@@ -1003,8 +1049,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
         segmentationPresentation: presentations.segmentationPresentation,
       });
     }
-
-    await this._addOverlayRepresentations(overlayProcessingResults);
   }
 
   private _getInitialImageIndexForViewport(
@@ -1310,10 +1354,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     const displaySet = displaySetService.getDisplaySetByUID(displaySetUIDs[0]);
     const displaySetModality = displaySet?.Modality;
 
-    // seems like a hack but we need the actor to be ready first before
-    // we set the properties
-    const timeoutViewportCallback = (callback: () => void) => setTimeout(callback, 0);
-
     // filter overlay display sets (e.g. segmentation) since they will get handled below via the segmentation service
     const filteredVolumeInputArray = volumeInputArray
       .map((volumeInput, index) => {
@@ -1334,19 +1374,20 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       return { properties, volumeId };
     });
 
-    // For SEG and RT viewports
-    const overlayProcessingResults = this._processExtraDisplaySetsForViewport(viewport) || [];
-
     if (filteredVolumeInputArray.length) {
       await mountVolumes(viewport, {
         filteredVolumeInputArray,
         volumesProperties,
         orientation: viewportInfo.getOrientation(),
+        dimensionGroupNumber:
+          viewportInfo.getViewportOptions().dimensionGroupNumber === undefined
+            ? undefined
+            : (presentations?.positionPresentation?.dimensionGroupNumber ??
+              viewportInfo.getViewportOptions().dimensionGroupNumber),
         lutPresentation: presentations?.lutPresentation,
         initialViewReference:
           getPositionViewReference(presentations?.positionPresentation) ?? groupStart,
       });
-      await this._addOverlayRepresentations(overlayProcessingResults);
       viewport.render();
 
       if (presentations?.positionPresentation || presentations?.segmentationPresentation) {
@@ -1365,36 +1406,9 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       return;
     }
 
-    if (!filteredVolumeInputArray.length && overlayProcessingResults?.length) {
-      overlayProcessingResults.forEach(({ imageIds, addOverlayFn }) => {
-        if (addOverlayFn) {
-          // if there is no volume input array, and there is an addOverlayFn, means we need to take
-          // care of the background overlay display set first then the addOverlayFn will add the
-          // SEG displaySet
-          const sampleImageId = imageIds[0];
-          const backgroundDisplaySet = displaySetService.getDisplaySetsBy(
-            displaySet =>
-              !displaySet.isOverlayDisplaySet &&
-              displaySet.images?.some(image => image.imageId === sampleImageId)
-          );
-
-          if (backgroundDisplaySet.length !== 1) {
-            throw new Error('Background display set not found');
-          }
-
-          if (isVolumeViewport3D(viewport)) {
-            timeoutViewportCallback(() => {
-              viewportGridService.setDisplaySetsForViewport({
-                viewportId: viewport.id,
-                displaySetInstanceUIDs: [backgroundDisplaySet[0].displaySetInstanceUID],
-              });
-            });
-          }
-        }
-      });
-    }
-
-    await this._addOverlayRepresentations(overlayProcessingResults);
+    // The reference images for an isolated SEG or RTSTRUCT are resolved
+    // before mounting. An overlay without a source must not choose a series
+    // by sample image alone.
     viewport.render();
 
     this.setPresentations(viewport.id, presentations);
@@ -1424,184 +1438,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
       csUtils.jumpToSlice(viewport.element, {
         imageIndex,
       });
-    }
-  }
-
-  private _processExtraDisplaySetsForViewport(viewport: Types.IViewport) {
-    const { displaySetService } = this.servicesManager.services;
-
-    // load any secondary displaySets
-    const displaySetInstanceUIDs = this.viewportsDisplaySets.get(viewport.id);
-
-    // Find overlay display sets (e.g. SEG, RTSTRUCT)
-    const overlayDisplaySets = displaySetInstanceUIDs
-      .map(displaySetService.getDisplaySetByUID)
-      .filter(displaySet => displaySet?.isOverlayDisplaySet);
-
-    // if it is only the overlay displaySet, then we need to get the reference
-    // displaySet imageIds and set them as the imageIds for the viewport,
-    // here we can do some logic if the reference is missing
-    // then find the most similar match of displaySet instead
-    if (!overlayDisplaySets?.length) {
-      return;
-    }
-
-    return overlayDisplaySets.map(overlayDisplaySet => {
-      let imageIds;
-      if (overlayDisplaySet.referencedDisplaySetInstanceUID) {
-        const referenceDisplaySet = displaySetService.getDisplaySetByUID(
-          overlayDisplaySet.referencedDisplaySetInstanceUID
-        );
-        imageIds = referenceDisplaySet.images.map(image => image.imageId);
-      }
-      return {
-        imageIds,
-        addOverlayFn: () => this.addOverlayRepresentationForDisplaySet(overlayDisplaySet, viewport),
-      };
-    });
-  }
-
-  private addOverlayRepresentationForDisplaySet(
-    displaySet: OhifTypes.DisplaySet,
-    viewport: Types.IViewport
-  ): Promise<void> {
-    const { segmentationService } = this.servicesManager.services;
-    const segmentationId = displaySet.displaySetInstanceUID;
-
-    const representationType =
-      displaySet.Modality === 'SEG'
-        ? csToolsEnums.SegmentationRepresentations.Labelmap
-        : csToolsEnums.SegmentationRepresentations.Contour;
-
-    const applyRepresentation = () => {
-      const { predecessorImageId } = displaySet;
-      const segmentationRepresentationPromise = segmentationService.addSegmentationRepresentation(
-        viewport.id,
-        {
-          segmentationId,
-          predecessorImageId,
-          type: representationType,
-          config: {
-            blendMode:
-              getPlanarOr3DViewport(viewport)?.getDisplaySetAppearance()?.blendMode ===
-              BlendModes.MAXIMUM_INTENSITY_BLEND
-                ? BlendModes.LABELMAP_EDGE_PROJECTION_BLEND
-                : undefined,
-          },
-        }
-      );
-      this.storePresentation({ viewportId: viewport.id });
-      return segmentationRepresentationPromise;
-    };
-
-    // SEG overlay is registered during stack setup, but cornerstone segmentation state
-    // is created in displaySet.load() (async). Wait until it exists before adding representation.
-    if (displaySet.Modality === 'SEG') {
-      if (segmentationService.getSegmentation(segmentationId)) {
-        return applyRepresentation();
-      }
-
-      // Bound the wait so a failed/aborted SEG load (where SEGMENTATION_LOADING_COMPLETE
-      // never fires) cannot leave this promise — and the viewport setup awaiting it —
-      // hanging indefinitely.
-      const SEG_LOADING_TIMEOUT_MS = 120000;
-
-      return new Promise<void>(resolve => {
-        let settled = false;
-        let timeoutId;
-
-        // Final resolution — extra calls are harmless (resolve is a no-op after
-        // the first), which lets the timeout stay armed while a representation
-        // apply is in flight and still bound it.
-        const finish = () => {
-          clearTimeout(timeoutId);
-          resolve();
-        };
-
-        // Give up without applying (load failure / timeout before the event).
-        const settleWithoutApply = () => {
-          settled = true;
-          unsubscribe();
-          finish();
-        };
-
-        const { unsubscribe } = segmentationService.subscribe(
-          segmentationService.EVENTS.SEGMENTATION_LOADING_COMPLETE,
-          async (evt: { segDisplaySet?: OhifTypes.DisplaySet }) => {
-            if (settled || evt.segDisplaySet?.displaySetInstanceUID !== segmentationId) {
-              return;
-            }
-
-            // Dedupe immediately, but resolve only after the representation is
-            // applied: awaiters continue into rotation/flip/render and broadcast
-            // VIEWPORT_DATA_CHANGED (hanging-protocol callbacks, toolbar, e2e
-            // readiness), which must not observe a viewport whose overlay
-            // doesn't exist yet. applyRepresentation can be genuinely async. The
-            // timeout is deliberately NOT cleared here — a hung apply stays bounded.
-            settled = true;
-            unsubscribe();
-
-            try {
-              await applyRepresentation();
-            } catch (error) {
-              console.warn(
-                `Failed to apply segmentation representation for "${segmentationId}":`,
-                error
-              );
-            } finally {
-              finish();
-            }
-          }
-        );
-
-        // Stop waiting immediately if the SEG load itself fails — otherwise the
-        // loading-complete event never fires and we would idle until the timeout.
-        const loadingPromise = (displaySet as { loadingPromise?: Promise<unknown> }).loadingPromise;
-        loadingPromise?.catch(error => {
-          if (settled) {
-            return;
-          }
-
-          console.warn(
-            `Segmentation "${segmentationId}" failed to load; skipping representation setup.`,
-            error
-          );
-          settleWithoutApply();
-        });
-
-        timeoutId = setTimeout(() => {
-          if (settled) {
-            // The load completed but applyRepresentation is hung — resolve so
-            // viewport setup is never blocked past the bound (best-effort
-            // semantics; the apply may still land later).
-            console.warn(
-              `Timed out applying segmentation representation for "${segmentationId}"; resolving viewport readiness anyway.`
-            );
-            resolve();
-            return;
-          }
-
-          console.warn(
-            `Timed out waiting for segmentation "${segmentationId}" to load; skipping representation setup.`
-          );
-          settleWithoutApply();
-        }, SEG_LOADING_TIMEOUT_MS);
-      });
-    }
-
-    return applyRepresentation();
-  }
-
-  async _addOverlayRepresentations(
-    overlayProcessingResults?: Array<{ addOverlayFn?: () => Promise<void> }>
-  ): Promise<void> {
-    if (!overlayProcessingResults?.length) {
-      return;
-    }
-    for (const overlayProcessingResult of overlayProcessingResults) {
-      if (overlayProcessingResult?.addOverlayFn) {
-        await overlayProcessingResult.addOverlayFn();
-      }
     }
   }
 
@@ -1824,90 +1660,6 @@ class CornerstoneViewportService extends PubSubService implements IViewportServi
     }, this.gridResizeDelay);
   }
 
-  private _setSegmentationPresentation(
-    viewport: Types.IViewport,
-    segmentationPresentation: SegmentationPresentation
-  ): void {
-    if (!segmentationPresentation) {
-      return;
-    }
-
-    const { segmentationService, customizationService, viewportGridService } =
-      this.servicesManager.services;
-
-    // A site can narrow which viewport types a hydrated segmentation appears in
-    // automatically (surface generation for a 3D viewport being the expensive
-    // case). This gates only the automatic add - an explicit add from the
-    // overlay menu goes through addSegmentationRepresentation directly.
-    //
-    // The type comes from the grid, not from ViewportInfo: the customization is
-    // written in OHIF viewport types and getUpdatedViewportsForSegmentation
-    // reads the same field, so one configured list means the same thing in both
-    // places. ViewportInfo holds the cornerstone type, which is 'planar' for
-    // stack and MPR alike.
-    const autoHydrateAllowed = isAutoHydrateViewportType({
-      viewportType: viewportGridService.getState().viewports.get(viewport.id)?.viewportOptions
-        ?.viewportType,
-      customizationService,
-    });
-
-    // Display sets the viewport carries as explicit layers. Those are added by
-    // _addOverlayRepresentations as part of this same mount, and the two run in
-    // opposite orders on the stack and volume paths, so a stored `hydrated:
-    // false` must not remove one of them - being listed in the viewport is the
-    // more specific statement, and it is what the overlay menu's per-viewport
-    // Add records.
-    const explicitLayerUIDs = new Set(this.viewportsDisplaySets.get(viewport.id) || []);
-
-    segmentationPresentation.forEach((presentationItem: SegmentationPresentationItem) => {
-      const { segmentationId, type, hydrated } = presentationItem;
-
-      const { Labelmap, Surface } = csToolsEnums.SegmentationRepresentations;
-      const isVolume3D = isVolumeViewport3D(viewport);
-
-      // The stored type is a hint: it was recorded when the segmentation was
-      // hydrated, possibly against a viewport of a different kind than this
-      // one, or with no viewport at all. Surface only renders in a 3D viewport
-      // and a 3D viewport renders a labelmap as a surface, so correct in both
-      // directions here. Being tolerant of the stored value is what lets the
-      // hydration path record a type without needing a live viewport.
-      let representationType = type;
-
-      if (type === Surface && !isVolume3D) {
-        representationType = Labelmap;
-      } else if (type === Labelmap && isVolume3D) {
-        representationType = Surface;
-      }
-
-      if (hydrated && autoHydrateAllowed) {
-        segmentationService.addSegmentationRepresentation(viewport.id, {
-          segmentationId,
-          type: representationType,
-          config: {
-            blendMode:
-              getPlanarOr3DViewport(viewport)?.getDisplaySetAppearance()?.blendMode ===
-              BlendModes.MAXIMUM_INTENSITY_BLEND
-                ? BlendModes.LABELMAP_EDGE_PROJECTION_BLEND
-                : undefined,
-          },
-        });
-        return;
-      }
-
-      // hydrated === false means this segmentation was explicitly removed from
-      // the presentation (closed from the segmentation panel, or the layer
-      // removed). Converge the viewport on the stored state instead of only
-      // ever adding, so a re-created viewport does not restore a segmentation
-      // the user dismissed. hydrated == null is "no representation yet" and is
-      // deliberately left alone.
-      if (hydrated === false && !explicitLayerUIDs.has(segmentationId)) {
-        segmentationService.removeRepresentationsFromViewport(viewport.id, {
-          segmentationId,
-        });
-      }
-    });
-  }
-
   /**
    * Gets the display sets for a given viewport
    * @param viewportId - The ID of the viewport to get display sets for
@@ -1943,6 +1695,7 @@ function getPositionViewReference(
  * its data and its position presentation.
  */
 type ShownPosition = {
+  dimensionGroupNumber?: number;
   sourceDisplaySetInstanceUID: string;
   orientation: csEnums.OrientationAxis;
   shape: ViewportShape;

@@ -1,6 +1,7 @@
 import * as ContextMenuItemsBuilder from './ContextMenuItemsBuilder';
 import { CommandsManager } from '@ohif/core';
-import { annotation as CsAnnotation } from '@cornerstonejs/tools';
+import { getEnabledElement } from '@cornerstonejs/core';
+import { display } from '@cornerstonejs/tools';
 import { Menu, MenuItem, Point, ContextMenuProps } from './types';
 
 /**
@@ -51,17 +52,13 @@ export default class ContextMenuController {
       return;
     }
 
-    const { locking, visibility } = CsAnnotation;
-    const targetAnnotationId = selectorProps?.nearbyToolData?.annotationUID as string;
-
-    if (targetAnnotationId) {
-      const isLocked = locking.isAnnotationLocked(targetAnnotationId);
-      const isVisible = visibility.isAnnotationVisible(targetAnnotationId);
-
-      if (isLocked || !isVisible) {
-        console.warn(`Annotation is ${isLocked ? 'locked' : 'not visible'}.`);
-        return;
-      }
+    const annotationUID = selectorProps?.nearbyToolData?.annotationUID as string;
+    if (annotationUID) {
+      const viewport = viewportElement && getEnabledElement(viewportElement)?.viewport;
+      if (!viewport) return;
+      const view = display.forViewport(viewport);
+      const target = { annotationUID };
+      if (!view.inspect(target)?.wouldDraw || !view.check('edit', target).allowed) return;
     }
 
     const items = ContextMenuItemsBuilder.getMenuItems(
