@@ -252,7 +252,11 @@ test.describe('prostate MR grid of four series', () => {
       await expectViewportActive(pane.pane);
       const { dataOverlay } = pane.overlayMenu;
       await dataOverlay.toggle();
-      await expect(dataOverlay.overlaySegmentationRows).toHaveText(PROSTATE_OVERLAY_LABELS);
+      // A recreated pane can list its segmentations in a different order.
+      await expect(dataOverlay.overlaySegmentationRows).toHaveCount(PROSTATE_OVERLAY_LABELS.length);
+      for (const label of PROSTATE_OVERLAY_LABELS) {
+        await expect(dataOverlay.getOverlaySegmentationRow(label)).toBeVisible();
+      }
       await dataOverlay.toggle();
       await expect(dataOverlay.menu).not.toBeVisible();
     };
