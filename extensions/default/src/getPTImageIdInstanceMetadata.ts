@@ -81,7 +81,8 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     instanceMetadata.ActualFrameDuration = actualFrameDuration;
   }
 
-  if (dicomMetaData.PatientSex !== undefined) {
+  // An empty Patient Sex (a cleared SUV panel field) is missing, not invalid.
+  if (dicomMetaData.PatientSex) {
     instanceMetadata.PatientSex = dicomMetaData.PatientSex;
   }
 
