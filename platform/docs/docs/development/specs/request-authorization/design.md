@@ -9,7 +9,9 @@ summary: The behaviour of the current settings that load a URL or send authoriza
 
 **Requirements:** [requirements.md](./requirements.md) (`RA-U-*`) and
 [implementation.md](./implementation.md) (`RA-I-*`).
-**Behaviour for deployments:** [Authorization and Authentication](../../../deployment/authorization.md).
+**Behaviour for deployments:** [Authorization and Authentication](../../../deployment/authorization.md),
+[Authentication models](../../../deployment/authentication-models.md) (F0 to F3) and
+[URL settings and authorization examples](../../../deployment/url-settings.md) (E0 to E8).
 **Status:** Draft. Each item has a recommendation and an open decision.
 
 ---
@@ -21,12 +23,11 @@ send authorization information. It describes the behaviour of the code at
 [OHIF/Viewers#6497](https://github.com/OHIF/Viewers/pull/6497), and the decisions that the
 specification still needs. It cites the requirements, and does not restate them.
 
-The deployment page holds the current behaviour of each setting:
+The deployment pages hold the current behaviour of each setting:
 
-- the authentication models;
-- the rules for the authorization header;
-- the `?url=` check;
-- the list of the settings that load a URL.
+- the rules for the authorization header (the overview page);
+- the authentication models F0 to F3;
+- the settings that load a URL, E0 to E8, with the `?url=` check in E1.
 
 ## 2. Two kinds of control
 
