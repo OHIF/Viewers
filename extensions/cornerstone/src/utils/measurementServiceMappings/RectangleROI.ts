@@ -1,7 +1,6 @@
 import SUPPORTED_TOOLS from './constants/supportedTools';
-import { getDisplayUnit } from './utils';
+import getAreaDisplayText from './utils/getAreaDisplayText';
 import getSOPInstanceAttributes from './utils/getSOPInstanceAttributes';
-import { utils } from '@ohif/core';
 import { getStatisticDisplayString } from './utils/getValueDisplayString';
 import { getIsLocked } from './utils/getIsLocked';
 import { getIsVisible } from './utils/getIsVisible';
@@ -203,9 +202,10 @@ function getDisplayText(mappedAnnotations, displaySet, customizationService) {
   const instanceText = InstanceNumber ? ` I: ${InstanceNumber}` : '';
   const frameText = displaySet.isMultiFrame ? ` F: ${frameNumber}` : '';
 
-  // Area sometimes becomes undefined if `preventHandleOutsideImage` is off.
-  const roundedArea = utils.roundNumber(area || 0, 2);
-  displayText.primary.push(`${roundedArea} ${getDisplayUnit(areaUnit)}`);
+  const areaText = getAreaDisplayText(area, areaUnit);
+  if (areaText) {
+    displayText.primary.push(areaText);
+  }
 
   // Todo: we need a better UI for displaying all these information
   mappedAnnotations.forEach(mappedAnnotation => {
