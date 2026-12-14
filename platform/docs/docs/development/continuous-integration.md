@@ -63,18 +63,45 @@ promote the build to `STAGING` and `PRODUCTION` environments.
 
 ### Workflow: RELEASE
 
-The RELEASE workflow publishes our `npm` packages, updated documentation, and
-`docker` image when changes are merged to master. `Lerna` and "Semantic Commit
-Syntax" are used to independently version and publish the many packages in our
-monorepository. If a new version is cut/released, a Docker image is created.
-Documentation is generated with `gitbook` and pushed to our `gh-pages` branch.
-GitHub hosts the `gh-pages` branch with GitHub Pages.
+The RELEASE workflow publishes our `npm` packages and creates the GitHub
+Release. Unlike the workflows above, it runs on GitHub Actions, and its
+configuration is [`.github/workflows/release.yml`][release-workflow].
 
-- Platform Packages: https://github.com/ohif/viewers/#platform
-- Extension Packages: https://github.com/ohif/viewers/#extensions
+A merge starts it:
+
+- A merge to `master` releases the next beta, such as `3.14.0-beta.132`. npm
+  gets it under the `beta` tag.
+- A merge to a `release/*` branch releases a stable version, such as `3.13.19`,
+  when its pull request wrote that version into `version.txt`. A maintainer
+  approves the release before it is published. npm gets it under the `latest`
+  tag.
+
+Every package of a release carries the same version. A release runs in this
+order:
+
+1. It builds and packs the packages, and checks the packed files.
+2. It writes the new version into every `package.json`, then pushes that commit
+   and its tag, such as `v3.14.0-beta.132`.
+3. It publishes the packed files to npm with
+   [trusted publishing][npm-trusted-publishing]. No npm token is stored: npm
+   trusts the workflow itself. Each package carries
+   [provenance][npm-provenance], a record of the workflow run that published it.
+4. It creates the GitHub Release for the tag.
+
+When a release stops before npm has every package, the next run publishes the
+packages that are missing, and takes no new version.
+
+A pull request that changes the release's own files, or that sets the version
+of a stable release, rehearses the release: it goes through the same steps, and
+pushes and publishes nothing.
+
+The `docker` images are built by CircleCI, in the workflows `DEPLOY_MASTER` and
+`DEPLOY_RELEASE` of `.circleci/config.yml`. They wait for the tag of the
+release, then build and push the `ohif/app` images of that version.
+
+- Published packages: [`scripts/publish-dirs.json`][publish-dirs]
+- Releases: https://github.com/OHIF/Viewers/releases
 - Documentation: https://docs.ohif.org/
-
-![WORKFLOW_RELEASE](../assets/img/WORKFLOW_RELEASE.png)
 
 <!--
   LINKS
@@ -89,4 +116,8 @@ GitHub hosts the `gh-pages` branch with GitHub Pages.
 [ohif-dev]: https://viewer-dev.ohif.org
 [ohif-stage]: https://viewer-stage.ohif.org
 [ohif-prod]: https://viewer-prod.ohif.org
+[release-workflow]: https://github.com/OHIF/Viewers/blob/master/.github/workflows/release.yml
+[publish-dirs]: https://github.com/OHIF/Viewers/blob/master/scripts/publish-dirs.json
+[npm-trusted-publishing]: https://docs.npmjs.com/trusted-publishers
+[npm-provenance]: https://docs.npmjs.com/generating-provenance-statements
 <!-- prettier-ignore-end -->

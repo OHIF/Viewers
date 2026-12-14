@@ -41,7 +41,7 @@ export default function isDisplaySetReconstructable(instances, appConfig) {
   }
 
   // Can't reconstruct if all instances don't have the ImagePositionPatient.
-  if (!isMultiframe && !definedInstances.every(instance => instance.ImagePositionPatient)) {
+  if (!isMultiframe && !definedInstances.every(instance => instance.ImagePositionPatient?.length)) {
     return { value: false };
   }
 
@@ -58,7 +58,7 @@ function hasPixelMeasurements(multiFrameInstance) {
     Boolean(perFrameSequence?.PixelMeasuresSequence) ||
     Boolean(sharedSequence?.PixelMeasuresSequence) ||
     Boolean(
-      multiFrameInstance.PixelSpacing &&
+      multiFrameInstance.PixelSpacing?.length &&
         (multiFrameInstance.SliceThickness || multiFrameInstance.SpacingBetweenFrames)
     )
   );
@@ -72,7 +72,7 @@ function hasOrientation(multiFrameInstance) {
     Boolean(sharedSequence?.PlaneOrientationSequence) ||
     Boolean(perFrameSequence?.PlaneOrientationSequence) ||
     Boolean(
-      multiFrameInstance.ImageOrientationPatient ||
+      multiFrameInstance.ImageOrientationPatient?.length ||
         multiFrameInstance.DetectorInformationSequence?.[0]?.ImageOrientationPatient
     )
   );
@@ -85,7 +85,7 @@ function hasPosition(multiFrameInstance) {
     Boolean(perFrameSequence?.PlanePositionSequence) ||
     Boolean(perFrameSequence?.CTPositionSequence) ||
     Boolean(
-      multiFrameInstance.ImagePositionPatient ||
+      multiFrameInstance.ImagePositionPatient?.length ||
         multiFrameInstance.DetectorInformationSequence?.[0]?.ImagePositionPatient
     )
   );

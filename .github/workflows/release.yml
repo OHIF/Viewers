@@ -1,0 +1,622 @@
+name: Release
+
+# Makes a release when a change lands on master or on a release/* branch.
+#
+# - master: every merge makes the next beta, such as 3.14.0-beta.120.
+# - release/*: a merge makes a release only when it changed version.txt, to a
+#   stable version such as 3.13.17.
+#
+# The jobs, in order:
+#
+#   plan     Decides what this run does: release, recover or none.
+#   build    Sets the version, builds, packs and verifies the packages, and
+#            hands the packed files to the next job. It holds no right to
+#            publish or to push.
+#   publish  Pushes the version commit and its tag, then uploads the packed
+#            files to npm. It neither installs nor builds.
+#   github-release
+#            Creates the entry on the Releases page, with its notes. Its steps
+#            are in github-release.yml, which this file calls.
+#   rehearse Takes the place of `publish` for a pull request and for a dry
+#            run. It goes through the same steps, and pushes and uploads
+#            nothing.
+#   github-release-rehearsal
+#            Takes the place of `github-release` in the same two cases. It
+#            calls github-release.yml as a dry run, and creates nothing.
+#
+# The order of the two steps inside `publish` is deliberate. It pushes the
+# version commit and the tag to GitHub first, and uploads to npm second.
+#
+# - A push can be rejected, for example when another change landed on the
+#   branch during the run. That costs nothing: npm holds nothing yet, and the
+#   next run releases the same changes.
+# - An upload cannot be undone. npm never takes a version back.
+#
+# So the step that can fail at no cost goes first. It can leave one state
+# behind: a version that is tagged on GitHub, and that npm holds only in part,
+# or not at all. The next run sees that, and publishes that version before it
+# takes a new one. That is the `recover` mode. It builds the commit of the
+# version's tag, and not the tip of the branch, so every package of a version
+# comes from the one commit its tag names.
+#
+# No token for npm is stored anywhere. npm trusted publishing names this file:
+# each package on npmjs.com lists this repository, `release.yml` and an
+# environment as its trusted publisher. So a rename of this file stops every
+# publish until the name is changed there as well.
+
+on:
+  push:
+    branches:
+      - master
+      - 'release/**'
+  # A rehearsal, for a pull request that changes the release itself, or that
+  # sets the version of a stable release. It goes through the same steps for
+  # the branch the pull request would merge into, and it publishes and pushes
+  # nothing.
+  #
+  # version.txt is on the list for the pull request that sets the version of a
+  # stable release on a release/* branch, such as 3.13.17. Its rehearsal
+  # builds and packs that version. A version that `plan` refuses, such as
+  # 3.13.17-rc.1, fails in the pull request, and not after the merge.
+  #
+  # A rehearsal runs the pull request's own copy of this file and of the
+  # scripts, which is its purpose. So it is meant for a branch of this
+  # repository, which someone with write access pushed. A pull request from a
+  # fork is given no rehearsal: its change runs once it is reviewed and merged,
+  # as in the `gate` job of playwright.yml.
+  pull_request:
+    branches:
+      - master
+      - 'release/**'
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/github-release.yml
+      - .scripts/create-github-release.mjs
+      - publish-package.mjs
+      - publish-version.mjs
+      - version.mjs
+      - 'scripts/**'
+      - version.txt
+  # A run by hand. The push of a version commit starts no run, because its
+  # message holds [skip ci]. So when a release stopped after that push, this
+  # is how to run it again.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run. Go through every step, and push and publish nothing.
+        type: boolean
+        default: false
+
+# One release at a time for a branch. A second run waits for the first. When a
+# third arrives, GitHub drops the one that waits, and the newest takes its
+# place: it holds the tip, so its release carries the changes of all three.
+#
+# A dry run is in a group of its own, so it never takes the place of a release
+# that waits. A rehearsal or a dry run that is out of date is cancelled.
+concurrency:
+  group: release${{ inputs.dry_run && '-dry-run' || '' }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.dry_run == true }}
+
+# Each job names the rights it needs. A job that names none gets none.
+permissions: {}
+
+env:
+  # The branch this run releases. A pull request rehearses a release of the
+  # branch it would merge into.
+  RELEASE_BRANCH: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+  # The dist-tag on npm. master publishes betas, and a release/* branch
+  # publishes stable versions. publish-package.mjs refuses a tag that does not
+  # fit the version.
+  NPM_TAG: >-
+    ${{ (github.event_name == 'pull_request' && github.base_ref || github.ref_name) == 'master' &&
+    'beta' || 'latest' }}
+
+jobs:
+  plan:
+    name: Decide what to do
+    # Only this repository releases, and only from these branches. A fork also
+    # gets pushes to its master, and a run by hand can name any branch. A
+    # rehearsal is meant for a pull request from a branch of this repository.
+    #
+    # This condition says which runs are wanted. It is not what protects the
+    # release: that is the work of the repository's settings, and of the
+    # rights each job holds.
+    if: >-
+      github.repository == 'OHIF/Viewers' && (
+        (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+        github.ref == 'refs/heads/master' ||
+        startsWith(github.ref, 'refs/heads/release/')
+      )
+    # npm trusted publishing takes only runners that GitHub hosts.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      # release, recover or none.
+      mode: ${{ steps.mode.outputs.mode }}
+      # The commit `build` checks out. Empty for a release: the commit of this
+      # run. For a recover, the id of the commit that the version's tag names,
+      # such as 69691fd1c68d2f7add70454d224c661cb8b6d3fe.
+      build_ref: ${{ steps.mode.outputs.build_ref }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          # No step of this job pushes, so git does not keep a credential.
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+
+      # A run is for one commit. When a second change landed first, the branch
+      # has moved past that commit. The run for the tip makes the release, and
+      # it carries the changes of this run, so this run does nothing.
+      - name: Check that this run is for the tip of the branch
+        id: tip
+        if: github.event_name != 'pull_request'
+        run: |
+          git fetch --no-tags origin "$RELEASE_BRANCH"
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo 'moved=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'moved=true' >> "$GITHUB_OUTPUT"
+            echo "::notice::${RELEASE_BRANCH} moved past ${GITHUB_SHA}. The run for the tip makes the release."
+          fi
+
+      # scripts/release-mode.mjs holds the rules, and explains them:
+      #   release  Take a new version, and publish it.
+      #   recover  npm lacks the version the branch carries. Publish that
+      #            version, and take no new one.
+      #   none     Nothing to do.
+      # A package that was added to the published ones after the carried
+      # version is new, and npm lacking it is no reason to recover.
+      # The script needs no install: it uses only what Node ships with.
+      - name: Choose the mode
+        id: mode
+        env:
+          BRANCH_MOVED: ${{ steps.tip.outputs.moved }}
+          # For `gh`, which asks GitHub whether a tag's commit is on the branch.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$BRANCH_MOVED" = 'true' ]; then
+            echo 'mode=none' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The tag of the version that the branch carries, such as
+          # v3.14.0-beta.122, and the commit it names. TAG_COMMIT is empty
+          # when there is no such tag.
+          #
+          # pipefail stops the step when `git ls-remote` fails. Without it,
+          # only the last command of a pipe counts: `cut` succeeds on no
+          # input, and a lookup that failed would read as "there is no tag".
+          set -o pipefail
+          VERSION="$(node -p "require('./platform/app/package.json').version")"
+          TAG="v${VERSION}"
+          TAG_COMMIT="$(git ls-remote origin "refs/tags/${TAG}" | cut -f1)"
+
+          # The script reads the package.json files of that commit, to tell a
+          # package that is new from one whose publish failed. So the commit
+          # is fetched into this checkout. Without a tag, the script counts no
+          # package as new.
+          TAG_ARGS=()
+          if [ -n "$TAG_COMMIT" ]; then
+            git fetch --no-tags --depth 1 origin "$TAG_COMMIT"
+            TAG_ARGS=(--tag-commit "$TAG_COMMIT")
+          fi
+
+          # The mode goes to stdout, and the reason to stderr.
+          REASON_FILE="$RUNNER_TEMP/release-mode-reason.txt"
+          if ! MODE="$(node scripts/release-mode.mjs --branch "$RELEASE_BRANCH" "${TAG_ARGS[@]}" 2> "$REASON_FILE")"; then
+            echo "::error::$(cat "$REASON_FILE")"
+            exit 1
+          fi
+
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "Mode: ${MODE}"
+          cat "$REASON_FILE"
+          {
+            echo "### Release mode: \`${MODE}\`"
+            echo
+            cat "$REASON_FILE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" != 'recover' ]; then
+            exit 0
+          fi
+          echo "::warning::$(cat "$REASON_FILE")"
+
+          # A recover publishes a version that is tagged already, so it builds
+          # the commit of that tag, and not the tip of the branch. The tip may
+          # hold later changes: a merge that landed after the release that
+          # failed. Built from the tip, those changes would go out under the
+          # old version, next to packages npm already holds from the tag.
+          #
+          # No tag means no release ever pushed this version: it was written
+          # into the package.json files by hand. There is nothing to recover,
+          # and a publish would put a version on npm that no tag names.
+          if [ -z "$TAG_COMMIT" ]; then
+            echo "::error::npm lacks ${VERSION}, the version that ${RELEASE_BRANCH} carries, and there is no tag ${TAG}. A release pushes the tag before it publishes, so no release made this version. Set the package.json files back to the last version that was released."
+            exit 1
+          fi
+
+          # The tag must name a commit of this branch. A commit of the branch
+          # went through the rules of the branch: a pull request and its
+          # review. A tag did not: anyone who can push to this repository can
+          # make a tag, or move one to another commit. So a tag that names a
+          # commit from elsewhere is refused, and its code is never built.
+          #
+          # GitHub compares the two. `behind_by` counts the commits that the
+          # tag's commit holds and the branch lacks: 0 when the commit is on
+          # the branch.
+          if ! BEHIND_BY="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${TAG_COMMIT}...${RELEASE_BRANCH}" --jq '.behind_by')"; then
+            echo "::error::Could not ask GitHub whether the commit of ${TAG} is on ${RELEASE_BRANCH}. Nothing is built from a tag that was not checked."
+            exit 1
+          fi
+          if [ "$BEHIND_BY" != '0' ]; then
+            echo "::error::The tag ${TAG} names ${TAG_COMMIT}, which is not a commit of ${RELEASE_BRANCH}. A release tags a commit of the branch, so this tag was made or moved by hand. Nothing is built from it."
+            exit 1
+          fi
+
+          # The id of the commit goes to `build`, and not the name of the tag:
+          # `build` then checks out the commit that was checked here, also when
+          # the tag is moved in between.
+          echo "build_ref=${TAG_COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "This run builds the commit of ${TAG}: ${TAG_COMMIT}." >> "$GITHUB_STEP_SUMMARY"
+
+          # A pull request is never the commit of a tag, so it gets no warning.
+          if [ "$GITHUB_EVENT_NAME" != 'pull_request' ] && [ "$(git rev-parse HEAD)" != "$TAG_COMMIT" ]; then
+            echo "::warning::${RELEASE_BRANCH} holds changes after ${TAG}. This run publishes ${TAG} as it was tagged, and takes no new version. Those changes after ${TAG} will be released by the next merge to ${RELEASE_BRANCH}, or by a manual run once this one is done."
+          fi
+
+  build:
+    name: Build and pack
+    needs: plan
+    # Only for a mode that has work to do. When `plan` was skipped, it chose no
+    # mode, and this job is skipped as well.
+    if: needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'recover'
+    runs-on: ubuntu-latest
+    # A build that is stuck must not hold the branch's releases for six hours,
+    # which is the default limit.
+    timeout-minutes: 60
+    # This job runs the install and the build, and so the code of every
+    # dependency. It can read the repository, and nothing more: it gets no
+    # secret, no environment and no right to publish or to push.
+    permissions:
+      contents: read
+    outputs:
+      # The version of this release, such as 3.14.0-beta.120.
+      version: ${{ steps.pack.outputs.version }}
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      # The setting CircleCI released with: the build writes no source maps,
+      # and does not minify.
+      QUICK_BUILD: 'true'
+    steps:
+      # release: the commit of this run, since `ref` is empty.
+      # recover: the commit of the version's tag, which may be behind the tip
+      # of the branch. `plan` checked that it is a commit of the branch. See
+      # "Choose the mode" there.
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ needs.plan.outputs.build_ref }}
+          persist-credentials: false
+
+      # Installs the pnpm that `packageManager` in package.json names.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      # No `cache: pnpm`, on purpose. Other workflows write that cache, and a
+      # release must not build from files that another run left behind. Every
+      # package is fetched again, and checked against the lockfile.
+      #
+      # `package-manager-cache: false` keeps it so. The action can turn a
+      # cache on by itself, from `packageManager` in package.json. Every job
+      # of a release sets it, also the jobs that install nothing.
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The build reads version.txt and commit.txt, and the viewer shows both
+      # in its About dialog. Nothing is committed here: the job that publishes
+      # makes the version commit, from a clean checkout.
+      - name: Set the version
+        env:
+          # version.mjs asks git for the branch. The checkout of a pull request
+          # is on no branch, and version.mjs then reads this.
+          BRANCH: ${{ env.RELEASE_BRANCH }}
+        run: |
+          if [ "$MODE" = 'release' ]; then
+            # Works out the next version, and writes version.txt and commit.txt.
+            node ./version.mjs
+            # Writes that version into every package.json.
+            node ./publish-version.mjs --no-commit
+          else
+            # recover: this checkout is the version commit that the tag names.
+            # Its package.json files and its version.txt hold the version
+            # already, so neither script runs. version.mjs would work out a
+            # new version.
+            #
+            # commit.txt gets the commit this run builds, as version.mjs would
+            # write it. The commit.txt in the repository is not that commit: a
+            # version commit holds the package.json files and version.txt
+            # only, so the file there still names a commit from long ago.
+            #
+            # printf writes the 40 characters and no line break after them,
+            # as version.mjs does. The build reads the file as it is.
+            printf '%s' "$(git rev-parse HEAD)" > commit.txt
+          fi
+
+      # @ohif/app is published as the built viewer: platform/app/dist.
+      - name: Build the viewer
+        run: pnpm run build
+
+      # The other published packages, and the private ones. The two halves are
+      # how CircleCI built them, to stay within its memory.
+      - name: Build the packages
+        run: |
+          pnpm run build:package-all
+          pnpm run build:package-all-1
+
+      # One .tgz per published package, and tarball-list.json, which names each
+      # file and holds its checksum. `pnpm pack` writes the manifest npm gets:
+      # exact versions in place of workspace:*, and the publishConfig overrides
+      # applied.
+      #
+      # The files go to a folder outside the checkout, so no package packs them.
+      - name: Pack the packages
+        id: pack
+        run: |
+          TARBALLS_DIR="$RUNNER_TEMP/release-tarballs"
+          echo "TARBALLS_DIR=${TARBALLS_DIR}" >> "$GITHUB_ENV"
+          node scripts/pack-packages.mjs --out "$TARBALLS_DIR"
+          VERSION="$(node -p "require(process.argv[1]).version" "$TARBALLS_DIR/tarball-list.json")"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Packed ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+
+      # Checks the packed files themselves, before any of them can reach npm:
+      # the package contract, the repository field that provenance needs, and
+      # that @ohif/app holds a built viewer.
+      - name: Verify the packed packages
+        run: node scripts/verify-tarballs.mjs --tarballs "$TARBALLS_DIR"
+
+      # The next job downloads these files and uploads them to npm as they
+      # are. It neither installs nor builds.
+      #
+      # The files are kept for 30 days, which is as long as a release can wait
+      # for its approval.
+      - name: Hand the packed packages to the next job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-tarballs
+          path: ${{ env.TARBALLS_DIR }}
+          if-no-files-found: error
+          retention-days: 30
+          # A .tgz is compressed already.
+          compression-level: 0
+
+  publish:
+    name: Publish
+    needs: [plan, build]
+    # A pull request and a dry run go to `rehearse` instead.
+    if: github.event_name != 'pull_request' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment holds the key of the release App, and npm trusts a run
+    # only when it is in the environment. npm-beta accepts master. npm-release
+    # accepts release/*, and waits for a reviewer to approve.
+    environment: ${{ github.ref == 'refs/heads/master' && 'npm-beta' || 'npm-release' }}
+    permissions:
+      contents: read
+      # The identity token that npm trusted publishing reads. It stands in
+      # for a stored npm token.
+      id-token: write
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      # The commit of this run, for a recover as well. A recover takes its
+      # packed files from the tag's commit, through `build`, and its scripts
+      # from here: when a release failed because of a fault in a script, the
+      # fix is on the tip.
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          # git keeps no credential. The push step names its own.
+          persist-credentials: false
+
+      # pnpm uploads the files. Nothing is installed with it: this job runs
+      # the release scripts, which use only what Node ships with, and no code
+      # of any dependency.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+
+      # The files `build` packed and verified, in this same run. The action
+      # takes files of its own run only, so the files of a rehearsal, or of
+      # any other run, cannot arrive here.
+      #
+      # publish-package.mjs then checks each file against the checksum in
+      # tarball-list.json. That check finds a damaged or mixed-up file. It is
+      # not a guard against a build that was tampered with: see
+      # scripts/pack-packages.mjs.
+      - name: Download the packed packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release-tarballs
+
+      # A tag that exists means an earlier attempt pushed this version. A
+      # release never moves a tag, so this attempt stops, and a new run takes
+      # over: it finds what npm lacks, and publishes that.
+      - name: Check that the tag is free
+        if: env.MODE == 'release'
+        run: |
+          TAG="v${VERSION}"
+          FOUND="$(git ls-remote --tags origin "refs/tags/${TAG}")"
+          if [ -n "$FOUND" ]; then
+            echo "::error::The tag ${TAG} exists already, so an earlier attempt pushed this version. Do not run this job again. Start a new run by hand for ${RELEASE_BRANCH}: it publishes what npm lacks."
+            exit 1
+          fi
+
+      # A token of the release App, which lasts for this job. GITHUB_TOKEN
+      # cannot push here: the branch takes changes through pull requests, and
+      # the App is the one account that is allowed past that rule.
+      - name: Get a token for the release App
+        id: app-token
+        if: env.MODE == 'release'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only this repository, and only its contents.
+          permission-contents: write
+
+      # Writes the version into every package.json, commits those files with
+      # version.txt, and tags the commit. Nothing is pushed yet.
+      - name: Make the version commit and the tag
+        if: env.MODE == 'release'
+        run: |
+          # The account of the release App, so the commit shows as its work.
+          git config user.name 'ohif-release-bot[bot]'
+          git config user.email '362079342+ohif-release-bot[bot]@users.noreply.github.com'
+          node ./publish-version.mjs --version "$VERSION"
+
+      # Before npm, on purpose. One push carries the commit and the tag, and
+      # GitHub takes both or neither, so the branch never holds a version
+      # commit that no tag names.
+      #
+      # The message of the commit holds [skip ci], so this push starts no run
+      # of this workflow.
+      - name: Push the version commit and the tag
+        if: env.MODE == 'release'
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          TAG="v${VERSION}"
+          REMOTE="https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          if git push --atomic "$REMOTE" "HEAD:refs/heads/${RELEASE_BRANCH}" "refs/tags/${TAG}"; then
+            echo "Pushed the version commit and the tag ${TAG} to ${RELEASE_BRANCH}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::error::git rejected the push of ${TAG} to ${RELEASE_BRANCH}. npm holds nothing for this version, and nothing is left half done. When a change landed on ${RELEASE_BRANCH} during this run, the run for that change releases this one as well. When git names a rule of the branch, the release App is not allowed past that rule."
+          exit 1
+
+      # Uploads each file as it is. A version npm holds already is skipped,
+      # so a `recover` run uploads only what is missing.
+      - name: Publish to npm
+        run: node ./publish-package.mjs --tarballs "$RUNNER_TEMP/release-tarballs" --tag "$NPM_TAG"
+
+  # This job has no steps of its own. `uses` runs the job of
+  # github-release.yml here, and `with` hands it the tag.
+  #
+  # It starts only after `publish` succeeded, so the packages are on npm. A
+  # `recover` run reaches it too: the script leaves a release that exists
+  # alone, and creates one that is missing.
+  #
+  # When this job fails, "Re-run failed jobs" is safe for it: `publish` is not
+  # run again.
+  github-release:
+    name: GitHub Release
+    needs: [build, publish]
+    # What github-release.yml asks for. A called workflow gets no more than
+    # the job that calls it.
+    permissions:
+      contents: write # create the release and generate its notes
+      issues: write # open the review issue for a minor release draft
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tag: v${{ needs.build.outputs.version }}
+
+  rehearse:
+    name: Rehearse the publish
+    needs: [plan, build]
+    if: github.event_name == 'pull_request' || inputs.dry_run == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No environment, no App and no identity token: this job cannot push, and
+    # it cannot publish.
+    permissions:
+      contents: read
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+
+      - name: Download the packed packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release-tarballs
+
+      # The same commit and tag as `publish` makes. They stay in this job's
+      # checkout, and are gone when the job ends.
+      - name: Make the version commit and the tag, and push nothing
+        if: env.MODE == 'release'
+        run: |
+          git config user.name 'release-rehearsal'
+          git config user.email 'release-rehearsal@users.noreply.github.com'
+          node ./publish-version.mjs --version "$VERSION"
+          git show --stat --format='%s' HEAD
+
+      # The same script and the same files as `publish`, with --dry-run: pnpm
+      # goes through each upload, and sends nothing.
+      - name: Go through the publish, and upload nothing
+        run:
+          node ./publish-package.mjs --tarballs "$RUNNER_TEMP/release-tarballs" --tag "$NPM_TAG"
+          --dry-run
+
+  # The rehearsal of `github-release`: the same call, as a dry run.
+  #
+  # It names no tag. The tag of a rehearsal, such as v3.14.0-beta.123, is made
+  # in the `rehearse` job and never pushed, and npm holds no such version. So
+  # github-release.yml takes the newest tag there is, such as v3.14.0-beta.122,
+  # and prints the release it would create for it.
+  #
+  # It waits for `plan` only, so it runs beside `build`, and it runs even when
+  # the mode is `none`: a pull request that changes only the script of the
+  # GitHub Release is still tested.
+  github-release-rehearsal:
+    name: Rehearse the GitHub Release
+    needs: plan
+    if: github.event_name == 'pull_request' || inputs.dry_run == true
+    # The same two rights as `github-release`. GitHub refuses the call when
+    # the job that calls holds less than github-release.yml asks for. The job
+    # holds them for that reason only. In a dry run the script creates
+    # nothing.
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      dry_run: true

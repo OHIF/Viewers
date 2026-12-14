@@ -13,15 +13,17 @@ below gives the change, and how to get the 3.13 behaviour back.
 See [Testing the Multi-Resolution Volume Work](../../development/multiresolution-testing.md)
 for the design and the test steps.
 
-## Volume load order and the `mpr` protocol
+## Volume load order and the volume protocols
 
 **Change.** The cornerstone extension sets the retrieve stages of a volume to the
-Cornerstone3D `coarseInterleavedRetrieveStages`. These stages load every 64th image first,
-and copy each image to the empty frames around it. A reformat then shows no gray lines while
-the volume loads. The `mpr` protocol no longer sets `imageLoadStrategy: 'nth'`, so it uses
-these stages.
+Cornerstone3D `coarseInterleavedRetrieveStages`. These stages load the middle image and the
+last image first, and then every 64th image. They copy each image to the empty frames around it. A reformat then shows no gray lines while
+the volume loads. The `mpr` protocol no longer sets `imageLoadStrategy: 'nth'`. The `fourUp`,
+`main3D`, `mprAnd3DVolumeViewport`, `only3D`, `primary3D` and `primaryAxial` protocols no
+longer set `imageLoadStrategy: 'interleaveCenter'`. All of these protocols use the new stages.
 
-In 3.13, the volume stages were `interleavedRetrieveStages`, and `mpr` used `nth`.
+In 3.13, the volume stages were `interleavedRetrieveStages`, `mpr` used `nth`, and the other
+protocols above used `interleaveCenter`.
 
 **Effect.** The load order changes for every deployment. The first images show at a coarse
 depth resolution, and then refine. The new stages have no lossy (thumbnail) pass. An HTJ2K
@@ -39,34 +41,36 @@ configuration: {
 
 See [Data Source: volumeRetrieveOptions](../../configuration/configurationFiles.md#data-source-volumeretrieveoptions).
 
-**To get the 3.13 `mpr` protocol back**, register a copy of `mpr` with the `nth` strategy,
+**To get a 3.13 protocol back**, register a copy of the protocol with its 3.13 strategy,
 for example in the `onModeEnter` of your mode. A protocol with a strategy does not use the
 volume stages.
 
 ```js
 const mpr = hangingProtocolService.getProtocolById('mpr');
 hangingProtocolService.addProtocol('mpr', { ...mpr, imageLoadStrategy: 'nth' });
+
+const fourUp = hangingProtocolService.getProtocolById('fourUp');
+hangingProtocolService.addProtocol('fourUp', { ...fourUp, imageLoadStrategy: 'interleaveCenter' });
 ```
 
-The other OHIF protocols (`fourUp`, `main3D`, `mprAnd3DVolumeViewport`, `only3D`,
-`primary3D`, `primaryAxial` and `tmtv`) keep their strategies, and do not change.
+The `tmtv` protocol keeps its `interleaveTopToBottom` strategy, and does not change. The
+`default4D` protocol does not change: Cornerstone3D does not use the retrieve stages for a
+dynamic (4D) volume.
 
-## The Cornerstone3D fidelity label
+## The fidelity indicator
 
-**Change.** Cornerstone3D shows the label "Transient Low Fidelity" in red while a volume
-viewport shows data that is not the full data, for example while an MPR volume loads.
+**Change.** Cornerstone3D 5.17 can show the label "Transient Low Fidelity" in red while a
+volume viewport shows data that is not the full data. OHIF turns that label off with the
+Cornerstone3D option `dangerouslyDisableFidelityIndicator`. The label (`fi-root`) has a
+z-index of 1000, so it can cover an OHIF menu. OHIF shows its own fidelity indicator in the
+top-right action corner of each viewport.
 
-**Effect.** All deployments show the label. The label (`fi-root`) has a z-index of 1000,
-which is above the OHIF menu layer, so it can cover a menu and take a click.
+**Effect.** All deployments show the OHIF indicator while a viewport does not show the full
+data, for example while a volume loads. The Cornerstone3D label does not show.
 
-**Do not turn the label off.** Cornerstone3D has a `dangerouslyDisableFidelityIndicator`
-option, but OHIF does not set the option. Without an indicator, a user cannot tell a
-replicated or reduced view from the full data.
-
-The label is a temporary solution. An OHIF fidelity indicator,
-[OHIF/Viewers#6413](https://github.com/OHIF/Viewers/pull/6413), will replace the label. That
-pull request is intended to merge before the 3.14 release. Its design still needs
-discussion, so this section stays in the migration notes until the OHIF indicator merges.
+**Do not hide the OHIF indicator.** Without an indicator, a user cannot tell a replicated or
+reduced view from the full data. See the
+[viewport fidelity specification](../../development/specs/viewport-fidelity/requirements.md).
 
 ## Cornerstone3D 5.12 to 5.17 API changes
 

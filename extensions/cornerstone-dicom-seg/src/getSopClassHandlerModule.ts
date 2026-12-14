@@ -7,6 +7,7 @@ import { adaptersSEG, Enums } from '@cornerstonejs/adapters';
 import { SOPClassHandlerId } from './id';
 import { dicomlabToRGB } from './utils/dicomlabToRGB';
 import { getSegmentationParserType } from './utils/segmentationConfig';
+import { hasPerFrameFunctionalGroups } from './utils/hasPerFrameFunctionalGroups';
 import {
   getFrameIndexFromImageId,
   isLocalSchemeImageId,
@@ -232,11 +233,21 @@ function _logSegImageIds({
   });
 }
 
-function _getDisplaySetsFromSeries(
-  instances,
-  servicesManager: AppTypes.ServicesManager,
-  extensionManager
-) {
+/**
+ * Adds the SEG fields to `displaySet`, for the newest of its instances, and
+ * finds the referenced display set. Shared by the legacy builder and the
+ * split-rule path (the `segmentation` handler).
+ *
+ * @returns false when the SEG has no ReferencedSeriesSequence.
+ */
+function _extendDisplaySet(
+  displaySet,
+  {
+    servicesManager,
+    extensionManager,
+  }: { servicesManager: AppTypes.ServicesManager; extensionManager }
+): boolean {
+  const { instances } = displaySet;
   utils.sortStudyInstances(instances);
 
   // Choose the LAST instance in the list as the most recently created one.
@@ -263,11 +274,10 @@ function _getDisplaySetsFromSeries(
   // date/time reflects the save.
   const { SeriesDate, SeriesTime } = utils.getLatestInstanceDateTime(instance);
 
-  const displaySet = {
+  Object.assign(displaySet, {
     Modality: 'SEG',
     loading: false,
     isReconstructable: false,
-    displaySetInstanceUID: utils.guid(),
     SeriesDescription,
     SeriesNumber,
     SeriesDate,
@@ -288,19 +298,18 @@ function _getDisplaySetsFromSeries(
     sopClassUids,
     instance,
     predecessorImageId,
-    instances: [instance],
     wadoRoot,
     wadoUriRoot,
     wadoUri,
     isOverlayDisplaySet: true,
     label: SeriesDescription || `${i18n.t('Series')} ${SeriesNumber} - ${i18n.t('SEG')}`,
-  };
+  });
 
   const referencedSeriesSequence = instance.ReferencedSeriesSequence;
 
   if (!referencedSeriesSequence) {
     console.error('ReferencedSeriesSequence is missing for the SEG');
-    return;
+    return false;
   }
 
   const referencedSeries = referencedSeriesSequence[0] || referencedSeriesSequence;
@@ -347,6 +356,22 @@ function _getDisplaySetsFromSeries(
   displaySet.load = async ({ headers }) =>
     await _load(displaySet, servicesManager, extensionManager, headers);
 
+  return true;
+}
+
+function _getDisplaySetsFromSeries(
+  instances,
+  servicesManager: AppTypes.ServicesManager,
+  extensionManager
+) {
+  utils.sortStudyInstances(instances);
+  const displaySet = {
+    displaySetInstanceUID: utils.guid(),
+    instances: [instances[instances.length - 1]],
+  };
+  if (!_extendDisplaySet(displaySet, { servicesManager, extensionManager })) {
+    return;
+  }
   return [displaySet];
 }
 
@@ -501,16 +526,35 @@ async function _loadSegments({
     ) as boolean | undefined) ??
     true;
 
+  // A non-conformant DICOMweb server can leave PerFrameFunctionalGroupsSequence
+  // out of the JSON metadata.
+  // The Part 10 prefetch is then the only source of the sequence.
+  const hasPerFrame = hasPerFrameFunctionalGroups(instance);
+
   let prefetch;
-  if (loadMultiframeAsPart10) {
+  if (loadMultiframeAsPart10 || !hasPerFrame) {
     prefetch = dataSource.retrieve?.prefetchInstanceFrames?.({
       instance,
       imageId: segImageIdForMetadata,
     });
 
-    if (prefetch?.done) {
-      await prefetch.done;
+    const prefetched = prefetch?.done ? await prefetch.done : false;
+    if (!hasPerFrame && prefetched) {
+      const part10 = metaData.get('naturalized', segImageIdForMetadata);
+      if (part10?.PerFrameFunctionalGroupsSequence) {
+        instance.PerFrameFunctionalGroupsSequence = part10.PerFrameFunctionalGroupsSequence;
+        // Rebuild the cached frame views (dcmjs frameDataset) with the new items.
+        delete instance._frameDatasets;
+      }
     }
+  }
+
+  if (!hasPerFrameFunctionalGroups(instance)) {
+    eventTarget.removeEventListener(Enums.Events.SEGMENTATION_LOAD_PROGRESS, onProgress);
+    throw new Error(
+      `SEG ${instance.SOPInstanceUID} has no PerFrameFunctionalGroupsSequence in its metadata, ` +
+        'and the Part 10 fetch did not supply it (loadMultiframeAsPart10: false or a failed fetch).'
+    );
   }
 
   let results;
@@ -591,6 +635,8 @@ function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) 
       name: 'dicom-seg',
       sopClassUids,
       getDisplaySetsFromSeries,
+      handlerNames: ['segmentation'],
+      extendDisplaySet: (displaySet, options) => _extendDisplaySet(displaySet, options),
     },
   ];
 }
