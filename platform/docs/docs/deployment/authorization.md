@@ -39,7 +39,31 @@ You need to provide the following information:
 - automaticSilentRenew: If true, the user will be automatically logged in after the token expires.
 - revokeAccessTokenOnSignout: If true, the access token will be revoked on logout.
 
+## Authentication models
 
+A deployment uses one of four authentication models. The model decides which settings of this
+page protect the deployment. "Signed in" means that `userAuthenticationService` has an
+`Authorization` header.
+
+| Model | Example | Signed in | What controls the requests |
+|---|---|---|---|
+| No authentication | `default.js` | No | Only the limits of [Where the viewer loads from](#where-the-viewer-loads-from). |
+| A cookie session at a reverse proxy | The Docker Keycloak recipes ([User Account Control](./user-account-control.md)) | No | The proxy, and the limits of [Where the viewer loads from](#where-the-viewer-loads-from). |
+| OIDC in the app configuration (`oidc`) | `google.js` | Yes | The rules of [Which requests get the authorization header](#which-requests-get-the-authorization-header). |
+| A token from another application | The `?token=` parameter, or an extension that sets the `userAuthenticationService` implementation | Yes | The rules of [Which requests get the authorization header](#which-requests-get-the-authorization-header). |
+
+- **Cookie session.** The app configuration has no `oidc` key, and the viewer sends no
+  `Authorization` header. Thus, the rules for the authorization header have no effect. The
+  browser sends the session cookie with every load to the viewer origin: data, images,
+  customization files and a `?configUrl=` configuration. The `?url=` check of
+  [Securing dynamic datasource URLs](#securing-dynamic-datasource-urls) lets a URL on any origin
+  load, because the user is not signed in.
+- **OIDC.** The OIDC client also sends the token to the identity provider, for example to
+  `revoke_uri` on sign-out when `revokeAccessTokenOnSignout` is `true`.
+- **A token in the URL.** The `?token=` value goes to the browser history and to the server logs
+  before the viewer removes it from the URL. An application that starts the viewer can give the
+  token off the URL, through an extension that sets the `userAuthenticationService`
+  implementation.
 
 ## How it works
 The Viewer uses the `userAuthenticationService` to set the OpenID-Connect settings. The `userAuthenticationService` is a singleton service that is responsible for authentication and authorization. It is initialized by the app and you can grab it
@@ -75,6 +99,9 @@ The settings of the app configuration and of the data source of the request deci
 
 `allowAuthorization: true` is dangerous: the token of the user goes to any URL in the study
 metadata. Prefer a list of hosts.
+
+These rules control the header only, not the load. The viewer still loads a `BulkDataURI` on a
+host that the rules do not allow, but with no header.
 
 A request with a URL that is not HTTP or HTTPS never gets the header.
 
@@ -136,6 +163,11 @@ The data source finds the `RetrieveAETitle` of a series in the QIDO series respo
 entry applies only when `enableStudyLazyLoad` is `true`. A request that is not for one series,
 such as a study search, uses the settings of the data source.
 
+An entry changes the authorization header and the thumbnail settings only. It does not change the
+URL of a request: a root in an entry has no effect, and the viewer does not read `RetrieveURL`.
+The `RetrieveAETitle` comes from the archive, so the archive can select any entry that the
+configuration has.
+
 ### Image requests
 
 The image loader asks the data source of the instance for the header of each image request.
@@ -180,36 +212,36 @@ http://localhost:3000/viewer?StudyInstanceUIDs=1.2.3.4.5.6.6.7&token=e123125jsdf
 
 
 ## Securing dynamic datasource URLs
-When using `dicomwebproxy` or `dicomjson` data sources with a runtime `?url=...` query parameter,
-configure explicit trust boundaries to prevent credential exfiltration.
+The `dicomwebproxy` and `dicomjson` data sources load a configuration or DICOM JSON metadata from
+the `?url=` query parameter. The data source setting
+`dangerouslyAllowedOriginsForAuthenticatedEnvironments` decides if the viewer can load that URL.
+The setting does not send the authorization header to that URL, or to the servers that the loaded
+data names.
 
-Use these datasource configuration options:
+The viewer checks the `?url=` value in this order:
 
-- `dangerouslyAllowedOriginsForAuthenticatedEnvironments`: Origin allowlist used only when the viewer is running in an authenticated environment. Entries may use `http://` or `https://` and can include localhost origins.
+1. A URL that is not HTTP or HTTPS, or that has a fragment, a user name or a password, never
+   loads.
+2. When the user is not signed in, a URL on any origin loads. A cookie session does not count as
+   signed in (see [Authentication models](#authentication-models)).
+3. A URL on the viewer origin loads.
+4. A URL on an origin of the list loads.
+5. Any other URL does not load. The viewer gives the error `Blocked remote configuration origin`.
 
-Allowed entry format for `dangerouslyAllowedOriginsForAuthenticatedEnvironments`:
+An entry of the list is a bare origin: `scheme://host[:port]`, for example
+`'https://config.example.com'` or `'http://localhost:5000'`. The scheme and the port must match.
+The viewer ignores an entry with a user name, a password, a path, a query or a fragment, and logs
+an error. Give the list as an array: the viewer ignores a string value.
 
-- Must be a bare origin only: `scheme://host[:port]`
-- `http://` and `https://` are both allowed
-- Localhost is allowed when explicitly listed (for example, `http://localhost:5000`)
-- Must not include username/password, path, query string, or hash
-- Invalid entries are ignored and logged as misconfigured
+The viewer fetches the URL with `mode: 'cors'`, `credentials: 'same-origin'`, `redirect: 'error'`
+and `referrerPolicy: 'no-referrer'`, and with no `Authorization` header. A fetch to the viewer
+origin sends the cookies of the viewer origin. A redirect makes the fetch fail.
 
-Policy summary:
-
-- In unauthenticated environments, any HTTP(S) `?url=` origin is allowed.
-- In authenticated environments, same-origin `?url=` values are allowed by default.
-- In authenticated environments, cross-origin `?url=` values must be present in `dangerouslyAllowedOriginsForAuthenticatedEnvironments`, otherwise loading fails closed.
-- In unauthenticated environments, cross-origin config URLs are fetched with:
-  - `method: 'GET'`
-  - `mode: 'cors'`
-  - `credentials: 'omit'`
-  - `redirect: 'error'`
-  - `referrerPolicy: 'no-referrer'`
-- In unauthenticated environments, same-origin config URLs use a plain `fetch()` call (browser default `credentials: 'same-origin'`).
-- Same-origin config URLs are fetched using simple fetch behavior (so same-origin session/cookie auth is preserved).
-- In authenticated environments, allowlisted cross-origin config URLs are fetched using simple fetch behavior.
-- Returned datasource configuration payloads are consumed as-is (no additional URL/config scrubbing), except for the authorization header: a `dicomwebproxy` payload cannot allow it. See [DICOMweb Proxy](../configuration/dataSources/dicom-web-proxy.md#authorization-header).
+The viewer uses the returned data as it is, except for the authorization header: a
+`dicomwebproxy` payload cannot allow it. See
+[DICOMweb Proxy](../configuration/dataSources/dicom-web-proxy.md#authorization-header). The
+viewer does not check the roots of a returned configuration, or the URLs of the instances in
+returned DICOM JSON.
 
 Example:
 
@@ -228,6 +260,84 @@ dataSources: [
   },
 ]
 ```
+
+## Where the viewer loads from
+
+This section lists the settings that make the viewer load a URL. The viewer adds the
+`Authorization` header only to a request of a data source, or of code that asks
+`userAuthenticationService` for the header of one request. An image, a script, a style sheet and
+a plain `fetch()` never get the header. The browser sends the cookies of the target origin with
+each load. Thus, in a deployment with a cookie session, each load to the viewer origin is an
+authenticated request.
+
+| Setting | What the viewer loads | Authorization header | Limit to the viewer origin and a path |
+|---|---|---|---|
+| `dangerouslyUseDynamicConfig` (`?configUrl=`) | The whole app configuration | No | `origins: ['/']` and an anchored `regex` |
+| `customizationUrlPrefixes` (`?customization=`) | JSONC customization files | Only from a `loadResource` function | Relative prefixes only |
+| `dicomwebproxy`, `dicomjson` (`?url=`) | A data source configuration, or DICOM JSON | No | Only for a signed-in user: leave the list empty. A path limit is not possible. |
+| Data source roots (`qidoRoot`, `wadoRoot`, `wadoUriRoot`, `stowRoot`) | DICOMweb requests | [The rules](#which-requests-get-the-authorization-header) | Relative roots, such as `'/dicomweb'` |
+| A `BulkDataURI`, the `url` of a DICOM JSON instance, the roots of a proxy configuration | Bulk data, images, DICOMweb requests | [The rules](#which-requests-get-the-authorization-header) | Not possible. The data can name any host. |
+| `merge` data source (`seriesMerge`) | The requests of each source | The rules of each source | Only when each source has the limit |
+| `routerBasename`, `PUBLIC_URL` | The viewer files, locales, codecs, `customizations/` | No | Always |
+| `extensions[]` (`importPath`, `styles`) | Plugin code | No | `runtimePluginOrigins: ['/']` |
+| `whiteLabeling.createLogoComponentFn` | The images that the function renders | No | The deployment writes the function |
+| Customization values | Image URLs in the values | No | The viewer does not check these URLs |
+
+### Dynamic configuration (`?configUrl=`)
+
+The fetched JSON replaces the whole app configuration. Thus, the origin of the URL controls the
+data sources, the plugins and every setting on this page. The feature is off by default.
+
+```js
+dangerouslyUseDynamicConfig: {
+  enabled: true,
+  origins: ['/'],                       // the viewer origin
+  regex: /^https?:\/\/[^/]+\/configs\//, // optional; must start with ^
+},
+```
+
+- The configuration must have `origins`, `regex`, or both. With both, the URL must pass both. An
+  entry of `origins` resolves against the viewer page, so `'/'` is the viewer origin. The regex
+  tests the absolute URL.
+- The check does not depend on a signed-in user. The fetch sends no `Authorization` header.
+- The viewer keeps `configUrl` in the URL when the user goes between the study list and the
+  viewer.
+
+### Customization files (`?customization=`)
+
+```js
+customizationUrlPrefixes: {
+  default: './customizations/',                               // ?customization=tools/ctPresets
+  '/remote/': 'https://cdn.example.com/ohif-customizations/', // ?customization=/remote/site-a
+},
+loadResource: ({ url, defaultLoad }) => defaultLoad(url, { headers }), // optional
+```
+
+- With no prefixes (the default), a `?customization=` value stops the start of the viewer.
+- The value cannot be a full URL or contain `..`, also in percent-encoded form. The final URL must
+  stay in the directory of its prefix.
+- A relative prefix, such as `'./customizations/'`, resolves under the viewer origin and
+  `PUBLIC_URL`. Use only relative prefixes to keep the loads on the viewer origin and in that
+  path.
+- The fetch sends no `Authorization` header. Only the `loadResource` function of the app
+  configuration can add a header.
+
+### Merge data source
+
+The study query goes to each source in `seriesMerge.dataSourceNames`. The first source in the
+configured order keeps a series: `defaultDataSourceName` first, then `dataSourceNames`. The
+metadata and image requests of the series go to that source, with the authorization rules of that
+source. The `RetrieveAETitle` of a series does not select the source.
+
+### Requests that do not use the rules
+
+- The microscopy DICOMweb client sends the header to the `wadoRoot` of the active data source,
+  also when `allowAuthorization` is `false`.
+- The Google Cloud configuration API sends the header to `cloudresourcemanager.googleapis.com`
+  and `healthcare.googleapis.com`, also when the app configuration has
+  `allowAuthorization: false`.
+- The OIDC client sends the token to the identity provider (see
+  [Authentication models](#authentication-models)).
 
 ## Implicit Flow vs Authorization Code Flow
 
