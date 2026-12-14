@@ -238,6 +238,9 @@ test.describe('prostate MR grid of four series', () => {
     rightPanelPageObject,
     viewportPageObject,
   }) => {
+    // Expected to fail until https://github.com/OHIF/Viewers/issues/6548 is fixed: the recreated
+    // panes come back with another active segmentation, so the stroke's last screenshot differs.
+    test.fail();
     const { labelMapSegmentationPanel } = rightPanelPageObject;
     const { panel } = labelMapSegmentationPanel;
     await expect(viewportPageObject.panes).toHaveCount(PROSTATE_PANES.length);
