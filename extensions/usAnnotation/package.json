@@ -4,7 +4,11 @@
   "description": "",
   "author": "Rodrigo Basilio",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/usAnnotation"
+  },
   "main": "dist/ohif-extension-ultrasound-pleura-bline.umd.js",
   "module": "src/index.ts",
   "engines": {

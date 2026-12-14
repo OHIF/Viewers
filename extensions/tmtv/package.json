@@ -4,7 +4,11 @@
   "description": "OHIF extension for Total Metabolic Tumor Volume",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/tmtv"
+  },
   "main": "dist/ohif-extension-tmtv.umd.js",
   "module": "src/index.tsx",
   "engines": {

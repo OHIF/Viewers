@@ -4,7 +4,11 @@
   "description": "Tracking features and functionality for basic image viewing",
   "author": "OHIF Core Team",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/measurement-tracking"
+  },
   "main": "dist/ohif-extension-measurement-tracking.umd.js",
   "module": "src/index.tsx",
   "engines": {

@@ -4,7 +4,11 @@
   "description": "OHIF extension for PDF display",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/dicom-pdf"
+  },
   "main": "dist/ohif-extension-dicom-pdf.umd.js",
   "module": "src/index.tsx",
   "engines": {
