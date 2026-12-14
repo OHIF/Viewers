@@ -147,7 +147,7 @@ test('tries every package after one fails, and reports the failure', async t => 
 
   assert.deepEqual(result.failed, [idOf('@ohif/ui-next')]);
   assert.equal(result.published.length, workspace.length - 1);
-  assert.ok(result.published.includes(idOf('create-ohif')), 'packages after the failure are tried');
+  assert.ok(result.published.includes(ids[ids.length - 1]), 'packages after the failure are tried');
   assert.ok(
     printed().some(line => line.includes(`Failed to publish ${idOf('@ohif/ui-next')}`)),
     'the failure is printed, with the name of the package'
@@ -311,23 +311,34 @@ test('a dry run goes through every step, and says so to each one', async t => {
   assert.equal(npm.held.size, 0, 'nothing reached npm');
 });
 
+// The packages here whose latest tag follows the betas: create-ohif, where it
+// is published. A release branch publishes none, and moves no tag.
+const followsBeta = workspace.map(pkg => pkg.name).filter(name => name === 'create-ohif');
+const publishesCreateOhif = {
+  skip: followsBeta.length ? false : 'create-ohif is not published here',
+};
+
 test('a beta moves the latest tag of create-ohif, and of nothing else', async t => {
   const npm = fakeNpm();
   await run(t, npm);
   assert.deepEqual(
     npm.calls.promote.map(call => call.name),
-    ['create-ohif']
+    followsBeta
   );
 });
 
-test('the latest tag is left alone when create-ohif did not reach npm', async t => {
-  const npm = fakeNpm({ failing: { 'create-ohif': 99 } });
-  const result = await run(t, npm);
-  assert.deepEqual(result.failed, [idOf('create-ohif')]);
-  assert.deepEqual(npm.calls.promote, []);
-});
+test(
+  'the latest tag is left alone when create-ohif did not reach npm',
+  publishesCreateOhif,
+  async t => {
+    const npm = fakeNpm({ failing: { 'create-ohif': 99 } });
+    const result = await run(t, npm);
+    assert.deepEqual(result.failed, [idOf('create-ohif')]);
+    assert.deepEqual(npm.calls.promote, []);
+  }
+);
 
-test('a failure to move the latest tag does not fail the release', async t => {
+test('a failure to move the latest tag does not fail the release', publishesCreateOhif, async t => {
   const npm = fakeNpm();
   npm.deps.promote = async () => {
     throw new Error('403 Forbidden');
