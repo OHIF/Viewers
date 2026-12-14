@@ -106,9 +106,6 @@ test('should rescale the SUV values when Weight and Total Dose change', async ({
   const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
   const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
 
-  // Reload Data recalculates nothing while Patient Sex is empty; the test below covers that
-  await petSUVPanel.patientSexInput.fill('M');
-
   // Change PT Weight; SUV is proportional to it
   await petSUVPanel.weightInput.fill('31');
   await petSUVPanel.reloadData();
@@ -122,7 +119,7 @@ test('should rescale the SUV values when Weight and Total Dose change', async ({
   await expectSuvScaledBy(factor);
 });
 
-// Reload Data keeps the old SUV for a PT without Patient Sex.
+// Regression test for https://github.com/OHIF/Viewers/issues/6529.
 test('should rescale the SUV values when Weight changes and Patient Sex is empty', async ({
   page,
   mainToolbarPageObject,
@@ -135,12 +132,10 @@ test('should rescale the SUV values when Weight changes and Patient Sex is empty
   await petSUVPanel.weightInput.fill('31');
   await petSUVPanel.reloadData();
 
-  // Expected to fail until https://github.com/OHIF/Viewers/issues/6529 is fixed
-  test.fail();
   await expectSuvScaledBy(31 / 6);
 });
 
-// Reload Data ignores a changed Injection Time.
+// Regression test for https://github.com/OHIF/Viewers/issues/6530.
 test('should rescale the SUV values when Injection Time changes', async ({
   page,
   mainToolbarPageObject,
@@ -150,13 +145,9 @@ test('should rescale the SUV values when Injection Time changes', async ({
   const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
   const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
 
-  await petSUVPanel.patientSexInput.fill('M');
-
   // Change injection time to 4 h 54 min earlier; the dose decays for that much longer
   await petSUVPanel.injectionTimeInput.fill('060000');
   await petSUVPanel.reloadData();
 
-  // Expected to fail until https://github.com/OHIF/Viewers/issues/6530 is fixed
-  test.fail();
   await expectSuvScaledBy(2 ** ((4 * 3600 + 54 * 60) / halfLife));
 });
