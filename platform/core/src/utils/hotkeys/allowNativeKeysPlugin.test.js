@@ -90,12 +90,22 @@ describe('allowNativeKeysPlugin', () => {
     // focus is set by hand: it does, unless a test leaves it.
     let pageHasFocus;
 
+    // Chrome fires no focus events while the page is unfocused: focus() still
+    // moves focus, but the page hears about it only when it gets focus back.
+    function holdBackFocusWhileAway(event) {
+      if (!pageHasFocus) {
+        event.stopImmediatePropagation();
+      }
+    }
+
     beforeEach(() => {
       pageHasFocus = true;
       jest.spyOn(document, 'hasFocus').mockImplementation(() => pageHasFocus);
+      window.addEventListener('focusin', holdBackFocusWhileAway, true);
     });
 
     afterEach(() => {
+      window.removeEventListener('focusin', holdBackFocusWhileAway, true);
       jest.restoreAllMocks();
     });
 
@@ -105,14 +115,15 @@ describe('allowNativeKeysPlugin', () => {
       window.dispatchEvent(new Event('blur'));
     }
 
-    /** Focus comes back to the page and lands on `element`. */
-    function returnToPage(element) {
+    /**
+     * Focus comes back to the page, in Chrome's order: the page's own focus
+     * event first, then focusin on whatever element has focus by then.
+     */
+    function returnToPage() {
       pageHasFocus = true;
-      if (document.activeElement === element) {
-        // Coming back to the window or tab re-fires focus on the same element.
-        element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-      } else {
-        element.focus();
+      window.dispatchEvent(new Event('focus'));
+      if (document.activeElement !== document.body) {
+        document.activeElement.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
       }
     }
 
@@ -213,22 +224,39 @@ describe('allowNativeKeysPlugin', () => {
     });
 
     it('counts Tab into the page from the browser UI, which sends the page no key events', () => {
-      // Tab from the address bar: Chrome moves focus to the first control and
-      // the page sees only the focus change.
+      // Tab from the address bar: Chrome moves focus to the first control while
+      // the page is still unfocused, then gives the page focus. A control that
+      // a script focused while the user was away arrives the same way, so it
+      // counts too; the plugin's comment explains that trade.
       const { stop } = install();
       const button = mountButton();
       leavePage();
-      returnToPage(button);
+      button.focus();
+      returnToPage();
 
       expect(stop(button, 'enter')).toBe(true);
       expect(stop(button, 'space')).toBe(true);
+    });
+
+    it('counts Tab in from the browser UI after a control was clicked', () => {
+      // Click a toolbar button, click the address bar, Tab back in: Chrome takes
+      // focus off the clicked button and onto the first control.
+      const { stop } = install();
+      const clicked = focusControl('button', {}, 'pointer');
+      const firstControl = mountButton();
+      leavePage();
+      firstControl.focus();
+      returnToPage();
+
+      expect(stop(firstControl, 'space')).toBe(true);
+      expect(stop(clicked, 'space')).toBe(false);
     });
 
     it('keeps a clicked control on its hotkeys when focus returns to it from another window or tab', () => {
       const { stop } = install();
       const button = focusControl('button', {}, 'pointer');
       leavePage();
-      returnToPage(button);
+      returnToPage();
 
       expect(stop(button, 'space')).toBe(false);
     });
@@ -237,7 +265,7 @@ describe('allowNativeKeysPlugin', () => {
       const { stop } = install();
       const button = focusControl('button');
       leavePage();
-      returnToPage(button);
+      returnToPage();
 
       expect(stop(button, 'enter')).toBe(true);
     });
@@ -246,21 +274,9 @@ describe('allowNativeKeysPlugin', () => {
       const { stop } = install();
       const button = mountButton();
       leavePage();
-      pageHasFocus = true;
+      returnToPage();
       pointerDownOn(button);
       button.focus();
-
-      expect(stop(button, 'space')).toBe(false);
-    });
-
-    it('does not count a scripted focus made while the page is unfocused', () => {
-      // A script focuses a control while the user is in the address bar; when
-      // they come back to the page, focus returns to it with no keyboard involved.
-      const { stop } = install();
-      const button = mountButton();
-      leavePage();
-      button.focus();
-      returnToPage(button);
 
       expect(stop(button, 'space')).toBe(false);
     });

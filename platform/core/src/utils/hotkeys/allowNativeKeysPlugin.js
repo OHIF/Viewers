@@ -114,6 +114,16 @@ function isInteractiveControl(element) {
  * reached by Tab and counts as keyboard focus, and the same element keeps
  * whatever it had.
  *
+ * One case can't be told apart from that Tab. Chrome fires no focus events
+ * while the page is unfocused; when focus comes back, the page gets its own
+ * `focus` event and then `focusin` on whichever element has focus by then, and
+ * Tab from the address bar has already moved focus to the first control at that
+ * point. A control that a script focused while the user was in another window
+ * arrives the same way, so it counts as keyboard focus too. That trade favors
+ * keyboard users, for whom Tab from the address bar is the way into the page.
+ * The script case needs the user to come back without clicking or typing and
+ * then press Enter or Space, and a click anywhere in the page ends it.
+ *
  * Returns a test for "this element has keyboard focus".
  */
 function trackKeyboardFocus(doc) {
@@ -147,14 +157,6 @@ function trackKeyboardFocus(doc) {
     'focusin',
     event => {
       if (focusIsOutsidePage) {
-        if (!doc.hasFocus()) {
-          // A script moved focus while the page itself is unfocused. That is
-          // not focus entering the page, but it is where focus will come back to.
-          elementWhenFocusLeft = event.target;
-          keyboardFocusedElement = null;
-          return;
-        }
-
         focusIsOutsidePage = false;
         if (event.target !== elementWhenFocusLeft) {
           lastInputWasKeyboard = true;
