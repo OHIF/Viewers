@@ -66,10 +66,17 @@ function isNativeKeysRegion(element) {
  * activate from the keyboard (WCAG 2.1.1).
  *
  * So the browser gets those two keys back when they land on an interactive
- * control that the user reached with the keyboard. The `:focus-visible` check
- * keeps mouse users' hotkeys intact: clicking a toolbar button leaves focus on
- * it, and Enter or Space should still run the bound command afterwards, not
- * click the button again.
+ * control that the user moved focus to with the keyboard, as long as they have
+ * not pressed the mouse (or a pen, or a finger) since. Mouse users keep their
+ * hotkeys: clicking a toolbar button or a panel tab leaves focus on it, and
+ * Enter or Space should still run the bound command afterwards, not click the
+ * button again.
+ *
+ * `:focus-visible` can't make that call. Chromium starts matching it on a
+ * mouse-focused button as soon as any key is pressed, so clicking a panel tab,
+ * pressing `v` to flip the image and then Space would click the tab instead of
+ * resetting the viewport. It also matches after a scripted `focus()` that no
+ * input led to. So the plugin watches how focus arrives instead.
  */
 const ACTIVATION_COMBOS = new Set(['enter', 'space']);
 
@@ -87,29 +94,64 @@ const INTERACTIVE_CONTROL_SELECTOR = [
   '[role="switch"]',
 ].join(', ');
 
-function isKeyboardFocusedControl(element) {
-  if (typeof element?.matches !== 'function' || !element.matches(INTERACTIVE_CONTROL_SELECTOR)) {
-    return false;
-  }
+function isInteractiveControl(element) {
+  return typeof element?.matches === 'function' && element.matches(INTERACTIVE_CONTROL_SELECTOR);
+}
 
-  try {
-    return element.matches(':focus-visible');
-  } catch {
-    // An environment without :focus-visible can't tell keyboard focus from
-    // mouse focus; favour keyboard access there.
-    return true;
-  }
+/**
+ * Remembers the element the keyboard last moved focus to. Focus that arrives
+ * after a keydown (Tab, arrow keys in a menu, Escape handing focus back to a
+ * trigger) counts as keyboard focus. Focus that arrives after a pointer press,
+ * or with no input at all, does not, and a pointer press also cancels keyboard
+ * focus the element already had.
+ *
+ * Returns a test for "this element has keyboard focus".
+ */
+function trackKeyboardFocus(doc) {
+  let lastInputWasKeyboard = false;
+  let keyboardFocusedElement = null;
+
+  doc.addEventListener(
+    'keydown',
+    () => {
+      lastInputWasKeyboard = true;
+    },
+    true
+  );
+  doc.addEventListener(
+    'pointerdown',
+    () => {
+      lastInputWasKeyboard = false;
+      keyboardFocusedElement = null;
+    },
+    true
+  );
+  doc.addEventListener(
+    'focusin',
+    event => {
+      keyboardFocusedElement = lastInputWasKeyboard ? event.target : null;
+    },
+    true
+  );
+
+  return element => element === keyboardFocusedElement;
 }
 
 export default function allowNativeKeysPlugin(Mousetrap) {
   const _originalStopCallback = Mousetrap.prototype.stopCallback;
+  const hasKeyboardFocus =
+    typeof document === 'undefined' ? () => false : trackKeyboardFocus(document);
 
   Mousetrap.prototype.stopCallback = function (e, element, combo, sequence) {
     if (isNativeKeysRegion(element)) {
       return true;
     }
 
-    if (ACTIVATION_COMBOS.has(combo) && isKeyboardFocusedControl(element)) {
+    if (
+      ACTIVATION_COMBOS.has(combo) &&
+      isInteractiveControl(element) &&
+      hasKeyboardFocus(element)
+    ) {
       return true;
     }
 
