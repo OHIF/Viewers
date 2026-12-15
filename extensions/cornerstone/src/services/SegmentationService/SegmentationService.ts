@@ -816,8 +816,8 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
 
       const { data, id, color, segmentIndex, geometryId, group } = rtStructData;
 
-      // Add the color to the colorLUT array
-      colorLUT.push(color);
+      // Index by segment index: ROI numbers can skip values.
+      colorLUT[segmentIndex] = color;
 
       try {
         const geometry = await geometryLoader.createAndCacheGeometry(geometryId, {
@@ -861,8 +861,8 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
       }
     }
 
-    // Create and register the colorLUT
-    const colorLUTIndex = addColorLUT(colorLUT);
+    // Create and register the colorLUT, filling the gaps left by skipped ROI numbers
+    const colorLUTIndex = addColorLUT(Array.from(colorLUT, color => color ?? [0, 0, 0, 0]));
     this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
 
     // Assign processed segments to segmentation config

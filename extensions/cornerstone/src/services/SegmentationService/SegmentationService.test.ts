@@ -2076,6 +2076,56 @@ describe('SegmentationService', () => {
       expect(rtStructDisplaySet).toEqual(expectedRtStructDisplaySet);
     });
 
+    it('should index the RTSTRUCT color LUT by segment index when ROI numbers skip values', async () => {
+      const rtStructDisplaySet = {
+        Modality: 'RTSTRUCT',
+        displaySetInstanceUID: 'display-set-uid',
+        referencedDisplaySetInstanceUID: 'existent-display-set-uid',
+        structureSet: {
+          ReferencedSOPInstanceUIDsSet: new Set(['referencedImageId1']),
+          ROIContours: [{}, {}],
+          frameOfReferenceUID: 'frameOfReferenceUID',
+        },
+      };
+
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockReturnValue({ imageIds: ['referencedImageId1'] });
+      jest.spyOn(MapROIContoursToRTStructData, 'mapROIContoursToRTStructData').mockReturnValue([
+        {
+          data: {},
+          id: 'id1',
+          color: [0, 0, 255, 255],
+          segmentIndex: 1,
+          geometryId: 'geometryId1',
+        },
+        {
+          data: {},
+          id: 'id3',
+          color: [255, 0, 0, 255],
+          segmentIndex: 3,
+          geometryId: 'geometryId3',
+        },
+      ]);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+      jest.spyOn(geometryLoader, 'createAndCacheGeometry').mockReturnValue({
+        // @ts-expect-error - only mocking needed properties
+        data: { centroid: [0, 0, 0] },
+      });
+
+      await service.createSegmentationForRTDisplaySet(rtStructDisplaySet, {
+        type: csToolsEnums.SegmentationRepresentations.Contour,
+        segmentationId: 'segmentationId',
+      });
+
+      expect(cstSegmentation.state.addColorLUT).toHaveBeenCalledWith([
+        [0, 0, 0, 0],
+        [0, 0, 255, 255],
+        [0, 0, 0, 0],
+        [255, 0, 0, 255],
+      ]);
+    });
+
     it('should ignore when a segment fails to initialize', async () => {
       const segmentationId = 'segmentationId';
       const rtStructDisplaySet = {
