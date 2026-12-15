@@ -86,6 +86,36 @@ describe('allowNativeKeysPlugin', () => {
   });
 
   describe('Enter and Space on a focused control', () => {
+    // jsdom has no browser UI around the page, so whether the page itself has
+    // focus is set by hand: it does, unless a test leaves it.
+    let pageHasFocus;
+
+    beforeEach(() => {
+      pageHasFocus = true;
+      jest.spyOn(document, 'hasFocus').mockImplementation(() => pageHasFocus);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    /** Focus moves to the browser UI or another window. */
+    function leavePage() {
+      pageHasFocus = false;
+      window.dispatchEvent(new Event('blur'));
+    }
+
+    /** Focus comes back to the page and lands on `element`. */
+    function returnToPage(element) {
+      pageHasFocus = true;
+      if (document.activeElement === element) {
+        // Coming back to the window or tab re-fires focus on the same element.
+        element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      } else {
+        element.focus();
+      }
+    }
+
     /** Installs the plugin; returns its stopCallback bound to a fake event. */
     function install() {
       const { Mousetrap, original } = makeMousetrap(false);
@@ -95,9 +125,20 @@ describe('allowNativeKeysPlugin', () => {
       return { stop, original };
     }
 
-    /** Dispatches a keydown on whatever has focus, as a real key press would. */
-    function press(key) {
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    /** Dispatches a key event on whatever has focus, as a real key press would. */
+    function key(type, name) {
+      document.activeElement.dispatchEvent(new KeyboardEvent(type, { key: name, bubbles: true }));
+    }
+
+    function mountButton() {
+      const button = document.createElement('button');
+      document.body.appendChild(button);
+      return button;
+    }
+
+    function press(name) {
+      key('keydown', name);
+      key('keyup', name);
     }
 
     function pointerDownOn(element) {
@@ -106,8 +147,8 @@ describe('allowNativeKeysPlugin', () => {
 
     /**
      * Mounts an element and focuses it the way a user would: `keyboard` presses
-     * Tab first, `pointer` presses the mouse on it first, `script` just calls
-     * focus() with no input before it.
+     * Tab, which moves focus between its keydown and keyup; `pointer` presses
+     * the mouse on it first; `script` just calls focus() with no input before it.
      */
     function focusControl(tagName, attributes = {}, how = 'keyboard') {
       const element = document.createElement(tagName);
@@ -115,11 +156,15 @@ describe('allowNativeKeysPlugin', () => {
       document.body.appendChild(element);
 
       if (how === 'keyboard') {
-        press('Tab');
-      } else if (how === 'pointer') {
-        pointerDownOn(element);
+        key('keydown', 'Tab');
+        element.focus();
+        key('keyup', 'Tab');
+      } else {
+        if (how === 'pointer') {
+          pointerDownOn(element);
+        }
+        element.focus();
       }
-      element.focus();
 
       return element;
     }
@@ -165,6 +210,59 @@ describe('allowNativeKeysPlugin', () => {
 
       expect(stop(tab, 'space')).toBe(false);
       expect(stop(tab, 'enter')).toBe(false);
+    });
+
+    it('counts Tab into the page from the browser UI, which sends the page no key events', () => {
+      // Tab from the address bar: Chrome moves focus to the first control and
+      // the page sees only the focus change.
+      const { stop } = install();
+      const button = mountButton();
+      leavePage();
+      returnToPage(button);
+
+      expect(stop(button, 'enter')).toBe(true);
+      expect(stop(button, 'space')).toBe(true);
+    });
+
+    it('keeps a clicked control on its hotkeys when focus returns to it from another window or tab', () => {
+      const { stop } = install();
+      const button = focusControl('button', {}, 'pointer');
+      leavePage();
+      returnToPage(button);
+
+      expect(stop(button, 'space')).toBe(false);
+    });
+
+    it('keeps keyboard focus when focus returns to the same control', () => {
+      const { stop } = install();
+      const button = focusControl('button');
+      leavePage();
+      returnToPage(button);
+
+      expect(stop(button, 'enter')).toBe(true);
+    });
+
+    it('treats a click into the page from outside as pointer focus', () => {
+      const { stop } = install();
+      const button = mountButton();
+      leavePage();
+      pageHasFocus = true;
+      pointerDownOn(button);
+      button.focus();
+
+      expect(stop(button, 'space')).toBe(false);
+    });
+
+    it('does not count a scripted focus made while the page is unfocused', () => {
+      // A script focuses a control while the user is in the address bar; when
+      // they come back to the page, focus returns to it with no keyboard involved.
+      const { stop } = install();
+      const button = mountButton();
+      leavePage();
+      button.focus();
+      returnToPage(button);
+
+      expect(stop(button, 'space')).toBe(false);
     });
 
     it('gives Enter and Space back to the hotkeys once the pointer is used again', () => {

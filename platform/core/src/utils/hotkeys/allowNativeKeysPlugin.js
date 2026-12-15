@@ -105,16 +105,32 @@ function isInteractiveControl(element) {
  * or with no input at all, does not, and a pointer press also cancels keyboard
  * focus the element already had.
  *
+ * Focus coming in from outside the page needs its own rule. Tab from the
+ * browser's own UI (the address bar, say) is handled by the browser: the page
+ * gets no keydown and no keyup, only focus landing on its first control.
+ * Switching back to the window or browser tab hands focus back to the element
+ * that had it. So when focus enters the page before any input of its own, a
+ * different element from the one that had focus when the page lost it was
+ * reached by Tab and counts as keyboard focus, and the same element keeps
+ * whatever it had.
+ *
  * Returns a test for "this element has keyboard focus".
  */
 function trackKeyboardFocus(doc) {
   let lastInputWasKeyboard = false;
   let keyboardFocusedElement = null;
+  let focusIsOutsidePage = !doc.hasFocus();
+  let elementWhenFocusLeft = doc.activeElement;
 
+  doc.defaultView?.addEventListener('blur', () => {
+    focusIsOutsidePage = true;
+    elementWhenFocusLeft = doc.activeElement;
+  });
   doc.addEventListener(
     'keydown',
     () => {
       lastInputWasKeyboard = true;
+      focusIsOutsidePage = false;
     },
     true
   );
@@ -123,12 +139,30 @@ function trackKeyboardFocus(doc) {
     () => {
       lastInputWasKeyboard = false;
       keyboardFocusedElement = null;
+      focusIsOutsidePage = false;
     },
     true
   );
   doc.addEventListener(
     'focusin',
     event => {
+      if (focusIsOutsidePage) {
+        if (!doc.hasFocus()) {
+          // A script moved focus while the page itself is unfocused. That is
+          // not focus entering the page, but it is where focus will come back to.
+          elementWhenFocusLeft = event.target;
+          keyboardFocusedElement = null;
+          return;
+        }
+
+        focusIsOutsidePage = false;
+        if (event.target !== elementWhenFocusLeft) {
+          lastInputWasKeyboard = true;
+          keyboardFocusedElement = event.target;
+        }
+        return;
+      }
+
       keyboardFocusedElement = lastInputWasKeyboard ? event.target : null;
     },
     true
