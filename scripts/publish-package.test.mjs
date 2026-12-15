@@ -89,12 +89,12 @@ function makeTarballs(t, rootDir = workspaceRoot) {
 // - `onNpm`: the packages npm holds, by name. An upload adds to it.
 // - `failing`: uploads of these names throw, this many times each.
 // - `latest`: where npm's `latest` points, for every package, or by name.
-//   A name whose answer is `Error` cannot be read.
+//   An answer of `Error` cannot be read.
 function fakeNpm({ onNpm = [], failing = {}, latest = {} } = {}) {
   const held = new Set(onNpm);
   const left = { ...failing };
   const calls = { publish: [], promote: [], sleep: 0 };
-  const latestOf = name => (typeof latest === 'string' ? latest : latest[name]);
+  const latestOf = name => (typeof latest === 'string' || latest === Error ? latest : latest[name]);
   const deps = {
     published: async name => held.has(name),
     distTags: async name => {
