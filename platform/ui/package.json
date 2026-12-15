@@ -4,6 +4,11 @@
   "description": "A set of React components for Medical Imaging Viewers",
   "author": "OHIF Contributors",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "platform/ui"
+  },
   "main": "dist/ohif-ui.umd.js",
   "module": "src/index.js",
   "publishConfig": {

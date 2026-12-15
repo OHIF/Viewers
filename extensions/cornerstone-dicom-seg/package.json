@@ -4,7 +4,11 @@
   "description": "DICOM SEG read workflow",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/cornerstone-dicom-seg"
+  },
   "main": "dist/ohif-extension-cornerstone-dicom-seg.umd.js",
   "module": "src/index.tsx",
   "engines": {

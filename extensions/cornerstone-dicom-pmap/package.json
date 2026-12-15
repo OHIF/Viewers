@@ -4,7 +4,11 @@
   "description": "DICOM Parametric Map read workflow",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/cornerstone-dicom-pmap"
+  },
   "main": "dist/ohif-extension-cornerstone-dicom-pmap.umd.js",
   "module": "src/index.tsx",
   "engines": {

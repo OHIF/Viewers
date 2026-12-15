@@ -4,7 +4,11 @@
   "description": "OHIF extension for Cornerstone",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/cornerstone"
+  },
   "main": "dist/ohif-extension-cornerstone.umd.js",
   "module": "src/index.tsx",
   "types": "src/types/index.ts",

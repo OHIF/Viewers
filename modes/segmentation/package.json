@@ -4,7 +4,11 @@
   "description": "OHIF segmentation mode which enables labelmap segmentation read/edit/export",
   "author": "@ohif",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "modes/segmentation"
+  },
   "main": "dist/umd/@ohif/mode-segmentation/index.umd.js",
   "module": "src/index.tsx",
   "engines": {

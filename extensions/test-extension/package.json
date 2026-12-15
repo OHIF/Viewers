@@ -4,7 +4,11 @@
   "description": "OHIF extension used inside e2e testing",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "extensions/test-extension"
+  },
   "main": "dist/ohif-extension-test.umd.js",
   "module": "src/index.tsx",
   "engines": {

@@ -4,7 +4,11 @@
   "description": "Allows users to annotate ultrasound images with pleura B-line annotations.",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "modes/usAnnotation"
+  },
   "main": "dist/ohif-mode-ultrasound-pleura-bline.umd.js",
   "module": "src/index.ts",
   "engines": {

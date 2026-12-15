@@ -4,7 +4,11 @@
   "description": "OHIF mode for DICOM microscopy",
   "author": "OHIF",
   "license": "MIT",
-  "repository": "OHIF/Viewers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OHIF/Viewers.git",
+    "directory": "modes/microscopy"
+  },
   "main": "dist/ohif-mode-microscopy.umd.js",
   "module": "src/index.tsx",
   "engines": {
