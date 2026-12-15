@@ -85,6 +85,74 @@ describe('allowNativeKeysPlugin', () => {
     expect(Mousetrap.prototype.stopCallback.call({}, {}, document.body, 'ctrl+c')).toBe(true);
   });
 
+  describe('Enter and Space on a focused control', () => {
+    /** Mounts an element and fixes whether it reports keyboard (:focus-visible) focus. */
+    function control(tagName, attributes = {}, { focusVisible = true } = {}) {
+      const element = document.createElement(tagName);
+      Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+      document.body.appendChild(element);
+
+      const matches = element.matches.bind(element);
+      jest
+        .spyOn(element, 'matches')
+        .mockImplementation(selector =>
+          selector === ':focus-visible' ? focusVisible : matches(selector)
+        );
+
+      return element;
+    }
+
+    it('hands Enter and Space back to the browser on a keyboard-focused button', () => {
+      const button = control('button');
+      const { Mousetrap, original } = makeMousetrap(false);
+      allowNativeKeysPlugin(Mousetrap);
+
+      expect(Mousetrap.prototype.stopCallback.call({}, {}, button, 'enter')).toBe(true);
+      expect(Mousetrap.prototype.stopCallback.call({}, {}, button, 'space')).toBe(true);
+      expect(original).not.toHaveBeenCalled();
+    });
+
+    it('covers ARIA controls such as menu items and role="button"', () => {
+      const { Mousetrap } = makeMousetrap(false);
+      allowNativeKeysPlugin(Mousetrap);
+
+      [control('div', { role: 'menuitem' }), control('span', { role: 'button' })].forEach(
+        element => {
+          expect(Mousetrap.prototype.stopCallback.call({}, {}, element, 'enter')).toBe(true);
+        }
+      );
+    });
+
+    it('keeps the hotkey when the button was focused by a mouse click', () => {
+      // Clicking a toolbar button leaves focus on it; Enter should still run
+      // acceptPreview rather than click the button a second time.
+      const button = control('button', {}, { focusVisible: false });
+      const { Mousetrap } = makeMousetrap(false);
+      allowNativeKeysPlugin(Mousetrap);
+
+      expect(Mousetrap.prototype.stopCallback.call({}, {}, button, 'enter')).toBe(false);
+    });
+
+    it('keeps other hotkeys working while a button has keyboard focus', () => {
+      const button = control('button');
+      const { Mousetrap } = makeMousetrap(false);
+      allowNativeKeysPlugin(Mousetrap);
+
+      ['r', 'ctrl+z', 'esc', 'shift+enter'].forEach(combo => {
+        expect(Mousetrap.prototype.stopCallback.call({}, {}, button, combo)).toBe(false);
+      });
+    });
+
+    it('keeps Enter and Space bound when focus is not on a control', () => {
+      const { child } = mount({ class: 'viewport-element', tabindex: '0' });
+      const { Mousetrap } = makeMousetrap(false);
+      allowNativeKeysPlugin(Mousetrap);
+
+      expect(Mousetrap.prototype.stopCallback.call({}, {}, child, 'enter')).toBe(false);
+      expect(Mousetrap.prototype.stopCallback.call({}, {}, document.body, 'space')).toBe(false);
+    });
+  });
+
   it('tolerates a target with no closest(), such as document', () => {
     const { Mousetrap, original } = makeMousetrap(false);
     allowNativeKeysPlugin(Mousetrap);

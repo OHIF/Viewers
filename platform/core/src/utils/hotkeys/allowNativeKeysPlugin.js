@@ -59,11 +59,57 @@ function isNativeKeysRegion(element) {
   return typeof element?.closest === 'function' && !!element.closest(NATIVE_KEYS_SELECTOR);
 }
 
+/**
+ * Enter and Space are how a keyboard user presses a focused control, but the
+ * default bindings also claim them (`enter` accepts a preview, `space` resets
+ * the viewport). Left alone, that makes every toolbar button impossible to
+ * activate from the keyboard (WCAG 2.1.1).
+ *
+ * So the browser gets those two keys back when they land on an interactive
+ * control that the user reached with the keyboard. The `:focus-visible` check
+ * keeps mouse users' hotkeys intact: clicking a toolbar button leaves focus on
+ * it, and Enter or Space should still run the bound command afterwards, not
+ * click the button again.
+ */
+const ACTIVATION_COMBOS = new Set(['enter', 'space']);
+
+const INTERACTIVE_CONTROL_SELECTOR = [
+  'button',
+  'a[href]',
+  'summary',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="tab"]',
+  '[role="switch"]',
+].join(', ');
+
+function isKeyboardFocusedControl(element) {
+  if (typeof element?.matches !== 'function' || !element.matches(INTERACTIVE_CONTROL_SELECTOR)) {
+    return false;
+  }
+
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    // An environment without :focus-visible can't tell keyboard focus from
+    // mouse focus; favour keyboard access there.
+    return true;
+  }
+}
+
 export default function allowNativeKeysPlugin(Mousetrap) {
   const _originalStopCallback = Mousetrap.prototype.stopCallback;
 
   Mousetrap.prototype.stopCallback = function (e, element, combo, sequence) {
     if (isNativeKeysRegion(element)) {
+      return true;
+    }
+
+    if (ACTIVATION_COMBOS.has(combo) && isKeyboardFocusedControl(element)) {
       return true;
     }
 
