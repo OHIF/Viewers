@@ -1,6 +1,7 @@
 import isDisplaySetReconstructable, {
   hasSingleSpatialLocation,
   getPerFramePositions,
+  hasPixelSpacing,
 } from './isDisplaySetReconstructable';
 
 const singleFrameInstance = imagePositionPatient => ({
@@ -8,6 +9,7 @@ const singleFrameInstance = imagePositionPatient => ({
   Rows: 256,
   Columns: 256,
   SamplesPerPixel: 1,
+  PixelSpacing: [1, 1],
   ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
   ImagePositionPatient: imagePositionPatient,
 });
@@ -149,6 +151,43 @@ describe('isDisplaySetReconstructable — single spatial location (cine / multi-
     });
   });
 
+  describe('multi-frame pixel spacing resolution', () => {
+    const framePositions = [
+      [0, 0, 0],
+      [0, 0, 2],
+      [0, 0, 4],
+    ];
+    const withoutRootSpacing = () => {
+      const instance = multiFrameInstance(framePositions);
+      delete instance.PixelSpacing;
+      delete instance.SliceThickness;
+      return instance;
+    };
+
+    test('reconstructable when spacing lives only in the per-frame groups', () => {
+      const instance = withoutRootSpacing();
+      instance.PerFrameFunctionalGroupsSequence.forEach(group => {
+        group.PixelMeasuresSequence = [{ PixelSpacing: [1, 1], SliceThickness: 2 }];
+      });
+      expect(hasPixelSpacing(instance)).toBe(true);
+      expect(isDisplaySetReconstructable([instance]).value).toBe(true);
+    });
+
+    test('finds spacing that lives only in the shared group', () => {
+      const instance = withoutRootSpacing();
+      instance.SharedFunctionalGroupsSequence = [
+        { PixelMeasuresSequence: [{ PixelSpacing: [1, 1], SliceThickness: 2 }] },
+      ];
+      expect(hasPixelSpacing(instance)).toBe(true);
+    });
+
+    test('not reconstructable when no spacing is present anywhere', () => {
+      const instance = withoutRootSpacing();
+      expect(hasPixelSpacing(instance)).toBe(false);
+      expect(isDisplaySetReconstructable([instance]).value).toBe(false);
+    });
+  });
+
   describe('single-frame instances', () => {
     test('not reconstructable when every instance shares one location', () => {
       const instances = [
@@ -172,6 +211,15 @@ describe('isDisplaySetReconstructable — single spatial location (cine / multi-
       // The spacing check only runs for more than two instances, so this pair is
       // caught by the single-location guard alone.
       const instances = [singleFrameInstance([0, 0, 0]), singleFrameInstance([0, 0, 0])];
+      expect(isDisplaySetReconstructable(instances).value).toBe(false);
+    });
+
+    test('not reconstructable when any instance lacks PixelSpacing', () => {
+      const instances = [
+        singleFrameInstance([0, 0, 0]),
+        { ...singleFrameInstance([0, 0, 2]), PixelSpacing: undefined },
+        singleFrameInstance([0, 0, 4]),
+      ];
       expect(isDisplaySetReconstructable(instances).value).toBe(false);
     });
   });

@@ -101,8 +101,25 @@ function isNMReconstructable(multiFrameInstance) {
   return imageSubType === 'RECON TOMO' || imageSubType === 'RECON GATED TOMO';
 }
 
+/**
+ * Whether a multi-frame instance has PixelSpacing at the root, in the shared
+ * functional groups, or in the per-frame functional groups.
+ *
+ * @param {Object} multiFrameInstance
+ */
+function hasPixelSpacing(multiFrameInstance) {
+  const { PixelSpacing, SharedFunctionalGroupsSequence, PerFrameFunctionalGroupsSequence } =
+    multiFrameInstance;
+
+  return Boolean(
+    PixelSpacing?.length ||
+      SharedFunctionalGroupsSequence?.[0]?.PixelMeasuresSequence?.[0]?.PixelSpacing?.length ||
+      PerFrameFunctionalGroupsSequence?.[0]?.PixelMeasuresSequence?.[0]?.PixelSpacing?.length
+  );
+}
+
 function processMultiframe(multiFrameInstance) {
-  if (!multiFrameInstance.PixelSpacing) {
+  if (!hasPixelSpacing(multiFrameInstance)) {
     console.log('No image pixel spacing information, not reconstructable');
     return { value: false };
   }
@@ -347,6 +364,7 @@ const reconstructionIssues = {
 
 export {
   hasPixelMeasurements,
+  hasPixelSpacing,
   hasOrientation,
   hasPosition,
   isNMReconstructable,
