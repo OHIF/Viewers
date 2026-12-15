@@ -214,10 +214,13 @@ describe('isDisplaySetReconstructable — single spatial location (cine / multi-
       expect(isDisplaySetReconstructable(instances).value).toBe(false);
     });
 
-    test('not reconstructable when any instance lacks PixelSpacing', () => {
+    test.each([
+      ['missing', undefined],
+      ['empty', []],
+    ])('not reconstructable when any instance has %s PixelSpacing', (_, PixelSpacing) => {
       const instances = [
         singleFrameInstance([0, 0, 0]),
-        { ...singleFrameInstance([0, 0, 2]), PixelSpacing: undefined },
+        { ...singleFrameInstance([0, 0, 2]), PixelSpacing },
         singleFrameInstance([0, 0, 4]),
       ];
       expect(isDisplaySetReconstructable(instances).value).toBe(false);

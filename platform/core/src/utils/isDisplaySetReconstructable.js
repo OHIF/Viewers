@@ -44,7 +44,7 @@ export default function isDisplaySetReconstructable(instances, appConfig) {
   if (
     !isMultiframe &&
     !definedInstances.every(
-      instance => instance.ImagePositionPatient?.length && instance.PixelSpacing
+      instance => instance.ImagePositionPatient?.length && instance.PixelSpacing?.length
     )
   ) {
     return { value: false };
