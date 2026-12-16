@@ -25,13 +25,17 @@ menu.
 In 3.14, the 3D viewport of the basic, longitudinal, and segmentation modes shows an
 orientation cube in the bottom-right corner. The cube turns with the volume, so it always
 shows the current view direction. A click on a face of the cube moves the camera to that
-side of the patient.
+side of the patient. The click also centers the volume again, so it resets the pan.
 
-The cube does not show when the generic ("next") viewports are on.
+The cube does not show when the generic viewports are on (`useNextViewports` or
+`useGenericViewport`).
+
+The cube also shows in a captured image when "Include annotations" is on.
 
 To remove the cube, remove its tool block from the `volume3d` tool group of the mode. The
-keys are the route names: `basic`, `viewer` (longitudinal), and `segmentation`. For example,
-in a `?customization=` module:
+keys are the route names: `basic`, `viewer` (longitudinal), and `segmentation`. Put
+this `mode` block in `appConfig.customizationService` (the object form, not the array form),
+or in a `?customization=` module (URL customizations are off by default):
 
 ```jsonc
 {
@@ -42,6 +46,9 @@ in a `?customization=` module:
   }
 }
 ```
+
+A custom mode that copies the basic `modeInstance` also gets the cube. If that mode has its
+own `onModeExit`, it must call the basic `onModeExit`, which disables the cube.
 
 ## New commands
 

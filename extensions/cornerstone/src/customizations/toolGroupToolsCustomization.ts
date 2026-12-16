@@ -1,5 +1,4 @@
 import { toolNames } from '../initCornerstoneTools';
-import { isOrientationCubeSupported } from '../utils/nextViewportPolicies';
 import {
   MIN_SEGMENTATION_DRAWING_RADIUS,
   MAX_SEGMENTATION_DRAWING_RADIUS,
@@ -202,32 +201,30 @@ function getToolGroupToolsCustomization({ commandsManager }) {
 
     /**
      * The orientation cube for the `volume3d` tool group. The basic, longitudinal
-     * and segmentation modes add it by default. It is empty with generic ("next")
-     * viewports, which do not support the tool.
+     * and segmentation modes add it by default. CS3D does not show it on generic
+     * ("next") viewports.
      */
     'cornerstone.orientationControllerTools': {
-      enabled: isOrientationCubeSupported()
-        ? [
-            {
-              toolName: toolNames.OrientationController,
-              configuration: {
-                faceColors: {
-                  topBottom: [173, 202, 240], // --neutral-light
-                  frontBack: [173, 202, 240],
-                  leftRight: [173, 202, 240],
-                },
-                letterColorScheme: 'black',
-                edgeColor: [127, 148, 173], // --neutral
-                cornerColor: [127, 148, 173],
-                highlightColor: [53, 140, 253], // --primary
-                restingAmbient: 0.65,
-                hoverAmbient: 1.0,
-                keepOrientationUp: true,
-                size: 0.028,
-              },
+      enabled: [
+        {
+          toolName: toolNames.OrientationController,
+          configuration: {
+            faceColors: {
+              topBottom: [173, 202, 240], // --neutral-light
+              frontBack: [173, 202, 240],
+              leftRight: [173, 202, 240],
             },
-          ]
-        : [],
+            letterColorScheme: 'black',
+            edgeColor: [127, 148, 173], // --neutral
+            cornerColor: [127, 148, 173],
+            highlightColor: [53, 140, 253], // --primary
+            restingAmbient: 0.65,
+            hoverAmbient: 1.0,
+            keepOrientationUp: true,
+            size: 0.028,
+          },
+        },
+      ],
     },
   };
 }

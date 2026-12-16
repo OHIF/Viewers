@@ -39,11 +39,3 @@ export const NEXT_OVERLAY_OPACITY = 0.4;
 export function getHydrationViewportTypeForModality(modality: string): 'stack' | undefined {
   return modality === 'RTSTRUCT' && isNextViewportsEnabled() ? 'stack' : undefined;
 }
-
-/**
- * Whether the 3D orientation cube (CS3D `OrientationControllerTool`) can run. The
- * tool throws on a native 3D viewport, which has no `isOrientationChangeable`.
- */
-export function isOrientationCubeSupported(): boolean {
-  return !isNextViewportsEnabled();
-}
