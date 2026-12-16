@@ -53,13 +53,13 @@ test('zooms and pans every Frame View pane together', async ({
   await draggedPane.normalizedDragAt({ start: { x: 0.5, y: 0.4 }, end: { x: 0.5, y: 0.5 } });
 
   const zoom = await readWhenSettled({
-    read: () => draggedPane.getZoom(),
+    read: () => draggedPane.getCornerstoneZoom(),
     message: 'Expected the zoom of the dragged pane to settle after the drag',
   });
   expect(zoom, 'Expected the drag to zoom in').toBeGreaterThan(1.1);
   // Every pane holds the zoom of the dragged pane, and shows it.
   for (const pane of panes) {
-    await expect.poll(() => pane.getZoom()).toBeCloseTo(zoom, 3);
+    await expect.poll(() => pane.getCornerstoneZoom()).toBeCloseTo(zoom, 3);
     await expect(pane.overlayText.bottomLeft.zoom).toHaveText(`Zoom:${zoom.toFixed(2)}x`);
   }
   for (const [i, viewportId] of SAMPLED_PANES.entries()) {
@@ -78,7 +78,7 @@ test('zooms and pans every Frame View pane together', async ({
     await expectViewportChanged({ page, viewportId, before: zoomedImages[i] });
   }
   for (const pane of panes) {
-    await expect.poll(() => pane.getZoom()).toBeCloseTo(zoom, 3);
+    await expect.poll(() => pane.getCornerstoneZoom()).toBeCloseTo(zoom, 3);
   }
 });
 
@@ -95,7 +95,7 @@ test('changes the window level of the three MPR panes together', async ({
   const coronal = await viewportPageObject.getById('mpr-coronal');
   const panes = [axial, sagittal, coronal];
   for (const pane of panes) {
-    await expect.poll(() => pane.getWindowLevel()).toEqual(INITIAL_WINDOW_LEVEL);
+    await expect.poll(() => pane.getCornerstoneWindowLevel()).toEqual(INITIAL_WINDOW_LEVEL);
     await expect(pane.overlayText.bottomLeft.windowLevel).toHaveText('W:400L:40');
   }
   const initialSagittal = await getSettledViewportCanvasStats({ page, viewportId: 'mpr-sagittal' });
@@ -103,9 +103,9 @@ test('changes the window level of the three MPR panes together', async ({
 
   // Window Level is the default tool, so a drag changes the window.
   await axial.normalizedDragAt({ start: { x: 0.5, y: 0.5 }, end: { x: 0.7, y: 0.3 } });
-  await expect.poll(() => axial.getWindowLevel()).not.toEqual(INITIAL_WINDOW_LEVEL);
+  await expect.poll(() => axial.getCornerstoneWindowLevel()).not.toEqual(INITIAL_WINDOW_LEVEL);
   const draggedWindowLevel = await readWhenSettled({
-    read: () => axial.getWindowLevel(),
+    read: () => axial.getCornerstoneWindowLevel(),
     message: 'Expected the window level of the axial pane to settle after the drag',
   });
 
@@ -113,7 +113,7 @@ test('changes the window level of the three MPR panes together', async ({
   const { windowWidth, windowCenter } = draggedWindowLevel;
   const windowLevelText = `W:${windowWidth.toFixed(0)}L:${windowCenter.toFixed(0)}`;
   for (const pane of panes) {
-    await expect.poll(() => pane.getWindowLevel()).toEqual(draggedWindowLevel);
+    await expect.poll(() => pane.getCornerstoneWindowLevel()).toEqual(draggedWindowLevel);
     await expect(pane.overlayText.bottomLeft.windowLevel).toHaveText(windowLevelText);
   }
   await expectViewportChanged({ page, viewportId: 'mpr-sagittal', before: initialSagittal });

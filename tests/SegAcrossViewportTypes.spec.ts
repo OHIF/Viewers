@@ -46,7 +46,7 @@ test('keeps the labelmap drawn from a stack through MPR and back to one viewport
   viewportPageObject,
 }) => {
   const initialStack = await viewportPageObject.active;
-  await expect.poll(() => initialStack.getViewportType()).toBe('stack');
+  await expect.poll(() => initialStack.getCornerstoneViewportType()).toBe('stack');
   await checkForViewportScreenshot({
     page,
     viewport: initialStack,
@@ -95,7 +95,7 @@ test('keeps every segment when switching from 3D to MPR', async ({
 
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.threeDOnly.click());
   await expect
-    .poll(async () => (await viewportPageObject.active).getViewportType())
+    .poll(async () => (await viewportPageObject.active).getCornerstoneViewportType())
     .toBe('volume3d');
   await expect(rows).toHaveCount(SEGMENT_COUNT);
 
@@ -171,7 +171,7 @@ test('keeps the selected segment selected across viewport types', async ({
 
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.threeDOnly.click());
   await expect
-    .poll(async () => (await viewportPageObject.active).getViewportType())
+    .poll(async () => (await viewportPageObject.active).getCornerstoneViewportType())
     .toBe('volume3d');
   await expectRowSelected(liver);
   await expectRowNotSelected(spleen);

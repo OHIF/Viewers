@@ -130,13 +130,13 @@ export interface IViewportPageObject {
   /** The id of the Cornerstone viewport shown in the pane, e.g. 'default' or 'mpr-axial'. */
   getViewportId: () => Promise<string>;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
-  getViewportType: () => Promise<string | undefined>;
+  getCornerstoneViewportType: () => Promise<string | undefined>;
   /** The zoom Cornerstone holds for the viewport; 1 is the image fitted to the pane. */
-  getZoom: () => Promise<number>;
+  getCornerstoneZoom: () => Promise<number>;
   /** The window width and center Cornerstone applies to the viewport's image. */
-  getWindowLevel: () => Promise<{ windowWidth: number; windowCenter: number }>;
+  getCornerstoneWindowLevel: () => Promise<{ windowWidth: number; windowCenter: number }>;
   /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
-  getActiveToolName: () => Promise<string | undefined>;
+  getToolGroupActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
   getSvgAnnotationStatTextLines: (uid: string) => Locator;
   /** The text box of each annotation drawn in the viewport. */
@@ -594,7 +594,7 @@ export class ViewportPageObject {
       cinePlayer: this.getCinePlayer(viewport),
       pane: viewport,
       getViewportId: () => this.getViewportId(viewport),
-      getViewportType: async () => {
+      getCornerstoneViewportType: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(
           ({ services, viewportId }) =>
@@ -602,7 +602,7 @@ export class ViewportPageObject {
           { viewportId, services: await this.page.evaluateHandle('window.services') }
         );
       },
-      getZoom: async () => {
+      getCornerstoneZoom: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(
           viewportId =>
@@ -612,7 +612,7 @@ export class ViewportPageObject {
           viewportId
         );
       },
-      getWindowLevel: async () => {
+      getCornerstoneWindowLevel: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(viewportId => {
           const { cornerstone, services } = window as any;
@@ -622,7 +622,7 @@ export class ViewportPageObject {
           return cornerstone.utilities.windowLevel.toWindowLevel(voiRange.lower, voiRange.upper);
         }, viewportId);
       },
-      getActiveToolName: async () => {
+      getToolGroupActiveToolName: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(
           ({ services, viewportId }) =>
