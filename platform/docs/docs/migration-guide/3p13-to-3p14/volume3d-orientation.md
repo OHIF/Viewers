@@ -40,6 +40,9 @@ preclinical 4D modes shows the cube. The cube turns with the volume, so it alway
 current view direction. A click on a face of the cube moves the camera to that side of the
 patient. When the click changes the direction, it also centers the volume.
 
+The toolbar of the preclinical 4D mode has no layout button, so a 3D view in that mode needs
+a custom configuration.
+
 The cube does not show when the generic viewports are on (`useNextViewports` or
 `useGenericViewport`). In this case, a 3D viewport has no orientation control by default. To
 get one, show the compass.
@@ -71,6 +74,9 @@ customizationService: {
   },
 },
 ```
+
+A `global` value of `cornerstone.orientationControllerTools` has priority over the `mode` value.
+If you also set a `global` value, the `mode` value has no effect.
 
 When `appConfig.customizationService` has a `global` or `mode` key, put all of the other
 customizations under one of these keys. The viewer ignores all other top-level keys except
