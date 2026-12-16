@@ -68,7 +68,7 @@ function ViewportDownloadFormNew({
           >
             {warningState.enabled && showWarningMessage && (
               <div
-                className="text-foreground absolute left-1/2 bottom-[5px] z-[1000] -translate-x-1/2 whitespace-nowrap rounded bg-background p-3 text-xs font-bold"
+                className="text-foreground bg-background absolute left-1/2 bottom-[5px] z-[1000] -translate-x-1/2 whitespace-nowrap rounded p-3 text-xs font-bold"
                 style={{
                   fontSize: '12px',
                 }}
@@ -123,6 +123,7 @@ function ViewportDownloadFormNew({
             defaultChecked={showAnnotations}
             checked={showAnnotations}
             onCheckedChange={onAnnotationsChange}
+            dataCY="capture-include-annotations"
           >
             {t('Include annotations')}
           </ImageModal.SwitchOption>
@@ -137,7 +138,10 @@ function ViewportDownloadFormNew({
           )}
           <FooterAction className="mt-2">
             <FooterAction.Right>
-              <FooterAction.Secondary onClick={onClose}>
+              <FooterAction.Secondary
+                onClick={onClose}
+                dataCY="capture-cancel-btn"
+              >
                 {t('Common:Cancel')}
               </FooterAction.Secondary>
               <FooterAction.Secondary

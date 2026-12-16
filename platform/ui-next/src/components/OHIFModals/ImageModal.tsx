@@ -41,7 +41,7 @@ function ImageVisual({ children, className }: ImageVisualProps) {
   return (
     <div
       className={cn(
-        'flex-1 items-center justify-center rounded-2xl bg-background/80 p-4 sm:flex-[7]',
+        'bg-background/80 flex-1 items-center justify-center rounded-2xl p-4 sm:flex-[7]',
         'flex', // ensure the container is a flex box
         className
       )}
@@ -218,6 +218,7 @@ interface SwitchOptionProps {
   defaultChecked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
   className?: string;
+  dataCY?: string;
 }
 
 function SwitchOption({
@@ -226,6 +227,7 @@ function SwitchOption({
   defaultChecked,
   onCheckedChange,
   className,
+  dataCY,
 }: SwitchOptionProps) {
   return (
     <div className={cn('text-foreground flex items-center space-x-2', className)}>
@@ -233,6 +235,7 @@ function SwitchOption({
         checked={checked}
         defaultChecked={defaultChecked}
         onCheckedChange={val => onCheckedChange?.(val)}
+        data-cy={dataCY}
       />
       <span className="text-base">{children}</span>
     </div>
