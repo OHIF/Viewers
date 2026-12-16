@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import {
   attemptAction,
   expect,
+  getOrientationCubeViewportIds,
   reduce3DViewportSize,
   test,
   visitStudy,
@@ -13,31 +14,26 @@ const CAPTURE_VIEWPORT_ID = 'cornerstone-viewport-download-form';
 // Longer than the 100 ms delay of the form plus the 500 ms delay of the cube.
 const CUBE_DELAY_MS = 1000;
 
-const getCubeState = (page: Page) =>
-  page.evaluate(captureViewportId => {
+const getCubeState = async (page: Page) => {
+  const cubeViewportIds = await getOrientationCubeViewportIds(page);
+  const state = await page.evaluate(captureViewportId => {
     const { cornerstone, cornerstoneTools } = window as any;
     const toolGroup = cornerstoneTools.ToolGroupManager.getToolGroup('volume3d');
-    const hasCube = viewport =>
-      viewport
-        .getRenderingEngine()
-        .getOffscreenMultiRenderWindow(viewport.id)
-        .getRenderers()
-        .some(({ id }) => id.startsWith(`${viewport.id}::orientation-controller`));
-    const viewports = cornerstone
-      .getEnabledElements()
-      .map(({ viewport }) => viewport)
-      .filter(({ type }) => type === 'volume3d');
-    const capture = viewports.find(({ id }) => id === captureViewportId);
-    const source = viewports.find(({ id }) => id !== captureViewportId);
+    const capture = cornerstone.getEnabledElementByViewportId(captureViewportId)?.viewport;
 
     return {
       mode: toolGroup?.getToolOptions('OrientationControllerTool')?.mode,
-      sourceHasCube: !!source && hasCube(source),
       captureIsReady:
         !!capture?.getActors().length && toolGroup.getViewportIds().includes(captureViewportId),
-      captureHasCube: !!capture && hasCube(capture),
     };
   }, CAPTURE_VIEWPORT_ID);
+
+  return {
+    ...state,
+    sourceHasCube: cubeViewportIds.some(id => id !== CAPTURE_VIEWPORT_ID),
+    captureHasCube: cubeViewportIds.includes(CAPTURE_VIEWPORT_ID),
+  };
+};
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';

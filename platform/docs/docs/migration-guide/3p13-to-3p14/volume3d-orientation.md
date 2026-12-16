@@ -1,31 +1,42 @@
 ---
 sidebar_position: 17
-sidebar_label: 3D orientation menu
-title: 3D viewport orientation menu
+sidebar_label: 3D orientation controls
+title: 3D viewport orientation controls
 ---
 
-# 3D viewport orientation menu
+# 3D viewport orientation controls
 
-In 3.13, the orientation menu of a volume3d viewport showed the Axial, Sagittal, and
-Coronal items. A click on an item changed the 3D viewport to a 2D MPR viewport.
+In 3.13, the orientation menu in the top-left corner of a volume3d viewport showed the
+Axial, Sagittal, and Coronal items. A click on an item changed the 3D viewport to a 2D MPR
+viewport.
 
-In 3.14, a volume3d viewport shows a compass in the orientation menu. The compass has
-these controls:
+In 3.14, a volume3d viewport does not show this menu. An orientation cube in the bottom-right
+corner is the default orientation control. A compass in the top-left corner is optional.
 
-- S, I, R, L, A, and P. A click moves the camera to that side of the patient. The
-  distance and the focal point do not change.
-- A spin control. The spin turns the camera about the patient superior axis.
+The cube and the compass do not change the viewport to a 2D viewport. To get a 2D view,
+select a different layout, for example MPR. The other viewports keep the orientation menu
+with the Axial, Sagittal, and Coronal items.
 
-The compass does not change the viewport to a 2D viewport. To get a 2D view, select a
-different layout, for example MPR. Other viewports keep the Axial, Sagittal, and Coronal
-menu.
+These URL parameters change the controls:
+
+| Parameter | Effect |
+| --------- | ------ |
+| `?customization=tools/volume3dCompass` | The 3D viewport shows the compass. |
+| `?customization=tools/hideOrientationCube` | The 3D viewport does not show the cube. |
+
+To use the two parameters together, put a comma between the names:
+`?customization=tools/volume3dCompass,tools/hideOrientationCube`.
+
+URL customizations are off by default. To use them, set
+[`customizationUrlPrefixes`](../../platform/services/customization-service/specificCustomizations.md#customizationurlprefixes-app-config)
+in the app config.
 
 ## Orientation cube
 
-In 3.14, the 3D viewport of the basic, longitudinal, and segmentation modes shows an
-orientation cube in the bottom-right corner. The cube turns with the volume, so it always
-shows the current view direction. A click on a face of the cube moves the camera to that
-side of the patient. When the click changes the direction, it also centers the volume.
+The 3D viewport of the basic, longitudinal, and segmentation modes shows the cube. The cube
+turns with the volume, so it always shows the current view direction. A click on a face of
+the cube moves the camera to that side of the patient. When the click changes the direction,
+it also centers the volume.
 
 The cube does not show when the generic viewports are on (`useNextViewports` or
 `useGenericViewport`).
@@ -33,27 +44,55 @@ The cube does not show when the generic viewports are on (`useNextViewports` or
 The cube never shows in the capture preview, in a downloaded image, or in an image that you
 copy to the clipboard. This is also true when "Include annotations" is on.
 
-To remove the cube, remove its tool block from the `volume3d` tool group of the mode. The
-keys are the route names: `basic`, `viewer` (longitudinal), and `segmentation`. Put
-this `mode` block in `appConfig.customizationService` (the object form, not the array form),
-or in a `?customization=` module (URL customizations are off by default):
+To remove the cube from all modes without a URL parameter, put this value in
+`appConfig.customizationService`:
 
-```jsonc
-{
-  "mode": {
-    "viewer": {
-      "toolGroupAdditions": { "volume3d": { "$set": [] } }
-    }
-  }
-}
+```js
+customizationService: {
+  global: {
+    'cornerstone.orientationControllerTools': { enabled: { $set: [] } },
+  },
+},
 ```
 
-When `appConfig.customizationService` has a `mode` key, put the other customizations under
-`global`, because the viewer ignores all other top-level keys except `requires` and
-`bootstrap`.
+To remove the cube from one mode only, use the route name of the mode: `basic`, `viewer`
+(longitudinal), or `segmentation`. For example:
+
+```js
+customizationService: {
+  mode: {
+    viewer: {
+      toolGroupAdditions: { volume3d: { $set: [] } },
+    },
+  },
+},
+```
+
+When `appConfig.customizationService` has a `global` or `mode` key, put all of the other
+customizations under one of these keys. The viewer ignores all other top-level keys except
+`requires` and `bootstrap`.
 
 A custom mode that copies the basic `modeInstance` also gets the cube. If that mode has its
 own `onModeExit`, it must call the basic `onModeExit`, which disables the cube.
+
+## Orientation compass
+
+The compass is off by default. To show the compass without a URL parameter, put this value
+in `appConfig.customizationService`:
+
+```js
+customizationService: {
+  global: {
+    'cornerstone.showVolume3DCompass': { $set: true },
+  },
+},
+```
+
+The compass has these controls:
+
+- S, I, R, L, A, and P. A click moves the camera to that side of the patient. The
+  distance and the focal point do not change.
+- A spin control. The spin turns the camera about the patient superior axis.
 
 ## New commands
 

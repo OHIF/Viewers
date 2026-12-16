@@ -2,6 +2,7 @@ import {
   attemptAction,
   checkForViewportScreenshot,
   expect,
+  getOrientationCubeViewportIds,
   reduce3DViewportSize,
   screenShotPaths,
   test,
@@ -34,16 +35,7 @@ test.describe('3D only Test', async () => {
       maxDiffPixelRatio: 0.04,
     });
 
-    // The screenshot tolerance is larger than the orientation cube, so check the tool itself.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (window as any).cornerstoneTools.ToolGroupManager.getToolGroup(
-              'volume3d'
-            )?.getToolOptions('OrientationControllerTool')?.mode
-        )
-      )
-      .toBe('Enabled');
+    // The screenshot tolerance is larger than the orientation cube, so check the cube itself.
+    await expect.poll(() => getOrientationCubeViewportIds(page)).toHaveLength(1);
   });
 });

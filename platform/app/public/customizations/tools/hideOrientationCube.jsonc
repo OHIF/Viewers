@@ -1,0 +1,14 @@
+// URL-loaded customization: hideOrientationCube
+//
+// Removes the orientation cube from the bottom-right corner of a 3D (volume3d)
+// viewport.
+//
+// Each mode gets the cube through a `$reference` to this tool block, so one
+// empty block removes the cube from every mode. No mode key is necessary.
+//
+// Load it with `?customization=tools/hideOrientationCube`.
+{
+  "global": {
+    "cornerstone.orientationControllerTools": { "enabled": { "$set": [] } }
+  }
+}

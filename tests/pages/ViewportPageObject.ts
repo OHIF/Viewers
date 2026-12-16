@@ -88,6 +88,8 @@ export interface IViewportPageObject {
     dataOverlay: DataOverlayPageObject;
     orientation: {
       button: Locator;
+      /** The view directions of the 3D compass, in the open menu. */
+      compass: Locator;
       click: () => Promise<void>;
     };
     windowLevel: {
@@ -303,19 +305,21 @@ export class ViewportPageObject {
   }
 
   private async getOverlayMenu(viewport: Locator) {
+    const { page } = this;
     return {
       dataOverlay: new DataOverlayPageObject(this.page, await this.getViewportId(viewport)),
       get orientation() {
-        const button = viewport.locator('[data-cy^="orientationMenu"]');
+        const button = viewport.getByTestId('orientationMenu-btn');
         return {
           button,
+          compass: page.getByTestId('volume3d-compass'),
           async click() {
             await button.click();
           },
         };
       },
       get windowLevel() {
-        const button = viewport.locator('[data-cy^="windowLevelMenu"]');
+        const button = viewport.getByTestId('windowLevelMenu-btn');
         return {
           button,
           async click() {
