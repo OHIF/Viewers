@@ -400,8 +400,9 @@ that reports a large texture edge.
 
 #### 6. Change the 3D orientation controls
 
-A 3D (volume3d) viewport shows an orientation cube in the bottom-right corner. It does not show
-an orientation menu in the top-left corner. Two shipped modules change these controls:
+In the basic, longitudinal and segmentation modes, a 3D (volume3d) viewport shows an orientation
+cube in the bottom-right corner. In all modes, a 3D viewport does not show an orientation menu in
+the top-left corner. Two shipped modules change these controls:
 
 | Module | Key | Effect |
 | ------ | --- | ------ |

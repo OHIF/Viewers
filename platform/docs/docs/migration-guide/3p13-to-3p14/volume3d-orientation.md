@@ -10,8 +10,9 @@ In 3.13, the orientation menu in the top-left corner of a volume3d viewport show
 Axial, Sagittal, and Coronal items. A click on an item changed the 3D viewport to a 2D MPR
 viewport.
 
-In 3.14, a volume3d viewport does not show this menu. An orientation cube in the bottom-right
-corner is the default orientation control. A compass in the top-left corner is optional.
+In 3.14, a volume3d viewport does not show this menu. In the basic, longitudinal, and
+segmentation modes, an orientation cube in the bottom-right corner is the default orientation
+control. A compass in the top-left corner is optional.
 
 The cube and the compass do not change the viewport to a 2D viewport. To get a 2D view,
 select a different layout, for example MPR. The other viewports keep the orientation menu
@@ -38,8 +39,9 @@ turns with the volume, so it always shows the current view direction. A click on
 the cube moves the camera to that side of the patient. When the click changes the direction,
 it also centers the volume.
 
-The cube does not show when the generic viewports are on (`useNextViewports` or
-`useGenericViewport`).
+The cube does not show in the ultrasound pleura B-line mode. It also does not show when the
+generic viewports are on (`useNextViewports` or `useGenericViewport`). In these cases, a 3D
+viewport has no orientation control by default. To get one, show the compass.
 
 The cube never shows in the capture preview, in a downloaded image, or in an image that you
 copy to the clipboard. This is also true when "Include annotations" is on.
