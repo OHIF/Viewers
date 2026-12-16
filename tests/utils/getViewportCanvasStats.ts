@@ -135,6 +135,10 @@ export const compareViewportCanvasStats = ({
   if (before.gridSize !== after.gridSize) {
     throw new Error('compareViewportCanvasStats: the two reads have different grid sizes');
   }
+  // Panes of one layout can differ by a pixel, which does not move the cells.
+  if (Math.abs(before.width - after.width) > 1 || Math.abs(before.height - after.height) > 1) {
+    throw new Error('compareViewportCanvasStats: the two reads have different canvas sizes');
+  }
   const deltas = before.grid.map((luminance, cell) => Math.abs(luminance - after.grid[cell]));
   return {
     changedCellRatio: deltas.filter(delta => delta > cellTolerance).length / deltas.length,
