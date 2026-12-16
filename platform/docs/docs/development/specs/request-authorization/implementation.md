@@ -13,6 +13,15 @@ summary: How the configuration controls supplied URLs, the destinations of autho
 
 ---
 
+:::note
+`RA-U-AUTH-2` and `RA-U-URL-1` changed on 2026-12-15. `RA-I-URL-3` does not agree with
+`RA-U-AUTH-2b` and `RA-U-URL-1c`: by default, neither the fetch of a `?url=` nor the requests that
+follow it get authorization information. The requirements of §7 for an application that does not
+sign users in do not agree with `RA-U-URL-1a`. The
+[proposed configuration model](./configuration-model.md) follows the new requirement, and replaces
+§3 to §9 when the maintainer accepts it.
+:::
+
 ## 1. Scope
 
 This document states how the configuration works. Each section is one section of the

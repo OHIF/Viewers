@@ -87,13 +87,17 @@ to change this document.
 
 - **RA-U-URL-1** The deployment shall be able to limit supplied URLs to a list of approved
   endpoints.
-  - **a.** In an application that signs users in, the default shall allow only supplied URLs on
-    the endpoint that the viewer was loaded from.
-  - **b.** In an application that does not sign users in, the default shall allow any supplied
-    URL. This default is mainly for demonstrations.
-  - **c.** An application that signs users in shall be able to allow any supplied URL. The viewer
-    shall then not send authorization information to a supplied URL that is not on the approved
-    list, nor to any of its children.
+  - **a.** By default, the viewer shall allow only supplied URLs on the endpoint that the viewer
+    was loaded from. This applies to an application that signs users in, and to an application
+    that does not.
+  - **b.** The deployment shall be able to allow other endpoints for supplied URLs, or any
+    endpoint, in both types of application.
+  - **c.** By default, the viewer shall not send authorization information to any endpoint that
+    it gets from a supplied URL, or from a configuration that the supplied URL provides. Only the
+    deployment configuration shall be able to turn it on.
+  - **d.** The deployment shall be able to give different rules to different endpoints of supplied
+    URLs. For example, the data from one endpoint can get authorization information, and the data
+    from another endpoint can load but can never get it, for the same signed-in user.
 - **RA-U-URL-2** The deployment shall be able to give a base configuration that applies to every
   configuration that a supplied URL provides.
 - **RA-U-URL-3** A configuration that a supplied URL provides shall not be able to widen what the
@@ -111,7 +115,13 @@ to change this document.
 - **RA-U-AUTH-1** The deployment shall be able to make sure that only the endpoints that it
   names get authorization information.
 - **RA-U-AUTH-2** By default, the viewer shall send authorization information to the endpoint
-  that the viewer itself was loaded from, and to the endpoints of the configured data sources.
+  that the viewer itself was loaded from, with no configuration of endpoints.
+  - **a.** The deployment shall name every other endpoint that gets authorization information,
+    also when that endpoint is the server of a configured data source.
+  - **b.** By default, the viewer shall not send authorization information when it gets a
+    configuration or a customization that a URL parameter names, also when that resource is on
+    the endpoint that the viewer was loaded from. `RA-U-URL-1c` states the rule for the data of
+    such a configuration.
 - **RA-U-AUTH-3** By default, the viewer shall not send authorization information to any other
   endpoint.
 - **RA-U-AUTH-4** The deployment shall be able to turn authorization information off for all
@@ -129,7 +139,11 @@ to change this document.
   configuration shall be able to turn it on for another endpoint.
 - **RA-U-AUTH-10** A value in the data from a server, for example an archive name or a retrieve
   location, shall only select between settings that the deployment configured. It shall not add
-  an endpoint that gets authorization information.
+  an endpoint that gets the user's own credential.
+  - **a.** The deployment shall be able to trust a named service to give the retrieve locations of
+    its data, when the deployment does not know the archives in advance. A retrieve location from
+    that service can then get only a credential that the same service issued for that item, and
+    never the user's own credential.
 - **RA-U-AUTH-11** When the deployment does not give authorization information to a request,
   the viewer shall not add the user's credential to that request in another way, for example
   through a loader that sends one header for all of its requests.
