@@ -17,8 +17,6 @@ import {
 } from './simulateDragOnElement';
 import { reduce3DViewportSize } from './reduce3DviewportSize';
 import { getMousePosition, initializeMousePositionTracker, type MouseButton } from './mouseUtils';
-import { getSUV } from './getSUV';
-import { getTMTVModalityUnit } from './getTMTVModalityUnit';
 import { getAnnotationStats } from './getAnnotationStats';
 import { getSegmentStats } from './getSegmentStats';
 import { roundNumbers } from './roundNumbers';
@@ -74,8 +72,6 @@ export {
   getMousePosition,
   initializeMousePositionTracker,
   type MouseButton,
-  getSUV,
-  getTMTVModalityUnit,
   getAnnotationStats,
   getSegmentStats,
   roundNumbers,
