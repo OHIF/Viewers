@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright-test-coverage';
 import { Locator, Page } from 'playwright';
-import { promises as fs } from 'fs';
+import { existsSync, promises as fs } from 'fs';
 import path from 'path';
 
 export type CheckForScreenshotProps = {
@@ -96,6 +96,11 @@ const _checkForScreenshot = async (props: CheckForScreenshotProps) => {
   const testOutputDir = test.info().outputDir;
 
   await page.waitForLoadState('networkidle');
+
+  // Temporary: a missing baseline is captured at once, so wait for the final image.
+  if (!existsSync(test.info().snapshotPath(screenshotPath))) {
+    await page.waitForTimeout(10_000);
+  }
 
   for (let i = 0; i < attempts; i++) {
     try {
