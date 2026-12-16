@@ -373,14 +373,24 @@ const commandsModule = ({
       if (!segmentationService.getSegmentation(segmentationId)) {
         return;
       }
-      const generatedSegmentation = actions.generateSegmentation({
-        segmentationId,
-      });
-      const storeFn = commandsManager.runCommand('createStoreFunction', {
-        dataSource: 'download',
-        defaultFileName: `${segmentationInOHIF.label}.dcm`,
-      });
-      storeFn(generatedSegmentation.dataset);
+      try {
+        const generatedSegmentation = actions.generateSegmentation({
+          segmentationId,
+        });
+        const storeFn = commandsManager.runCommand('createStoreFunction', {
+          dataSource: 'download',
+          defaultFileName: `${segmentationInOHIF.label}.dcm`,
+        });
+        await storeFn(generatedSegmentation.dataset);
+      } catch (error) {
+        // The caller does not await this, so tell the user here.
+        console.error('SEG download failed:', error);
+        uiNotificationService.show({
+          title: 'DICOM SEG',
+          message: 'The SEG download failed.',
+          type: 'error',
+        });
+      }
     },
     /**
      * Stores a segmentation based on the provided segmentationId into a specified data source.
