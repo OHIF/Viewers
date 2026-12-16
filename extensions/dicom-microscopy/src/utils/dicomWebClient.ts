@@ -71,8 +71,12 @@ export default function getDicomWebClient({ extensionManager, servicesManager }:
         ? options.frameNumbers
         : options.frameNumbers.split(',');
 
+      // Copy: the viewer transfers the frame to a worker, which empties the buffer
       return frameNumbers.map(fr =>
-        Array.isArray(instance.PixelData) ? instance.PixelData[+fr - 1] : instance.PixelData
+        (Array.isArray(instance.PixelData)
+          ? instance.PixelData[+fr - 1]
+          : instance.PixelData
+        ).slice(0)
       );
     };
   }
