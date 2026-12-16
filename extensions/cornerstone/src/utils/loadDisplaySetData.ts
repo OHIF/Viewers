@@ -1,4 +1,4 @@
-import type { Types as OhifTypes } from '@ohif/core';
+import { OHIF, type Types as OhifTypes } from '@ohif/core';
 
 /**
  * Loads a display set's data, for display sets that carry their own load
@@ -42,7 +42,7 @@ export async function loadDisplaySetData(
       message: e.message,
       type: 'error',
     });
-    console.error(e);
+    OHIF.log.error(e);
   }
 }
 
