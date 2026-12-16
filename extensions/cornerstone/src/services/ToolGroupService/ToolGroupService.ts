@@ -1,4 +1,4 @@
-import { ToolGroupManager, Enums, Types } from '@cornerstonejs/tools';
+import { ToolGroupManager, Enums, OrientationControllerTool, Types } from '@cornerstonejs/tools';
 import { eventTarget } from '@cornerstonejs/core';
 
 import { Types as OhifTypes, pubSubServiceInterface } from '@ohif/core';
@@ -147,6 +147,13 @@ export default class ToolGroupService {
   }
 
   public destroy(): void {
+    // CS3D does not disable the tools; the cube's global listeners can add a second cube in the next mode.
+    ToolGroupManager.getAllToolGroups().forEach(toolGroup => {
+      if (toolGroup.hasTool(OrientationControllerTool.toolName)) {
+        // Not setToolDisabled: it renders, and throws when the rendering engine is already destroyed.
+        toolGroup.getToolInstance(OrientationControllerTool.toolName).onSetToolDisabled();
+      }
+    });
     ToolGroupManager.destroy();
     this.toolGroupIds = new Set();
     this.toolBindingsMap.clear();
