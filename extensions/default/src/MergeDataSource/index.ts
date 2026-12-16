@@ -17,15 +17,45 @@ export const mergeMap: MergeMap = {
   },
   'query.series.search': {
     mergeKey: 'seriesInstanceUid',
-    tagFunc: (series, sourceName) => {
-      series.forEach(series => {
-        series.RetrieveAETitle = sourceName;
-        DicomMetadataStore.updateSeriesMetadata(series);
-      });
-      return series;
+    tagFunc: x => x,
+  },
+  /**
+   * Records the data source of each series in the `DicomMetadataStore` series, as
+   * `dataSourceName`. The first source in the configured order keeps the series: its
+   * `{ metadata, start }` entry stays, and the entries of the later sources are removed, so
+   * the instances of the series load from that source only. The value is not DICOM data,
+   * so the DICOM `RetrieveAETitle` (0008,0054) keeps its own meaning.
+   *
+   * With lazy load, a source gives `{ metadata, start }[]`. Without lazy load, it gives
+   * an object keyed by SeriesInstanceUID.
+   */
+  'retrieve.series.metadata': {
+    mergeKey: 'metadata.SeriesInstanceUID',
+    tagFunc: (results, sourceName) => {
+      const list: any[] = Array.isArray(results) ? results : Object.values(results ?? {});
+      for (const result of list) {
+        const { StudyInstanceUID, SeriesInstanceUID } = result?.metadata ?? result ?? {};
+        const series = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
+        if (series && !series.dataSourceName) {
+          series.dataSourceName = sourceName;
+        }
+      }
+      return results;
     },
   },
 };
+
+/**
+ * Gets the names of the merged data sources in the configured order: the default data
+ * source first, then the `dataSourceNames` order. A source with no configuration is left out.
+ */
+const getOrderedSourceNames = (extensionManager, dataSourceNames, defaultDataSourceName) =>
+  [defaultDataSourceName, ...dataSourceNames].filter(
+    (name, index, names) =>
+      names.indexOf(name) === index &&
+      dataSourceNames.includes(name) &&
+      !!extensionManager.dataSourceDefs[name]?.configuration
+  );
 
 /**
  * Calls all data sources asynchronously and merges the results.
@@ -47,34 +77,37 @@ export const callForAllDataSourcesAsync = async ({
 }: CallForAllDataSourcesAsyncOptions) => {
   const { mergeKey, tagFunc } = mergeMap[path] || { tagFunc: x => x };
 
-  /** Sort by default data source */
-  const defs = Object.values(extensionManager.dataSourceDefs);
-  const defaultDataSourceDef = defs.find(def => def.sourceName === defaultDataSourceName);
-  const dataSourceDefs = defs.filter(def => def.sourceName !== defaultDataSourceName);
-  if (defaultDataSourceDef) {
-    dataSourceDefs.unshift(defaultDataSourceDef);
-  }
-
-  const promises = [];
-  const sourceNames = [];
-
-  for (const dataSourceDef of dataSourceDefs) {
-    const { configuration, sourceName } = dataSourceDef;
-    if (!!configuration && dataSourceNames.includes(sourceName)) {
+  const sourceNames = getOrderedSourceNames(
+    extensionManager,
+    dataSourceNames,
+    defaultDataSourceName
+  );
+  // An async function turns a synchronous throw into a rejection, so one bad source does
+  // not stop the others.
+  const settledResults = await Promise.allSettled(
+    sourceNames.map(async sourceName => {
       const [dataSource] = extensionManager.getDataSources(sourceName);
-      const func = get(dataSource, path);
-      const promise = func.apply(dataSource, args);
-      promises.push(promise);
-      sourceNames.push(sourceName);
+      return get(dataSource, path).apply(dataSource, args);
+    })
+  );
+
+  const mergedData = [];
+  for (let i = 0; i < settledResults.length; i++) {
+    const result = settledResults[i];
+    const sourceName = sourceNames[i];
+
+    if (result.status === 'fulfilled') {
+      const taggedData = tagFunc(result.value, sourceName);
+      mergedData.push(taggedData);
+    } else {
+      console.warn(`[MergeDataSource] ${path} from '${sourceName}' failed:`, result.reason);
     }
   }
 
-  const data = await Promise.allSettled(promises);
-  const mergedData = data.map((data, i) => tagFunc(data.value, sourceNames[i]));
-
   let results = [];
   if (mergeKey) {
-    results = uniqBy(mergedData.flat(), obj => get(obj, mergeKey));
+    // An entry without the key (the object of a source without lazy load) is kept.
+    results = uniqBy(mergedData.flat(), obj => get(obj, mergeKey) ?? obj);
   } else {
     results = mergedData.flat();
   }
@@ -99,26 +132,12 @@ export const callForAllDataSources = ({
   dataSourceNames,
   defaultDataSourceName,
 }: CallForAllDataSourcesOptions) => {
-  /** Sort by default data source */
-  const defs = Object.values(extensionManager.dataSourceDefs);
-  const defaultDataSourceDef = defs.find(def => def.sourceName === defaultDataSourceName);
-  const dataSourceDefs = defs.filter(def => def.sourceName !== defaultDataSourceName);
-  if (defaultDataSourceDef) {
-    dataSourceDefs.unshift(defaultDataSourceDef);
-  }
-
-  const mergedData = [];
-  for (const dataSourceDef of dataSourceDefs) {
-    const { configuration, sourceName } = dataSourceDef;
-    if (!!configuration && dataSourceNames.includes(sourceName)) {
+  return getOrderedSourceNames(extensionManager, dataSourceNames, defaultDataSourceName)
+    .map(sourceName => {
       const [dataSource] = extensionManager.getDataSources(sourceName);
-      const func = get(dataSource, path);
-      const data = func.apply(dataSource, args);
-      mergedData.push(data);
-    }
-  }
-
-  return mergedData.flat();
+      return get(dataSource, path).apply(dataSource, args);
+    })
+    .flat();
 };
 
 /**
@@ -142,11 +161,13 @@ export const callForDefaultDataSource = ({
 };
 
 /**
- * Calls the data source specified by the RetrieveAETitle of the series that the
- * first argument belongs to. The first argument is either a display set, or an
- * object with an `instance` (as for `getImageIdsForInstance` and
- * `retrieve.prefetchInstanceFrames`). A series with no RetrieveAETitle uses the
- * default data source. A data source that does not implement `path` returns
+ * Calls the data source that holds the series of the first argument: the
+ * `dataSourceName` of the `DicomMetadataStore` series (see the
+ * `retrieve.series.metadata` entry of `mergeMap`). The first argument is a display set,
+ * an instance, or an object with an `instance` (as for `getImageIdsForInstance` and
+ * `retrieve.prefetchInstanceFrames`). A series with no `dataSourceName`, or with a name
+ * that is not a data source, uses the default data source. The DICOM `RetrieveAETitle`
+ * does not select the data source. A data source that does not implement `path` returns
  * `undefined`.
  * @typedef {Object} CallByRetrieveAETitleOptions
  * @property {string} path - The path of the method to call on the data source.
@@ -163,10 +184,10 @@ export const callByRetrieveAETitle = ({
   type SeriesRef = { StudyInstanceUID?: string; SeriesInstanceUID?: string };
   const [arg] = args as [(SeriesRef & { instance?: SeriesRef }) | undefined];
   const { StudyInstanceUID, SeriesInstanceUID } = arg?.instance ?? arg ?? {};
-  const seriesMetadata = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
-  const [dataSource] = extensionManager.getDataSources(
-    seriesMetadata?.RetrieveAETitle || defaultDataSourceName
-  );
+  const series = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
+  const [dataSource] =
+    (series?.dataSourceName && extensionManager.getDataSources(series.dataSourceName)) ||
+    extensionManager.getDataSources(defaultDataSourceName);
   return get(dataSource, path)?.apply(dataSource, args);
 };
 
