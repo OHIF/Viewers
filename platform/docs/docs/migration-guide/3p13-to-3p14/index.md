@@ -144,9 +144,10 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
 
 - **[3D viewport orientation controls](./volume3d-orientation.md)** — a volume3d viewport
   does not show the orientation menu with the Axial, Sagittal, and Coronal items in the
-  top-left corner. In the basic, longitudinal, and segmentation modes, it shows an orientation
-  cube in the bottom-right corner. A URL parameter adds a
-  compass to the top-left corner, and a different URL parameter removes the cube.
+  top-left corner. In the basic, longitudinal, segmentation, ultrasound pleura B-line, and
+  preclinical 4D modes, it shows an orientation cube in the bottom-right corner. A URL
+  parameter adds a compass to the top-left corner, and a different URL parameter removes the
+  cube.
 
 - **[React Router 7](./react-router-7.md)** — `react-router` and `react-router-dom`
   move from 6.30.3 to 7.18.7, because React Router 6 no longer gets security fixes.

@@ -312,8 +312,9 @@ Capability packs exported by the cornerstone extension:
 - `cornerstone.annotationTools` — the measurement/annotation tools as a
   `{ passive: [...] }` block for `toolGroupAdditions`.
 - `cornerstone.orientationControllerTools` — the 3D orientation cube as an
-  `{ enabled: [...] }` block for the `volume3d` entry of `toolGroupAdditions`. The basic,
-  longitudinal and segmentation modes use it by default. To remove the cube from all modes,
+  `{ enabled: [...] }` block for the `volume3d` tool group. The basic, longitudinal,
+  segmentation, ultrasound pleura B-line and preclinical 4D modes use it by default. A mode
+  can use it in the `volume3d` entry of `toolGroupAdditions`. To remove the cube from all modes,
   see [Change the 3D orientation controls](#6-change-the-3d-orientation-controls).
 
 The tmtv extension exports its TMTV-specific `tmtv.toolbarButtons` / `tmtv.toolbarSections` packs the
@@ -400,9 +401,9 @@ that reports a large texture edge.
 
 #### 6. Change the 3D orientation controls
 
-In the basic, longitudinal and segmentation modes, a 3D (volume3d) viewport shows an orientation
-cube in the bottom-right corner. In all modes, a 3D viewport does not show an orientation menu in
-the top-left corner. Two shipped modules change these controls:
+In the basic, longitudinal, segmentation, ultrasound pleura B-line and preclinical 4D modes, a 3D
+(volume3d) viewport shows an orientation cube in the bottom-right corner. In all modes, a 3D viewport
+does not show an orientation menu in the top-left corner. Two shipped modules change these controls:
 
 | Module | Key | Effect |
 | ------ | --- | ------ |

@@ -8,6 +8,7 @@ import {
   waitForViewportsRendered,
 } from './utils';
 
+const PET_CT_STUDY_UID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const STUDY_UID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';
 
 // Longer than the 500 ms delay of the cube.
@@ -75,13 +76,33 @@ test('shows the compass and no cube with the two customization parameters', asyn
   expect(await getOrientationCubeViewportIds(page)).toHaveLength(0);
 });
 
-test('shows the cube and no compass in the segmentation mode', async ({
+for (const mode of ['segmentation', 'usAnnotation']) {
+  test(`shows the cube and no compass in the ${mode} mode`, async ({
+    page,
+    mainToolbarPageObject,
+    viewportPageObject,
+  }) => {
+    await visitStudyOptions(page, STUDY_UID, { mode, delay: 2000 });
+    await mainToolbarPageObject.layoutSelection.threeDOnly.click();
+    await waitFor3DLayout(page);
+
+    await expect.poll(() => getOrientationCubeViewportIds(page)).toHaveLength(1);
+    const { overlayMenu } = await viewportPageObject.active;
+    await expect(overlayMenu.windowLevel.button).toBeVisible();
+    await expect(overlayMenu.orientation.button).toBeHidden();
+  });
+}
+
+test('shows the cube and no compass in the preclinical 4D mode', async ({
   page,
-  mainToolbarPageObject,
   viewportPageObject,
 }) => {
-  await visitStudyOptions(page, STUDY_UID, { mode: 'segmentation', delay: 2000 });
-  await mainToolbarPageObject.layoutSelection.threeDOnly.click();
+  await visitStudyOptions(page, PET_CT_STUDY_UID, { mode: 'dynamic-volume', delay: 2000 });
+  await waitForViewportsRendered(page);
+  // This mode has no layout button.
+  await page.evaluate(() =>
+    (window as any).commandsManager.run('setHangingProtocol', { protocolId: 'only3D' })
+  );
   await waitFor3DLayout(page);
 
   await expect.poll(() => getOrientationCubeViewportIds(page)).toHaveLength(1);

@@ -10,9 +10,10 @@ In 3.13, the orientation menu in the top-left corner of a volume3d viewport show
 Axial, Sagittal, and Coronal items. A click on an item changed the 3D viewport to a 2D MPR
 viewport.
 
-In 3.14, a volume3d viewport does not show this menu. In the basic, longitudinal, and
-segmentation modes, an orientation cube in the bottom-right corner is the default orientation
-control. A compass in the top-left corner is optional.
+In 3.14, a volume3d viewport does not show this menu. In the basic, longitudinal,
+segmentation, ultrasound pleura B-line, and preclinical 4D modes, an orientation cube in the
+bottom-right corner is the default orientation control. A compass in the top-left corner is
+optional.
 
 The cube and the compass do not change the viewport to a 2D viewport. To get a 2D view,
 select a different layout, for example MPR. The other viewports keep the orientation menu
@@ -34,14 +35,14 @@ in the app config.
 
 ## Orientation cube
 
-The 3D viewport of the basic, longitudinal, and segmentation modes shows the cube. The cube
-turns with the volume, so it always shows the current view direction. A click on a face of
-the cube moves the camera to that side of the patient. When the click changes the direction,
-it also centers the volume.
+The 3D viewport of the basic, longitudinal, segmentation, ultrasound pleura B-line, and
+preclinical 4D modes shows the cube. The cube turns with the volume, so it always shows the
+current view direction. A click on a face of the cube moves the camera to that side of the
+patient. When the click changes the direction, it also centers the volume.
 
-The cube does not show in the ultrasound pleura B-line mode. It also does not show when the
-generic viewports are on (`useNextViewports` or `useGenericViewport`). In these cases, a 3D
-viewport has no orientation control by default. To get one, show the compass.
+The cube does not show when the generic viewports are on (`useNextViewports` or
+`useGenericViewport`). In this case, a 3D viewport has no orientation control by default. To
+get one, show the compass.
 
 The cube never shows in the capture preview, in a downloaded image, or in an image that you
 copy to the clipboard. This is also true when "Include annotations" is on.
@@ -58,13 +59,14 @@ customizationService: {
 ```
 
 To remove the cube from one mode only, use the route name of the mode: `basic`, `viewer`
-(longitudinal), or `segmentation`. For example:
+(longitudinal), `segmentation`, `usAnnotation` (ultrasound pleura B-line), or
+`dynamic-volume` (preclinical 4D). For example:
 
 ```js
 customizationService: {
   mode: {
     viewer: {
-      toolGroupAdditions: { volume3d: { $set: [] } },
+      'cornerstone.orientationControllerTools': { enabled: { $set: [] } },
     },
   },
 },
@@ -74,8 +76,9 @@ When `appConfig.customizationService` has a `global` or `mode` key, put all of t
 customizations under one of these keys. The viewer ignores all other top-level keys except
 `requires` and `bootstrap`.
 
-A custom mode that copies the basic `modeInstance` also gets the cube. If that mode has its
-own `onModeExit`, it must call the basic `onModeExit`, which disables the cube.
+A custom mode that copies the basic `modeInstance` also gets the cube. A different custom
+mode must add the `cornerstone.orientationControllerTools` customization to its `volume3d`
+tool group. The tool group service removes the cube when the user leaves the mode.
 
 ## Orientation compass
 

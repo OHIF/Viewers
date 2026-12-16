@@ -200,9 +200,9 @@ function getToolGroupToolsCustomization({ commandsManager }) {
     },
 
     /**
-     * The orientation cube for the `volume3d` tool group. The basic, longitudinal
-     * and segmentation modes add it by default. CS3D does not show it on generic
-     * ("next") viewports.
+     * The orientation cube for the `volume3d` tool group. The basic, longitudinal,
+     * segmentation, ultrasound pleura B-line and preclinical 4D modes add it by default.
+     * CS3D does not show it on generic ("next") viewports.
      */
     'cornerstone.orientationControllerTools': {
       enabled: [
