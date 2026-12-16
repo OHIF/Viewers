@@ -106,6 +106,9 @@ test('should rescale the SUV values when Weight and Total Dose change', async ({
   const fixtures = { page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject };
   const { petSUVPanel, expectSuvScaledBy } = await openWithRoi(fixtures);
 
+  // The test below covers an empty Patient Sex
+  await petSUVPanel.patientSexInput.fill('M');
+
   // Change PT Weight; SUV is proportional to it
   await petSUVPanel.weightInput.fill('31');
   await petSUVPanel.reloadData();

@@ -783,10 +783,11 @@ export class RightPanelPageObject {
   get petSUVPanel() {
     const page = this.page;
     const menuButton = page.getByTestId('petSUV-btn');
-    const reloadDataButton = page.getByRole('button', { name: 'Reload Data' });
+    const panel = page.getByTestId('petSUV-panel');
+    const reloadDataButton = panel.getByRole('button', { name: 'Reload Data' });
     // A field's label is not tied to its input, so the input is found through the row they share
     const getInput = (label: string) =>
-      page.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
+      panel.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
 
     return {
       menuButton,
