@@ -871,8 +871,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       dicom-microscopy-viewer:
-        specifier: 0.52.1
-        version: 0.52.1
+        specifier: 0.52.2
+        version: 0.52.2
       lodash.debounce:
         specifier: 4.0.8
         version: 4.0.8
@@ -7819,8 +7819,8 @@ packages:
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
-  dicom-microscopy-viewer@0.52.1:
-    resolution: {integrity: sha512-TcdwNqSDxgxxnQY490XUhIQzPkBKxO8jb+11NBtLv2A3CBgy6YDH9BxJ3JmyTf/tTENn5Sa8S6OXu/kC8VgbaQ==}
+  dicom-microscopy-viewer@0.52.2:
+    resolution: {integrity: sha512-KT23XrsbiK7ctwwwqv+n5j0D0IcX+Gd6EmZXrWLtNyNJhFH69yBKo6Y73tSZYhqqLdMQyyHop1OF1jQiD1/YxA==}
 
   dicom-parser@1.8.21:
     resolution: {integrity: sha512-lYCweHQDsC8UFpXErPlg86Px2A8bay0HiUY+wzoG3xv5GzgqVHU3lziwSc/Gzn7VV7y2KeP072SzCviuOoU02w==}
@@ -20855,7 +20855,7 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
-  dicom-microscopy-viewer@0.52.1:
+  dicom-microscopy-viewer@0.52.2:
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.8
