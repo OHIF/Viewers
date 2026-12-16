@@ -1,14 +1,19 @@
+/** @jest-environment node */
+// jsdom has no structuredClone, which detaches the buffer as the viewer does.
 import { DicomMetadataStore } from '@ohif/core';
 import getDicomWebClient from './dicomWebClient';
 
 jest.mock('@ohif/core', () => ({
   errorHandler: { getHTTPErrorHandler: jest.fn() },
   DicomMetadataStore: { getInstance: jest.fn() },
+  ohifLog: { getLogger: () => ({ debug: jest.fn() }) },
 }));
 jest.mock('@ohif/extension-default', () => ({ StaticWadoClient: class {} }));
 
 it('returns a local frame again after the viewer transfers it to a worker', async () => {
-  (window as any).config = { dataSources: [{ sourceName: 'dicomlocal', configuration: {} }] };
+  (globalThis as any).window = {
+    config: { dataSources: [{ sourceName: 'dicomlocal', configuration: {} }] },
+  };
   (DicomMetadataStore.getInstance as jest.Mock).mockReturnValue({
     PixelData: [new Uint8Array([1, 2, 3]).buffer],
   });
@@ -26,7 +31,8 @@ it('returns a local frame again after the viewer transfers it to a worker', asyn
   };
 
   const [first] = await client.retrieveInstanceFrames(request);
-  new Uint8Array(first).fill(0);
+  structuredClone(first, { transfer: [first] });
+  expect(first.byteLength).toBe(0);
   const [second] = await client.retrieveInstanceFrames(request);
 
   expect(second).not.toBe(first);
