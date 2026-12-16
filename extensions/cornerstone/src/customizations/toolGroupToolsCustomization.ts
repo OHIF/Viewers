@@ -1,4 +1,5 @@
 import { toolNames } from '../initCornerstoneTools';
+import { isOrientationCubeSupported } from '../utils/nextViewportPolicies';
 import {
   MIN_SEGMENTATION_DRAWING_RADIUS,
   MAX_SEGMENTATION_DRAWING_RADIUS,
@@ -200,31 +201,33 @@ function getToolGroupToolsCustomization({ commandsManager }) {
     },
 
     /**
-     * The orientation cube for the `volume3d` tool group. No mode enables it by
-     * default (the 3D compass replaces it); `?customization=orientationController`
-     * adds it. CS3D 5.23.0 throws with this tool on generic ("next") 3D viewports.
+     * The orientation cube for the `volume3d` tool group. The basic, longitudinal
+     * and segmentation modes add it by default. It is empty with generic ("next")
+     * viewports, which do not support the tool.
      */
     'cornerstone.orientationControllerTools': {
-      enabled: [
-        {
-          toolName: toolNames.OrientationController,
-          configuration: {
-            faceColors: {
-              topBottom: [173, 202, 240], // --neutral-light
-              frontBack: [173, 202, 240],
-              leftRight: [173, 202, 240],
+      enabled: isOrientationCubeSupported()
+        ? [
+            {
+              toolName: toolNames.OrientationController,
+              configuration: {
+                faceColors: {
+                  topBottom: [173, 202, 240], // --neutral-light
+                  frontBack: [173, 202, 240],
+                  leftRight: [173, 202, 240],
+                },
+                letterColorScheme: 'black',
+                edgeColor: [127, 148, 173], // --neutral
+                cornerColor: [127, 148, 173],
+                highlightColor: [53, 140, 253], // --primary
+                restingAmbient: 0.65,
+                hoverAmbient: 1.0,
+                keepOrientationUp: true,
+                size: 0.028,
+              },
             },
-            letterColorScheme: 'black',
-            edgeColor: [127, 148, 173], // --neutral
-            cornerColor: [127, 148, 173],
-            highlightColor: [53, 140, 253], // --primary
-            restingAmbient: 0.65,
-            hoverAmbient: 1.0,
-            keepOrientationUp: true,
-            size: 0.028,
-          },
-        },
-      ],
+          ]
+        : [],
     },
   };
 }

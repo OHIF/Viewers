@@ -311,6 +311,9 @@ Capability packs exported by the cornerstone extension:
   contour tools) as a `{ passive: [...] }` block for `toolGroupAdditions`.
 - `cornerstone.annotationTools` — the measurement/annotation tools as a
   `{ passive: [...] }` block for `toolGroupAdditions`.
+- `cornerstone.orientationControllerTools` — the 3D orientation cube as an
+  `{ enabled: [...] }` block for the `volume3d` entry of `toolGroupAdditions`. The basic,
+  longitudinal and segmentation modes use it by default.
 
 The tmtv extension exports its TMTV-specific `tmtv.toolbarButtons` / `tmtv.toolbarSections` packs the
 same way.

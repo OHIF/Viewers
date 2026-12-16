@@ -20,6 +20,29 @@ The compass does not change the viewport to a 2D viewport. To get a 2D view, sel
 different layout, for example MPR. Other viewports keep the Axial, Sagittal, and Coronal
 menu.
 
+## Orientation cube
+
+In 3.14, the 3D viewport of the basic, longitudinal, and segmentation modes shows an
+orientation cube in the bottom-right corner. The cube turns with the volume, so it always
+shows the current view direction. A click on a face of the cube moves the camera to that
+side of the patient.
+
+The cube does not show when the generic ("next") viewports are on.
+
+To remove the cube, remove its tool block from the `volume3d` tool group of the mode. The
+keys are the route names: `basic`, `viewer` (longitudinal), and `segmentation`. For example,
+in a `?customization=` module:
+
+```jsonc
+{
+  "mode": {
+    "viewer": {
+      "toolGroupAdditions": { "volume3d": { "$set": [] } }
+    }
+  }
+}
+```
+
 ## New commands
 
 The `@ohif/extension-cornerstone` commands module adds these commands:
