@@ -303,18 +303,20 @@ Conventions that come up in every review:
 - Specs never call `page.evaluate` directly. The app exposes `services`,
   `commandsManager`, `extensionManager`, `config`, and the cornerstone
   libraries on `window` (typed as `AppTypes.Test`); read them through a
-  utility such as `getSUV` or `clearAllAnnotations`. Use this for setup and
-  for values the UI does not show, never as a stand-in for a render
-  assertion (see Screenshots below).
+  utility such as `getAnnotationStats` or `clearAllAnnotations`. Use this
+  for setup and for values the UI does not show, never as a stand-in for a
+  render assertion (see Screenshots below).
 
   ```ts
-  // tests/utils/getSUV.ts
-  const getSUV = async page =>
-    page.evaluate(
-      ({ services }: AppTypes.Test) =>
-        services.measurementService.getMeasurements()[0].displayText[2],
+  // tests/utils/clearAllAnnotations.ts
+  const clearAllAnnotations = async page => {
+    await page.evaluate(
+      ({ cornerstoneTools }: AppTypes.Test) => {
+        cornerstoneTools.annotation.state.removeAllAnnotations();
+      },
       await page.evaluateHandle('window')
     );
+  };
   ```
 
 ## Screenshots (visual regression)
