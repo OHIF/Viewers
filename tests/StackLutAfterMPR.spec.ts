@@ -34,12 +34,12 @@ test('a stack keeps its invert and window level after 1x1 -> MPR -> 1x1', async 
 
   await toggleMPR(page);
   await expect
-    .poll(async () => (await viewportPageObject.getNth(1)).getViewportType())
+    .poll(async () => (await viewportPageObject.getNth(1)).getCornerstoneViewportType())
     .toBe('orthographic');
   await toggleMPR(page);
 
   const returnedStack = await viewportPageObject.active;
-  await expect.poll(() => returnedStack.getViewportType()).toBe('stack');
+  await expect.poll(() => returnedStack.getCornerstoneViewportType()).toBe('stack');
   await expect(returnedStack.overlayText.bottomLeft.windowLevel).toHaveText(userWindowLevel);
   await returnedStack.hideAllText();
   await expect
