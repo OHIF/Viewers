@@ -46,6 +46,7 @@ export interface IOverlayText {
   get instanceNumber(): Locator;
   /** The zoom readout, e.g. 'Zoom:2.00x'. It shows once the image is zoomed. */
   get zoom(): Locator;
+  get seriesDescription(): Locator;
 }
 function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
   const locator = viewport.getByTestId(id);
@@ -59,6 +60,9 @@ function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
     },
     get zoom() {
       return locator.locator('.overlay-item', { hasText: 'Zoom:' });
+    },
+    get seriesDescription() {
+      return locator.getByTitle('Series description');
     },
   };
 }
