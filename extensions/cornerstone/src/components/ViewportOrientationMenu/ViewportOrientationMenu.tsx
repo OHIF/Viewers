@@ -1,5 +1,5 @@
 import React from 'react';
-import { cn, Icons, useIconPresentation } from '@ohif/ui-next';
+import { Icons, useIconPresentation } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core';
 import { Enums } from '@cornerstonejs/core';
 import { getViewportAdapter } from '../../services/ViewportService/adapter';
@@ -130,31 +130,26 @@ function ViewportOrientationMenu({
       open={isOpen}
       onOpenChange={handleOpenChange}
     >
-      <PopoverTrigger
-        asChild
-        className={cn('flex items-center justify-center')}
-      >
-        <div>
-          {IconContainer ? (
-            <IconContainer
-              disabled={disabled}
-              icon="OrientationSwitch"
-              {...props}
-              {...containerProps}
-            >
-              {Icon}
-            </IconContainer>
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-              onClick={() => {}}
-            >
-              {Icon}
-            </Button>
-          )}
-        </div>
+      <PopoverTrigger asChild>
+        {IconContainer ? (
+          <IconContainer
+            disabled={disabled}
+            icon="OrientationSwitch"
+            {...props}
+            {...containerProps}
+          >
+            {Icon}
+          </IconContainer>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={disabled}
+            onClick={() => {}}
+          >
+            {Icon}
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent
         className="h-[170px] w-[130px] flex-shrink-0 flex-col items-start rounded p-1"

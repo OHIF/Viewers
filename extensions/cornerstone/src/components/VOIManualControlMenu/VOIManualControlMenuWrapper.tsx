@@ -43,30 +43,25 @@ export function VOIManualControlMenuWrapper(props: VOIManualControlMenuWrapperPr
       open={isOpen}
       onOpenChange={handleOpenChange}
     >
-      <PopoverTrigger
-        asChild
-        className="flex items-center justify-center"
-      >
-        <div>
-          {IconContainer ? (
-            <IconContainer
-              disabled={disabled}
-              icon="WindowLevelAdvanced"
-              {...rest}
-              {...containerProps}
-            >
-              {Icon}
-            </IconContainer>
-          ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={disabled}
-            >
-              {Icon}
-            </Button>
-          )}
-        </div>
+      <PopoverTrigger asChild>
+        {IconContainer ? (
+          <IconContainer
+            disabled={disabled}
+            icon="WindowLevelAdvanced"
+            {...rest}
+            {...containerProps}
+          >
+            {Icon}
+          </IconContainer>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={disabled}
+          >
+            {Icon}
+          </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent
         className="border-none bg-transparent p-0 shadow-none"
