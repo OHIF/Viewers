@@ -7,12 +7,10 @@ import {
   test,
   visitStudy,
   waitForViewportsRendered,
+  waitPastOrientationCubeDelay,
 } from './utils';
 
 const CAPTURE_VIEWPORT_ID = 'cornerstone-viewport-download-form';
-
-// Longer than the 100 ms delay of the form plus the 500 ms delay of the cube.
-const CUBE_DELAY_MS = 1000;
 
 const getCubeState = async (page: Page) => {
   const cubeViewportIds = await getOrientationCubeViewportIds(page);
@@ -58,18 +56,18 @@ test('should never show the orientation cube in the captured image', async ({
   await mainToolbarPageObject.capture.click();
   await expect(captureViewport.includeAnnotations).toBeChecked();
   await expect.poll(() => getCubeState(page)).toMatchObject({ captureIsReady: true });
-  // The cube appears after a delay, so a check without a wait always passes.
-  await page.waitForTimeout(CUBE_DELAY_MS);
+  // The extra wait of 500 ms is longer than the 100 ms delay of the form.
+  await waitPastOrientationCubeDelay(page);
   expect(await getCubeState(page)).toMatchObject(captureHasNoCube);
 
   await captureViewport.toggleAnnotations();
   await expect(captureViewport.includeAnnotations).not.toBeChecked();
-  await page.waitForTimeout(CUBE_DELAY_MS);
+  await waitPastOrientationCubeDelay(page);
   expect(await getCubeState(page)).toMatchObject(captureHasNoCube);
 
   await captureViewport.toggleAnnotations();
   await expect(captureViewport.includeAnnotations).toBeChecked();
-  await page.waitForTimeout(CUBE_DELAY_MS);
+  await waitPastOrientationCubeDelay(page);
   expect(await getCubeState(page)).toMatchObject(captureHasNoCube);
 
   await captureViewport.cancel();

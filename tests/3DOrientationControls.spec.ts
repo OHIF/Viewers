@@ -6,13 +6,11 @@ import {
   test,
   visitStudyOptions,
   waitForViewportsRendered,
+  waitPastOrientationCubeDelay,
 } from './utils';
 
 const PET_CT_STUDY_UID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const STUDY_UID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';
-
-// Longer than the 500 ms delay of the cube.
-const CUBE_DELAY_MS = 1000;
 
 async function waitFor3DLayout(page) {
   await attemptAction(() => reduce3DViewportSize(page), 10, 100);
@@ -69,10 +67,9 @@ test('shows the compass and no cube with the two customization parameters', asyn
 
   const { orientation } = (await viewportPageObject.active).overlayMenu;
   await orientation.click();
-  await expect(orientation.compass).toBeVisible();
+  await expect(await orientation.getCompass()).toBeVisible();
 
-  // The cube appears after a delay, so a check without a wait always passes.
-  await page.waitForTimeout(CUBE_DELAY_MS);
+  await waitPastOrientationCubeDelay(page);
   expect(await getOrientationCubeViewportIds(page)).toHaveLength(0);
 });
 
