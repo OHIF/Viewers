@@ -119,10 +119,7 @@ export class PubSubService {
   _broadcastEvent: (eventName: string, callbackProps: unknown) => void;
   _unsubscribe: (eventName: string, listenerId: string) => void;
   _isValidEvent: (eventName: string) => boolean;
-  listeners: Record<
-    string,
-    Array<{ id: string; callback: (data: unknown) => void; refCount: number }> | undefined
-  >;
+  listeners: Record<string, Array<{ id: string; callback: (data: unknown) => void; refCount: number }> | undefined>;
   unsubscriptions: Array<() => void>;
   constructor(EVENTS: Record<string, string>) {
     this.EVENTS = EVENTS;
