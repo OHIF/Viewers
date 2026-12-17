@@ -14,30 +14,48 @@ export default {
 };
 
 /**
- * Subscribe to updates.
+ * Subscribe to updates. A callback runs once per broadcast and stays registered
+ * until all handles for that callback and event have unsubscribed.
  *
  * @param {string} eventName The name of the event
  * @param {Function} callback Events callback
  * @return {Object} Observable object with actions
  */
 function subscribe(eventName, callback) {
-  if (this._isValidEvent(eventName)) {
-    const listenerId = guid();
-    const subscription = { id: listenerId, callback };
-
-    // console.info(`Subscribing to '${eventName}'.`);
-    if (Array.isArray(this.listeners[eventName])) {
-      this.listeners[eventName].push(subscription);
-    } else {
-      this.listeners[eventName] = [subscription];
-    }
-
-    return {
-      unsubscribe: () => this._unsubscribe(eventName, listenerId),
-    };
-  } else {
+  if (!this._isValidEvent(eventName)) {
     throw new Error(`Event ${eventName} not supported.`);
   }
+
+  if (!Array.isArray(this.listeners[eventName])) {
+    this.listeners[eventName] = [];
+  }
+
+  const listeners = this.listeners[eventName];
+  let subscription = listeners.find(listener => listener.callback === callback);
+
+  if (subscription) {
+    subscription.refCount++;
+  } else {
+    subscription = { id: guid(), callback, refCount: 1 };
+    listeners.push(subscription);
+  }
+
+  let unsubscribed = false;
+
+  return {
+    unsubscribe: () => {
+      if (unsubscribed) {
+        return;
+      }
+
+      unsubscribed = true;
+      subscription.refCount--;
+
+      if (subscription.refCount === 0 && this.listeners[eventName]?.includes(subscription)) {
+        this._unsubscribe(eventName, subscription.id);
+      }
+    },
+  };
 }
 
 /**
@@ -101,7 +119,10 @@ export class PubSubService {
   _broadcastEvent: (eventName: string, callbackProps: unknown) => void;
   _unsubscribe: (eventName: string, listenerId: string) => void;
   _isValidEvent: (eventName: string) => boolean;
-  listeners: Record<string, Array<{ id: string; callback: (data: unknown) => void }> | undefined>;
+  listeners: Record<
+    string,
+    Array<{ id: string; callback: (data: unknown) => void; refCount: number }> | undefined
+  >;
   unsubscriptions: Array<() => void>;
   constructor(EVENTS: Record<string, string>) {
     this.EVENTS = EVENTS;
