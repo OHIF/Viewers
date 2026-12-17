@@ -112,11 +112,20 @@ const translateHotkeyValue = (value: string | string[] | undefined, t: TFunction
 interface UserPreferencesModalProps {
   children: React.ReactNode;
   className?: string;
+  /** Accessible name when the visual DialogTitle is suppressed. */
+  'aria-label'?: string;
 }
 
-export function UserPreferencesModal({ children, className }: UserPreferencesModalProps) {
+export function UserPreferencesModal({
+  children,
+  className,
+  'aria-label': ariaLabel,
+}: UserPreferencesModalProps) {
   return (
-    <div className={cn('flex max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden', className)}>
+    <div
+      className={cn('flex max-h-[80vh] w-full max-w-4xl flex-col overflow-hidden', className)}
+      aria-label={ariaLabel}
+    >
       {children}
     </div>
   );

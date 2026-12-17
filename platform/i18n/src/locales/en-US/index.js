@@ -21,6 +21,7 @@ import TooltipClipboard from './TooltipClipboard.json';
 import ThumbnailTracked from './ThumbnailTracked.json';
 import TrackedCornerstoneViewport from './TrackedCornerstoneViewport.json';
 import UserPreferencesModal from './UserPreferencesModal.json';
+import GpuMemoryFailureModal from './GpuMemoryFailureModal.json';
 import ViewportDownloadForm from './ViewportDownloadForm.json';
 import Messages from './Messages.json';
 import WindowLevelActionMenu from './WindowLevelActionMenu.json';
@@ -61,6 +62,7 @@ export default {
     ThumbnailTracked,
     TrackedCornerstoneViewport,
     UserPreferencesModal,
+    GpuMemoryFailureModal,
     ViewportDownloadForm,
     Messages,
     WindowLevelActionMenu,

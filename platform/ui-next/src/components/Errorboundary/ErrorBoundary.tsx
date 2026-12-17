@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from '../Dialog/Dialog';
 import { ScrollArea } from '../ScrollArea/ScrollArea';
 import { Button } from '../Button/Button';
 import { useNotification } from '../../contextProviders';
+import { shouldSuppressErrorBoundaryError } from './errorBoundaryGpuSuppress';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -152,7 +153,9 @@ const DefaultFallback = ({
   const [showDetails, setShowDetails] = useState(false);
   const { show } = useNotification();
 
-  const title = `${t('Something went wrong')}${!isProduction && ` ${t('in')} ${context}`}.`;
+  const title = `${t('Something went wrong')}${
+    !isProduction ? ` ${t('in')} ${context}` : ''
+  }.`;
   const subtitle = t('Sorry, something went wrong there. Try again.');
 
   const { errorTitle, code, firstFilename } = parseErrorStack(error);
@@ -288,17 +291,30 @@ const ErrorBoundary = ({
     let errorTimeout: NodeJS.Timeout;
 
     const handleError = (event: ErrorEvent) => {
+      if (shouldSuppressErrorBoundaryError(event.error ?? event.message)) {
+        return;
+      }
       clearTimeout(errorTimeout);
       errorTimeout = setTimeout(() => {
+        if (shouldSuppressErrorBoundaryError(event.error ?? event.message)) {
+          return;
+        }
         setError(event.error);
         onErrorHandler(event.error, null);
       }, 100);
     };
 
     const handleRejection = (event: PromiseRejectionEvent) => {
+      if (shouldSuppressErrorBoundaryError(event.reason)) {
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       clearTimeout(errorTimeout);
       errorTimeout = setTimeout(() => {
+        if (shouldSuppressErrorBoundaryError(event.reason)) {
+          return;
+        }
         setError(event.reason || event);
         onErrorHandler(event.reason || event, null);
       }, 100);
