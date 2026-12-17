@@ -664,6 +664,13 @@ const toolbarButtons: Button[] = [
     },
   },
   {
+    id: 'Mode',
+    uiType: 'ohif.modeSelector',
+    props: {
+      evaluate: 'evaluate.action',
+    },
+  },
+  {
     id: 'Layout',
     uiType: 'ohif.layoutSelector',
     props: {
@@ -753,6 +760,7 @@ export const toolbarSections = {
     'TrackballRotate',
     'WindowLevel',
     'Capture',
+    'Mode',
     'Layout',
     'Crosshairs',
     'MoreTools',
