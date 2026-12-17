@@ -1,4 +1,4 @@
-import { DicomMetadataStore, log, utils, Enums } from '@ohif/core';
+import OHIF, { DicomMetadataStore, log, utils, Enums } from '@ohif/core';
 import getStudies from './studiesList';
 import isSeriesFilterUsed from '../../utils/isSeriesFilterUsed';
 
@@ -99,7 +99,7 @@ export async function defaultRouteInit(
   // log the error if this fails, otherwise it's so difficult to tell what went wrong...
   allRetrieves.forEach(retrieve => {
     retrieve.catch(error => {
-      console.error(error);
+      OHIF.log.error(error);
     });
   });
 
