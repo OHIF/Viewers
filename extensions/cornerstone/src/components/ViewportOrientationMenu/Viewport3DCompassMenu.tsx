@@ -134,6 +134,7 @@ function Viewport3DCompassMenu({
           className="h-36 w-36"
           role="group"
           aria-label="View direction"
+          data-cy="volume3d-compass"
         >
           <defs>
             <radialGradient

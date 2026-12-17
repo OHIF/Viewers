@@ -33,6 +33,10 @@ import { addLengthMeasurement } from './addLengthMeasurement';
 import { getSvgAttribute } from './getSvgAttribute';
 import { countSvgPathPoints } from './countSvgPathPoints';
 import {
+  getOrientationCubeViewportIds,
+  waitPastOrientationCubeDelay,
+} from './getOrientationCubeViewportIds';
+import {
   getViewportCanvasStats,
   getSettledViewportCanvasStats,
   compareViewportCanvasStats,
@@ -94,6 +98,8 @@ export {
   subscribeToMeasurementAdded,
   getSvgAttribute,
   countSvgPathPoints,
+  getOrientationCubeViewportIds,
+  waitPastOrientationCubeDelay,
   getViewportCanvasStats,
   getSettledViewportCanvasStats,
   compareViewportCanvasStats,
