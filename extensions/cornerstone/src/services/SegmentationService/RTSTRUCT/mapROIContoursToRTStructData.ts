@@ -8,6 +8,9 @@
  * and geometry Id
  */
 export function mapROIContoursToRTStructData(structureSet: unknown, rtDisplaySetUID: unknown) {
+  // Segment index 0 is the background, so an ROI numbered 0 shifts every ROI up by one.
+  const offset = structureSet.ROIContours.some(({ ROINumber }) => ROINumber === 0) ? 1 : 0;
+
   return structureSet.ROIContours.map(
     ({ contourPoints, ROINumber, ROIName, colorArray, ROIGroup }) => {
       const data = contourPoints.map(({ points, ...rest }) => {
@@ -22,14 +25,15 @@ export function mapROIContoursToRTStructData(structureSet: unknown, rtDisplaySet
       });
 
       const id = ROIName || ROINumber;
+      const segmentIndex = ROINumber + offset;
 
       return {
         data,
         id,
-        segmentIndex: ROINumber,
+        segmentIndex,
         color: colorArray,
         group: ROIGroup,
-        geometryId: `${rtDisplaySetUID}:${id}:segmentIndex-${ROINumber}`,
+        geometryId: `${rtDisplaySetUID}:${id}:segmentIndex-${segmentIndex}`,
       };
     }
   );
