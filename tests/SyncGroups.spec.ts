@@ -70,9 +70,23 @@ test('zooms and pans every Frame View pane together', async ({
   for (const viewportId of SAMPLED_PANES) {
     zoomedImages.push(await getSettledViewportCanvasStats({ page, viewportId }));
   }
+  const [panXBeforeDrag] = await draggedPane.getCornerstonePan();
   await mainToolbarPageObject.panTool.click();
   await draggedPane.normalizedDragAt({ start: { x: 0.5, y: 0.5 }, end: { x: 0.8, y: 0.5 } });
 
+  const [panX, panY] = await readWhenSettled({
+    read: () => draggedPane.getCornerstonePan(),
+    message: 'Expected the pan of the dragged pane to settle after the drag',
+  });
+  expect(panX - panXBeforeDrag, 'Expected the drag to pan right').toBeGreaterThan(20);
+  // Every pane holds the pan of the dragged pane. Cornerstone skips pan changes under a pixel.
+  for (const pane of panes) {
+    const panDistance = async () => {
+      const [x, y] = await pane.getCornerstonePan();
+      return Math.hypot(x - panX, y - panY);
+    };
+    await expect.poll(panDistance).toBeLessThan(2);
+  }
   // The pan moved the image of each sampled pane, and left the zoom alone.
   for (const [i, viewportId] of SAMPLED_PANES.entries()) {
     await expectViewportChanged({ page, viewportId, before: zoomedImages[i] });

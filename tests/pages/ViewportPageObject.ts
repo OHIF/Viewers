@@ -137,6 +137,8 @@ export interface IViewportPageObject {
   getCornerstoneViewportType: () => Promise<string | undefined>;
   /** The zoom Cornerstone holds for the viewport; 1 is the image fitted to the pane. */
   getCornerstoneZoom: () => Promise<number>;
+  /** How far Cornerstone has moved the image from its fitted position, in canvas pixels. */
+  getCornerstonePan: () => Promise<[number, number]>;
   /** The window width and center Cornerstone applies to the viewport's image. */
   getCornerstoneWindowLevel: () => Promise<{ windowWidth: number; windowCenter: number }>;
   /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
@@ -613,6 +615,16 @@ export class ViewportPageObject {
             (window as any).services.cornerstoneViewportService
               .getCornerstoneViewport(viewportId)
               .getZoom(),
+          viewportId
+        );
+      },
+      getCornerstonePan: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          viewportId =>
+            (window as any).services.cornerstoneViewportService
+              .getCornerstoneViewport(viewportId)
+              .getPan(),
           viewportId
         );
       },
