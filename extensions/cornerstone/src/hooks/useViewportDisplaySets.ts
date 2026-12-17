@@ -94,12 +94,12 @@ export function useViewportDisplaySets(
   options?: UseViewportDisplaySetsOptions
 ): ViewportDisplaySets {
   const { servicesManager } = useSystem();
-  const { displaySetService, segmentationService } = servicesManager.services;
+  const { displaySetService, segmentationService, viewportGridService } = servicesManager.services;
 
   // Note: this is very important we should use the useViewportGrid hook here,
   // since if the viewport displaySet is changed we should re-run this hook
   // to get the latest displaySets
-  const [viewportGridState, viewportGridService] = useViewportGrid();
+  const [viewportGridState] = useViewportGrid();
 
   const viewportIdToUse = viewportId || viewportGridState.activeViewportId;
 
@@ -168,6 +168,9 @@ export function useViewportDisplaySets(
   const needsEnhancedDisplaySets =
     includeBackground || includeForeground || includePotentialOverlay || includePotentialForeground;
 
+  const viewportDisplaySetUIDs =
+    viewportGridState.viewports.get(viewportIdToUse)?.displaySetInstanceUIDs;
+
   const { viewportDisplaySets = [], enhancedDisplaySets = [] } = useMemo(() => {
     if (!needsEnhancedDisplaySets) {
       return { viewportDisplaySets: [], enhancedDisplaySets: [] };
@@ -175,10 +178,17 @@ export function useViewportDisplaySets(
     return (
       getEnhancedDisplaySets({
         viewportId: viewportIdToUse,
+        displaySetsUIDs: viewportDisplaySetUIDs,
         services: { displaySetService, viewportGridService },
       }) || { viewportDisplaySets: [], enhancedDisplaySets: [] }
     );
-  }, [viewportIdToUse, displaySetService, viewportGridService, needsEnhancedDisplaySets]);
+  }, [
+    viewportIdToUse,
+    viewportDisplaySetUIDs,
+    displaySetService,
+    viewportGridService,
+    needsEnhancedDisplaySets,
+  ]);
 
   const backgroundDisplaySet = useMemo(
     () =>

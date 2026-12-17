@@ -7,6 +7,30 @@ import { utilities as csUtils } from '@cornerstonejs/core';
 export const DERIVED_OVERLAY_MODALITIES = ['SEG', 'RTSTRUCT'];
 
 /**
+ * `isValidVolumeCache` remembers the `csUtils.isValidVolume` result of each
+ * display set, because that check reads the metadata of every image and is too
+ * slow to repeat on large series.
+ */
+const isValidVolumeCache = new WeakMap<object, { imageCount: number; isValid: boolean }>();
+
+/** `csUtils.isValidVolume`, cached per display set through `isValidVolumeCache`. */
+function isValidVolumeForDisplaySet(displaySet, imageIds: string[]): boolean {
+  if (!displaySet || typeof displaySet !== 'object') {
+    return csUtils.isValidVolume(imageIds);
+  }
+
+  const imageCount = imageIds.length;
+  const cached = isValidVolumeCache.get(displaySet);
+  if (cached && cached.imageCount === imageCount) {
+    return cached.isValid;
+  }
+
+  const isValid = csUtils.isValidVolume(imageIds);
+  isValidVolumeCache.set(displaySet, { imageCount, isValid });
+  return isValid;
+}
+
+/**
  * Decides whether `displaySet` can be shown on top of `backgroundDisplaySet`.
  *
  * This is the single eligibility rule shared by the two places that need it:
@@ -86,7 +110,8 @@ export function isDisplaySetOverlayable({
   const firstTimePoint = ds => ds.dynamicVolumeInfo?.timePoints?.[0];
 
   if (
-    !csUtils.isValidVolume(
+    !isValidVolumeForDisplaySet(
+      backgroundDisplaySet,
       firstTimePoint(backgroundDisplaySet) || backgroundDisplaySet.imageIds || []
     )
   ) {
@@ -98,7 +123,11 @@ export function isDisplaySetOverlayable({
     displaySet.imageIds ||
     displaySet.images?.map(image => image.imageId);
 
-  if (!displaySet.isMultiFrame && imageIds?.length > 0 && !csUtils.isValidVolume(imageIds)) {
+  if (
+    !displaySet.isMultiFrame &&
+    imageIds?.length > 0 &&
+    !isValidVolumeForDisplaySet(displaySet, imageIds)
+  ) {
     return false;
   }
 
