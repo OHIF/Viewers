@@ -119,7 +119,7 @@ function getMappedAnnotations(annotation, displaySetService) {
     const displaySet = displaySetService.getDisplaySetsForSeries(SeriesInstanceUID)[0];
 
     const { SeriesNumber } = displaySet;
-    const { mean, stdDev, max, area, Modality, areaUnit, modalityUnit } = targetStats;
+    const { mean, stdDev, max, area, length, Modality, areaUnit, modalityUnit, unit } = targetStats;
 
     annotations.push({
       SeriesInstanceUID,
@@ -133,6 +133,8 @@ function getMappedAnnotations(annotation, displaySetService) {
       max,
       area,
       areaUnit,
+      length,
+      lengthUnit: unit,
     });
   });
 
@@ -181,6 +183,19 @@ function getColumnValueReport(annotation, customizationService) {
 }
 
 /**
+ * Checks whether a statistic value is a finite number or a non-empty array of finite numbers.
+ *
+ * @param {number | number[] | null | undefined} value The statistic value to check.
+ * @returns {boolean} True when the value can be formatted without producing NaN.
+ */
+function isValidStatisticValue(value) {
+  return (
+    Number.isFinite(value) ||
+    (Array.isArray(value) && value.length > 0 && value.every(Number.isFinite))
+  );
+}
+
+/**
  * Retrieves the display text for an annotation in a display set.
  *
  * @param {Array} mappedAnnotations The mapped annotations.
@@ -197,8 +212,8 @@ function getDisplayText(mappedAnnotations, displaySet) {
     return displayText;
   }
 
-  // Area is the same for all series
-  const { area, SOPInstanceUID, frameNumber, areaUnit } = mappedAnnotations[0];
+  // Area (closed contour) or length (open contour) is the same for all series
+  const { area, length, SOPInstanceUID, frameNumber, areaUnit, lengthUnit } = mappedAnnotations[0];
 
   const instance = displaySet.instances.find(image => image.SOPInstanceUID === SOPInstanceUID);
 
@@ -210,15 +225,22 @@ function getDisplayText(mappedAnnotations, displaySet) {
   const instanceText = InstanceNumber ? ` I: ${InstanceNumber}` : '';
   const frameText = displaySet.isMultiFrame ? ` F: ${frameNumber}` : '';
 
-  const roundedArea = utils.roundNumber(area || 0, 2);
-  displayText.primary.push(`${roundedArea} ${getDisplayUnit(areaUnit)}`);
+  if (Number.isFinite(area)) {
+    const roundedArea = utils.roundNumber(area, 2);
+    displayText.primary.push(`${roundedArea} ${getDisplayUnit(areaUnit)}`);
+  } else if (Number.isFinite(length)) {
+    const roundedLength = utils.roundNumber(length, 2);
+    displayText.primary.push(`${roundedLength} ${getDisplayUnit(lengthUnit)}`.trim());
+  }
 
   mappedAnnotations.forEach(mappedAnnotation => {
     const { unit, max, SeriesNumber } = mappedAnnotation;
 
-    const maxStr = getStatisticDisplayString(max, unit, 'max');
+    if (isValidStatisticValue(max)) {
+      const maxStr = getStatisticDisplayString(max, unit, 'max');
+      displayText.primary.push(maxStr);
+    }
 
-    displayText.primary.push(maxStr);
     displayText.secondary.push(`S: ${SeriesNumber}${instanceText}${frameText}`);
   });
 
