@@ -315,7 +315,9 @@ export class ViewportPageObject {
       get orientation() {
         const button = viewport.getByTestId('orientationMenu-btn');
         // The compass renders in a portal, outside the viewport. The trigger names its popover.
-        const trigger = viewport.locator('[aria-controls]', { has: button });
+        const trigger = viewport.locator('[aria-controls]', {
+          has: page.getByTestId('orientationMenu-btn'),
+        });
         return {
           button,
           async getCompass() {
