@@ -139,8 +139,14 @@ function _extendDisplaySet(
     displaySet.FrameOfReferenceUID = referencedDisplaySet.FrameOfReferenceUID;
   }
 
-  displaySet.load = ({ headers, createSegmentation = true }) =>
-    _load(displaySet, servicesManager, extensionManager, headers, createSegmentation);
+  displaySet.load = ({ getAuthorizationHeader, createSegmentation = true }) =>
+    _load(
+      displaySet,
+      servicesManager,
+      extensionManager,
+      getAuthorizationHeader,
+      createSegmentation
+    );
 
   return true;
 }
@@ -161,7 +167,7 @@ function _load(
   rtDisplaySet,
   servicesManager: AppTypes.ServicesManager,
   extensionManager,
-  headers,
+  getAuthorizationHeader,
   createSegmentation = true
 ) {
   const { SOPInstanceUID } = rtDisplaySet;
@@ -182,7 +188,11 @@ function _load(
   loadPromises[SOPInstanceUID] = new Promise<void>(async (resolve, reject) => {
     try {
       if (!rtDisplaySet.structureSet) {
-        const structureSet = await loadRTStruct(extensionManager, rtDisplaySet, headers);
+        const structureSet = await loadRTStruct(
+          extensionManager,
+          rtDisplaySet,
+          getAuthorizationHeader
+        );
         rtDisplaySet.structureSet = structureSet;
       }
 

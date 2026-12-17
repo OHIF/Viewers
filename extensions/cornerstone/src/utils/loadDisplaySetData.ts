@@ -22,6 +22,11 @@ import type { Types as OhifTypes } from '@ohif/core';
  *
  * A load failure is reported to the user and otherwise swallowed: a display set
  * that cannot be loaded must not stop whatever requested it from completing.
+ *
+ * `load` gets `getAuthorizationHeader(request)`, not a header: each request asks for
+ * the header of its own URL, so the host rules of `utils.isAuthorizationAllowed`
+ * apply. The data source of an instance, when it gives `instance.getAuthorizationHeader`,
+ * decides before this getter (see `dicomLoaderService`).
  */
 export async function loadDisplaySetData(
   displaySet: OhifTypes.DisplaySet,
@@ -32,10 +37,11 @@ export async function loadDisplaySetData(
   }
 
   const { userAuthenticationService, uiNotificationService } = servicesManager.services;
-  const headers = userAuthenticationService.getAuthorizationHeader();
+  const getAuthorizationHeader = request =>
+    userAuthenticationService.getAuthorizationHeader(request);
 
   try {
-    await displaySet.load({ headers });
+    await displaySet.load({ getAuthorizationHeader });
   } catch (e) {
     uiNotificationService.show({
       title: 'Error loading displaySet',

@@ -109,7 +109,12 @@ async function loadPreviewSeries({
       let src: string | null = null;
       try {
         const getThumbnailSrc = dataSource?.retrieve?.getGetThumbnailSrc?.(
-          { StudyInstanceUID: studyInstanceUID, SeriesInstanceUID: seriesUID },
+          {
+            StudyInstanceUID: studyInstanceUID,
+            SeriesInstanceUID: seriesUID,
+            // Selects the `configurationByAe` entry of the archive that holds the series.
+            retrieveAETitle: row.retrieveAETitle,
+          },
           undefined
         );
         src = (await getThumbnailSrc?.({ signal })) ?? null;

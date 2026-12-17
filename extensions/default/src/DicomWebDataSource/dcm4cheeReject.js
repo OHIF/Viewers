@@ -10,7 +10,12 @@ export default function (wadoRoot, getAuthrorizationHeader) {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', url, true);
 
-        const headers = getAuthrorizationHeader();
+        const headers = getAuthrorizationHeader({
+          url,
+          kind: 'reject',
+          StudyInstanceUID,
+          SeriesInstanceUID,
+        });
 
         for (const key in headers) {
           xhr.setRequestHeader(key, headers[key]);

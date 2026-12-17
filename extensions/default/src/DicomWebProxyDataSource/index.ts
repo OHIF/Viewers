@@ -30,8 +30,18 @@ function createDicomWebProxyApi(dicomWebProxyConfig, servicesManager: AppTypes.S
         if (!data.servers?.dicomWeb?.[0]) {
           throw new Error('Invalid configuration returned by url');
         }
+        const fetchedConfig = data.servers.dicomWeb[0].configuration || data.servers.dicomWeb[0];
         dicomWebDelegate = createDicomWebApi(
-          data.servers.dicomWeb[0].configuration || data.servers.dicomWeb[0],
+          {
+            ...fetchedConfig,
+            // The configuration from the URL can turn the authorization header off, but only
+            // the settings of this data source can allow it (see `utils.isAuthorizationAllowed`).
+            authorizationLimit: {
+              allowAuthorization: dicomWebProxyConfig.allowAuthorization,
+              allowAuthorizationHeaderHosts: dicomWebProxyConfig.allowAuthorizationHeaderHosts,
+              configurationByAe: dicomWebProxyConfig.configurationByAe,
+            },
+          },
           servicesManager
         );
         dicomWebDelegate.initialize({ params, query });
