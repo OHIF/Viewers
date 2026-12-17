@@ -50,6 +50,7 @@ import {
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
   waitForPaintToSettle,
+  RECREATE_VIEWPORTS_WAIT,
 } from './waitForViewportsRendered';
 import { waitForViewportNotBlank } from './waitForViewportNotBlank';
 import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
@@ -101,6 +102,7 @@ export {
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
   waitForPaintToSettle,
+  RECREATE_VIEWPORTS_WAIT,
   waitForViewportNotBlank,
   waitForAnnotationCompleted,
   readWhenSettled,

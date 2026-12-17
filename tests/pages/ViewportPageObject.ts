@@ -1,5 +1,6 @@
 import { Locator, Page } from '@playwright/test';
 import {
+  getViewportCanvasStats,
   simulateClicksOnElement,
   simulateDoubleClickOnElement,
   simulateNormalizedClickOnElement,
@@ -108,6 +109,8 @@ export interface IViewportPageObject {
   pane: Locator;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
   getViewportType: () => Promise<string | undefined>;
+  /** Digest of the pixels painted on this viewport's canvas; changes when the frame changes. */
+  getCanvasDigest: () => Promise<number>;
   /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
   getActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
@@ -536,6 +539,10 @@ export class ViewportPageObject {
             (services as any).cornerstoneViewportService.getCornerstoneViewport(viewportId)?.type,
           { viewportId, services: await this.page.evaluateHandle('window.services') }
         );
+      },
+      getCanvasDigest: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return (await getViewportCanvasStats({ page: this.page, viewportId })).digest;
       },
       getActiveToolName: async () => {
         const viewportId = await this.getViewportId(viewport);
