@@ -6,6 +6,7 @@ import { machineConfiguration, defaultOptions, RESPONSE } from './measurementTra
 import { measurementTrackingMode } from './promptBeginTracking';
 import hydrateStructuredReport from './hydrateStructuredReport';
 import { useAppConfig } from '@state';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 import {
   promptBeginTrackingWrapper,
   promptHydrateStructuredReportWrapper,
@@ -89,15 +90,30 @@ function TrackedMeasurementsContextProvider(
         }
       }
 
-      viewportGridService.setDisplaySetsForViewport({
+      /**
+       * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
+       * tracked series (same frame of reference).
+       */
+      const viewportUpdate = cornerstoneUtils.getViewportUpdateKeepingDerivedOverlays({
         viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
+        backgroundDisplaySetInstanceUID: referencedDisplaySetUID,
+        servicesManager,
+      });
+
+      viewportGridService.setDisplaySetsForViewport({
+        ...viewportUpdate,
         viewportOptions: {
+          ...viewportUpdate.viewportOptions,
           initialImageOptions: {
             index: imageIndex,
           },
         },
       });
+
+      /** A volume does not take the stack image index, so it is moved to the measurement. */
+      if (viewportUpdate.viewportOptions?.viewportType === 'volume') {
+        measurementService.jumpToMeasurement(activeViewportId, trackedMeasurements[0].uid);
+      }
     },
 
     jumpToSameImageInActiveViewport: (ctx, evt) => {
@@ -130,10 +146,22 @@ function TrackedMeasurementsContextProvider(
         referencedImageId: trackedMeasurement.referencedImageId,
       });
 
-      viewportGridService.setDisplaySetsForViewport({
+      /**
+       * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
+       * tracked series (same frame of reference).
+       */
+      const viewportUpdate = cornerstoneUtils.getViewportUpdateKeepingDerivedOverlays({
         viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
+        backgroundDisplaySetInstanceUID: referencedDisplaySetUID,
+        servicesManager,
       });
+
+      viewportGridService.setDisplaySetsForViewport(viewportUpdate);
+
+      /** A volume does not take the stored stack position, so it is moved to the measurement. */
+      if (viewportUpdate.viewportOptions?.viewportType === 'volume') {
+        measurementService.jumpToMeasurement(activeViewportId, trackedMeasurement.uid);
+      }
     },
     showStructuredReportDisplaySetInActiveViewport: (ctx, evt) => {
       const uids = evt.data?.createdDisplaySetInstanceUIDs;
@@ -400,7 +428,5 @@ function TrackedMeasurementsContextProvider(
     </TrackedMeasurementsContext.Provider>
   );
 }
-
-
 
 export { TrackedMeasurementsContext, TrackedMeasurementsContextProvider, useTrackedMeasurements };

@@ -1,5 +1,5 @@
 import type { Types } from '@ohif/core';
-import { isDisplaySetOverlayable } from './isDisplaySetOverlayable';
+import { DERIVED_OVERLAY_MODALITIES, isDisplaySetOverlayable } from './isDisplaySetOverlayable';
 import { isAutoHydrateViewportType } from './autoHydrateViewportTypes';
 
 /**
@@ -194,4 +194,174 @@ const getTargetViewport = ({ viewportId, viewportGridService }) => {
   return viewport;
 };
 
-export { getUpdatedViewportsForSegmentation };
+/**
+ * The display set a viewport draws its overlays on: the first one that is not an overlay itself.
+ */
+function getViewportBackgroundDisplaySet({
+  viewportId,
+  servicesManager,
+}: {
+  viewportId: string;
+  servicesManager: AppTypes.ServicesManager;
+}) {
+  const { displaySetService, viewportGridService } = servicesManager.services;
+  const uids = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
+
+  return uids
+    .map(uid => displaySetService.getDisplaySetByUID(uid))
+    .find(displaySet => displaySet && !displaySet.isOverlayDisplaySet);
+}
+
+/**
+ * Whether a SEG or RTSTRUCT should be added as a layer of a viewport instead of replacing what
+ * the viewport shows.
+ *
+ * That is the case when the viewport shows another series in the overlay's frame of reference
+ * that can carry it, for example a second reconstruction of the same CT, and measurements are
+ * drawn on that series, such as the annotations of a DICOM SR: replacing the series would hide
+ * them. Otherwise (no measurements on the series, the series the overlay was made on, or a
+ * series the overlay does not fit) the usual preview and hydration apply.
+ */
+function shouldAddDerivedDisplaySetAsLayer({
+  viewportId,
+  displaySetInstanceUID,
+  servicesManager,
+}: {
+  viewportId: string;
+  displaySetInstanceUID: string;
+  servicesManager: AppTypes.ServicesManager;
+}): boolean {
+  const { displaySetService, viewportGridService, customizationService, measurementService } =
+    servicesManager.services;
+
+  const displaySet = displaySetInstanceUID
+    ? displaySetService.getDisplaySetByUID(displaySetInstanceUID)
+    : undefined;
+
+  if (!viewportId || !DERIVED_OVERLAY_MODALITIES.includes(displaySet?.Modality)) {
+    return false;
+  }
+
+  const viewport = viewportGridService.getState().viewports.get(viewportId);
+  const uids = viewport?.displaySetInstanceUIDs || [];
+
+  if (
+    uids.includes(displaySetInstanceUID) ||
+    !isAutoHydrateViewportType({
+      viewportType: viewport?.viewportOptions?.viewportType,
+      customizationService,
+    })
+  ) {
+    return false;
+  }
+
+  const backgroundDisplaySet = getViewportBackgroundDisplaySet({ viewportId, servicesManager });
+
+  if (
+    !backgroundDisplaySet ||
+    backgroundDisplaySet.displaySetInstanceUID === displaySet.referencedDisplaySetInstanceUID
+  ) {
+    return false;
+  }
+
+  const hasMeasurementsOnBackground = measurementService
+    .getMeasurements()
+    .some(measurement => measurement.referenceSeriesUID === backgroundDisplaySet.SeriesInstanceUID);
+
+  return (
+    hasMeasurementsOnBackground && isDisplaySetOverlayable({ displaySet, backgroundDisplaySet })
+  );
+}
+
+/**
+ * The viewport update that shows `backgroundDisplaySetInstanceUID` in a viewport without losing
+ * the SEG and RTSTRUCT display sets that can be drawn over it:
+ *
+ *  - the ones the viewport shows as layers, which are kept as layers, and
+ *  - the hydrated ones, which the segmentation presentation store puts back on any series in
+ *    their frame of reference (see `getViewportPresentations`).
+ *
+ * A segmentation made on another series can only be drawn over this one in a volume viewport,
+ * so the viewport becomes a volume when one of them is made on another series, the way the
+ * "Add as Layer" action does it. Otherwise the update only sets the display set, as before.
+ */
+function getViewportUpdateKeepingDerivedOverlays({
+  viewportId,
+  backgroundDisplaySetInstanceUID,
+  servicesManager,
+}: {
+  viewportId: string;
+  backgroundDisplaySetInstanceUID: string;
+  servicesManager: AppTypes.ServicesManager;
+}) {
+  const { displaySetService, viewportGridService, cornerstoneViewportService } =
+    servicesManager.services;
+
+  const plainUpdate = {
+    viewportId,
+    displaySetInstanceUIDs: [backgroundDisplaySetInstanceUID],
+  };
+
+  const backgroundDisplaySet = displaySetService.getDisplaySetByUID(
+    backgroundDisplaySetInstanceUID
+  );
+
+  if (!backgroundDisplaySet) {
+    return plainUpdate;
+  }
+
+  const canBeDrawnOverBackground = displaySet =>
+    displaySet?.isOverlayDisplaySet &&
+    DERIVED_OVERLAY_MODALITIES.includes(displaySet.Modality) &&
+    isDisplaySetOverlayable({ displaySet, backgroundDisplaySet });
+
+  const layerUIDs = (viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || []).filter(
+    uid => canBeDrawnOverBackground(displaySetService.getDisplaySetByUID(uid))
+  );
+
+  const isMadeOnAnotherSeries = displaySet =>
+    displaySet.referencedDisplaySetInstanceUID !== backgroundDisplaySetInstanceUID;
+
+  const needsVolume =
+    layerUIDs.some(uid => isMadeOnAnotherSeries(displaySetService.getDisplaySetByUID(uid))) ||
+    displaySetService
+      .getActiveDisplaySets()
+      .some(
+        displaySet =>
+          displaySet.isHydrated &&
+          canBeDrawnOverBackground(displaySet) &&
+          isMadeOnAnotherSeries(displaySet)
+      );
+
+  if (!layerUIDs.length && !needsVolume) {
+    return plainUpdate;
+  }
+
+  const displaySetInstanceUIDs = [backgroundDisplaySetInstanceUID, ...layerUIDs];
+  const viewportOptions = viewportGridService.getState().viewports.get(viewportId)?.viewportOptions;
+
+  /**
+   * The viewport may have no viewport info yet (an SR preview is shown in it while the SR
+   * hydrates), so the orientation is only read from one that has it.
+   */
+  const orientation =
+    viewportOptions?.orientation ??
+    cornerstoneViewportService.getViewportInfo(viewportId)?.getOrientation();
+
+  return {
+    viewportId,
+    displaySetInstanceUIDs,
+    viewportOptions: {
+      ...viewportOptions,
+      viewportType: needsVolume ? 'volume' : (viewportOptions?.viewportType ?? 'stack'),
+      ...(orientation ? { orientation } : {}),
+    },
+    displaySetOptions: displaySetInstanceUIDs.map(() => ({})),
+  };
+}
+
+export {
+  getUpdatedViewportsForSegmentation,
+  shouldAddDerivedDisplaySetAsLayer,
+  getViewportUpdateKeepingDerivedOverlays,
+};
