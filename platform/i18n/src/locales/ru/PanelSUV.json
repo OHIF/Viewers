@@ -1,0 +1,10 @@
+{
+  "Patient Information": "Информация о пациенте",
+  "Patient Sex": "Пол пациента",
+  "Weight": "Вес",
+  "Total Dose": "Общая доза",
+  "Half Life": "Период полураспада",
+  "Injection Time": "Время введения",
+  "Acquisition Time": "Время сканирования",
+  "Reload Data": "Перезагрузить данные"
+}

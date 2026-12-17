@@ -1,0 +1,8 @@
+{
+  "Loading document...": "Загрузка документа...",
+  "This document type cannot be displayed": "Этот тип документа не может быть отображён",
+  "Document content does not match its declared type": "Содержимое документа не соответствует заявленному типу",
+  "Unable to retrieve this document": "Не удалось получить этот документ",
+  "No viewer installed for {{mimeType}}": "Не установлено средство просмотра для {{mimeType}}",
+  "Encapsulated document": "Инкапсулированный документ"
+}
