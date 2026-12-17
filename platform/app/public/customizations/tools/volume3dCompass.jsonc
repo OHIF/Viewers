@@ -1,0 +1,12 @@
+// URL-loaded customization: volume3dCompass
+//
+// Shows the orientation compass in the top-left corner of a 3D (volume3d)
+// viewport. The compass is off by default. The orientation menu of a 2D viewport
+// does not change.
+//
+// Load it with `?customization=tools/volume3dCompass`.
+{
+  "global": {
+    "cornerstone.showVolume3DCompass": { "$set": true }
+  }
+}

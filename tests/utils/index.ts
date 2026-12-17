@@ -32,6 +32,10 @@ import { attemptAction } from './attemptAction';
 import { addLengthMeasurement } from './addLengthMeasurement';
 import { getSvgAttribute } from './getSvgAttribute';
 import { countSvgPathPoints } from './countSvgPathPoints';
+import {
+  getOrientationCubeViewportIds,
+  waitPastOrientationCubeDelay,
+} from './getOrientationCubeViewportIds';
 import { getViewportCanvasStats } from './getViewportCanvasStats';
 import { navigateWithViewportArrow } from './navigateWithViewportArrow';
 import { contourShowOnlyNthSegment } from './contourShowOnlyNthSegment';
@@ -85,6 +89,8 @@ export {
   subscribeToMeasurementAdded,
   getSvgAttribute,
   countSvgPathPoints,
+  getOrientationCubeViewportIds,
+  waitPastOrientationCubeDelay,
   getViewportCanvasStats,
   navigateWithViewportArrow,
   contourShowOnlyNthSegment,

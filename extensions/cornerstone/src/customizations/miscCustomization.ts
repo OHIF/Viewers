@@ -11,6 +11,8 @@ export default {
   cinePlayer: CinePlayer,
   autoCineModalities: ['OT', 'US'],
   'panelMeasurement.disableEditing': false,
+  // The orientation cube is the default orientation control of a volume3d viewport.
+  'cornerstone.showVolume3DCompass': false,
   onBeforeSRAddMeasurement: ({ measurement, StudyInstanceUID, SeriesInstanceUID }) => {
     return measurement;
   },

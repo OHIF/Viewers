@@ -1,5 +1,5 @@
 import { eventTarget } from '@cornerstonejs/core';
-import { Enums } from '@cornerstonejs/tools';
+import { Enums, OrientationControllerTool, ToolGroupManager } from '@cornerstonejs/tools';
 
 import ToolGroupService from './ToolGroupService';
 
@@ -7,6 +7,7 @@ jest.mock('@cornerstonejs/tools', () => ({
   ...jest.requireActual('@cornerstonejs/tools'),
   ToolGroupManager: {
     destroy: jest.fn(),
+    getAllToolGroups: jest.fn(() => []),
   },
 }));
 
@@ -80,4 +81,28 @@ describe('ToolGroupService tool activation across modes', () => {
 
     expect(onPrimary).not.toHaveBeenCalled();
   });
+});
+
+it('disables the orientation cube before it destroys the tool groups', () => {
+  const calls: string[] = [];
+  const createToolGroup = (id: string, tools: string[]) => ({
+    hasTool: (toolName: string) => tools.includes(toolName),
+    getToolInstance: (toolName: string) => ({
+      onSetToolDisabled: () => calls.push(`${id}: ${toolName}`),
+    }),
+  });
+  const { toolName } = OrientationControllerTool;
+  jest
+    .mocked(ToolGroupManager.getAllToolGroups)
+    .mockReturnValueOnce([
+      createToolGroup('default', ['Zoom']),
+      createToolGroup('volume3d', ['Zoom', toolName]),
+    ] as unknown as ReturnType<typeof ToolGroupManager.getAllToolGroups>);
+  jest.mocked(ToolGroupManager.destroy).mockImplementationOnce(() => {
+    calls.push('destroy');
+  });
+
+  createService().destroy();
+
+  expect(calls).toEqual([`volume3d: ${toolName}`, 'destroy']);
 });
