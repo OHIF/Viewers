@@ -40,8 +40,13 @@ export default function isDisplaySetReconstructable(instances, appConfig) {
     return { value: false };
   }
 
-  // Can't reconstruct if all instances don't have the ImagePositionPatient.
-  if (!isMultiframe && !definedInstances.every(instance => instance.ImagePositionPatient?.length)) {
+  // Can't reconstruct if all instances don't have the ImagePositionPatient or PixelSpacing.
+  if (
+    !isMultiframe &&
+    !definedInstances.every(
+      instance => instance.ImagePositionPatient?.length && instance.PixelSpacing?.length
+    )
+  ) {
     return { value: false };
   }
 
@@ -96,7 +101,29 @@ function isNMReconstructable(multiFrameInstance) {
   return imageSubType === 'RECON TOMO' || imageSubType === 'RECON GATED TOMO';
 }
 
+/**
+ * Whether a multi-frame instance has PixelSpacing at the root, in the shared
+ * functional groups, or in the per-frame functional groups.
+ *
+ * @param {Object} multiFrameInstance
+ */
+function hasPixelSpacing(multiFrameInstance) {
+  const { PixelSpacing, SharedFunctionalGroupsSequence, PerFrameFunctionalGroupsSequence } =
+    multiFrameInstance;
+
+  return Boolean(
+    PixelSpacing?.length ||
+      SharedFunctionalGroupsSequence?.[0]?.PixelMeasuresSequence?.[0]?.PixelSpacing?.length ||
+      PerFrameFunctionalGroupsSequence?.[0]?.PixelMeasuresSequence?.[0]?.PixelSpacing?.length
+  );
+}
+
 function processMultiframe(multiFrameInstance) {
+  if (!hasPixelSpacing(multiFrameInstance)) {
+    console.log('No image pixel spacing information, not reconstructable');
+    return { value: false };
+  }
+
   // If we don't have the PixelMeasuresSequence, then the pixel spacing and
   // slice thickness isn't specified or is changing and we can't reconstruct
   // the dataset.
@@ -337,6 +364,7 @@ const reconstructionIssues = {
 
 export {
   hasPixelMeasurements,
+  hasPixelSpacing,
   hasOrientation,
   hasPosition,
   isNMReconstructable,
