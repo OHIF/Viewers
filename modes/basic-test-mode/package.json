@@ -1,6 +1,6 @@
 {
   "name": "@ohif/mode-test",
-  "version": "3.14.0-beta.146",
+  "version": "3.15.0-beta.0",
   "private": true,
   "description": "Basic mode for testing",
   "author": "OHIF",
