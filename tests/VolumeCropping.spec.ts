@@ -17,7 +17,7 @@ test.beforeEach(async ({ page, mainToolbarPageObject }) => {
 
 async function getViewportsByType(viewportPageObject) {
   const viewports = await viewportPageObject.getAll();
-  const types = await Promise.all(viewports.map(viewport => viewport.getViewportType()));
+  const types = await Promise.all(viewports.map(viewport => viewport.getCornerstoneViewportType()));
   return {
     volume3d: viewports[types.indexOf('volume3d')],
     mpr: viewports[types.indexOf('orthographic')],

@@ -65,6 +65,9 @@ const screenShotPaths = {
     mprDisplayedCorrectly: 'mprDisplayedCorrectly.png',
     mprDisplayedCorrectlyZoomed: 'mprDisplayedCorrectlyZoomed.png',
   },
+  orientationSwitchState: {
+    sagittalWithSegmentation: 'orientationSwitchState-sagittalWithSegmentation.png',
+  },
   threeDFourUp: {
     threeDFourUpDisplayedCorrectly: 'threeDFourUpDisplayedCorrectly.png',
   },

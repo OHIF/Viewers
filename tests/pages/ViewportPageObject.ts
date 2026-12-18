@@ -16,6 +16,8 @@ import { MagnifyGlassPageObject } from './MagnifyGlassPageObject';
 
 export type SvgInnerElement = 'circle' | 'path' | 'line' | 'polyline' | 'g';
 
+export type ViewportOrientation = 'axial' | 'sagittal' | 'coronal' | 'acquisition' | 'reformat';
+
 type NormalizedDragParams = {
   start: { x: number; y: number };
   end: { x: number; y: number };
@@ -27,6 +29,12 @@ type NormalizedPathClickParams = {
   closePath?: boolean;
 };
 
+type NormalizedWheelParams = {
+  point: { x: number; y: number };
+  deltaY: number;
+  times?: number;
+};
+
 type NormalizedPathDragParams = {
   path: { x: number; y: number }[];
   config?: { button?: MouseButton; delay?: number; steps?: number };
@@ -36,6 +44,8 @@ export interface IOverlayText {
   locator: Locator;
   get windowLevel(): Locator;
   get instanceNumber(): Locator;
+  /** The zoom readout, e.g. 'Zoom:2.00x'. It shows once the image is zoomed. */
+  get zoom(): Locator;
   get seriesDescription(): Locator;
 }
 function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
@@ -47,6 +57,9 @@ function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
     },
     get instanceNumber() {
       return locator.getByTitle('Instance Number');
+    },
+    get zoom() {
+      return locator.locator('.overlay-item', { hasText: 'Zoom:' });
     },
     get seriesDescription() {
       return locator.getByTitle('Series description');
@@ -76,6 +89,8 @@ export interface IViewportPageObject {
   normalizedDragAt: (params: NormalizedDragParams) => Promise<void>;
   normalizedPathClickAt: (params: NormalizedPathClickParams) => Promise<void>;
   normalizedPathDragAt: (params: NormalizedPathDragParams) => Promise<void>;
+  /** Turns the mouse wheel over a point of the viewport, `times` times with no wait in between. */
+  normalizedWheelAt: (params: NormalizedWheelParams) => Promise<void>;
   orientationMarkers: {
     topMid: Locator;
     leftMid: Locator;
@@ -95,21 +110,41 @@ export interface IViewportPageObject {
       /** The view directions of the 3D compass of this viewport, in the open menu. */
       getCompass: () => Promise<Locator>;
       click: () => Promise<void>;
+      /** Opens the menu and picks an orientation. */
+      select: (orientation: ViewportOrientation) => Promise<void>;
     };
     windowLevel: {
       button: Locator;
+      menu: Locator;
       click: () => Promise<void>;
+      selectPreset: (name: string) => Promise<void>;
     };
     volumeCropping: {
       button: Locator;
       click: () => Promise<void>;
     };
   };
+  /** The cine bar shown over the viewport. */
+  cinePlayer: {
+    playPause: Locator;
+    close: Locator;
+    fpsInput: Locator;
+    /** Types a frame rate in the FPS box and waits until the cine player plays at it. */
+    setFps: (fps: number) => Promise<void>;
+  };
   pane: Locator;
+  /** The id of the Cornerstone viewport shown in the pane, e.g. 'default' or 'mpr-axial'. */
+  getViewportId: () => Promise<string>;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
-  getViewportType: () => Promise<string | undefined>;
+  getCornerstoneViewportType: () => Promise<string | undefined>;
+  /** The zoom Cornerstone holds for the viewport; 1 is the image fitted to the pane. */
+  getCornerstoneZoom: () => Promise<number>;
+  /** How far Cornerstone has moved the image from its fitted position, in canvas pixels. */
+  getCornerstonePan: () => Promise<[number, number]>;
+  /** The window width and center Cornerstone applies to the viewport's image. */
+  getCornerstoneWindowLevel: () => Promise<{ windowWidth: number; windowCenter: number }>;
   /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
-  getActiveToolName: () => Promise<string | undefined>;
+  getToolGroupActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
   getSvgAnnotationStatTextLines: (uid: string) => Locator;
   /** The text box of each annotation drawn in the viewport. */
@@ -308,6 +343,7 @@ export class ViewportPageObject {
     return textVisibilityMethods;
   }
 
+  // The orientation and window level buttons show only in the active viewport.
   private async getOverlayMenu(viewport: Locator) {
     const { page } = this;
     return {
@@ -327,14 +363,25 @@ export class ViewportPageObject {
           async click() {
             await button.click();
           },
+          async select(orientation: ViewportOrientation) {
+            await button.click();
+            await page.getByTestId(`orientation-${orientation}`).click();
+          },
         };
       },
       get windowLevel() {
         const button = viewport.getByTestId('windowLevelMenu-btn');
+        const menu = page.getByTestId('windowLevelMenu-content');
         return {
           button,
+          menu,
           async click() {
             await button.click();
+          },
+          /** Picks a preset from the open menu by its label, e.g. 'Lung'. */
+          async selectPreset(name: string) {
+            await menu.getByText('Modality Window Presets', { exact: true }).click();
+            await menu.getByText(name, { exact: true }).click();
           },
         };
       },
@@ -346,6 +393,28 @@ export class ViewportPageObject {
             await button.click();
           },
         };
+      },
+    };
+  }
+
+  private getCinePlayer(viewport: Locator) {
+    const playPause = viewport.getByTestId('cine-player-play-pause');
+    // The FPS box has no test id; it is the only input in the bar that holds the play button.
+    const fpsInput = playPause.locator('xpath=..').locator('input');
+    return {
+      playPause,
+      close: viewport.getByTestId('cine-player-close'),
+      fpsInput,
+      setFps: async (fps: number) => {
+        await fpsInput.fill(String(fps));
+        await fpsInput.press('Enter');
+        // The cine bar hands a new frame rate to the cine service after a short delay.
+        const viewportId = await this.getViewportId(viewport);
+        await this.page.waitForFunction(
+          ({ viewportId, fps }) =>
+            (window as any).services.cineService.getState().cines[viewportId]?.frameRate === fps,
+          { viewportId, fps }
+        );
       },
     };
   }
@@ -525,11 +594,23 @@ export class ViewportPageObject {
           steps: params.config?.steps,
         });
       },
+      normalizedWheelAt: async ({ point, deltaY, times = 1 }: NormalizedWheelParams) => {
+        const box = await viewport.boundingBox();
+        if (!box) {
+          throw new Error('Could not resolve the viewport bounding box for the wheel');
+        }
+        await this.page.mouse.move(box.x + box.width * point.x, box.y + box.height * point.y);
+        for (let i = 0; i < times; i++) {
+          await this.page.mouse.wheel(0, deltaY);
+        }
+      },
       orientationMarkers: this.getOrientationMarkers(viewport),
       overlayText: this.getOverlayText(viewport),
       overlayMenu: await this.getOverlayMenu(viewport),
+      cinePlayer: this.getCinePlayer(viewport),
       pane: viewport,
-      getViewportType: async () => {
+      getViewportId: () => this.getViewportId(viewport),
+      getCornerstoneViewportType: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(
           ({ services, viewportId }) =>
@@ -537,7 +618,38 @@ export class ViewportPageObject {
           { viewportId, services: await this.page.evaluateHandle('window.services') }
         );
       },
-      getActiveToolName: async () => {
+      getCornerstoneZoom: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          viewportId =>
+            (window as any).services.cornerstoneViewportService
+              .getCornerstoneViewport(viewportId)
+              .getZoom(),
+          viewportId
+        );
+      },
+      getCornerstonePan: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          viewportId =>
+            (window as any).services.cornerstoneViewportService
+              .getCornerstoneViewport(viewportId)
+              .getPan(),
+          viewportId
+        );
+      },
+      getCornerstoneWindowLevel: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(viewportId => {
+          const { cornerstone, services } = window as any;
+          const { voiRange, VOILUTFunction } = services.cornerstoneViewportService
+            .getCornerstoneViewport(viewportId)
+            .getProperties();
+          const { lower, upper } = voiRange;
+          return cornerstone.utilities.windowLevel.toWindowLevel(lower, upper, VOILUTFunction);
+        }, viewportId);
+      },
+      getToolGroupActiveToolName: async () => {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(
           ({ services, viewportId }) =>
