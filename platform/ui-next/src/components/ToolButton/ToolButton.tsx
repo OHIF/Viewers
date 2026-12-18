@@ -1,4 +1,5 @@
 import React from 'react';
+import type { RunCommand } from '@ohif/core';
 import { Tooltip, TooltipTrigger, TooltipContent } from '../Tooltip';
 import { Icons } from '../Icons';
 import { Button } from '../Button';
@@ -37,8 +38,8 @@ interface ToolButtonProps {
   isToggled?: boolean;
   disabled?: boolean;
   disabledText?: string;
-  commands?: Record<string, unknown>;
-  onInteraction?: (details: { itemId: string; commands?: Record<string, unknown> }) => void;
+  commands?: RunCommand;
+  onInteraction?: (details: { itemId: string; commands?: RunCommand }) => void;
   className?: string;
   children?: React.ReactNode;
 }
