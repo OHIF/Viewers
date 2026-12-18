@@ -284,7 +284,6 @@ function initVolume3DToolGroup(extensionManager, toolGroupService) {
 
   const { toolNames, Enums } = utilityModule.exports;
 
-  // No OrientationController cube: the 3D compass in the orientation menu replaces it.
   const tools = {
     active: [
       {

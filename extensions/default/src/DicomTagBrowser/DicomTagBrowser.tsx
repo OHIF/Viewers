@@ -342,6 +342,17 @@ export function getRows(metadata, depth = 0) {
 
     const tagInfo = nameMap[keyword];
 
+    // dcmjs 1.x keeps each overlay group (60xx) as an item with `group`; show the group's tags.
+    if (keyword === 'OverlaySequence' && !tagInfo) {
+      toArray(value).forEach(item => {
+        const group = String(item?.group ?? '6000').toUpperCase();
+        getRows(item, depth).forEach(row => {
+          rows.push({ ...row, tag: `(${group}${row.tag.slice(5)}` });
+        });
+      });
+      continue;
+    }
+
     if (tagInfo && tagInfo.vr === 'SQ') {
       const sequenceAsArray = toArray(value);
 

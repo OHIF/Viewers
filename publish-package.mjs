@@ -104,6 +104,32 @@ export function shouldPromoteLatest(currentLatest, version) {
 }
 
 /**
+ * The dist-tag of the line a version belongs to: `latest-3.13` for 3.13.20.
+ */
+export function lineTag(version) {
+  const [major, minor] = version.split('.');
+  return `latest-${major}.${minor}`;
+}
+
+/**
+ * The dist-tag a version takes: the one the release asks for, unless that is
+ * `latest` and npm's `latest` is a higher stable version already.
+ *
+ * `latest` is what a plain `npm install` takes, so it must point at the newest
+ * line. A patch of an older line, such as 3.13.20 once 3.14.0 is out, must not
+ * take it: that version goes under the tag of its line, `latest-3.13`, and
+ * `latest` stays where it is. Nothing else moves: a beta keeps `beta`, and a
+ * stable version keeps `latest` while `latest` is lower, or a prerelease, as
+ * it is for a package's first stable release.
+ */
+export function chooseTag(tag, version, currentLatest) {
+  if (tag !== 'latest' || !currentLatest || isPrerelease(currentLatest)) {
+    return tag;
+  }
+  return compareVersions(currentLatest, version) > 0 ? lineTag(version) : tag;
+}
+
+/**
  * The arguments of `pnpm publish` for one tarball.
  *
  * - --no-git-checks: pnpm would otherwise refuse any branch but master or main.
@@ -187,6 +213,7 @@ export async function publishPackages({
     publish = pnpmPublish,
     published = isPublished,
     promote = promoteLatest,
+    distTags = getDistTags,
     sleep = wait,
   } = deps;
 
@@ -221,13 +248,29 @@ export async function publishPackages({
         continue;
       }
 
+      // A stable version asks npm, for each package, where `latest` points:
+      // a patch of an older line must leave `latest` on the newer line. A
+      // package whose answer cannot be read is not uploaded under a guess.
+      let packageTag = tag;
+      if (tag === 'latest') {
+        const { latest } = await distTags(name);
+        packageTag = chooseTag(tag, version, latest);
+        if (packageTag !== 'latest') {
+          annotate(
+            'notice',
+            `${name}@${latest} holds "latest", above ${version}: ${id} takes "${packageTag}", ` +
+              'and "latest" stays.'
+          );
+        }
+      }
+
       console.log(
-        `${dryRun ? 'Dry run: publishing' : 'Publishing'} ${id} with the "${tag}" tag...`
+        `${dryRun ? 'Dry run: publishing' : 'Publishing'} ${id} with the "${packageTag}" tag...`
       );
       let outcome = 'published';
       for (let attempt = 1; ; attempt++) {
         try {
-          publish(tarballPath, { tag, dryRun, rootDir });
+          publish(tarballPath, { tag: packageTag, dryRun, rootDir });
           break;
         } catch (error) {
           // npm refused a version it holds. On the first attempt, it held the

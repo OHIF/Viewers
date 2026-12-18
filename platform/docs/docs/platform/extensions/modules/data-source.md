@@ -173,8 +173,15 @@ extensionManager.updateDataSourceConfiguration( "dicomweb",
 ## Merge Data Source
 The built-in merge data source is a useful tool for combining results from multiple data sources.
 Currently, this data source only supports merging at the series level. This means that series from data source 'A'
-and series from data source 'B' will be retrieved under the same study. If the same series exists in both data sources,
-the first series arrived is the one that gets stored, and any other conflicting series will be ignored.
+and series from data source 'B' will be retrieved under the same study.
+
+- If the same series exists in more than one data source, the first data source in the configured order keeps the
+  series. The order is `defaultDataSourceName` first, then the order of `dataSourceNames`. The viewer loads the
+  instances of that series from that data source only, when the data source uses `enableStudyLazyLoad`.
+- The viewer records the data source of each series in the `dataSourceName` property of the series in the
+  `DicomMetadataStore`. The image IDs, the bulk data and the frame prefetch of the series use that data source. The DICOM
+  `RetrieveAETitle` of the series does not select the data source.
+- When a data source fails, the study opens with the series of the other data sources, and the console shows a warning.
 
 The merge data source is particularly useful when dealing with derived data that is generated and stored in different servers.
 For example, it can be used to retrieve annotation series from one data source and input data (images) from another data source.

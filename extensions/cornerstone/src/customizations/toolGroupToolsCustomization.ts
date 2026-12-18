@@ -200,9 +200,9 @@ function getToolGroupToolsCustomization({ commandsManager }) {
     },
 
     /**
-     * The orientation cube for the `volume3d` tool group. No mode enables it by
-     * default (the 3D compass replaces it); `?customization=orientationController`
-     * adds it. CS3D 5.23.0 throws with this tool on generic ("next") 3D viewports.
+     * The orientation cube for the `volume3d` tool group. The basic, longitudinal,
+     * segmentation, ultrasound pleura B-line and preclinical 4D modes add it by default.
+     * CS3D does not show it on generic ("next") viewports.
      */
     'cornerstone.orientationControllerTools': {
       enabled: [

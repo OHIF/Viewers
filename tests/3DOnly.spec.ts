@@ -1,6 +1,8 @@
 import {
   attemptAction,
   checkForViewportScreenshot,
+  expect,
+  getOrientationCubeViewportIds,
   reduce3DViewportSize,
   screenShotPaths,
   test,
@@ -32,5 +34,8 @@ test.describe('3D only Test', async () => {
       screenshotPath: screenShotPaths.threeDOnly.threeDOnlyDisplayedCorrectly,
       maxDiffPixelRatio: 0.04,
     });
+
+    // The screenshot tolerance is larger than the orientation cube, so check the cube itself.
+    await expect.poll(() => getOrientationCubeViewportIds(page)).toHaveLength(1);
   });
 });

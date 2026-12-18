@@ -93,6 +93,8 @@ export interface IViewportPageObject {
     dataOverlay: DataOverlayPageObject;
     orientation: {
       button: Locator;
+      /** The view directions of the 3D compass of this viewport, in the open menu. */
+      getCompass: () => Promise<Locator>;
       click: () => Promise<void>;
     };
     windowLevel: {
@@ -310,19 +312,28 @@ export class ViewportPageObject {
   }
 
   private async getOverlayMenu(viewport: Locator) {
+    const { page } = this;
     return {
       dataOverlay: new DataOverlayPageObject(this.page, await this.getViewportId(viewport)),
       get orientation() {
-        const button = viewport.locator('[data-cy^="orientationMenu"]');
+        const button = viewport.getByTestId('orientationMenu-btn');
+        // The compass renders in a portal, outside the viewport. The trigger names its popover.
+        const trigger = viewport.locator('[aria-controls]', {
+          has: page.getByTestId('orientationMenu-btn'),
+        });
         return {
           button,
+          async getCompass() {
+            const popoverId = await trigger.getAttribute('aria-controls');
+            return page.locator(`[id="${popoverId}"]`).getByTestId('volume3d-compass');
+          },
           async click() {
             await button.click();
           },
         };
       },
       get windowLevel() {
-        const button = viewport.locator('[data-cy^="windowLevelMenu"]');
+        const button = viewport.getByTestId('windowLevelMenu-btn');
         return {
           button,
           async click() {
