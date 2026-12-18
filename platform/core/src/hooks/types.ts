@@ -28,7 +28,8 @@ export type ToolbarButtonType = {
   Component: React.ComponentType<any>;
   componentProps: {
     id: string;
-  } & ButtonProps &
+    buttonSection?: string;
+  } & Omit<ButtonProps, 'buttonSection'> &
     Record<string, unknown>;
 };
 export interface ToolbarHookReturn extends ToolbarButtonActions {

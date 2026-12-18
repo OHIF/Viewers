@@ -26,7 +26,7 @@ export function ToolBoxButtonGroupWrapper({ buttonSection, id }) {
           {...item}
           key={item.id}
           size="small"
-          className={item.disabled && 'text-foreground/70'}
+          className={classNames(item.disabled && 'text-foreground/70')}
           onInteraction={event => {
             onInteraction?.({
               event,
