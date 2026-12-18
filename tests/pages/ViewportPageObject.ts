@@ -642,10 +642,11 @@ export class ViewportPageObject {
         const viewportId = await this.getViewportId(viewport);
         return this.page.evaluate(viewportId => {
           const { cornerstone, services } = window as any;
-          const { voiRange } = services.cornerstoneViewportService
+          const { voiRange, VOILUTFunction } = services.cornerstoneViewportService
             .getCornerstoneViewport(viewportId)
             .getProperties();
-          return cornerstone.utilities.windowLevel.toWindowLevel(voiRange.lower, voiRange.upper);
+          const { lower, upper } = voiRange;
+          return cornerstone.utilities.windowLevel.toWindowLevel(lower, upper, VOILUTFunction);
         }, viewportId);
       },
       getToolGroupActiveToolName: async () => {
