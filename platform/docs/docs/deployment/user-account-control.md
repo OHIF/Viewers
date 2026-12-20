@@ -495,13 +495,13 @@ We chose to use a generic OpenID Connect library on the client, but it's worth
 noting that Keycloak comes packaged with its own:
 
 - [oidc-client-js](https://github.com/IdentityModel/oidc-client-js/wiki)
-- [Keycloak JavaScript Adapter](https://www.keycloak.org/docs/latest/securing_apps/index.html#_javascript_adapter)
+- [Keycloak JavaScript Adapter](https://www.keycloak.org/securing-apps/overview)
 
 If you're not already drowning in links, here are some good security resources
 for OAuth:
 
 - [Diagrams of OpenID Connect Flows](https://medium.com/@darutk/diagrams-of-all-the-openid-connect-flows-6968e3990660)
-- [KeyCloak: OpenID Connect Flows](https://www.keycloak.org/docs/latest/securing_apps/index.html#authorization-code)
+- [KeyCloak: OpenID Connect Flows](https://www.keycloak.org/securing-apps/overview)
 
 For a different take on this setup, check out the repositories our community
 members put together:
