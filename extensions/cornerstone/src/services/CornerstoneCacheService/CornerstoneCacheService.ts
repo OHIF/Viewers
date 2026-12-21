@@ -59,8 +59,10 @@ class CornerstoneCacheService {
     // Scoped to the native (PLANAR_NEXT) path via cs3DViewportType — NOT the flag, and
     // NOT the legacy lane: a legacy stack-shaped reconstructable overlay must keep its
     // existing stack build so the flag-off path stays byte-identical.
+    const reconstructableDisplaySets = displaySets.filter(ds => !ds.isOverlayDisplaySet);
     const isReconstructableFusion =
-      displaySets.length > 1 && displaySets.every(ds => ds.isReconstructable);
+      reconstructableDisplaySets.length > 1 &&
+      reconstructableDisplaySets.every(ds => ds.isReconstructable);
     if (
       isReconstructableFusion &&
       dataShapeType === Enums.ViewportType.STACK &&
