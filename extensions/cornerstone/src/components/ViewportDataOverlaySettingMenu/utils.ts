@@ -41,9 +41,19 @@ export function getModalityOverlayColormap(customizationService, modality) {
  *   - viewportDisplaySets: Display sets already in the viewport
  *   - enhancedDisplaySets: Other display sets with overlayability assessment
  */
-export function getEnhancedDisplaySets({ viewportId, services }) {
+export function getEnhancedDisplaySets({
+  viewportId,
+  services,
+  displaySetsUIDs: providedDisplaySetsUIDs,
+}: {
+  viewportId: string;
+  services;
+  displaySetsUIDs?: string[];
+}) {
   const { displaySetService, viewportGridService } = services;
-  const displaySetsUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
+
+  const displaySetsUIDs =
+    providedDisplaySetsUIDs ?? viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
 
   if (!displaySetsUIDs?.length) {
     return {
