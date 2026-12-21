@@ -65,7 +65,10 @@ import getVolumeCroppingToolGroup, {
 import CornerstoneViewportDownloadForm from './utils/CornerstoneViewportDownloadForm';
 import { updateSegmentBidirectionalStats } from './utils/updateSegmentationStats';
 import { generateSegmentationCSVReport } from './utils/generateSegmentationCSVReport';
-import { getUpdatedViewportsForSegmentation } from './utils/hydrationUtils';
+import {
+  getUpdatedViewportsForSegmentation,
+  getViewportUpdateKeepingDerivedOverlays,
+} from './utils/hydrationUtils';
 import { loadDisplaySetData } from './utils/loadDisplaySetData';
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 import { EasingFunctionEnum } from './utils/transitions';
@@ -461,14 +464,31 @@ function commandsModule({
         referencedDisplaySets.forEach(storePositionPresentation);
 
         if (referencedDisplaySets.length) {
-          actions.setDisplaySetsForViewports({
-            viewportsToUpdate: [
-              {
-                viewportId: viewportGridService.getActiveViewportId(),
-                displaySetInstanceUIDs: [referencedDisplaySets[0].displaySetInstanceUID],
-              },
-            ],
+          /**
+           * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
+           * series the SR refers to (same frame of reference).
+           */
+          const activeViewportId = viewportGridService.getActiveViewportId();
+          const viewportUpdate = getViewportUpdateKeepingDerivedOverlays({
+            viewportId: activeViewportId,
+            backgroundDisplaySetInstanceUID: referencedDisplaySets[0].displaySetInstanceUID,
+            servicesManager,
           });
+
+          actions.setDisplaySetsForViewports({ viewportsToUpdate: [viewportUpdate] });
+
+          /**
+           * A volume does not take the stored stack position, so it is moved to the first
+           * measurement of the SR.
+           */
+          const firstMeasurement =
+            viewportUpdate.viewportOptions?.viewportType === 'volume' &&
+            measurementService
+              .getMeasurements()
+              .find(measurement => measurement.referenceSeriesUID === SeriesInstanceUIDs[0]);
+          if (firstMeasurement) {
+            measurementService.jumpToMeasurement(activeViewportId, firstMeasurement.uid);
+          }
         }
         return results;
       }
