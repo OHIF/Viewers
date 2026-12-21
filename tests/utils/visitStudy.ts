@@ -5,6 +5,8 @@ type VisitStudyOptions = {
   delay?: number;
   datasources?: string;
   customization?: string;
+  /** Set to false to return while the images still load (default true). */
+  waitForNetworkIdle?: boolean;
 };
 
 /**
@@ -23,7 +25,7 @@ export async function visitStudyOptions(
   const mode = options.mode || 'viewer';
   const resolvedDelay = options.delay ?? 0;
   const resolvedDatasources = options.datasources || 'ohif';
-  const { customization } = options;
+  const { customization, waitForNetworkIdle = true } = options;
 
   // await page.goto(`/?resultsPerPage=100&datasources=${datasources}`);
   // await page.getByTestId(studyInstanceUID).click();
@@ -39,7 +41,9 @@ export async function visitStudyOptions(
 
   await page.goto(url);
   await page.waitForLoadState('domcontentloaded');
-  await page.waitForLoadState('networkidle');
+  if (waitForNetworkIdle) {
+    await page.waitForLoadState('networkidle');
+  }
   await page.waitForTimeout(resolvedDelay);
 }
 

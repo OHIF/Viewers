@@ -36,8 +36,15 @@ import {
   getOrientationCubeViewportIds,
   waitPastOrientationCubeDelay,
 } from './getOrientationCubeViewportIds';
-import { getViewportCanvasStats } from './getViewportCanvasStats';
+import {
+  getViewportCanvasStats,
+  getSettledViewportCanvasStats,
+  compareViewportCanvasStats,
+  mirrorViewportCanvasStats,
+} from './getViewportCanvasStats';
 import { navigateWithViewportArrow } from './navigateWithViewportArrow';
+import { recordViewportRenders } from './recordViewportRenders';
+import { getCachedImageCount } from './getCachedImageCount';
 import { contourShowOnlyNthSegment } from './contourShowOnlyNthSegment';
 import { visitStudyAndHydrate } from './visitStudyAndHydrate';
 import { forceViewportFidelity } from './forceViewportFidelity';
@@ -49,8 +56,10 @@ import {
   waitForViewportsRendered,
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
+  switchLayout,
   waitForPaintToSettle,
 } from './waitForViewportsRendered';
+import { loadSeriesAndWaitForFirstImage } from './loadSeriesAndWaitForFirstImage';
 import { waitForViewportNotBlank } from './waitForViewportNotBlank';
 import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
 import { readWhenSettled } from './readWhenSettled';
@@ -92,7 +101,12 @@ export {
   getOrientationCubeViewportIds,
   waitPastOrientationCubeDelay,
   getViewportCanvasStats,
+  getSettledViewportCanvasStats,
+  compareViewportCanvasStats,
+  mirrorViewportCanvasStats,
   navigateWithViewportArrow,
+  recordViewportRenders,
+  getCachedImageCount,
   contourShowOnlyNthSegment,
   visitStudyAndHydrate,
   forceViewportFidelity,
@@ -100,6 +114,8 @@ export {
   waitForViewportsRendered,
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
+  switchLayout,
+  loadSeriesAndWaitForFirstImage,
   waitForPaintToSettle,
   waitForViewportNotBlank,
   waitForAnnotationCompleted,

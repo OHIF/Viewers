@@ -60,6 +60,16 @@ export class MainToolbarPageObject {
           },
         };
       },
+      get frameView() {
+        const button = page.getByTestId('Frame View');
+        return {
+          button,
+          async click() {
+            await layoutSelection.click();
+            await button.click();
+          },
+        };
+      },
       get MPR() {
         const button = page.getByTestId('MPR');
         return {
@@ -374,6 +384,15 @@ export class MainToolbarPageObject {
 
   get panTool() {
     const button = this.page.getByTestId('Pan');
+    return {
+      button,
+      async click() {
+        await button.click();
+      },
+    };
+  }
+  get zoomTool() {
+    const button = this.page.getByTestId('Zoom');
     return {
       button,
       async click() {

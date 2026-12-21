@@ -77,6 +77,17 @@ const waitForRenderCycleForAction = async (
 };
 
 /**
+ * Runs an action that changes the layout and waits for the new viewports to render. The waits
+ * are longer than the defaults, because a layout with volume viewports loads its volume first.
+ */
+const switchLayout = async (page: Page, selectLayout: () => Promise<unknown>) => {
+  await waitForRenderCycleForAction(page, selectLayout, {
+    needsRenderTimeout: 20000,
+    renderedTimeout: 60000,
+  });
+};
+
+/**
  * Waits until at least one viewport enters the 'needsRender' state, indicating
  * that a render has been requested but not yet started.
  */
@@ -261,5 +272,6 @@ export {
   waitForAnyViewportNeedsRender,
   waitForViewportRenderCycle,
   waitForRenderCycleForAction,
+  switchLayout,
   waitForPaintToSettle,
 };

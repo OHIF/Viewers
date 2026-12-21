@@ -85,7 +85,9 @@ test.describe('labelmap', () => {
     const unpainted = await canvasDigest(page);
 
     await rightPanelPageObject.labelMapSegmentationPanel.tools.threshold.click();
-    await expect.poll(() => viewport.getActiveToolName()).toMatch(THRESHOLD_BRUSH_TOOL_NAME);
+    await expect
+      .poll(() => viewport.getToolGroupActiveToolName())
+      .toMatch(THRESHOLD_BRUSH_TOOL_NAME);
     await viewport.normalizedDragAt(BRUSH_STROKE);
     const painted = await digestAfterChange(page, unpainted, 'Expected the threshold to paint');
     await expectUndoRedoState({ mainToolbarPageObject, undo: true, redo: false });

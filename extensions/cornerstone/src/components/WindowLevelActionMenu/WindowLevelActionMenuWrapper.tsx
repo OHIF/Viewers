@@ -113,6 +113,7 @@ export function WindowLevelActionMenuWrapper(
         </div>
       </PopoverTrigger>
       <PopoverContent
+        data-cy="windowLevelMenu-content"
         className="border-none bg-transparent p-0 shadow-none"
         side={side}
         align={align}

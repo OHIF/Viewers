@@ -165,6 +165,7 @@ function ViewportOrientationMenu({
         <Button
           variant="ghost"
           className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
+          dataCY="orientation-axial"
           onClick={() => handleOrientationChange('axial')}
         >
           <div className="mr-1 flex w-6 items-center justify-start">
@@ -177,6 +178,7 @@ function ViewportOrientationMenu({
         <Button
           variant="ghost"
           className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
+          dataCY="orientation-sagittal"
           onClick={() => handleOrientationChange('sagittal')}
         >
           <div className="mr-1 flex w-6 items-center justify-start">
@@ -189,6 +191,7 @@ function ViewportOrientationMenu({
         <Button
           variant="ghost"
           className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
+          dataCY="orientation-coronal"
           onClick={() => handleOrientationChange('coronal')}
         >
           <div className="mr-1 flex w-6 items-center justify-start">
@@ -201,6 +204,7 @@ function ViewportOrientationMenu({
         <Button
           variant="ghost"
           className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
+          dataCY="orientation-acquisition"
           onClick={() => handleOrientationChange('acquisition')}
         >
           <div className="mr-1 flex w-6 items-center justify-start">
@@ -215,6 +219,7 @@ function ViewportOrientationMenu({
         <Button
           variant="ghost"
           className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
+          dataCY="orientation-reformat"
           onClick={() => handleOrientationChange('reformat')}
         >
           <div className="mr-1 flex w-6 items-center justify-start">
