@@ -102,9 +102,11 @@ test('should hydrate SCOORD rectangle measurements correctly', async ({
     screenshotPath: screenShotPaths.scoordRectangle.scoordRectanglePostHydration,
   });
 
-  // The SR carries eight "Lesion" rows: row 0 is the measured rectangle, and
-  // rows 1-7 are the zero-area frames with the finding site only, on
-  // descending instance numbers.
+  /**
+   * The SR carries eight "Lesion" rows: row 0 is the measured rectangle, and
+   * rows 1-7 are on frames not rendered yet, so their stats are not computed
+   * and they show the finding site only, on descending instance numbers.
+   */
   await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(lesionRowCount);
 
   const firstRow = rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0);
@@ -119,7 +121,7 @@ test('should hydrate SCOORD rectangle measurements correctly', async ({
   for (let i = 1; i < lesionRowCount; i++) {
     const measurement = rightPanelPageObject.measurementsPanel.panel.nthMeasurement(i);
     await expect(measurement.title).toHaveText('Lesion');
-    await expect(measurement.stats.primary.lines).toHaveText(['0', 'Lung structure']);
+    await expect(measurement.stats.primary.lines).toHaveText(['Lung structure']);
     await expect(measurement.stats.secondary.lines).toHaveText([`S: 3 I: ${20 - i}`]);
   }
 
@@ -243,12 +245,15 @@ test('should display SCOORD rectangle measurements correctly', async ({
 
   await expect(firstMeasurement.stats.secondary.lines).toHaveText(['S: 3 I: 20']);
 
-  // Rows 1-7 are the zero-area SR frames with the finding site only, on
-  // descending instance numbers.
+  /**
+   * Rows 1-7 are on SR frames not rendered yet, so their stats are not
+   * computed and they show the finding site only, on descending instance
+   * numbers.
+   */
   for (let i = 1; i < lesionRowCount; i++) {
     const measurement = rightPanelPageObject.measurementsPanel.panel.nthMeasurement(i);
     await expect(measurement.title).toHaveText('Lesion');
-    await expect(measurement.stats.primary.lines).toHaveText(['0', 'Lung structure']);
+    await expect(measurement.stats.primary.lines).toHaveText(['Lung structure']);
     await expect(measurement.stats.secondary.lines).toHaveText([`S: 3 I: ${20 - i}`]);
   }
 });

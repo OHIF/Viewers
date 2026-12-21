@@ -1,9 +1,8 @@
 import SUPPORTED_TOOLS from './constants/supportedTools';
+import getAreaDisplayText from './utils/getAreaDisplayText';
 import getSOPInstanceAttributes from './utils/getSOPInstanceAttributes';
-import { utils } from '@ohif/core';
 import { getIsLocked } from './utils/getIsLocked';
 import { getIsVisible } from './utils/getIsVisible';
-import { getDisplayUnit } from './utils';
 import { getStatisticDisplayString } from './utils/getValueDisplayString';
 
 /**
@@ -208,8 +207,10 @@ function getDisplayText(mappedAnnotations, displaySet) {
   const instanceText = InstanceNumber ? ` I: ${InstanceNumber}` : '';
   const frameText = displaySet.isMultiFrame ? ` F: ${frameNumber}` : '';
 
-  const roundedArea = utils.roundNumber(area || 0, 2);
-  displayText.primary.push(`${roundedArea} ${getDisplayUnit(areaUnit)}`);
+  const areaText = getAreaDisplayText(area, areaUnit);
+  if (areaText) {
+    displayText.primary.push(areaText);
+  }
 
   // we don't have max yet for splines rois
   // mappedAnnotations.forEach(mappedAnnotation => {
