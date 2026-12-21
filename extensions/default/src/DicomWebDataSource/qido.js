@@ -85,7 +85,7 @@ export function processSeriesResults(qidoSeries) {
         seriesNumber: getString(qidoSeries['00200011']),
         // The raw DICOM DA value: `sortStudySeries` orders by it and cannot
         // read a date already formatted for display, so it is formatted below,
-        // once the order is settled.
+        // once the order is settled, and kept as `SeriesDate` for later sorts.
         seriesDate: getString(qidoSeries['00080021']),
         numSeriesInstances: Number(getString(qidoSeries['00201209'])),
         description: getString(qidoSeries['0008103E']),
@@ -97,6 +97,7 @@ export function processSeriesResults(qidoSeries) {
 
   return series.map(result => ({
     ...result,
+    SeriesDate: result.seriesDate,
     seriesDate: utils.formatDate(result.seriesDate),
   }));
 }
