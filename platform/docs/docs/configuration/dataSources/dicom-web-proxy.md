@@ -53,3 +53,30 @@ The DICOMweb Proxy expects the json returned by the url parameter it is invoked
 with to include a servers object which contains a "dicomWeb" configuration array
 as above. It will only consider the first array item in the dicomWeb
 configuration.
+
+## Authorization header
+
+The configuration from the url cannot allow the authorization header of the user. Only the
+settings of the DICOMweb Proxy data source in the app configuration can allow it:
+`allowAuthorization`, `allowAuthorizationHeaderHosts` and `configurationByAe`. The app
+configuration settings `allowAuthorization` and `dangerouslySendAuthorizationHeaderHosts` also
+apply. See
+[Which requests get the authorization header](../../deployment/authorization.md#which-requests-get-the-authorization-header).
+
+The roots in the configuration from the url are not allowed hosts. Thus, without these settings,
+the requests of the DICOMweb Proxy data source get no authorization header. For example, to send
+the header to the server of the sample above:
+
+```js
+{
+  namespace: '@ohif/extension-default.dataSourcesModule.dicomwebproxy',
+  sourceName: 'dicomwebproxy',
+  configuration: {
+    name: 'dicomwebproxy',
+    allowAuthorizationHeaderHosts: ['server.dcmjs.org'],
+  },
+},
+```
+
+The configuration from the url can still turn the header off with `allowAuthorization: false`,
+also in a `configurationByAe` entry.

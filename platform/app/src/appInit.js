@@ -75,7 +75,13 @@ async function appInit(appConfigOrFunc, defaultExtensions, defaultModes) {
     ViewportGridService.REGISTRATION,
     HangingProtocolService.REGISTRATION,
     CineService.REGISTRATION,
-    UserAuthenticationService.REGISTRATION,
+    [
+      UserAuthenticationService.REGISTRATION,
+      {
+        allowAuthorization: appConfig.allowAuthorization,
+        dangerouslySendAuthorizationHeaderHosts: appConfig.dangerouslySendAuthorizationHeaderHosts,
+      },
+    ],
     PanelService.REGISTRATION,
     WorkflowStepsService.REGISTRATION,
     [StudyPrefetcherService.REGISTRATION, appConfig.studyPrefetcher],

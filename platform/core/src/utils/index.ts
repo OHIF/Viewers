@@ -58,6 +58,8 @@ import areAllImageOrientationsEqual from './areAllImageOrientationsEqual';
 import { structuredCloneWithFunctions } from './structuredCloneWithFunctions';
 import { buildButtonCommands } from './buildButtonCommands';
 import { thumbnailNoImageModalities } from './thumbnailNoImageModalities';
+import getSeriesConfiguration from './getSeriesConfiguration';
+import isAuthorizationAllowed from './isAuthorizationAllowed';
 import {
   resolveBulkDataTags,
   registerResolvedBulkDataTags,
@@ -128,6 +130,8 @@ const utils = {
   calculateScanAxisNormal,
   areAllImageOrientationsEqual,
   thumbnailNoImageModalities,
+  getSeriesConfiguration,
+  isAuthorizationAllowed,
   downloadBlob,
   downloadUrl,
   downloadCsv,
@@ -183,6 +187,8 @@ export {
   getClosestOrientationFromIOP,
   buildButtonCommands,
   thumbnailNoImageModalities,
+  getSeriesConfiguration,
+  isAuthorizationAllowed,
   downloadBlob,
   downloadUrl,
   downloadCsv,

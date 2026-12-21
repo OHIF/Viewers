@@ -208,7 +208,7 @@ Optional. Controls how thumbnail images are requested.
 | `wadors` (default) | Uses WADO-RS retrieval for thumbnail image content |
 | `thumbnailDirect` | Uses the thumbnail URL directly as the image source. Use this only when the archive serves that URL without auth headers |
 | `thumbnail` | Uses the WADO-RS `.../thumbnail` endpoint |
-| `rendered` | Uses the WADO-RS `.../rendered` endpoint |
+| `rendered` | Uses the WADO-RS `.../rendered` endpoint. For an instance with more than one frame, it uses the endpoint of the first frame: `.../frames/1/rendered` |
 
 Use `thumbnail` or `rendered` when the archive supports dedicated thumbnail/rendered responses. If either is selected, `thumbnailRequestStrategy` controls how the image data is fetched.
 
@@ -227,6 +227,61 @@ Example (Orthanc-style plain fetch for thumbnails):
 ```js
 thumbnailRendering: 'rendered',
 thumbnailRequestStrategy: 'fetch',
+```
+
+#### `configurationByAe`
+
+Optional. Gives settings for the series of one archive. The key is the `RetrieveAETitle`
+(0008,0054) of the series in the QIDO series response, and the value holds data source settings.
+For a series of that archive, those settings replace the data source settings. The key match
+ignores letter case and spaces at the start or the end. A series without a matching
+`RetrieveAETitle` uses the data source settings.
+
+The thumbnail retrieve reads only these settings from an entry: `thumbnailRendering` and
+`thumbnailRequestStrategy`. It always uses the `wadoRoot` of the data source. The authorization
+header reads `allowAuthorization` and `allowAuthorizationHeaderHosts` from an entry (see below).
+
+Use this option when one QIDO server lists series from more than one archive, and one archive
+needs different settings. For example, a Google Cloud Healthcare DICOMweb store has no
+`/thumbnail` endpoint, but it supports `/rendered`. That store refuses a request with an `accept`
+query parameter, and the `bulkDataRetrieve` strategy adds this parameter. Thus, use the `fetch`
+strategy for that archive:
+
+```js
+thumbnailRendering: 'thumbnail',
+configurationByAe: {
+  GOOGLEAE: { thumbnailRendering: 'rendered', thumbnailRequestStrategy: 'fetch' },
+},
+```
+
+The study list preview reads the `RetrieveAETitle` from the series query. The viewer applies the
+settings only when `enableStudyLazyLoad` is `true`, because only that path reads the QIDO series
+response.
+
+#### `allowAuthorization` and `allowAuthorizationHeaderHosts`
+
+Optional. Control which requests of the data source get the authorization header of the user.
+By default, the header goes only to the origins of the data source roots and to the hosts in the
+app configuration `dangerouslySendAuthorizationHeaderHosts`. A `configurationByAe` entry can set
+both settings for the series of its archive.
+
+| `allowAuthorization` | Behavior |
+| -------------------- | -------- |
+| Not set (default) | The requests to the origins of the roots, to the hosts in `allowAuthorizationHeaderHosts` and to the hosts of the app configuration get the header |
+| `false` | No request of the data source gets the header |
+| `true` | The requests to any host get the header. This is dangerous: the token goes to any URL in the study metadata |
+
+`allowAuthorizationHeaderHosts` is a list of hosts, such as
+`['bulkdata.example.com', 'images.example.com:8443']`. A host without a port matches only the
+default port of HTTP or HTTPS. See
+[Which requests get the authorization header](../../deployment/authorization.md#which-requests-get-the-authorization-header)
+for the host format and for the app configuration settings.
+
+```js
+allowAuthorizationHeaderHosts: ['bulkdata.example.com'],
+configurationByAe: {
+  PUBLICAE: { allowAuthorization: false },
+},
 ```
 
 #### `queryLimit`

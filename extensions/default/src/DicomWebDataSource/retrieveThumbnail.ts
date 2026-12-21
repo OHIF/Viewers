@@ -1,9 +1,19 @@
+import { utils } from '@ohif/core';
 import { HeadersInterface } from '@ohif/core/src/types/RequestHeaders';
+import type { DataSourceAuthorizationRequest } from '@ohif/core/src/utils/isAuthorizationAllowed';
+import withRequestHeaders from './utils/withRequestHeaders';
 
 export type ThumbnailContext = {
   StudyInstanceUID?: string;
   SeriesInstanceUID?: string;
   SOPInstanceUID?: string;
+  /** The number of frames in the instance. */
+  NumberOfFrames?: number | string;
+  /**
+   * The RetrieveAETitle (0008,0054) of the series in the QIDO series response. It selects the
+   * `configurationByAe` entry for the series.
+   */
+  retrieveAETitle?: string | string[];
 };
 
 type ThumbnailFetchRequestResult = {
@@ -19,8 +29,16 @@ type GetThumbnailSrcOptions = {
 
 type QidoClient = {
   headers: HeadersInterface;
+  /** The QIDO root of the client. It selects the authorization header of the query. */
+  qidoURL?: string;
   searchForInstances: (opts: unknown) => Promise<unknown[]>;
 };
+
+/**
+ * Gets the authorization header of a request of the data source. The header is empty when the
+ * settings of the data source do not allow it for the request.
+ */
+type GetAuthorizationHeader = (request: DataSourceAuthorizationRequest) => HeadersInterface;
 
 /**
  * The subset of the data source's `retrieve` object the thumbnail strategies
@@ -35,13 +53,14 @@ type ThumbnailConfig = {
   thumbnailRendering?: string;
   thumbnailRequestStrategy?: 'bulkDataRetrieve' | 'fetch';
   wadoRoot?: string;
+  configurationByAe?: Record<string, Record<string, unknown>>;
 };
 
 type GetGetThumbnailSrcDeps = {
   thumbnailContext: ThumbnailContext;
   imageId: unknown;
   config: ThumbnailConfig;
-  getAuthorizationHeader: () => HeadersInterface;
+  getAuthorizationHeader: GetAuthorizationHeader;
   qidoDicomWebClient: QidoClient;
   retrieve: RetrieveApi;
 };
@@ -49,7 +68,10 @@ type GetGetThumbnailSrcDeps = {
 /**
  * Builds the `getThumbnailSrc` function for a given thumbnail context,
  * selecting the strategy from `config.thumbnailRendering` /
- * `config.thumbnailRequestStrategy`.
+ * `config.thumbnailRequestStrategy`. These two settings come from the series
+ * configuration (see `utils.getSeriesConfiguration`), so the
+ * `configurationByAe` entry of an archive applies to the thumbnails of its
+ * series. The WADO root is always the data source's own.
  *
  * Extracted from the DICOMweb data source so the thumbnail strategies live
  * apart from the data source wiring. The `retrieve` dependency provides the
@@ -59,11 +81,13 @@ type GetGetThumbnailSrcDeps = {
 export function getGetThumbnailSrc({
   thumbnailContext,
   imageId,
-  config,
+  config: dataSourceConfig,
   getAuthorizationHeader,
   qidoDicomWebClient,
   retrieve,
 }: GetGetThumbnailSrcDeps) {
+  const config = utils.getSeriesConfiguration(dataSourceConfig, thumbnailContext.retrieveAETitle);
+  const { wadoRoot } = dataSourceConfig;
   const thumbnailRendering = config.thumbnailRendering;
   if (!thumbnailRendering) {
     return function getThumbnailSrc() {
@@ -111,7 +135,7 @@ export function getGetThumbnailSrc({
       return fetchThumbnailWithQidoFallbackForSeries(
         thumbnailContext,
         thumbnailRendering,
-        config.wadoRoot,
+        wadoRoot,
         getAuthorizationHeader,
         qidoDicomWebClient,
         options?.signal
@@ -133,7 +157,7 @@ export function getGetThumbnailSrc({
         thumbnailRendering,
         new URLSearchParams({ accept: 'image/jpeg' })
       );
-      const bulkDataURI = `${config.wadoRoot}${endpoint}`;
+      const bulkDataURI = `${wadoRoot}${endpoint}`;
       return URL.createObjectURL(
         new Blob(
           [
@@ -142,6 +166,7 @@ export function getGetThumbnailSrc({
               defaultType: 'image/jpeg',
               mediaTypes: ['image/jpeg'],
               thumbnail: true,
+              ...getThumbnailUIDs(thumbnailContext),
             }),
           ],
           { type: 'image/jpeg' }
@@ -163,7 +188,7 @@ export function getGetThumbnailSrc({
         thumbnailRendering,
         new URLSearchParams({ accept: 'image/jpeg' })
       );
-      const bulkDataURI = `${config.wadoRoot}${endpoint}`;
+      const bulkDataURI = `${wadoRoot}${endpoint}`;
       return URL.createObjectURL(
         new Blob(
           [
@@ -172,6 +197,7 @@ export function getGetThumbnailSrc({
               defaultType: 'image/jpeg',
               mediaTypes: ['image/jpeg'],
               thumbnail: true,
+              ...getThumbnailUIDs(thumbnailContext),
             }),
           ],
           { type: 'image/jpeg' }
@@ -194,10 +220,11 @@ function buildThumbnailEndpointPath(
   queryParams?: URLSearchParams
 ): string {
   const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = thumbnailContext;
+  const framePath = getRenderedFramePath(thumbnailContext, thumbnailRendering);
 
   const basePath =
     SeriesInstanceUID && SOPInstanceUID
-      ? `/studies/${StudyInstanceUID}/series/${SeriesInstanceUID}/instances/${SOPInstanceUID}/${thumbnailRendering}`
+      ? `/studies/${StudyInstanceUID}/series/${SeriesInstanceUID}/instances/${SOPInstanceUID}${framePath}/${thumbnailRendering}`
       : SeriesInstanceUID
         ? `/studies/${StudyInstanceUID}/series/${SeriesInstanceUID}/${thumbnailRendering}`
         : `/studies/${StudyInstanceUID}/${thumbnailRendering}`;
@@ -211,11 +238,35 @@ function buildThumbnailEndpointPath(
   return queryString ? `${basePath}?${queryString}` : basePath;
 }
 
+/**
+ * Gets the frame path for the rendered thumbnail of an instance with more than one frame.
+ * The rendered resource of such an instance contains all of its frames, so an archive can
+ * refuse to send it as one JPEG: Google Cloud Healthcare sends 400. The rendered resource
+ * of the first frame is one image.
+ */
+function getRenderedFramePath(
+  thumbnailContext: ThumbnailContext,
+  thumbnailRendering: string
+): string {
+  const numberOfFrames = Number(thumbnailContext.NumberOfFrames);
+  return thumbnailRendering === 'rendered' && numberOfFrames > 1 ? '/frames/1' : '';
+}
+
+/**
+ * Gets the UIDs and the RetrieveAETitle of the thumbnail context. They select the authorization
+ * header of the thumbnail request. The RetrieveAETitle of an instance is not enumerable, so a
+ * spread of the context does not copy it.
+ */
+function getThumbnailUIDs(thumbnailContext: ThumbnailContext) {
+  const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID, retrieveAETitle } = thumbnailContext;
+  return { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID, retrieveAETitle };
+}
+
 function getThumbnailFetchRequest(
   thumbnailContext: ThumbnailContext,
   thumbnailRendering: string,
   wadoRoot: string | undefined,
-  getAuthorizationHeader: () => HeadersInterface
+  getAuthorizationHeader: GetAuthorizationHeader
 ): ThumbnailFetchRequestResult {
   const endpointPath = buildThumbnailEndpointPath(
     thumbnailContext,
@@ -223,14 +274,19 @@ function getThumbnailFetchRequest(
     // Thumbnails for some data source (e.g. dcm4chee) are pixelated by default, so we need to set the viewport to 256,256 to get a better thumbnail.
     new URLSearchParams({ viewport: '256,256' })
   );
+  const url = `${wadoRoot}${endpointPath}`;
 
   const headers: Record<string, string> = {
-    ...(getAuthorizationHeader() as Record<string, string>),
+    ...(getAuthorizationHeader({
+      url,
+      kind: 'thumbnail',
+      ...getThumbnailUIDs(thumbnailContext),
+    }) as Record<string, string>),
     Accept: 'image/jpeg',
   };
 
   return {
-    url: `${wadoRoot}${endpointPath}`,
+    url,
     endpointPath,
     headers,
   };
@@ -240,7 +296,7 @@ async function fetchThumbnailObjectURL(
   thumbnailContext: ThumbnailContext,
   thumbnailRendering: string,
   wadoRoot: string | undefined,
-  getAuthorizationHeader: () => HeadersInterface,
+  getAuthorizationHeader: GetAuthorizationHeader,
   signal?: AbortSignal
 ): Promise<string | null> {
   const fetchRequest = getThumbnailFetchRequest(
@@ -283,11 +339,12 @@ async function fetchThumbnailWithQidoFallbackForSeries(
   thumbnailContext: ThumbnailContext,
   thumbnailRendering: string,
   wadoRoot: string | undefined,
-  getAuthorizationHeader: () => HeadersInterface,
+  getAuthorizationHeader: GetAuthorizationHeader,
   qidoClient: QidoClient,
   signal?: AbortSignal
 ): Promise<string | null> {
   const sopInstanceUidTag = '00080018';
+  const numberOfFramesTag = '00280008';
 
   const initialThumbnailUrl = await fetchThumbnailObjectURL(
     thumbnailContext,
@@ -309,16 +366,24 @@ async function fetchThumbnailWithQidoFallbackForSeries(
     return null;
   }
   try {
-    qidoClient.headers = getAuthorizationHeader();
+    // The client is shared, so send the query with a view that has its own headers.
+    const client = withRequestHeaders(
+      qidoClient,
+      getAuthorizationHeader({
+        url: qidoClient.qidoURL,
+        kind: 'qido',
+        ...getThumbnailUIDs(thumbnailContext),
+      })
+    );
     // Note: qidoClient.searchForInstances is XHR-based (dicomweb-client) and does not honor
     // AbortSignal. If signal aborts mid-request the network call still completes; we just
     // short-circuit before issuing a follow-up fetch below.
-    const instances = await qidoClient.searchForInstances({
+    const instances = await client.searchForInstances({
       studyInstanceUID: thumbnailContext.StudyInstanceUID,
       seriesInstanceUID: thumbnailContext.SeriesInstanceUID,
       queryParams: {
         limit: 1,
-        includefield: sopInstanceUidTag,
+        includefield: `${sopInstanceUidTag},${numberOfFramesTag}`,
       },
     });
     if (signal?.aborted) {
@@ -332,8 +397,16 @@ async function fetchThumbnailWithQidoFallbackForSeries(
     if (!SOPInstanceUID) {
       return null;
     }
+    const numberOfFramesAttr = firstInstance?.[numberOfFramesTag] as
+      | { Value?: (number | string)[] }
+      | undefined;
     return fetchThumbnailObjectURL(
-      { ...thumbnailContext, SOPInstanceUID },
+      {
+        ...thumbnailContext,
+        SOPInstanceUID,
+        NumberOfFrames: numberOfFramesAttr?.Value?.[0],
+        retrieveAETitle: thumbnailContext.retrieveAETitle,
+      },
       thumbnailRendering,
       wadoRoot,
       getAuthorizationHeader,

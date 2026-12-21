@@ -14,7 +14,7 @@ const dicomlab2RGB = dcmjs.data.Colors.dicomlab2RGB;
  * @param {Object} params.dataSource - Data source for retrieving bulk data
  * @param {Object} params.extensionManager - OHIF extension manager
  * @param {Object} params.rtStructDisplaySet - RT Structure display set
- * @param {Object} params.headers - HTTP headers for requests
+ * @param {Function} params.getAuthorizationHeader - Gets the authorization header of one request
  * @returns {Promise<Object>} Promise that resolves to the processed RT Structure instance with loaded contour data
  * @throws {Promise<string>} Rejects with error message if instance is invalid or data retrieval fails
  */
@@ -23,11 +23,15 @@ async function checkAndLoadContourData({
   dataSource,
   extensionManager,
   rtStructDisplaySet,
-  headers,
+  getAuthorizationHeader,
 }) {
   let instance = initialInstance;
   if (!instance || !instance.ROIContourSequence) {
-    instance = await getRTStructInstance({ extensionManager, rtStructDisplaySet, headers });
+    instance = await getRTStructInstance({
+      extensionManager,
+      rtStructDisplaySet,
+      getAuthorizationHeader,
+    });
     if (!instance || !instance.ROIContourSequence) {
       return Promise.reject('Invalid instance object or ROIContourSequence');
     }
@@ -163,10 +167,14 @@ async function checkAndLoadContourData({
  * @param {Object} params - Parameters object
  * @param {Object} params.extensionManager - OHIF extension manager
  * @param {Object} params.rtStructDisplaySet - RT Structure display set
- * @param {Object} params.headers - HTTP headers for requests
+ * @param {Function} params.getAuthorizationHeader - Gets the authorization header of one request
  * @returns {Promise<Object>} Promise that resolves to the parsed RT Structure dataset
  */
-const getRTStructInstance = async ({ extensionManager, rtStructDisplaySet, headers }) => {
+const getRTStructInstance = async ({
+  extensionManager,
+  rtStructDisplaySet,
+  getAuthorizationHeader,
+}) => {
   const utilityModule = extensionManager.getModuleEntry(
     '@ohif/extension-cornerstone.utilityModule.common'
   );
@@ -174,7 +182,7 @@ const getRTStructInstance = async ({ extensionManager, rtStructDisplaySet, heade
   const segArrayBuffer = await dicomLoaderService.findDicomDataPromise(
     rtStructDisplaySet,
     null,
-    headers
+    getAuthorizationHeader
   );
   const dicomData = DicomMessage.readFile(segArrayBuffer);
   const rtStructDataset = DicomMetaDictionary.naturalizeDataset(dicomData.dict);
@@ -191,7 +199,7 @@ const getRTStructInstance = async ({ extensionManager, rtStructDisplaySet, heade
  * @function loadRTStruct
  * @param {Object} extensionManager - OHIF extension manager
  * @param {Object} rtStructDisplaySet - RT Structure display set to process
- * @param {Object} headers - HTTP headers for data requests
+ * @param {Function} getAuthorizationHeader - Gets the authorization header of one request
  * @returns {Promise<Object>} Promise that resolves to a structure set object containing:
  *   - StructureSetLabel: Label of the structure set
  *   - SeriesInstanceUID: Series instance UID
@@ -199,7 +207,11 @@ const getRTStructInstance = async ({ extensionManager, rtStructDisplaySet, heade
  *   - visible: Visibility state
  *   - ReferencedSOPInstanceUIDsSet: Set of referenced SOP instance UIDs
  */
-export default async function loadRTStruct(extensionManager, rtStructDisplaySet, headers) {
+export default async function loadRTStruct(
+  extensionManager,
+  rtStructDisplaySet,
+  getAuthorizationHeader
+) {
   const dataSource = extensionManager.getActiveDataSource()[0];
   const { bulkDataURI } = dataSource.getConfig?.() || {};
 
@@ -209,14 +221,18 @@ export default async function loadRTStruct(extensionManager, rtStructDisplaySet,
   let instance = rtStructDisplaySet.instance;
 
   if (!bulkDataURI || !bulkDataURI.enabled) {
-    instance = await getRTStructInstance({ extensionManager, rtStructDisplaySet, headers });
+    instance = await getRTStructInstance({
+      extensionManager,
+      rtStructDisplaySet,
+      getAuthorizationHeader,
+    });
   } else {
     instance = await checkAndLoadContourData({
       instance,
       dataSource,
       extensionManager,
       rtStructDisplaySet,
-      headers,
+      getAuthorizationHeader,
     });
   }
 

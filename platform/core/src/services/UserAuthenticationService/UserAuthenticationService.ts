@@ -1,4 +1,8 @@
 import { PubSubService } from '../_shared/pubSubServiceInterface';
+import isAuthorizationAllowed, {
+  AppAuthorizationConfig,
+  AuthorizationRequest,
+} from '../../utils/isAuthorizationAllowed';
 
 class UserAuthenticationService extends PubSubService {
   public static readonly EVENTS = {};
@@ -7,7 +11,7 @@ class UserAuthenticationService extends PubSubService {
     name: 'userAuthenticationService',
     altName: 'UserAuthenticationService',
     create: ({ configuration = {} }) => {
-      return new UserAuthenticationService();
+      return new UserAuthenticationService(configuration);
     },
   };
 
@@ -21,11 +25,24 @@ class UserAuthenticationService extends PubSubService {
     _set: () => console.warn('set() NOT IMPLEMENTED'),
   };
 
-  constructor() {
+  /**
+   * The authorization settings of the app configuration. They are copied when the service is
+   * created, so a later change of the app configuration does not change them.
+   */
+  private readonly authorizationConfig: Readonly<AppAuthorizationConfig>;
+
+  constructor(configuration: AppAuthorizationConfig = {}) {
     super(UserAuthenticationService.EVENTS);
     this.serviceImplementation = {
       ...this.serviceImplementation,
     };
+    const { allowAuthorization, dangerouslySendAuthorizationHeaderHosts: hosts } = configuration;
+    this.authorizationConfig = Object.freeze({
+      allowAuthorization,
+      dangerouslySendAuthorizationHeaderHosts: Array.isArray(hosts)
+        ? Object.freeze([...hosts])
+        : hosts,
+    });
   }
 
   public getState() {
@@ -40,8 +57,20 @@ class UserAuthenticationService extends PubSubService {
     return this.serviceImplementation._getUser();
   }
 
-  public getAuthorizationHeader() {
-    return this.serviceImplementation._getAuthorizationHeader();
+  /**
+   * Gets the authorization header.
+   *
+   * With a request, the header is returned only when the app configuration and the settings of
+   * the data source allow it for that request (see `utils.isAuthorizationAllowed`). The request
+   * also goes to the implementation, which can choose the header for it.
+   *
+   * Without a request, the header is not filtered.
+   */
+  public getAuthorizationHeader(request?: AuthorizationRequest) {
+    if (request && !isAuthorizationAllowed(request, this.authorizationConfig)) {
+      return undefined;
+    }
+    return this.serviceImplementation._getAuthorizationHeader(request);
   }
 
   public handleUnauthenticated() {
