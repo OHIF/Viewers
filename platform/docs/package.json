@@ -75,7 +75,6 @@
     "react": "19.2.7",
     "react-day-picker": "9.12.0",
     "react-dom": "19.2.7",
-    "react-outside-click-handler": "1.3.0",
     "shepherd.js": "15.3.0",
     "sonner": "1.7.4",
     "tailwind-merge": "2.6.0",
