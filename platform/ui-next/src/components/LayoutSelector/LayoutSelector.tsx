@@ -133,6 +133,7 @@ const Trigger = ({
       variant="ghost"
       size="icon"
       aria-label={tooltip}
+      data-cy="layout-button"
       disabled={disabled}
     >
       <Icons.ByName
@@ -154,27 +155,40 @@ const Trigger = ({
     );
   }
 
-  if (!isOpen && hasTooltip) {
+  // A disabled button gets no pointer events, so the tooltip explaining why it
+  // is disabled hangs on a wrapping span. The popover cannot open while the
+  // selector is disabled, so the span carries no popover state.
+  if (disabled) {
+    if (!hasTooltip) {
+      return button;
+    }
     return (
       <Tooltip>
         <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <span data-cy="layout-button">{button}</span>
-          </PopoverTrigger>
+          <span>{button}</span>
         </TooltipTrigger>
         <TooltipContent side="bottom">
           {tooltip && <div>{tooltip}</div>}
-          {disabled && disabledText && <div className="text-muted-foreground">{disabledText}</div>}
+          {disabledText && <div className="text-muted-foreground">{disabledText}</div>}
         </TooltipContent>
       </Tooltip>
     );
   }
 
-  return (
-    <PopoverTrigger asChild>
-      <span data-cy="layout-button">{button}</span>
-    </PopoverTrigger>
-  );
+  // The popover trigger goes on the button itself, so the element that takes
+  // keyboard focus is the one that exposes aria-expanded and aria-controls.
+  if (!isOpen && hasTooltip) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>{button}</PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{tooltip && <div>{tooltip}</div>}</TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return <PopoverTrigger asChild>{button}</PopoverTrigger>;
 };
 
 type ContentProps = {
