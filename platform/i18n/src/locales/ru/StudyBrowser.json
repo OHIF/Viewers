@@ -1,5 +1,13 @@
 {
   "Primary": "Первичные",
   "Recent": "Недавние",
-  "All": "Все"
+  "All": "Все",
+  "Tracked Series": "Отслеживаемые серии",
+  "Tag Browser": "Просмотр тегов",
+  "Add as Layer": "Добавить как слой",
+  "Series Number": "Номер серии",
+  "Series Date": "Дата серии",
+  "Sort and filter series": "Сортировка и фильтрация серий",
+  "Thumbnail Double Click": "Двойной щелчок по миниатюре",
+  "The selected display sets could not be added to the viewport.": "Не удалось добавить выбранные наборы изображений в окно просмотра."
 }

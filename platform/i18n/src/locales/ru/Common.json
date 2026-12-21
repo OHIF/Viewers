@@ -14,9 +14,16 @@
   "Previous": "Пред.",
   "Reset": "Сброс",
   "RowsPerPage": "записей на страницу",
-  "Series": "Наборы",
+  "Series": "Серии",
   "Show": "Показать",
   "Stop": "Стоп",
   "StudyDate": "Дата исследования",
-  "Yes": "Да"
+  "Yes": "Да",
+  "Cancel": "Отмена",
+  "Save": "Сохранить",
+  "localDateFormat": "DD.MM.YYYY",
+  "Back": "Назад",
+  "Foreground": "Передний план",
+  "SELECT A FOREGROUND": "ВЫБЕРИТЕ ПЕРЕДНИЙ ПЛАН",
+  "SELECT A SEGMENTATION": "ВЫБЕРИТЕ СЕГМЕНТАЦИЮ"
 }

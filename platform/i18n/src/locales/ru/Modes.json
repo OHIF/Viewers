@@ -4,5 +4,6 @@
   "Basic Viewer": "Базовый просмотр",
   "Microscopy": "Микроскопия",
   "Segmentation": "Сегментация",
-  "Total Metabolic Tumor Volume": "Общий метаболический объём опухоли"
+  "Total Metabolic Tumor Volume": "Общий метаболический объём опухоли",
+  "US Pleura B-line Annotations": "УЗИ: аннотации плевры и B-линий"
 }

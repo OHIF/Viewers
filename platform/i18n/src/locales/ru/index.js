@@ -1,8 +1,10 @@
 import AboutModal from './AboutModal.json';
+import AppearanceModal from './AppearanceModal.json';
 import Buttons from './Buttons.json';
 import CineDialog from './CineDialog.json';
 import Common from './Common.json';
 import DataSourceConfiguration from './DataSourceConfiguration.json';
+import DataTable from './DataTable.json';
 import DatePicker from './DatePicker.json';
 import ErrorBoundary from './ErrorBoundary.json';
 import Header from './Header.json';
@@ -23,14 +25,27 @@ import UserPreferencesModal from './UserPreferencesModal.json';
 import ViewportDownloadForm from './ViewportDownloadForm.json';
 import Messages from './Messages.json';
 import WindowLevelActionMenu from './WindowLevelActionMenu.json';
+import CaptureViewportModal from './CaptureViewportModal.json';
+import Hps from './Hps.json';
+import ToolbarLayoutSelector from './ToolbarLayoutSelector.json';
+import Tools from './Tools.json';
+import Onboarding from './Onboarding.json';
+import Colormaps from './Colormaps.json';
+import PanelSUV from './PanelSUV.json';
+import ROIThresholdConfiguration from './ROIThresholdConfiguration.json';
+import USAnnotationPanel from './USAnnotationPanel.json';
+import EncapsulatedDocument from './EncapsulatedDocument.json';
+import FidelityIndicator from './FidelityIndicator.json';
 
 export default {
   ru: {
     AboutModal,
+    AppearanceModal,
     Buttons,
     CineDialog,
     Common,
     DataSourceConfiguration,
+    DataTable,
     DatePicker,
     ErrorBoundary,
     Header,
@@ -51,5 +66,16 @@ export default {
     ViewportDownloadForm,
     Messages,
     WindowLevelActionMenu,
+    CaptureViewportModal,
+    Hps,
+    ToolbarLayoutSelector,
+    Tools,
+    Onboarding,
+    Colormaps,
+    PanelSUV,
+    ROIThresholdConfiguration,
+    USAnnotationPanel,
+    EncapsulatedDocument,
+    FidelityIndicator,
   },
 };
