@@ -111,4 +111,28 @@ describe('createStudyBrowserTabs', () => {
     expect(uidsOf(tabs, 'all')).toEqual(['jan-2017', 'jun-2016', 'jan-2015']);
     expect(uidsOf(tabs, 'recent')).toEqual(['jan-2017', 'jun-2016']);
   });
+
+  it('puts the studies without a date last and still sorts the others', () => {
+    // The panel gives an empty `date` for a study without a StudyDate.
+    const studies = [
+      { studyInstanceUid: 'jan-2015', studyDate: '20150110', date: '10-Jan-2015' },
+      { studyInstanceUid: 'no-date-1', studyDate: undefined, date: '' },
+      { studyInstanceUid: 'jan-2017', studyDate: '20170125', date: '25-Jan-2017' },
+      { studyInstanceUid: 'feb-1965', studyDate: '19650201', date: '01-Feb-1965' },
+      { studyInstanceUid: 'no-date-2', studyDate: undefined, date: '' },
+      { studyInstanceUid: 'jun-2016', studyDate: '20160612', date: '12-Jun-2016' },
+    ];
+
+    const tabs = createStudyBrowserTabs(['jan-2017'], studies, [], undefined, displaySetService);
+
+    expect(uidsOf(tabs, 'all')).toEqual([
+      'jan-2017',
+      'jun-2016',
+      'jan-2015',
+      'feb-1965',
+      'no-date-1',
+      'no-date-2',
+    ]);
+    expect(uidsOf(tabs, 'recent')).toEqual(['jan-2017', 'jun-2016']);
+  });
 });

@@ -84,8 +84,13 @@ export function createStudyBrowserTabs(
         })
       : [];
 
-  // Newest first
-  const _byDate = (a, b) => getStudyTime(b) - getStudyTime(a);
+  // Newest first. A study without a date counts as the oldest: its time is NaN, and a
+  // comparator that answers NaN can leave the other studies unsorted.
+  const _sortTime = study => {
+    const time = getStudyTime(study);
+    return Number.isNaN(time) ? Number.MIN_SAFE_INTEGER : time;
+  };
+  const _byDate = (a, b) => _sortTime(b) - _sortTime(a);
 
   const tabs = [
     {
