@@ -91,12 +91,14 @@ export const compareSeriesUID = (a, b) =>
  * Reading one key for both cases removes the cycle by construction.
  *
  * A series, as opposed to a display set, carries the same two attributes and is
- * ordered by them in the same way.
+ * ordered by them in the same way.  A series row of the study list has both
+ * spellings: `SeriesDate` is the DICOM date, and `seriesDate` is formatted for
+ * display, so the first one is read when it is there.
  */
 export const dateTimeSortKey = source =>
   getDateTimeSortKey(
-    source.seriesDate ?? source.SeriesDate,
-    source.seriesTime ?? source.SeriesTime
+    source.SeriesDate ?? source.seriesDate,
+    source.SeriesTime ?? source.seriesTime
   );
 
 /**
