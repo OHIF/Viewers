@@ -153,6 +153,7 @@ export {
 export { OHIF };
 
 export type { Types };
+export type { RunCommand } from './types';
 export type { SortDisplaySetsCopyOptions } from './utils/sortStudy';
 
 export default OHIF;

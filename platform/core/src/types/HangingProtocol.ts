@@ -11,6 +11,7 @@ export type ViewportMatchDetails = {
 };
 
 export type DisplaySetMatchDetails = {
+  SeriesInstanceUID?: string;
   StudyInstanceUID?: string;
   displaySetInstanceUID: string;
   matchDetails?: any;
