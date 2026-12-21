@@ -1,5 +1,5 @@
 ---
-sidebar_position: 14
+sidebar_position: 7.1
 sidebar_label: Download Test Studies
 title: Download the Test Studies as DICOM Files
 summary: How to download a study from the OHIF demo DICOMweb server as DICOM Part 10 files, with the dcmjs-commands CLI.
@@ -7,9 +7,9 @@ summary: How to download a study from the OHIF demo DICOMweb server as DICOM Par
 
 # Download the Test Studies as DICOM Files
 
-The demo viewer at [viewer.ohif.org](https://viewer.ohif.org) and the e2e tests use the
-same DICOMweb server. The `default` data source of `platform/app/public/config/e2e.js` gives
-the address of that server:
+The demo viewer at [viewer.ohif.org](https://viewer.ohif.org) and most of the e2e tests use
+the same DICOMweb server. The `ohif` data source of `platform/app/public/config/default.js`
+and of `platform/app/public/config/e2e.js` gives the address of that server:
 
 ```
 https://d14fa38qiwhyfd.cloudfront.net/dicomweb
@@ -28,7 +28,7 @@ binary test data of the e2e tests, see [Test Data](./testing.md#test-data).
 
 1. Get the `StudyInstanceUIDs` value from the URL of the viewer. For example, the URL
    `viewer.ohif.org/viewer?StudyInstanceUIDs=1.2.3` gives the UID `1.2.3`.
-2. Run the `part10` command with Node.js 20 or later:
+2. Run the `part10` command with Node.js 22.13 or later:
 
    ```bash
    npx -p @dcmjs-org/commands dicomwebjs part10 \
@@ -60,10 +60,11 @@ The study has one series of 9 JPEG Baseline instances.
 
 :::note
 Some studies on the demo server do not have all of their frames. In this study, the server
-returns HTTP 403 for frame 5 of instance `...3.12.20110323.110528.203`, and for all frames
-of instance `...3.13.20110323.110612.421`. The CLI stops at the first frame that it cannot
-get. The instances before that frame stay in the `downloads` directory. For this study, the
-CLI writes 7 complete instances.
+returns HTTP 403 for frame 5 of instance `...3.12.20110323.110528.203`. The CLI stops at the
+first frame that it cannot get, and it exits with code 1. The instances before that frame
+stay in the `downloads` directory. For this study, the CLI writes 7 of the 9 instances. The
+CLI does not write instance `...3.12.20110323.110528.203` or the last instance,
+`...3.15.20110323.110612.421`.
 :::
 
 ## Download in the Static DICOMweb format
