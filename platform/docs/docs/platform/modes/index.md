@@ -347,7 +347,7 @@ through a `mode` phase block (`mode.basic`, `mode.segmentation`, ...) without bu
 a new mode. See [Compose whole capability blocks into a mode][compose-capability-blocks] in the
 Customization Service docs for the full key table, the reusable capability
 blocks, and worked examples (adding segmentation editing to the basic and
-longitudinal modes, and enabling annotation tools inside the segmentation mode).
+longitudinal modes, and adding measurement buttons to the Segmentation toolbar).
 
 [immutability-helper]: https://github.com/kolodny/immutability-helper
 [compose-capability-blocks]: ../services/customization-service/specificCustomizations.md#4-compose-whole-capability-blocks-into-a-mode

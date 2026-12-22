@@ -5,6 +5,7 @@ import {
   expect,
   getViewportCanvasStats,
   scrollViewport,
+  simulateNormalizedDragOnElement,
   test,
   visitRenderedStudy,
   waitForViewportsRendered,
@@ -18,7 +19,9 @@ import {
   getPaneView,
   getStoredSegmentationIds,
   setPaneZoom,
+  type PaneAnnotation,
 } from './utils/findings';
+import type { IViewportPageObject } from './pages/ViewportPageObject';
 
 /** A phantom with two CTs, a PET, a SEG and an RTSTRUCT in each of two frames of reference. */
 const PHANTOM_STUDY_UID = '1.3.6.1.4.1.12201.1091.126683095609223531686845324113579088978';
@@ -27,6 +30,12 @@ const SR_STUDY_UID = '1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179
 const FINDINGS = {
   SEG: 'Segmentation FOR2',
   RTSTRUCT: 'FoR 2 RTstruct',
+};
+
+/** Each mode with the tab of its measurement panel. The Basic Viewer tracks measurements. */
+const MEASUREMENT_TABS = {
+  viewer: 'trackedMeasurements-btn',
+  segmentation: 'panelMeasurement-btn',
 };
 
 type W = { services: AppTypes.Services };
@@ -63,8 +72,17 @@ async function drawn(page: Page, viewportId: string) {
   const pane = await getPaneFindings(page, viewportId);
   return [...pane.segmentations, ...pane.annotations]
     .filter(row => row.wouldDraw)
-    .map(({ collectionId, mode, readOnly }) => ({ collectionId, mode, readOnly }));
+    .map(row => ({
+      collectionId: row.collectionId,
+      mode: row.mode,
+      readOnly: row.readOnly,
+      ...('toolName' in row && { toolName: row.toolName }),
+    }));
 }
+
+/** The outline of a measurement in the SVG of a pane. It is there only while its tool draws it. */
+const outlineOf = (pane: IViewportPageObject, { annotationUID }: PaneAnnotation) =>
+  pane.svg().locator(`[data-id^="${annotationUID}"]`);
 
 for (const [modality, description] of Object.entries(FINDINGS)) {
   for (const mode of ['viewer', 'segmentation']) {
@@ -317,23 +335,32 @@ test('RTSTRUCT review controls leave the top orientation marker clear in narrow 
   await expect(badge.locator).toHaveCount(0);
 });
 
-for (const mode of ['viewer', 'segmentation']) {
+for (const [mode, measurementTab] of Object.entries(MEASUREMENT_TABS)) {
   test(`a report opens in one viewport, closes to its previous slice and loads in ${mode}`, async ({
     page,
     DOMOverlayPageObject,
     leftPanelPageObject,
     mainToolbarPageObject,
     rightPanelPageObject,
+    viewportPageObject,
   }) => {
     await visitRenderedStudy(page, SR_STUDY_UID, mode);
     if (mode === 'viewer') {
       await rightPanelPageObject.toggle();
-      await rightPanelPageObject.measurementsPanel.select();
+    } else {
+      // The mode starts on its segmentation tools. The measurements are one tab away.
+      const { addSegmentationButton } = rightPanelPageObject.labelMapSegmentationPanel;
+      await expect(addSegmentationButton.button).toBeVisible();
     }
+    await page.getByTestId(measurementTab).click();
+    const rows = page.locator('[data-cy^="measurement-table-row-"]');
+    const save = page.getByTestId('save-measurements');
     await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
     await expect.poll(() => getPaneIds(page)).toHaveLength(2);
     const images = await seriesUID(page, '5MM HELICAL');
     const [left, right] = await showSideBySide(page, images, images);
+    const leftPane = await viewportPageObject.getById(left);
+    const rightPane = await viewportPageObject.getById(right);
     await scrollViewport(page, left, 3);
     await waitForViewportsRendered(page);
     const before = await getPaneView(page, left);
@@ -349,18 +376,36 @@ for (const mode of ['viewer', 'segmentation']) {
     expect((await getPaneView(page, left)).sliceIndex).not.toBe(before.sliceIndex);
     expect((await getPaneFindings(page, right)).annotations).toEqual([]);
     expect(await getPaneView(page, right)).toEqual(beside);
+    // It draws the length, dashed while it is read-only. The arrows go to the ellipse, which
+    // is on another image. A mode without the tool of a finding draws nothing for it.
+    const length = stored.find(row => row.toolName === 'Length');
+    const ellipse = stored.find(row => row.toolName === 'EllipticalROI');
+    const { collectionId } = length;
+    const reviewed = { collectionId, mode: 'view', readOnly: true };
+    await expect.poll(() => drawn(page, left)).toEqual([{ ...reviewed, toolName: 'Length' }]);
+    await expect(outlineOf(leftPane, length)).toHaveAttribute('stroke-dasharray', '4,4');
+    await expect(rightPane.annotationShapes).toHaveCount(0);
+    await leftPane.navigationArrows.next.click();
+    await expect
+      .poll(() => drawn(page, left))
+      .toEqual([{ ...reviewed, toolName: 'EllipticalROI' }]);
+    await expect(outlineOf(leftPane, ellipse)).toHaveCount(1);
+    await expect(outlineOf(leftPane, length)).toHaveCount(0);
+    // The panel lists both, and has nothing to save.
+    await expect(rows).toHaveCount(2);
+    await expect(save).toHaveCount(0);
 
     await badge.close.click();
     await expect(badge.locator).toHaveCount(0);
     await expect.poll(() => getPaneView(page, left)).toEqual(before);
     expect((await getPaneFindings(page, left)).annotations).toEqual([]);
+    await expect(leftPane.annotationShapes).toHaveCount(0);
 
     await leftPanelPageObject.loadSeriesByModality('SR');
     await badge.load.click();
     await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
-    if (mode === 'viewer') {
-      await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(2);
-    }
+    await expect(rows).toHaveCount(2);
+    await expect(save).toBeVisible();
     for (const viewportId of [left, right]) {
       await expect
         .poll(async () =>
@@ -373,6 +418,34 @@ for (const mode of ['viewer', 'segmentation']) {
         )
         .toEqual(stored.map(row => [row.collectionId, row.annotationUID, 'edit', false]));
     }
+
+    // On the image of the length, both viewports draw it as an ordinary measurement.
+    const { sliceIndex } = await getPaneView(page, left);
+    await rightPane.sliceNavigation.toSlice(sliceIndex);
+    const loaded = { collectionId, mode: 'edit', readOnly: false, toolName: 'Length' };
+    for (const [viewportId, pane] of [
+      [left, leftPane],
+      [right, rightPane],
+    ] as const) {
+      await expect.poll(() => drawn(page, viewportId)).toEqual([loaded]);
+      await expect(outlineOf(pane, length)).toHaveCount(1);
+      await expect(outlineOf(pane, length)).not.toHaveAttribute('stroke-dasharray', '4,4');
+    }
+
+    // The reader drags one end of it. The other viewport follows, and there is an edit to save.
+    expect(await blocksUnload(page)).toBe(false);
+    const line = outlineOf(leftPane, length);
+    const [x, y] = [await line.getAttribute('x1'), await line.getAttribute('y1')].map(Number);
+    const beforeDrag = await outlineOf(rightPane, length).getAttribute('x1');
+    const { width, height } = await leftPane.svg().boundingBox();
+    const start = { x: x / width, y: y / height };
+    await simulateNormalizedDragOnElement({
+      locator: leftPane.svg(),
+      start,
+      end: { x: start.x - 0.08, y: start.y - 0.08 },
+    });
+    await expect(outlineOf(rightPane, length)).not.toHaveAttribute('x1', beforeDrag);
+    await expect.poll(() => blocksUnload(page)).toBe(true);
   });
 }
 

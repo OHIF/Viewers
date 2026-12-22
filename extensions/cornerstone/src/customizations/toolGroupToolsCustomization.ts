@@ -162,8 +162,8 @@ function getToolGroupToolsCustomization({ commandsManager }) {
 
     /**
      * The measurement/annotation tools, matching the `MeasurementTools`
-     * buttons in `cornerstone.toolbarButtons`. Useful for adding annotations
-     * to modes (such as segmentation) whose tool groups omit them.
+     * buttons in `cornerstone.toolbarButtons`. Segmentation mode uses this
+     * pack to render SR measurements even when the toolbar omits those buttons.
      */
     'cornerstone.annotationTools': {
       passive: [

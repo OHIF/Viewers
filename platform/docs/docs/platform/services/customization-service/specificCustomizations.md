@@ -329,10 +329,10 @@ Two shipped modules demonstrate the pattern:
   `toolGroupAdditions`, swaps the right panels via `rightPanels`, and enables editing via
   `panelSegmentation.disableEditing`.
 - [`segmentation/segmentationAnnotationTools.jsonc`](https://github.com/OHIF/Viewers/blob/master/platform/app/public/customizations/segmentation/segmentationAnnotationTools.jsonc)
-  (`?customization=segmentation/segmentationAnnotationTools`) enables the annotation tools inside the
-  segmentation mode: in the `mode.segmentation` block it adds a `MeasurementTools` section to the
-  primary bar, `$push`es a `{ $reference }` to `cornerstone.annotationTools` onto
-  `toolGroupAdditions`, and `$push`es the measurement panel onto `rightPanels`.
+  (`?customization=segmentation/segmentationAnnotationTools`) adds a `MeasurementTools`
+  section to the main toolbar. Segmentation mode already registers the measurement
+  tools and panel so users can view, edit and save an SR. An older customization
+  that adds the same panel again will show two tabs.
 
 Each payload value uses [immutability-helper](https://github.com/kolodny/immutability-helper)
 commands (`$set`, `$push`, `$merge`, ...) exactly like `window.config` customizations, so a module can
