@@ -308,10 +308,17 @@ class SegmentationService extends PubSubService {
    * @internal `resolveOpen` of a SEG or RTSTRUCT display set asks.
    */
   public findLoadedRevision(
-    instance: StoredInstance
+    instance: StoredInstance & { Modality?: string }
   ): ReturnType<AppTypes.DisplaySet['resolveOpen']> {
     const segmentationId = this._saveStates.findStoredAs(instance);
-    if (!segmentationId || !this._editedAs(segmentationId)) {
+    const representation = segmentationId && this._editedAs(segmentationId);
+    // A format conversion is a separate object. Opening its row must show
+    // the stored contours or labelmap, not the data they were derived from.
+    if (
+      !representation ||
+      (instance.Modality === 'RTSTRUCT' && representation !== CONTOUR) ||
+      (instance.Modality === 'SEG' && representation !== LABELMAP)
+    ) {
       return;
     }
     return this._imports.has(segmentationId) ? segmentationId : { segmentationId };

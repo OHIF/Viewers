@@ -1232,6 +1232,28 @@ describe('saving', () => {
     expect(service.findLoadedRevision(instance('of-loaded'))).toBeUndefined();
   });
 
+  it.each([
+    ['SEG', 'RTSTRUCT'],
+    ['RTSTRUCT', 'SEG'],
+  ] as const)(
+    'opens the stored %s as itself and a conversion to %s separately',
+    async (native, converted) => {
+      const id = await importOf[native]();
+      service.unlockSegmentation(id);
+      const original = { SOPInstanceUID: 'native', Modality: native };
+      const exported = { SOPInstanceUID: 'converted', Modality: converted };
+      service.beginSave(id).confirm(original);
+      service.beginSave(id).confirm(exported);
+
+      expect(service.findLoadedRevision(original)).toBe(id);
+      expect(service.findLoadedRevision(exported)).toBeUndefined();
+      expect(service.getSaveState(id)).toMatchObject({
+        dirty: false,
+        saved: { SOPInstanceUID: 'converted' },
+      });
+    }
+  );
+
   it('leaves the predecessor of a read-only import alone when it is stored elsewhere', async () => {
     const seg = segDisplaySet();
     const id = await service.createSegmentationForSEGDisplaySet(seg);

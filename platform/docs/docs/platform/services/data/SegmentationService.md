@@ -91,8 +91,10 @@ whose images it fits, and can be edited like a segmentation that was drawn in th
 viewer. In a mode that turns editing off with
 `panelSegmentation.disableEditing`, such as the Basic Viewer, it stays locked.
 
-Opening its row again shows the loaded segmentation with its edits. To get the
-stored object back, delete the loaded one and open the row. See
+Opening its row or a saved revision in the same format shows the loaded
+segmentation with its edits. To get the stored object back, delete the loaded
+one and open the row. A conversion opens separately. For example, opening an
+RTSTRUCT exported from a labelmap shows the stored contours. See
 [how the grid opens, loads and closes](../ui/viewport-grid-service.md#open-load-and-close).
 
 `getImport(segmentationId)` says which object a segmentation was loaded from. It
