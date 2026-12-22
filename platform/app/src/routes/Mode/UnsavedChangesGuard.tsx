@@ -3,7 +3,8 @@ import { useBeforeUnload, useBlocker } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DiscardChanges } from '@ohif/ui-next';
 
-/** A mode owns the lifetime of its working copies, including those in other panes. */
+/** A mode owns the lifetime of its working copies and tracked measurements,
+ * including those in other panes. */
 export function UnsavedChangesGuard({
   servicesManager,
 }: {
@@ -36,7 +37,7 @@ export function UnsavedChangesGuard({
           <DialogTitle>{t('Leave the viewer?')}</DialogTitle>
         </DialogHeader>
         <DiscardChanges
-          message={t('Leaving the viewer will discard unsaved changes to your working copies.')}
+          message={t('Your unsaved measurements and edits will be lost.')}
           onDecision={discard => (discard ? blocker.proceed() : blocker.reset())}
         />
       </DialogContent>

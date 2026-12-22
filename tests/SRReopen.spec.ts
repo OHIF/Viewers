@@ -66,10 +66,11 @@ test('reopening an SR or its saved revision resumes one copy without duplicate f
   expect(await getWorkingCopies(page)).toEqual(working);
 });
 
-test('simplified tracking keeps unsaved measurements while opening a report for review', async ({
+test('simplified tracking keeps and protects unsaved measurements while a report is reviewed, edited and discarded', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
+  rightPanelPageObject,
 }) => {
   await addOHIFConfiguration(page, { measurementTrackingMode: 'simplified' });
   await visitStudy(page, studyInstanceUID, 'viewer', 2000);
@@ -101,4 +102,24 @@ test('simplified tracking keeps unsaved measurements while opening a report for 
   ]);
   expect(await dirty()).toEqual(originals);
   expect(await getWorkingCopies(page)).toEqual([]);
+
+  // Load edits the two findings of the report. The drawing is listed apart from them.
+  const { panel } = rightPanelPageObject.measurementsPanel;
+  await rightPanelPageObject.toggle();
+  await rightPanelPageObject.measurementsPanel.select();
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  await expect(panel.rows).toHaveCount(3);
+  await expect(panel.locator).toContainText('Measurements not in this report (1)');
+  await expect(panel.nthMeasurement(2).title).toHaveText('(empty)');
+  await page.getByTestId('return-to-work-list').click();
+  await page.getByTestId('keep-editing').click();
+
+  // Deleting the report leaves the drawing in the viewer, and leaving still asks.
+  await panel.deleteAll();
+  await expect.poll(() => getWorkingCopies(page)).toEqual([]);
+  expect(await dirty()).toEqual(originals);
+  await page.getByTestId('return-to-work-list').click();
+  await page.getByTestId('discard-changes').click();
+  await page.waitForURL(url => url.pathname === '/');
 });

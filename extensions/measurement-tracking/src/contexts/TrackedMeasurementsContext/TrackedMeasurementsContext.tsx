@@ -161,6 +161,13 @@ function TrackedMeasurementsContextProvider(
     }
   }, [trackedSeries, trackedMeasurementsService]);
 
+  // A loaded report can replace the series above. The drawings that the user
+  // tracks stay the same, and leaving the viewer would lose them.
+  const { trackedStudy, trackedSeries: drawnSeries } = trackedMeasurements.context;
+  useEffect(() => {
+    trackedMeasurementsService?.updateTrackedDrawings({ trackedStudy, trackedSeries: drawnSeries });
+  }, [trackedStudy, drawnSeries, trackedMeasurementsService]);
+
   useEffect(() => {
     // Update the state machine with the active viewport ID
     sendTrackedMeasurementsEvent('UPDATE_ACTIVE_VIEWPORT_ID', {
