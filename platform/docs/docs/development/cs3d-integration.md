@@ -10,9 +10,7 @@ summary: How to test OHIF against specific Cornerstone3D branches or versions, b
 OHIF can be tested against a specific Cornerstone3D (CS3D) branch or published version.
 The viewer requires Cornerstone 6. While testing a beta, use its exact published
 version. The stable ranges below illustrate how to select a release once one
-is available. A temporary version preview allows an unused version-specific
-patch and tests the chosen release as published. The ordinary install requires
-every listed patch to apply.
+is available.
 
 Use this workflow for
 
@@ -36,7 +34,7 @@ CS3D_REF: main
 or
 
 ```
-CS3D_REF: 6.0.0-beta.20
+CS3D_REF: 6.0.0-beta.25
 ```
 
 The line itself is the request. There is no label, and there is no default: a PR with no
@@ -105,13 +103,13 @@ run the ordinary suite.
 |-------|----------|
 | *(empty)* | Run the ordinary suite against the pinned CS3D version |
 | `6.0.0` | Install exact version 6.0.0 |
-| `6.0.0-beta.20` | Install exact prerelease |
+| `6.0.0-beta.25` | Install exact prerelease |
 | `6.0.x` | Install latest 6.0.x release |
 | `6.x` | Install latest published 6.x release |
 | `6.0+` | Install the latest 6.0.0 or later release within major version 6 |
 | `main` | Clone and build the `cornerstonejs/cornerstone3D` `main` branch from source |
 
-The version forms are exactly these five: `6.0.0`, `6.0.0-beta.20`, `6.0.x`, `6.x` and
+The version forms are exactly these five: `6.0.0`, `6.0.0-beta.25`, `6.0.x`, `6.x` and
 `6.0+`. A value that is written only from digits, dots, `x` and `+`, and that is not one of
 the five, is rejected by the gate with a message that names the accepted forms. A two-part
 number such as `6.0` is the common mistake: write `6.0.x` for the latest 6.0 release, or
@@ -249,7 +247,7 @@ reason the pinned version moved, and once the repo pins that version or somethin
 line stops changing the run — no rewrite and no reinstall. The merge
 guard also passes, because what the PR depends on is a published release.
 
-The version after `now` must be one concrete release, such as `6.0.0` or `6.0.0-beta.20`.
+The version after `now` must be one concrete release, such as `6.0.0` or `6.0.0-beta.25`.
 A range is rejected, because it would resolve to a different version on a later run and the
 record would stop meaning what it said.
 
@@ -286,12 +284,9 @@ recorded in workflow annotations (`::notice::` messages). To apply the version u
 
 1. After the PR is approved and the version test passes, note the tested version from the logs
 2. Run `node .scripts/cs3d-set-version.mjs <version>` locally or as part of the merge process
-3. Review the exact-version core patch in `pnpm-workspace.yaml`. If the new
-   release includes the dynamic-volume and progressive-load cancellation
-   fixes, remove the entry and patch file. Otherwise port the patch to the
-   tested release. Check 4D playback and switching studies during an active load.
-4. Run `pnpm run install:update-lockfile`, then `pnpm install --frozen-lockfile`
-   and rerun the tests. Commit the manifests, patch changes and lockfile together.
+3. Run `pnpm run install:update-lockfile`, then `pnpm install --frozen-lockfile`.
+4. Rerun the tests. Check 4D playback and switch studies during an active load.
+   Commit the manifests and lockfile together.
 
 ## Local Development
 

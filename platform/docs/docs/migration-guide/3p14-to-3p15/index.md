@@ -26,15 +26,15 @@ The viewer supplies one instance each of `@cornerstonejs/core`,
 Keep these imports external in a runtime plugin. Bundling a second copy
 isolates registrations, tool groups and annotations from the viewer.
 
-While the viewer uses `6.0.0-beta.20`, use that exact release for development
+While the viewer uses `6.0.0-beta.25`, use that exact release for development
 and include it in each peer range. For example, a plugin that uses core and
 tools can declare the following peers.
 
 ```json
 {
   "peerDependencies": {
-    "@cornerstonejs/core": "^6.0.0-beta.20",
-    "@cornerstonejs/tools": "^6.0.0-beta.20"
+    "@cornerstonejs/core": "^6.0.0-beta.25",
+    "@cornerstonejs/tools": "^6.0.0-beta.25"
   }
 }
 ```
@@ -45,34 +45,18 @@ uses vtk.js directly must account for the update to `@kitware/vtk.js`
 38.2.20. The [shared host packages](../../configuration/configurationFiles.md#shared-host-packages)
 list identifies which imports the viewer exposes as runtime globals.
 
-
 ### Build and verify a host
 
-The repository pins the Cornerstone packages together. Its pnpm workspace
-applies `patches/cornerstone-core-6.0.0-beta.20.patch`. The patch corrects
-the number of slices and scalar values in each group of a dynamic volume
-and prioritizes the displayed group during loading. It also stops canceled
-progressive loads from scheduling more requests or putting copies of old
-frames back in the cache after a study switch. Late image, volume and
-geometry loads cannot write into a new entry under a reused ID. Eviction
-skips pending frames and reports each removal once. Video tools get no
-pixel values while the browser is seeking. Read the new frame after the
-seek completes.
+Pin the Cornerstone packages together. The viewer uses `6.0.0-beta.25`,
+which includes fixes for dynamic volumes, progressive loading, cache ID
+reuse, slice prefetch after eviction and video seeking. A standalone host can
+use the published packages directly. A runtime plugin uses the host's
+Cornerstone instance.
 
-- A build from this repository, including its Docker build, applies the
-  patch during `pnpm install --frozen-lockfile`. Keep `patches/` with the
-  workspace file and lockfile in a custom build context.
-- A runtime plugin uses the host's Cornerstone instance. Installing an OHIF
-  package in a separate application does **not** apply the viewer's pnpm
-  workspace patch. If you build that host against beta.20, copy the patch
-  and register it in your own workspace as shown below. Before removing it on an
-  upgrade, verify the 4D workflow and switch studies while a large
-  volume is still loading.
-
-```yaml
-patchedDependencies:
-  '@cornerstonejs/core@6.0.0-beta.20': patches/cornerstone-core-6.0.0-beta.20.patch
-```
+When upgrading a host, check 4D fusion across time points and switch studies
+while a volume is loading. Verify that late frames from the first study do
+not appear in the second. Video tools should read pixel values only after
+the browser has decoded the requested frame.
 
 Use `create-ohif migrate <path> --dry-run` from the matching CLI for a
 [standalone extension or mode](../cli-era-extensions.md). Check its manual

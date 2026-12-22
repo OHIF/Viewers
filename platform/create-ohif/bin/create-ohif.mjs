@@ -1140,7 +1140,7 @@ async function runMigrate(targetDir, dryRun) {
         if (versionLine(spec) !== line) {
           // A stable ^6.0.0 range excludes the viewer's own prerelease.
           if (name.startsWith('@cornerstonejs/') && line === '6') {
-            return '^6.0.0-beta.20';
+            return '^6.0.0-beta.25';
           }
           return lineRange(line);
         }

@@ -340,7 +340,6 @@ console.log(
 reportChanged(true);
 console.log(
   'This rewrites package.json, so the lockfile no longer matches it and the next install cannot ' +
-    'be frozen. In CI the workflow handles that. Locally, review patchedDependencies in pnpm-workspace.yaml. ' +
-    'Remove or port the core backport for the new release, then run `pnpm run install:update-lockfile` ' +
+    'be frozen. In CI the workflow handles that. Locally, run `pnpm run install:update-lockfile` ' +
     '(pnpm install --no-frozen-lockfile) when you intend to commit the lockfile update.\n'
 );
