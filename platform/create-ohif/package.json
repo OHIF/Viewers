@@ -1,6 +1,6 @@
 {
   "name": "create-ohif",
-  "version": "3.15.0-beta.0",
+  "version": "3.15.0-beta.1",
   "description": "Scaffold OHIF Viewer extensions and modes, and migrate them to a new release",
   "type": "module",
   "license": "MIT",
