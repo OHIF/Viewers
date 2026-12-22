@@ -806,12 +806,12 @@ describe('the context of a report saved again', () => {
     context = setup();
     const { sr, records, byTrackingUID } = await loadReport(vendorExtendedReport(), 'sr-1');
     const length = byTrackingUID(sr.measurements[0].TrackingUniqueIdentifier);
-    const copy = JSON.parse(JSON.stringify(length));
-    copy.annotationUID = 'copy-of-the-length';
-    annotation.state.addAnnotations([copy], { collectionId: length.collectionId });
+    const duplicate = JSON.parse(JSON.stringify(length));
+    duplicate.annotationUID = 'duplicate-of-the-length';
+    annotation.state.addAnnotations([duplicate], { collectionId: length.collectionId });
 
     expect(() => generateReport(records(), {})).toThrow(
-      `copies of one finding of a report, which a report holds once: "Lesion A" ${length.annotationUID} (Length) and "Lesion A" copy-of-the-length (Length)`
+      `The same report finding appears more than once in "Lesion A" ${length.annotationUID} (Length) and "Lesion A" duplicate-of-the-length (Length)`
     );
   });
 
