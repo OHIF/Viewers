@@ -12,6 +12,9 @@ import { getPaneView } from './utils/findings';
 
 const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const mipId = 'mipSagittal';
+// Rounding and interpolation can differ by just over one gray level on the
+// CPU renderer. A single slice misses this phantom's maximum by more than four.
+const mipTolerance = 2;
 
 /**
  * The largest difference, in gray levels, between what the MIP pane draws in the middle of the PET
@@ -76,7 +79,7 @@ test('renders the TMTV grid and rotates the PET maximum intensity projection', a
   });
 
   // The MIP occupies less of the grid than the screenshot's tolerance.
-  await expect.poll(() => readMipError(page)).toBeLessThan(1);
+  await expect.poll(() => readMipError(page)).toBeLessThan(mipTolerance);
 
   // A notch of the wheel turns the MIP by 5 degrees around the patient, and draws it from there.
   const digest = async () => (await getViewportCanvasStats({ page, viewportId: mipId })).digest;
@@ -90,5 +93,5 @@ test('renders the TMTV grid and rotates the PET maximum intensity projection', a
     })
     .toBe(5);
   await expect.poll(digest).not.toBe(front);
-  await expect.poll(() => readMipError(page)).toBeLessThan(1);
+  await expect.poll(() => readMipError(page)).toBeLessThan(mipTolerance);
 });

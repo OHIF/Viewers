@@ -653,11 +653,22 @@ export class ViewportPageObject {
       await lineLocator.click({ force: true });
       await lineLocator.hover({ force: true, timeout: crosshairHoverTimeout });
 
-      const circleLocator = locator.locator('circle').nth(1);
-      await circleLocator.waitFor({ state: 'attached', timeout: crosshairHoverTimeout });
-      await circleLocator.hover({ force: true, timeout: crosshairHoverTimeout });
-
-      await dragHandleFromCenter(circleLocator, 0, DRAG_DISTANCE);
+      // The rotation handle is at the midpoint of the hovered line. Drag across
+      // that line. Dragging along it can leave the crosshairs at the same angle.
+      await locator.locator('circle').nth(1).waitFor({
+        state: 'attached',
+        timeout: crosshairHoverTimeout,
+      });
+      const bounds = await lineLocator.boundingBox();
+      if (!bounds) {
+        throw new Error('Could not locate the crosshair line for a rotation');
+      }
+      const vertical = bounds.height > bounds.width;
+      await dragHandleFromCenter(
+        lineLocator,
+        vertical ? DRAG_DISTANCE : 0,
+        vertical ? 0 : DRAG_DISTANCE
+      );
     }
 
     function crosshairsFactory(
