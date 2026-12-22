@@ -107,6 +107,14 @@ us.
 
 ## Developing
 
+### Upgrading from OHIF 3.14
+
+OHIF 3.15 uses Cornerstone 6. The
+[guide for humans](platform/docs/docs/migration-guide/3p14-to-3p15/for-humans/index.md)
+explains how image panes, measurements and imported findings change. The
+[guide for coding agents](platform/docs/docs/migration-guide/3p14-to-3p15/for-agents/index.md)
+walks through the codemods, the decisions that need review and how to test an upgrade.
+
 ### Branches
 
 #### `master` branch - The latest dev (beta) release

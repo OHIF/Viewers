@@ -19,11 +19,12 @@ it will make (each line tagged `[rewrite]`, `[ok]`, or `[flag]`), and — when
 you re-run it without `--dry-run` — applies the `[rewrite]` items. That report
 **is** the migration checklist.
 
-The tool rewrites packaging and build configuration only. It also flags
-source lines that use removed OHIF APIs. Follow the
-[3.15 migration guide](./3p14-to-3p15/index.md) to update handlers,
-viewport hosts, measurements and segmentations. For plugins written for
-earlier versions, start with the [version migration guides](./index.md).
+The tool updates packaging and build configuration, then runs the OHIF 3.15
+source codemods. If your package already uses the current plugin contract,
+run `pnpm create ohif codemod ./path-to-your-plugin --dry-run` to preview just
+the source changes. See the [3.15 migration guide](./3p14-to-3p15/index.md)
+for the remaining steps. For plugins written for earlier versions, start with
+the [version migration guides](./index.md).
 
 For example, a mode copied from the old longitudinal mode may name
 `@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked`.
@@ -32,10 +33,10 @@ Keep the tracking extension if the mode uses its panels or workflows.
 Remove duplicate entries for SEG, RTSTRUCT and parametric maps. Retain the
 SR text viewport for reports without measurements.
 
-The scan looks for literal names one line at a time. Check dynamically
-constructed ids, aliases and custom wrappers manually. Test that the host
-calls `onViewportReady` for every new assignment, including after a layout
-change.
+The codemods parse the source and flag ambiguous uses for review. Check
+dynamically constructed IDs, aliases and custom wrappers manually. Test that
+the host calls `onViewportReady` for every new assignment, including after a
+layout change.
 
 **This page is the why behind the report.** Each section below names a report
 item, quotes the CLI-era template it came from, and explains what the 2026
@@ -189,9 +190,9 @@ The contract:
   `coreVersionRange`, not peer ranges.
 - **Shared packages follow the host's major version.** The host shares React
   and `react-dom` 19, `react-router` and `react-router-dom` 7, `i18next` 19,
-  `react-i18next` 12, `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils` and `@cornerstonejs/metadata` 5,
+  `react-i18next` 12, `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils` and `@cornerstonejs/metadata` 6,
   `dcmjs` 1, `loglevel` 1 and `gl-matrix` 3 (`create-ohif`'s `host-shared-majors.json`).
-  A peer on another major is set to the host's (`^19.0.0`, `^5.0.0`,
+  A peer on another major is set to the host's (`^19.0.0`, `^6.0.0-beta.26`,
   `^1.0.0`, …); a range already on it is left alone, and an exact version on
   it becomes a caret range of itself (`19.2.0` becomes `^19.2.0`), since an
   exact peer is met by that one release only. Any of them under `dependencies`

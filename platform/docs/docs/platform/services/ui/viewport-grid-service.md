@@ -89,11 +89,11 @@ if (result.status === 'rejected') {
 - A source shows in the pane. In a hanging protocol layout, the other panes
   that show the same display set selector take it too, each with its own
   options (an MPR).
-- A collection shows on the display set that it references, as a **read-only
-  review**: its collection, whose id is the display set UID, gets `view`
-  access, and the opened pane does not edit (`editing: false`). By default the
-  collection is shared with every pane whose source it is eligible for, now
-  and later. It loads in the background.
+- A collection opens for **read-only review** on its referenced images. By
+  default only the pane that opened it gets `view` access to the collection
+  and sets `editing: false`. A second pane can show the same series without
+  showing the findings. Use `share: 'compatible'` to include every eligible
+  pane, including panes created later.
 - A layer loads, and then draws over the display set that it references.
 
 The source of a collection or a layer is the source of the pane when it is
@@ -106,8 +106,9 @@ the candidates, and `chooseSource(viewportId, sourceDisplaySetInstanceUID)` or
 | ------ | ----------- |
 | `source` | The display set to show the opened display set on. Skips the resolution. |
 | `access` | The access of an opened collection: `view` (default) or `edit`. |
-| `share` | `compatible` (default) shares an opened collection with every eligible pane; `pane` keeps it in the opened pane. |
-| `editing` | The `editing` of the opened pane for an opened collection. Defaults to `false`. |
+| `share` | `pane` (default) keeps the review in the target pane. `compatible` shares it with all eligible panes. |
+| `add` | Set to `true` to add findings over a review, as the overlay menu does. An ordinary open replaces the review. |
+| `editing` | Whether the pane allows edits. A review defaults to `false`. With `add: true`, the pane keeps its current setting. |
 | `collectionId` | The collection id of an opened collection. Defaults to the display set UID. |
 | `appearance` | The appearance of an opened layer. |
 | `view` | Overrides where the opened pane starts. |
@@ -129,8 +130,25 @@ a layer, once its data loaded. It does not wait for the viewport to mount it
 
 ## Read-only and editable findings
 
-A loaded SEG, RTSTRUCT or measurement SR is read-only: open it to review it.
-To edit it, make a working copy, an editable collection next to the original
+Opening a SEG, RTSTRUCT or measurement SR starts a read-only review.
+**Close** returns the pane to what it showed before the review. **Load**
+keeps the findings in the session and dismisses the review controls.
+To perform the same action as **Load** from an extension, use
+`await commandsManager.runCommand('loadFindings', { viewportId })`.
+On success it returns `{ status: 'loaded', editable }`. The mode's editing
+settings and the contents of the report determine whether editing is available.
+
+Use the grid to manage a review from an extension.
+
+- `getReview(viewportId)` returns the display set ID under review, or
+  `undefined` when the pane has no review.
+- `closeReview(viewportId)` restores the prior assignment. If there was no
+  previous series or it has left the study, the pane keeps the referenced
+  images. Closing a review added over another one reveals the earlier review.
+- `keepReview(viewportId)` ends the review and shares the read-only findings
+  with eligible panes. It does not grant permission to edit.
+
+To edit an import, make a working copy, an editable collection next to the original
 (see [Segmentation Service](../data/SegmentationService.md#read-only-imports-and-working-copies)).
 The `editCopy` command of the Cornerstone extension does this for a SEG or an
 RTSTRUCT. The planes of an MPR created from one review edit the same copy.
@@ -170,6 +188,9 @@ A pane with no `collections` map keeps Cornerstone's default
 (`{ default: 'edit' }`): new drawings go to the `default` collection.
 
 ### Eligibility and scope
+
+Two panes can both be eligible to display a finding even when only one has
+opened it. Eligibility alone grants no collection access.
 
 `isEligible(displaySetInstanceUID, sourceDisplaySetInstanceUID, references)`
 says, from the metadata alone, whether a collection or a layer can show on a
@@ -243,7 +264,9 @@ the pane.
   The grid calls `createViewport(inDisplay)` for each new cell with the
   display set IDs reserved by all returning and newly filled cells.
 - `getLayoutState()` returns the complete layout, with the panes that a one-up
-  hides. Store this state to restore a layout later.
+  hides.
+- `captureLayout()` saves a snapshot within the current mode. It also includes
+  the cells that a resize temporarily hid.
 - `restoreLayout(state, onReady)` applies a stored layout with the current
   sharing, and loads the missing layers.
 - `toggleOneUp()` expands the active pane, or restores the panes it hid.

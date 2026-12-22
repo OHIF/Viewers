@@ -24,7 +24,9 @@ function createDirectoryIfNotExists(directoryPath) {
 function processMarkdownFile(filePath) {
   try {
     // Read the content of the markdown file
-    const content = fs.readFileSync(filePath, 'utf8');
+    // Docusaurus strips pathname:// from links to static files when rendering
+    // HTML. Give readers of the Markdown the same URL on the current host.
+    const content = fs.readFileSync(filePath, 'utf8').replaceAll('](pathname:///llm/', '](/llm/');
 
     // Get the relative path from baseDocsDir
     const relativePath = path.relative(baseDocsDir, filePath);

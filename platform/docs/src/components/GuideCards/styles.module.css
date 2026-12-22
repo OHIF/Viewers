@@ -1,0 +1,52 @@
+.guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1.25rem;
+  margin: 2rem 0;
+}
+
+.guide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.5rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 1rem;
+  background: var(--ifm-background-surface-color);
+}
+
+.guide > svg {
+  width: 3rem;
+  height: 3rem;
+  padding: 0.6rem;
+  border-radius: 0.75rem;
+  background: var(--ifm-color-primary);
+  color: var(--ifm-background-color);
+}
+
+.guide > p {
+  margin: 0;
+}
+
+.guide > p:first-of-type {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.guide > p:last-child {
+  margin-top: auto;
+  font-weight: 600;
+}
+
+.guide a::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.guide:hover,
+.guide:focus-within {
+  border-color: var(--ifm-color-primary);
+  box-shadow: var(--ifm-global-shadow-md);
+}

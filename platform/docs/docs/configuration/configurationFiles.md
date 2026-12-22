@@ -123,8 +123,9 @@ The viewer reads these settings from the top level of `window.config`.
 In 3.15 the viewer reports a configuration error at startup if it finds
 `useCPURendering`, `strictZSpacingForVolumeViewport` or `genericViewports`.
 Remove `genericViewports`, set `renderBackend` to `'cpu'` or `'auto'`, and move the
-old spacing boolean to `strictSliceSpacing`. See the
-[3.15 migration guide](../migration-guide/3p14-to-3p15/index.md).
+old spacing boolean to `strictSliceSpacing`. The
+[3.15 migration guide](../migration-guide/3p14-to-3p15/for-agents/1-packages-and-config.md#site-configuration)
+lists every setting that changed.
 
 For review, set the pane's `display.collections` access to `'view'` and
 `display.editing` to `false`. The `panelSegmentation.disableEditing` customization
@@ -141,7 +142,7 @@ not set collection permissions.
 - `investigationalUseDialog`: This should contain an object with `option` value, it can be either `always` which always shows the dialog once per session, `never` which never shows the dialog, or `configure` which shows the dialog once and won't show it again until a set number of days defined by the user, if it's set to configure, you are required to add an additional property `days` which is the number of days to wait before showing the dialog again.
 - `groupEnabledModesFirst`: boolean, if set to true, all valid modes for the study get grouped together first, then the rest of the modes. If false, all modes are shown in the order they are defined in the configuration.
 - `experimentalStudyBrowserSort`: boolean, if set to true, you will get the experimental StudyBrowserSort component in the UI, which displays a list of sort functions that the displaySets can be sorted by, the sort reflects in all part of the app including the thumbnail/study panel. These sort functions are defined in the customizationModule and can be expanded by users.
-- `disableConfirmationPrompts`: boolean, if set to true, it skips confirmation prompts for segmentation related prompts.
+- `disableConfirmationPrompts`: has no effect in 3.15, because the segmentation prompts that it skipped are gone. Remove it.
 - `showPatientInfo`: string, if set to 'visible', the patient info header will be shown and its initial state is expanded. If set to 'visibleCollapsed', the patient info header will be shown but it's initial state is collapsed. If set to 'disabled', the patient info header will never be shown, and if set to 'visibleReadOnly', the patient info header will be shown and always expanded.
 - `requestTransferSyntaxUID` : Request a specific Transfer syntax from dicom web server ex: 1.2.840.10008.1.2.4.80  (applied only if acceptHeader is not set)
 - `omitQuotationForMultipartRequest`: Some servers (e.g., .NET) require the `multipart/related` request to be sent without quotation marks. Defaults to `false`. If your server doesn't require this, then setting this flag to `true` might improve performance (by removing the need for preflight requests). Also note that
@@ -152,33 +153,34 @@ if auth headers are used, a preflight request is required.
   ```js
     modesConfiguration: {
       '@ohif/mode-longitudinal': {
-        displayName: 'Custom Name',
-        routeName: 'customRouteName',
-          routes: [
-            {
-              path: 'customPath',
-              layoutTemplate: () => {
-                /** Custom Layout */
-                return {
-                  id: ohif.layout,
-                  props: {
-                    leftPanels: [tracked.thumbnailList],
-                    rightPanels: [dicomSeg.panel, tracked.measurements],
-                    rightPanelClosed: true,
-                    viewports: [
-                      {
-                        namespace: tracked.viewport,
-                        displaySetsToDisplay: [ohif.sopClassHandler],
-                      },
-                    ],
-                  },
-                };
+        displayName: { $set: 'Custom Name' },
+        routes: {
+          0: {
+            layoutInstance: {
+              props: {
+                rightPanelClosed: { $set: false },
+                viewports: {
+                  $set: [
+                    {
+                      namespace: '@ohif/extension-cornerstone.viewportModule.cornerstone',
+                      displaySetsToDisplay: [
+                        '@ohif/extension-default.sopClassHandlerModule.image',
+                      ],
+                    },
+                  ],
+                },
               },
             },
-          ],
-      }
+          },
+        },
+      },
     },
   ```
+  The `basic`, `longitudinal`, `segmentation` and `tmtv` modes apply this object with
+  [immutability-helper](https://github.com/kolodny/immutability-helper), so every
+  change needs a command such as `$set`. A plain value makes the mode throw, and the
+  viewer does not start.
+
   Note: Although the mode configuration is passed to the mode factory function, it is up to the particular mode itself if its going to use it to allow overwriting its original configuration e.g.
   ```js
     function modeFactory({ modeConfiguration }) {
@@ -636,7 +638,7 @@ packages, and get the host's copies when they load:
 | `gl-matrix` | 3 |
 
 Rebuild plugins that use Cornerstone against the viewer's pinned beta. A
-`^6.0.0` range excludes prereleases. The [Cornerstone 6 migration guide](../migration-guide/3p14-to-3p15/index.md)
+`^6.0.0` range excludes prereleases. The [3.15 migration guide](../migration-guide/3p14-to-3p15/for-agents/1-packages-and-config.md#update-the-packages)
 covers peer versions and the changes to viewport and tool APIs.
 
 Set your plugin's peer ranges to match. A new major version of any of these

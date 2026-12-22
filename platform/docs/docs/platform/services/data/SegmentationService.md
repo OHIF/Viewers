@@ -95,7 +95,10 @@ getImport(segmentationId) // { segmentationId, collectionId, Modality, displaySe
 
 An import is read-only by default. Its segmentation id and its collection id
 are the display set UID, and its source is the display set that it references.
-Open it with `viewportGridService.open` to review it.
+Open it with `viewportGridService.open` to review it in one pane. **Close**
+restores the previous series. **Load** keeps the findings and removes the
+review controls. In the Basic Viewer, the segmentation stays locked. See
+[how the grid manages a review](../ui/viewport-grid-service.md#read-only-and-editable-findings).
 
 To edit a loaded object, make a **working copy**: an editable segmentation with
 its own id, its own collection and its own frames, next to the original. The
@@ -121,7 +124,7 @@ annotation collections as well as SEG and RTSTRUCT working copies.
 In an extension, run the commands, which also update the panes:
 
 ```js
-// Edit a copy of a loaded SEG or RTSTRUCT in the active pane, or resume the copy
+// Create or resume an editable SEG or RTSTRUCT in the active pane
 const result = await commandsManager.run('editCopy', { displaySetInstanceUID });
 // or of any loaded segmentation
 await commandsManager.run('editCopy', { segmentationId });
@@ -132,8 +135,9 @@ await commandsManager.run('discardCopy', { id: result.id });
 
 `editCopy` resolves with `{ status: 'created' | 'resumed', id, viewportIds }`,
 or with `ambiguous`, `aborted` or `rejected`. It edits the copy in the given
-pane and in the other panes that draw the same source and show the original,
-and shares the copy of a SEG or an RTSTRUCT so that panes made later show it.
+pane and in other panes on the same source that have no separate review,
+hidden original or other edit target. It shares the copy of a SEG or an
+RTSTRUCT so that eligible panes made later show it.
 The `panelSegmentation.disableEditing` customization turns it off.
 
 ### Segmentation Management

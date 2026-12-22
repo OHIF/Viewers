@@ -22,10 +22,12 @@ mapping for each of its tools, and connects the provider
 (`extensions/cornerstone/src/initMeasurementService.ts`). Another extension adds
 the mappings of its own tools to the same source.
 
-A measurement that a report loads, for example a DICOM SR, is an annotation in
-a read-only collection of its own. To edit it, make an annotation working copy
-(the `editStructuredReport` command of `@ohif/extension-cornerstone-dicom-sr`
-does this; see [Segmentation Service](./SegmentationService.md#read-only-imports-and-working-copies)).
+Measurements from a DICOM SR are annotations in a read-only collection.
+Opening the report starts a [review in the selected pane](../ui/viewport-grid-service.md#read-only-and-editable-findings).
+**Close** restores the previous series. **Load** keeps the measurements in the
+session and removes the review controls. For editable reports, the
+`editStructuredReport` command of `@ohif/extension-cornerstone-dicom-sr`
+creates or resumes an [annotation working copy](./SegmentationService.md#read-only-imports-and-working-copies).
 
 ## Events
 

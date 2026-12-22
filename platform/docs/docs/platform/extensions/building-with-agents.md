@@ -14,6 +14,10 @@ agent may ingest it directly. Every rule below is enforced by the host at
 registration or load time; violating one produces the errors in the
 [Failure modes](#failure-modes-for-agents) table.
 
+To move an existing 3.14 extension or mode to 3.15, follow the
+[migration guide for coding agents](../../migration-guide/3p14-to-3p15/for-agents/index.md)
+and use this page as the reference for the finished package.
+
 ## Ground truth
 
 Run `pnpm create ohif` and treat its output as the canonical

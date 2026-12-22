@@ -73,8 +73,12 @@ The app uses a Services Manager pattern with these core services:
 The Cornerstone host uses one planar viewport for acquired images, MPR and fusion.
 Use `viewportGridService.open` or `setAssignments` to change content and the
 committed viewport state for controls. SEG, RTSTRUCT and measurement SR open
-as read-only collections on referenced images. PMAP is a scalar layer. See
-[the Cornerstone 6 migration guide](platform/docs/docs/migration-guide/3p14-to-3p15/index.md).
+as read-only collections on referenced images. PMAP is a scalar layer.
+
+For a 3.14 to 3.15 upgrade, start with the
+[agent migration guide](platform/docs/docs/migration-guide/3p14-to-3p15/for-agents/index.md).
+Record the existing workflows, preview the codemods and review the remaining
+changes against the [guide for humans](platform/docs/docs/migration-guide/3p14-to-3p15/for-humans/index.md).
 
 Most of the services utilize a pub sub architecture and extend the pub sub service interace at `pubSubServiceInterface.ts`
 

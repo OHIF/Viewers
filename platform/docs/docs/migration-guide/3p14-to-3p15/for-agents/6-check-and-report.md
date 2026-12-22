@@ -1,0 +1,171 @@
+---
+id: check-and-report
+sidebar_position: 6
+title: Check and report
+summary: Prove that an OHIF 3.15 migration is complete. Static checks, the exact console messages that point to a missed step, a snippet that shows what each pane draws, viewer checks for each workflow, and the structure of the final report.
+---
+
+# Check and report
+
+A migrated project can build, open a CT and still be incomplete. Several old names
+fail without an exception, and some of them change where a finding shows and
+nothing else. Work through the four checks in order.
+
+## 1. Repeat the static checks
+
+1. Run the [inventory searches](./index.md#1-take-an-inventory) again. Every line
+   that is left needs a reason you can write down.
+2. Run the [OHIF codemod](./index.md#ohif-codemods) with `--dry-run` again. It
+   should have nothing left to rewrite. A flag that remains needs a reason too.
+3. Run the type check, the tests and the build. Compare the failures with the
+   baseline.
+4. In a fork, run `pnpm run verify:tarballs` and `pnpm run verify:umd`.
+
+Look for casts that were added during the migration. An `as any` next to an OHIF
+service usually hides a call that no longer exists.
+
+## 2. Read the console
+
+Open the viewer with the browser console visible and search for these messages.
+
+### Messages that stop the viewer or the mode
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `Rename strictZSpacingForVolumeViewport to strictSliceSpacing…`, `Replace useCPURendering with renderBackend…`, `Remove genericViewports…` | An old setting in the site configuration | [Site configuration](./1-packages-and-config.md#site-configuration) |
+| `DisplaySetService: missing SOP class handler '…'` | An old handler ID, often `stack`, or an extension that did not load | [Point image panes at the Cornerstone host](./3-modes-and-protocols.md#point-image-panes-at-the-cornerstone-host) |
+| `… must provide handlerNames (a non-empty list of split rule handler names) and extendDisplaySet.` | A handler with only `getDisplaySetsFromSeries` | [Replace it](./4-display-sets-and-sources.md#replace-getdisplaysetsfromseries) |
+| `Missing viewport module …` | A layout entry for a viewport that was removed | [Point image panes at the Cornerstone host](./3-modes-and-protocols.md#point-image-panes-at-the-cornerstone-host) |
+| `Custom key "getPTVOIRange" not found in customAttributeRetrievalCallbacks.` | A protocol that still asks for the old PET window | [PET and fusion panes](./3-modes-and-protocols.md#pet-and-fusion-panes) |
+| `Unknown tool group …` | Tools added to `SRToolGroup` or to a group that was never created | [Update tool groups](./3-modes-and-protocols.md#update-tool-groups-and-the-toolbar) |
+| `No protocol … found` | A saved or bookmarked protocol ID, such as `@ohif/seg` | [Module IDs inside configuration](./1-packages-and-config.md#module-ids-inside-configuration) |
+
+### Messages from one failed action
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `The loader for … finished without providing its data` | A `load` that does not set `isLoaded` | [Write the loader](./4-display-sets-and-sources.md#write-the-loader) |
+| `Display set "…" has no mountable descriptor.` | A layer without a `volumeId`, or one marked as `isOverlayDisplaySet` | [Private objects](./4-display-sets-and-sources.md#private-objects) |
+| `Display set "…" is already registered by another owner.` | Code that registers its own display sets with Cornerstone | [Ownership rules](./4-display-sets-and-sources.md#ownership-rules) |
+| `The owning data source does not provide Part 10 retrieval` | A custom source without `retrieve.part10` | [Update a custom data source](./4-display-sets-and-sources.md#update-a-custom-data-source) |
+| `The data source did not confirm the requested SOP instance.` | A `store.dicom` that resolves without the stored identifier | [Update a custom data source](./4-display-sets-and-sources.md#update-a-custom-data-source) |
+| `No display sets were created, because the useMetadataDisplaySet …` | A split rule that does not compile. It stops every series in the study. | [Split rules](../../../platform/services/customization-service/displaySetSplitting.md#rule-errors) |
+
+### Warnings that are easy to miss
+
+Nothing looks broken on the screen after one of these.
+
+| Message | What you lost |
+| --- | --- |
+| `Command "…" not found in current context` | A hotkey, button or workflow step that does nothing now |
+| `Unknown synchronizer type: …` | A `hydrateseg` group. Findings no longer follow into the other panes. |
+| `Unknown orientation "…"` | The pane shows the acquired images instead of the plane you asked for |
+| `… no SOP class handler of the mode declares the handler name '…'` | Those series are listed as unsupported |
+| `[customizationUrl] failed to import customization …` | A module such as `split/enableNewSplit` that no longer exists |
+| `PET series will use its original units. SUV conversion unavailable.` | Nothing, if the data lacks what SUV needs. Compare it with your baseline. |
+
+Three mistakes produce no message at all. An old `viewportType` of `'stack'` or
+`'volume'` draws a planar pane. An unread setting such as `disableConfirmationPrompts`
+is ignored. A PET preset with a window of zero does nothing. Check the codemod
+report and the source searches for all three.
+
+## 3. Look inside the panes
+
+The Cornerstone extension puts `services`, `commandsManager` and `cornerstoneTools`
+on `window`. Paste this into the console to compare what each pane was asked to
+show with what Cornerstone draws.
+
+```js
+const { viewportGridService: grid, cornerstoneViewportService } = window.services;
+
+console.table(
+  [...grid.getState().viewports.keys()].map(id => {
+    const { source, opened, layers = [] } = grid.getAssignment(id) ?? {};
+    const viewport = cornerstoneViewportService.getCornerstoneViewport(id);
+    const view = viewport && window.cornerstoneTools.context.forViewport(viewport);
+    const count = kind => view?.list(kind).filter(row => row.wouldDraw).length;
+    return {
+      pane: id,
+      source,
+      opened,
+      review: grid.getReview(id),
+      layers: layers.map(layer => layer.displaySetId).join(', '),
+      onScreen: cornerstoneViewportService.getViewportState(id)?.committed?.displaySetIds?.join(', '),
+      editing: view?.editing,
+      segmentations: count('segmentation'),
+      annotations: count('annotation'),
+    };
+  })
+);
+```
+
+`review` identifies a read-only review. After **Load**, `opened` can still
+identify the original object while the pane edits its working copy. If
+`onScreen` differs from `source` and `layers` after the images have loaded,
+look at `grid.getPaneLoadState(id)`.
+
+## 4. Check the workflows
+
+Use the studies from your baseline. Run only the rows that the project supports,
+and compare each result with what you recorded in 3.14.
+
+| Workflow | Do this | Expect |
+| --- | --- | --- |
+| Images | Open a CT. Switch to MPR and back. Change the layout twice. | The same slice, zoom and window as before, and no empty pane |
+| Navigation | Open a series from the list, by drag and drop, and with next and previous stage | The active pane changes, and the reader's series choices survive a stage change |
+| Review | Open a SEG, an RTSTRUCT and a measurement SR, with two panes on the same CT | The findings are read-only, and they show only in the pane you opened unless you asked for `'compatible'` |
+| Two revisions | Open two SEG or SR instances from one series | Each one shows its own findings |
+| Close and Load | Press **Close**, open the finding again, then press **Load** | **Close** restores the earlier series and slice. **Load** shows the findings in every pane with matching images, and they can be edited only where the mode allows it. |
+| Edit and save | Change a segment and a Length, save, then reopen the stored instance | The same geometry, labels and colors. The original instance is unchanged. |
+| Failed save | Repeat with a server that refuses the instance, then leave the study | An error, a copy that is still unsaved, and a warning before the edits are lost |
+| Missing data | Open a finding whose images are not in the study | A clear message in the pane, and a retry that works once the images arrive |
+| PET | Open a scaled and an unscaled PET. Read a value and export a report. | The units are named, and the numbers match the baseline for the scaled series |
+| 4D and video | Play, seek, change the dimension group, then leave during a load | Playback follows, and nothing from the first study shows up in the next one |
+| Calibration | Calibrate a directly displayed image, then measure on it | The Length uses the new spacing |
+| Custom viewport | Open its content, then switch to another item before it has loaded | The second item shows, and the layout finishes loading |
+| Leaving | Enter and leave the mode three times | No leftover dialog, tool, measurement or listener |
+
+Where the numbers differ from 3.14, find out why before you call it a regression.
+The [PET page](../for-humans/4-pet-4d-and-playback.md) lists the values that changed
+on purpose.
+
+### Automate what you will repeat
+
+A fork can use the OHIF Playwright suite. These specs are close to the checks above
+and good to copy from.
+
+- `tests/SEGOpensReadOnly.spec.ts` checks a read-only SEG and its pixels.
+- `tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts` paints on a copy and checks the
+  original.
+- `tests/SRReviewAndEdit.spec.ts` steps through a report and edits it.
+- `tests/ViewportTransitions.spec.ts` changes orientation, layout and content.
+
+Assert what is drawn as well as the state of a service. A pane can have the right
+assignment and an empty canvas. The
+[Playwright guide](../../../development/playwright-testing.md#wait-for-renders-dont-sleep)
+shows how to wait for a render and lists public studies.
+
+## Write the report
+
+Report what you changed, what you could verify and what still needs a decision.
+Include the following details where they apply.
+
+1. **Versions.** OHIF and Cornerstone before and after, the package manager and
+   Node.
+2. **Scope.** The source folders, configuration files and customization modules you
+   migrated, and what you left alone and why.
+3. **Commands.** Each tool that ran, its options, and the number of rewrites and
+   flags.
+4. **Changes made by hand.** One line for each change, with the file and the page of
+   this guide that it follows.
+5. **Decisions.** The answers from the owner. For each open question, the default
+   that you used.
+6. **Checks.** The type check, tests and build compared with the baseline, then each
+   viewer check with its study and result.
+7. **Differences from 3.14.** Everything a reader can see, and whether it is
+   expected.
+8. **Not checked.** The workflows you could not exercise, and what you would need to
+   do so.
+
+Do not call the migration complete while a decision is open or a workflow is listed
+under the last heading. Say which one it is.

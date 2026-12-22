@@ -56,7 +56,7 @@ function modeFactory() {
     onModeEnter: ({ servicesManager, extensionManager }) => {
       const { ToolBarService, ToolGroupService } = servicesManager.services;
 
-      // Init Default and SR ToolGroups
+      // Create the tool groups of the mode
       initToolGroups(extensionManager, ToolGroupService);
 
       ToolBarService.addButtons(toolbarButtons);
