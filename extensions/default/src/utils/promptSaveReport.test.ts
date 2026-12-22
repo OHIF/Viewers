@@ -14,53 +14,44 @@ jest.mock('../Actions/createReportAsync', () => ({
 
 import promptSaveReport from './promptSaveReport';
 
-const MEASUREMENTS = [{ uid: 'measurement-1' }, { uid: 'measurement-2' }];
-
-/** The report that the working copy was made from, as its provenance names it. */
-const REPORT = {
-  StudyInstanceUID: '1.2.3',
-  SeriesInstanceUID: '1.2.3.9',
-  SOPInstanceUID: '1.2.3.9.1',
-};
-/** Another report of the same series. */
-const OTHER_REPORT = {
-  ...REPORT,
-  SOPInstanceUID: '1.2.3.9.2',
-  predecessorImageId: 'wadors:/other-sr',
-};
-
-type Row = Record<string, unknown>;
+const DRAWINGS = [
+  { uid: 'measurement-1', collectionId: 'default' },
+  { uid: 'measurement-2', collectionId: 'default' },
+];
+/** The findings of a report that is loaded, and of one that is only open. */
+const LOADED = [
+  { uid: 'finding-1', collectionId: 'loaded' },
+  { uid: 'finding-2', collectionId: 'loaded' },
+];
+const STORED = [{ uid: 'stored-1', collectionId: 'sr', isReadOnly: true }];
+/** A measurement that the application protects. */
+const PROTECTED = [{ uid: 'protected-1', collectionId: 'default', isReadOnly: true }];
 
 function setup({
   storedDisplaySet = { predecessorImageId: 'wadors:/stored-sr' },
-  catalog = { source: { ...REPORT, predecessorImageId: 'wadors:/source-sr' } },
+  measurements = DRAWINGS as { uid: string; collectionId: string }[],
 }: {
   storedDisplaySet?: { predecessorImageId?: string };
-  /** The catalog rows by display set id; the copy names `source`. */
-  catalog?: Record<string, Row>;
+  measurements?: { uid: string; collectionId: string }[];
 } = {}) {
   const runCommand = jest.fn();
-  const rows: Record<string, Row> = { ...catalog, 'created-display-set': storedDisplaySet };
   const servicesManager = {
     services: {
       measurementService: {
-        getMeasurements: () => MEASUREMENTS,
-        beginSave: jest.fn(() => ({ measurements: MEASUREMENTS, confirm: (): boolean => true })),
-      },
-      segmentationService: {
-        getWorkingCopy: jest.fn(() => ({
-          provenance: { sourceId: 'source', displaySetInstanceUID: 'source', ...REPORT },
+        getMeasurements: filter => measurements.filter(filter),
+        beginSave: jest.fn(filter => ({
+          measurements: measurements.filter(filter),
+          confirm: (): boolean => true,
         })),
       },
+      structuredReportService: {
+        getUnlockedReport: (id: string) => (id === 'loaded' ? {} : undefined),
+        getPredecessorImageId: () => 'wadors:/source-sr',
+      },
       displaySetService: {
-        getDisplaySetByUID: jest.fn((id: string) => rows[id]),
-        // The one row that holds an instance, as the display set service finds it.
-        getDisplaySetForSOPInstanceUID: jest.fn((sop: string, series?: string) => {
-          const holders = Object.values(rows).filter(
-            row => row.SOPInstanceUID === sop && (!series || row.SeriesInstanceUID === series)
-          );
-          return holders.length === 1 ? holders[0] : undefined;
-        }),
+        getDisplaySetByUID: jest.fn((id: string) =>
+          id === 'created-display-set' ? storedDisplaySet : undefined
+        ),
       },
     },
   };
@@ -120,7 +111,7 @@ describe('promptSaveReport', () => {
       'created-display-set'
     );
     expect(commandCall(runCommand, 'recordMeasurementsPredecessor')[1]).toEqual({
-      measurements: MEASUREMENTS,
+      measurements: DRAWINGS,
       predecessorImageId: 'wadors:/stored-sr',
     });
   });
@@ -136,7 +127,7 @@ describe('promptSaveReport', () => {
   it('keeps changes made during storage and leaves their predecessor untouched', async () => {
     const { run, runCommand, servicesManager } = setup();
     servicesManager.services.measurementService.beginSave.mockReturnValueOnce({
-      measurements: MEASUREMENTS,
+      measurements: DRAWINGS,
       confirm: () => false,
     });
     const result = await run();
@@ -145,61 +136,56 @@ describe('promptSaveReport', () => {
     expect(commandCall(runCommand, 'recordMeasurementsPredecessor')).toBeUndefined();
   });
 
-  it('exports the full copy, including hidden rows, and honors an explicit new series', async () => {
-    const { run, runCommand, servicesManager } = setup();
+  it('saves a loaded report as a new version of it, and honors an explicit new series', async () => {
+    const { run, runCommand } = setup({ measurements: [...LOADED, ...STORED] });
     mockCreateReportDialogPrompt.mockResolvedValueOnce({
       action: PROMPT_RESPONSES.CREATE_REPORT,
       dataSourceName: 'dicomweb',
       series: undefined,
     });
-    await run({ workingCopyId: 'copy-3' });
+
+    await run();
+
     expect(mockCreateReportDialogPrompt).toHaveBeenCalledWith(
-      expect.objectContaining({
-        predecessorImageId: 'wadors:/source-sr',
-      })
+      expect.objectContaining({ predecessorImageId: 'wadors:/source-sr' })
     );
-    expect(commandCall(runCommand, 'saveStructuredReportCopy')[1]).toMatchObject({
-      workingCopyId: 'copy-3',
-      options: { predecessorImageId: undefined },
+    const [, options] = commandCall(runCommand, 'saveStructuredReport');
+    expect(options).toMatchObject({
+      displaySetInstanceUID: 'loaded',
+      measurementData: [],
+      dataSource: 'dicomweb',
     });
-    expect(servicesManager.services.measurementService.beginSave).not.toHaveBeenCalled();
+    expect(options.options).toHaveProperty('predecessorImageId', undefined);
     expect(commandCall(runCommand, 'storeMeasurements')).toBeUndefined();
+    // The next save finds the original report through its findings.
     expect(commandCall(runCommand, 'recordMeasurementsPredecessor')).toBeUndefined();
   });
 
-  it('offers the series of the copy’s own report, loaded again under another id', async () => {
-    const { run } = setup({
-      catalog: {
-        source: OTHER_REPORT,
-        reloaded: { ...REPORT, predecessorImageId: 'wadors:/source-sr' },
-      },
+  it('writes the drawings of the selection into the same report', async () => {
+    const { run, runCommand } = setup({
+      measurements: [...DRAWINGS, ...LOADED, ...STORED, ...PROTECTED],
     });
-    await run({ workingCopyId: 'copy-3' });
-    expect(mockCreateReportDialogPrompt.mock.calls[0][0].predecessorImageId).toBe(
-      'wadors:/source-sr'
-    );
+
+    const result = await run();
+
+    expect(commandCall(runCommand, 'saveStructuredReport')[1]).toMatchObject({
+      displaySetInstanceUID: 'loaded',
+      measurementData: DRAWINGS,
+    });
+    expect(result.savedMeasurementUIDs).toHaveLength(DRAWINGS.length + LOADED.length);
+    expect(commandCall(runCommand, 'recordMeasurementsPredecessor')[1]).toEqual({
+      measurements: DRAWINGS,
+      predecessorImageId: 'wadors:/stored-sr',
+    });
   });
 
-  it.each([
-    ['no row holds it', {}],
-    ['another report holds its id', { source: OTHER_REPORT }],
-    [
-      'its id holds the SOP instance in another series',
-      { source: { ...REPORT, SeriesInstanceUID: '1.2.3.8', predecessorImageId: 'wadors:/x-sr' } },
-    ],
-    [
-      'the row of its SOP instance is in another study',
-      { reloaded: { ...REPORT, StudyInstanceUID: '9.9', predecessorImageId: 'wadors:/other-sr' } },
-    ],
-  ])('offers no series for a copy whose report is unavailable: %s', async (_, catalog: Row) => {
-    const { run, runCommand } = setup({ catalog: catalog as Record<string, Row> });
-    await run({ workingCopyId: 'copy-3' });
-    expect(mockCreateReportDialogPrompt.mock.calls[0][0].predecessorImageId).toBeUndefined();
-    // The copy's own save decides; it refuses without the report.
-    expect(commandCall(runCommand, 'saveStructuredReportCopy')[1]).toMatchObject({
-      workingCopyId: 'copy-3',
-    });
-    expect(commandCall(runCommand, 'storeMeasurements')).toBeUndefined();
+  it('leaves a loaded report alone when the selection has none of its findings', async () => {
+    const { run, runCommand } = setup({ measurements: [...DRAWINGS, ...LOADED] });
+
+    await run({ measurementFilter: row => row.collectionId === 'default' });
+
+    expect(commandCall(runCommand, 'storeMeasurements')[1].measurementData).toEqual(DRAWINGS);
+    expect(commandCall(runCommand, 'saveStructuredReport')).toBeUndefined();
   });
 
   it('does not confirm or clear local exports', async () => {

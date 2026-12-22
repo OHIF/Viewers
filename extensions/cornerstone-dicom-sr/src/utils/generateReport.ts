@@ -118,7 +118,7 @@ function derivationToolState(findings: WrittenFinding[], options: GenerateReport
 /**
  * The tool state, made to give the report the study of the first report the
  * findings came from: the adapters take the patient and the study from its
- * first image, and a copy of a report is a revision of it, in its study, also
+ * first image, and a report saved again is a revision of it, in its study, also
  * when a new finding on another study comes first. The report itself, which
  * the image id of its findings names, then comes first.
  */
@@ -266,11 +266,10 @@ function sourceReportsOf(findings: WrittenFinding[], sourceInstance?: ContentIte
 }
 
 /**
- * Refuses annotations that are copies of one finding of a report: a report
- * writes each finding once, and which copy is the finding is not known. A
- * finding is its Tracking Unique Identifier, else the groups it stored.
+ * A report can only store the same finding once. Identify each finding by
+ * its Tracking Unique Identifier, or by the groups stored for it.
  */
-function refuseCopiesOfOneFinding(findings: WrittenFinding[]) {
+function rejectDuplicateFindings(findings: WrittenFinding[]) {
   const holders = new Map<string, { label: string; findings: WrittenFinding[] }>();
   for (const finding of findings) {
     if (!finding.stored) {
@@ -288,10 +287,10 @@ function refuseCopiesOfOneFinding(findings: WrittenFinding[]) {
       holders.set(reportKey, holder);
     }
   }
-  const copies = [...holders.values()].filter(holder => holder.findings.length > 1);
-  if (copies.length) {
+  const duplicates = [...holders.values()].filter(holder => holder.findings.length > 1);
+  if (duplicates.length) {
     throw new Error(
-      `These measurements are copies of one finding of a report, which a report holds once: ${copies
+      `The same report finding appears more than once in ${duplicates
         .map(
           ({ label, findings: list }) =>
             `${list.map(finding => finding.name).join(' and ')} (${label})`
@@ -834,14 +833,14 @@ function writePredecessors(dataset: ContentItem, reports: SourceReport[]) {
  * findings came from are named as predecessors.
  *
  * @param annotations The Cornerstone annotations to write, hidden ones included.
- * @param sourceInstance The catalog instance that a working copy revises. Its
- *   context and evidence are independent of which findings the editor retained.
+ * @param sourceInstance The loaded report that the save revises. Its context
+ *   and evidence are independent of which findings the editor retained.
  * @param options Naturalized DICOM JSON headers to merge into the displaySet.
  * The writer header (`Manufacturer`, `ManufacturerModelName`, `SoftwareVersions`)
  * defaults to OHIF and the adapters version; a value in `options` wins.
  * @param overrides What the UI says about measurements: label, finding, sites.
  * @throws when the report cannot be written without losing or making up
- *   content: an annotation that cannot be written, copies of one finding,
+ *   content: an annotation that cannot be written, duplicates of one finding,
  *   report-level content of several reports, a value measured on a moved
  *   geometry that the viewer does not measure again, a referenced instance
  *   whose study is not known. Nothing is left out silently.
@@ -857,7 +856,7 @@ export default function generateReport(
   }
   const filtered = getFilteredCornerstoneToolState(annotations, overrides);
   const { toolState, findings } = filtered;
-  refuseCopiesOfOneFinding(findings);
+  rejectDuplicateFindings(findings);
 
   // Each finding's groups: as stored, edited, or as its adapter writes it.
   const refused: string[] = [];

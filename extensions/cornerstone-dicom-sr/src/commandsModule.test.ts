@@ -1,15 +1,14 @@
 /**
- * The report commands against the real Cornerstone 6 annotation store and the
- * real working copies of the segmentation service. The grid, the catalog and
- * the store function are stand-ins; no viewport is mounted.
+ * The report commands against the real Cornerstone 6 annotation store. The
+ * grid, the catalog and the store function are stand-ins; no viewport is
+ * mounted. `reportRowLifetime.test.ts` runs them with the real grid.
  */
 import { metaData } from '@cornerstonejs/core';
 import { annotation, collections } from '@cornerstonejs/tools';
 
-import { discardCopy } from '../../cornerstone/src/utils/segmentationWorkingCopies';
-import SegmentationService from '../../cornerstone/src/services/SegmentationService/SegmentationService';
 import commandsModule from './commandsModule';
 import { extendStructuredReportDisplaySet } from './getSopClassHandlerModule';
+import { getStructuredReportSession } from './structuredReport/sessions';
 import {
   ctDisplaySet,
   imageMetadataProvider,
@@ -19,6 +18,7 @@ import {
 } from './structuredReport/__tests__/reportFixtures';
 
 jest.mock('@ohif/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
+jest.mock('@ohif/ui-next', () => ({ DiscardChanges: () => null }));
 
 const mockGenerateReport = jest.fn();
 jest.mock('./utils/generateReport', () => ({
@@ -53,27 +53,29 @@ function setup({ disableEditing = false, viewOnly = false, profile = undefined }
     opened: 'sr-1',
     display: { collections: { 'sr-1': 'view' }, editing: false },
   };
-  const shares: Record<string, any>[] = [
-    { collectionId: 'sr-1', displaySetId: 'sr-1', sourceDisplaySetIds: ['ct'], access: 'view' },
-  ];
   const viewportGridService = {
-    getAssignment: () => assignment,
-    getReviewViewportIds: (id: string) => [id],
+    getActiveViewportId: () => 'vp',
+    get: () => assignment,
     isLocked: () => viewOnly,
-    setDisplays: jest.fn(([next]) => {
-      assignment = { ...assignment, display: next.display };
+    /** The grid ends a review only where the report still shows. */
+    keepReview: jest.fn((_viewportId, id, { access, drawTo }) => {
+      if (!assignment.display?.collections?.[id]) {
+        return false;
+      }
+      const display = { collections: { [id]: access }, drawTo, editing: true };
+      assignment = { ...assignment, opened: undefined, display };
+      return true;
     }),
-    getCollectionShares: () => shares,
-    shareCollection: jest.fn(share => shares.push(share)),
     forgetCollection: jest.fn(),
-    getState: () => ({ viewports: new Map([['vp', { viewportId: 'vp', assignment }]]) }),
-    open: jest.fn(async () => ({ status: 'opened' })),
+    open: jest.fn(async (..._args: unknown[]) => ({ status: 'opened' })),
   };
+  const uiDialogService = { show: jest.fn(), hide: jest.fn() };
   const viewport = { setViewReference: jest.fn(), render: jest.fn() };
   const servicesManager: Record<string, any> = {
     services: {
       displaySetService,
       viewportGridService,
+      uiDialogService,
       cornerstoneViewportService: { getCornerstoneViewport: () => viewport },
       measurementService: {
         getSourceMappings: () => [{ annotationType: 'Length' }],
@@ -86,10 +88,6 @@ function setup({ disableEditing = false, viewOnly = false, profile = undefined }
       },
     },
   };
-  const segmentationService = new SegmentationService({ servicesManager } as never);
-  segmentationService.onModeEnter();
-  servicesManager.services.segmentationService = segmentationService;
-
   const storeFn = jest.fn();
   const commandsManager = { runCommand: jest.fn(() => storeFn) };
   const dataSource = { retrieve: { bulkDataURI: jest.fn() } };
@@ -127,13 +125,14 @@ function setup({ disableEditing = false, viewOnly = false, profile = undefined }
     actions,
     catalog,
     reportRow,
+    session: getStructuredReportSession(servicesManager as never, extensionManager as never),
     sr,
     storeFn,
+    uiDialogService,
     viewport,
-    segmentationService,
     displaySetService,
     viewportGridService,
-    getAssignment: () => assignment,
+    getPane: () => assignment,
   };
 }
 
@@ -151,6 +150,9 @@ const storedReport = {
   ],
 };
 
+const uidsOf = (collectionId: string) =>
+  annotation.state.getAnnotations({ collectionId }).map(record => record.annotationUID);
+
 describe('report commands', () => {
   let context: ReturnType<typeof setup>;
 
@@ -160,94 +162,107 @@ describe('report commands', () => {
   });
 
   afterEach(() => {
-    context?.segmentationService.destroy();
+    context?.session.end();
     annotation.state.removeAllAnnotations();
   });
 
-  it('edits a copy of the report in the pane, and leaves the report as it is', async () => {
+  /** A context whose report the viewport has loaded for editing. */
+  async function loaded(options?: Parameters<typeof setup>[0]) {
+    context = setup(options);
+    await context.actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
+    return context;
+  }
+
+  /** The catalog receives the instance that the archive confirms. */
+  function delivers(name: string, whileStoring?: () => void) {
+    const instance = measurementReport([], { imageId: `dicomweb:${name}`, SOPInstanceUID: name });
+    context.storeFn.mockImplementationOnce(async () => {
+      whileStoring?.();
+      context.catalog.push(context.reportRow(`sr-${name}`, instance));
+      return { kind: 'stored', instance };
+    });
+    return instance;
+  }
+
+  it('loads a report where it is: the same findings, editable in the viewport', async () => {
     context = setup();
-    const { actions, segmentationService, viewportGridService, getAssignment } = context;
+    const { actions, displaySetService, session, sr, viewportGridService } = context;
+    await displaySetService.load('sr-1');
+    const uids = uidsOf('sr-1');
 
     const result = await actions.editStructuredReport({
       displaySetInstanceUID: 'sr-1',
       viewportId: 'vp',
     });
 
-    const copy = segmentationService.getWorkingCopy(result.workingCopyId);
-    expect(copy).toMatchObject({
-      kind: 'annotation',
-      dirty: false,
-      provenance: {
-        sourceId: 'sr-1',
-        displaySetInstanceUID: 'sr-1',
-        SOPInstanceUID: context.sr.SOPInstanceUID,
-      },
-    });
-    expect(result).toMatchObject({
+    expect(result).toEqual({
+      collectionId: 'sr-1',
       StudyInstanceUID: 'study-1',
       SeriesInstanceUIDs: ['ct-series'],
     });
+    expect(viewportGridService.open).not.toHaveBeenCalled();
+    expect(viewportGridService.keepReview.mock.calls).toEqual([
+      ['vp', 'sr-1', { access: 'edit', drawTo: 'sr-1' }],
+    ]);
+    expect(uidsOf('sr-1')).toEqual(uids);
+    uids.forEach(uid => expect(annotation.get(uid).isReadOnly).toBe(false));
+    expect(session.getUnlockedReport('sr-1')).toBe(sr);
+    expect(session.hasUnsavedChanges()).toBe(false);
 
-    const originals = annotation.state.getAnnotations({ collectionId: 'sr-1' });
-    const copies = annotation.state.getAnnotations({ collectionId: copy.collectionId });
-    expect(copies).toHaveLength(originals.length);
-    originals.forEach(original => {
-      expect(annotation.get(original.annotationUID).isReadOnly).toBe(true);
-      expect(copies.map(record => record.annotationUID)).not.toContain(original.annotationUID);
-    });
-    copies.forEach(record => expect(annotation.get(record.annotationUID).isReadOnly).toBe(false));
-
-    expect(getAssignment().display).toEqual({
-      collections: { 'sr-1': 'hide', [copy.collectionId]: 'edit' },
-      drawTo: copy.collectionId,
-      editing: true,
-    });
-    expect(viewportGridService.shareCollection).toHaveBeenCalledWith({
-      collectionId: copy.collectionId,
-      replaces: 'sr-1',
-      isCopyOf: expect.any(Function),
-      displaySetId: 'sr-1',
-      sourceDisplaySetIds: ['ct'],
-      access: 'edit',
-    });
-
-    // Editing again uses the same copy.
-    const again = await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
-    expect(again.workingCopyId).toBe(result.workingCopyId);
+    // Loading it again keeps the edits.
+    annotation.state.updateAnnotationData(uids[0], { label: 'Edited' });
+    await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
+    expect(uidsOf('sr-1')).toEqual(uids);
+    expect(annotation.state.getAnnotation(uids[0]).data.label).toBe('Edited');
   });
 
-  it('opens the report in a pane that did not open it, then edits the copy there', async () => {
+  it('opens the report in a viewport that does not show it, then loads it there', async () => {
     context = setup();
-    const { actions, viewportGridService, getAssignment } = context;
+    const { actions, viewportGridService, getPane } = context;
     viewportGridService.open.mockImplementationOnce(async () => {
-      Object.assign(getAssignment(), { opened: 'sr-1' });
+      Object.assign(getPane(), { display: { collections: { 'sr-1': 'view' } } });
       return { status: 'opened' };
     });
-    Object.assign(getAssignment(), { opened: undefined, display: undefined });
+    Object.assign(getPane(), { opened: undefined, display: undefined });
 
-    const { collectionId } = await actions.editStructuredReport({
-      displaySetInstanceUID: 'sr-1',
-      viewportId: 'vp',
-    });
+    await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1', viewportId: 'vp' });
 
-    expect(viewportGridService.open).toHaveBeenCalledWith('vp', 'sr-1');
-    expect(getAssignment().display).toMatchObject({
-      collections: { [collectionId]: 'edit' },
-      drawTo: collectionId,
-      editing: true,
-    });
+    expect(viewportGridService.open.mock.calls).toEqual([['vp', 'sr-1']]);
+    expect(getPane().display).toMatchObject({ drawTo: 'sr-1', editing: true });
   });
 
-  it('resumes a copy even when all its findings have been deleted', async () => {
+  it.each([
+    ['where editing is turned off', { disableEditing: true }, 'turned off'],
+    ['in a view-only viewport', { viewOnly: true }, 'view-only'],
+  ])('keeps the findings read-only %s', async (_name, options, message) => {
+    context = setup(options);
+    const { actions, displaySetService, session, viewportGridService } = context;
+    await displaySetService.load('sr-1');
+
+    await expect(actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' })).rejects.toThrow(
+      message
+    );
+
+    uidsOf('sr-1').forEach(uid => expect(annotation.get(uid).isReadOnly).toBe(true));
+    expect(session.getUnlockedReport('sr-1')).toBeUndefined();
+    expect(viewportGridService.keepReview).not.toHaveBeenCalled();
+  });
+
+  it('keeps the findings read-only when the viewport moved on, or cannot open them', async () => {
     context = setup();
-    const { actions } = context;
-    const first = await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
-    annotation.state.removeAnnotations({ collectionId: first.collectionId });
+    const { actions, session, getPane, viewportGridService } = context;
+    Object.assign(getPane(), { display: undefined });
+    const edit = () => actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
 
-    const second = await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
+    // The report opened, and another series took the viewport while it loaded.
+    await expect(edit()).rejects.toThrow('no longer shows this report');
+    viewportGridService.open.mockResolvedValueOnce({ status: 'ambiguous' });
+    await expect(edit()).rejects.toThrow('Open the report on its source images');
+    viewportGridService.open.mockResolvedValueOnce({ status: 'rejected' });
+    await expect(edit()).resolves.toBeNull();
 
-    expect(second.workingCopyId).toBe(first.workingCopyId);
-    expect(annotation.state.getAnnotations({ collectionId: second.collectionId })).toHaveLength(0);
+    uidsOf('sr-1').forEach(uid => expect(annotation.get(uid).isReadOnly).toBe(true));
+    expect(session.getUnlockedReport('sr-1')).toBeUndefined();
   });
 
   it.each([
@@ -255,194 +270,167 @@ describe('report commands', () => {
     [{ name: 'Editor Name' }, 'Editor Name'],
     [{ sub: 'account_1', email: 'private@example.invalid' }, undefined],
   ])('uses only the authenticated editor name as observer (%j)', async (profile, expected) => {
-    context = setup({ profile });
-    const { workingCopyId } = await context.actions.editStructuredReport({
-      displaySetInstanceUID: 'sr-1',
-    });
-    context.storeFn.mockResolvedValue({ kind: 'download' });
-    await context.actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'download' });
+    const { actions, storeFn } = await loaded({ profile });
+    storeFn.mockResolvedValue({ kind: 'download' });
+    const report = { displaySetInstanceUID: 'sr-1', dataSource: 'download' };
+    await actions.saveStructuredReport(report);
     expect(mockGenerateReport.mock.calls[0][1].PersonName).toBe(expected);
-    await context.actions.saveStructuredReportCopy({
-      workingCopyId,
-      dataSource: 'download',
+    await actions.saveStructuredReport({
+      ...report,
       options: { PersonName: 'Configured^Observer' },
     });
     expect(mockGenerateReport.mock.calls[1][1].PersonName).toBe('Configured^Observer');
   });
 
-  it('does not edit when editing is turned off', async () => {
-    context = setup({ disableEditing: true });
-    await expect(
-      context.actions.editStructuredReport({ displaySetInstanceUID: 'sr-1', viewportId: 'vp' })
-    ).rejects.toThrow('turned off');
-  });
+  it('saves the whole report, hidden findings included, each time after the last stored one', async () => {
+    const { actions, session, sr } = await loaded();
+    const [hidden] = uidsOf('sr-1');
+    expect(annotation.get(hidden).display.setVisible(false)).toBe(true);
+    annotation.state.updateAnnotationData(hidden, { label: 'Edited' });
+    const instance = delivers('first');
 
-  it('does not edit in a pane that is view-only by itself', async () => {
-    context = setup({ viewOnly: true });
-    const { actions, segmentationService, getAssignment } = context;
-    const before = getAssignment();
-    await expect(
-      actions.editStructuredReport({ displaySetInstanceUID: 'sr-1', viewportId: 'vp' })
-    ).rejects.toThrow('view-only');
-    expect(segmentationService.getWorkingCopies()).toEqual([]);
-    expect(getAssignment()).toBe(before);
-  });
-
-  it('gives no edit to a plane of the review that is view-only by itself', async () => {
-    context = setup();
-    const { actions, getAssignment } = context;
-    const grid = context.viewportGridService as Record<string, any>;
-    const plane = { ...getAssignment(), viewportId: 'plane' };
-    grid.getReviewViewportIds = () => ['vp', 'plane'];
-    grid.getAssignment = (id: string) => (id === 'plane' ? plane : getAssignment());
-    grid.isLocked = (id: string) => id === 'plane';
-    grid.setCollectionAccess = jest.fn();
-    const { collectionId } = await actions.editStructuredReport({
-      displaySetInstanceUID: 'sr-1',
-      viewportId: 'vp',
-    });
-    const collections = { 'sr-1': 'hide', [collectionId]: 'edit' };
-    expect(grid.setDisplays).toHaveBeenCalledTimes(1);
-    expect(grid.setDisplays).toHaveBeenCalledWith([
-      { viewportId: 'vp', display: { collections, drawTo: collectionId, editing: true } },
-    ]);
-    // The review ends there, and the share of the copy shows it.
-    expect(grid.setCollectionAccess).toHaveBeenCalledTimes(1);
-    expect(grid.setCollectionAccess).toHaveBeenCalledWith('plane', 'sr-1', 'hide');
-  });
-
-  it('saves the complete copy, hidden findings included, as a revision of the report', async () => {
-    context = setup();
-    const { actions, storeFn, segmentationService, displaySetService } = context;
-    const { workingCopyId, collectionId } = await actions.editStructuredReport({
-      displaySetInstanceUID: 'sr-1',
-      viewportId: 'vp',
-    });
-    const [hidden] = annotation.state.getAnnotations({ collectionId });
-    expect(annotation.get(hidden.annotationUID).display.setVisible(false)).toBe(true);
-    expect(annotation.get(hidden.annotationUID).display.visible).toBe(false);
-    storeFn.mockResolvedValue({ kind: 'stored', instance: storedReport });
-    displaySetService.getDisplaySetForSOPInstanceUID.mockReturnValue({
-      displaySetInstanceUID: 'sr-new',
-      StudyInstanceUID: storedReport.StudyInstanceUID,
-      SeriesInstanceUID: storedReport.SeriesInstanceUID,
-      SOPInstanceUID: storedReport.SOPInstanceUID,
-      predecessorImageId: 'wadors:new-sop',
+    const save = () =>
+      actions.saveStructuredReport({ displaySetInstanceUID: 'sr-1', dataSource: 'dicomweb' });
+    await expect(save()).resolves.toEqual({
+      receipt: { kind: 'stored', instance },
+      displaySetInstanceUID: 'sr-first',
     });
 
-    const result = await actions.saveStructuredReportCopy({
-      workingCopyId,
-      dataSource: 'dicomweb',
-    });
-
-    const [annotations, options] = mockGenerateReport.mock.calls[0];
-    expect(annotations.map(record => record.annotationUID).sort()).toEqual(
-      annotation.state
-        .getAnnotations({ collectionId })
-        .map(record => record.annotationUID)
-        .sort()
-    );
+    const [annotations, options, , sourceInstance] = mockGenerateReport.mock.calls[0];
+    expect(annotations.map(record => record.annotationUID)).toEqual(uidsOf('sr-1'));
     expect(annotations).toHaveLength(3);
     expect(options.predecessorImageId).toBe('dicomweb:sr-predecessor');
-    expect(mockGenerateReport.mock.calls[0][3]).toBe(context.sr.instance);
-    expect(result).toEqual({
-      receipt: { kind: 'stored', instance: storedReport },
-      displaySetInstanceUID: 'sr-new',
-    });
-    expect(segmentationService.getWorkingCopy(workingCopyId)).toMatchObject({
-      dirty: false,
-      saved: {
-        SOPInstanceUID: 'new-sop',
-        SeriesInstanceUID: 'sr-series',
-        StudyInstanceUID: 'study-1',
-      },
-    });
+    expect(sourceInstance).toBe(sr.instance);
+    expect(session.hasUnsavedChanges()).toBe(false);
+    // The findings stay where they are, and stand for the new version too.
+    expect(session.getUnlockedReport('sr-1')).toBe(sr);
+    expect(context.catalog.at(-1).resolveOpen()).toBe('sr-1');
 
-    // The next save follows the instance it stored.
-    await actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'dicomweb' });
-    expect(mockGenerateReport.mock.calls[1][1].predecessorImageId).toBe('wadors:new-sop');
+    delivers('second');
+    await save();
+    expect(mockGenerateReport.mock.calls[1][1].predecessorImageId).toBe('dicomweb:first');
+    // The dialog can ask for a new series.
+    delivers('third');
+    await actions.saveStructuredReport({
+      displaySetInstanceUID: 'sr-1',
+      dataSource: 'dicomweb',
+      options: { predecessorImageId: null },
+    });
+    expect(mockGenerateReport.mock.calls[2][1].predecessorImageId).toBeNull();
   });
 
-  it('keeps the copy unsaved for a local export, an unconfirmed store and a failure', async () => {
-    context = setup();
-    const { actions, storeFn, segmentationService, displaySetService } = context;
-    const { workingCopyId, collectionId } = await actions.editStructuredReport({
+  it('writes other measurements into the report, with what the panel says of them', async () => {
+    const { actions, storeFn } = await loaded();
+    const [finding] = annotation.state.getAnnotations({ collectionId: 'sr-1' });
+    annotation.state.addAnnotations([
+      { ...JSON.parse(JSON.stringify(finding)), annotationUID: 'drawn', collectionId: undefined },
+    ]);
+    storeFn.mockResolvedValue({ kind: 'download' });
+    // The second one is in the report: it is written once.
+    const measurementData = [
+      { uid: 'drawn', label: 'From the panel' },
+      { uid: finding.annotationUID, label: 'From the panel too' },
+    ];
+
+    await actions.saveStructuredReport({
       displaySetInstanceUID: 'sr-1',
-      viewportId: 'vp',
+      dataSource: 'download',
+      measurementData,
     });
-    const [record] = annotation.state.getAnnotations({ collectionId });
-    annotation.state.updateAnnotationData(record.annotationUID, { label: 'Edited' });
-    expect(segmentationService.getWorkingCopy(workingCopyId).dirty).toBe(true);
+
+    const [annotations, , overrides] = mockGenerateReport.mock.calls[0];
+    expect(annotations.map(record => record.annotationUID)).toEqual([...uidsOf('sr-1'), 'drawn']);
+    expect(overrides).toEqual(measurementData);
+  });
+
+  it('keeps the changes unsaved after a local export, an unconfirmed store and a failure', async () => {
+    const { actions, session, storeFn } = await loaded();
+    annotation.state.updateAnnotationData(uidsOf('sr-1')[0], { label: 'Edited' });
+    const save = (dataSource: string) =>
+      actions.saveStructuredReport({ displaySetInstanceUID: 'sr-1', dataSource });
 
     storeFn.mockResolvedValueOnce({ kind: 'download' });
-    await expect(
-      actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'download' })
-    ).resolves.toEqual({ receipt: { kind: 'download' } });
-
+    await expect(save('download')).resolves.toEqual({ receipt: { kind: 'download' } });
     storeFn.mockResolvedValueOnce({ kind: 'stored', instance: storedReport });
-    displaySetService.getDisplaySetForSOPInstanceUID.mockReturnValueOnce(undefined);
-    await expect(
-      actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'dicomweb' })
-    ).rejects.toThrow('stays unsaved');
-
+    await expect(save('dicomweb')).rejects.toThrow('stay unsaved');
     storeFn.mockRejectedValueOnce(new Error('503 from the archive'));
-    await expect(
-      actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'dicomweb' })
-    ).rejects.toThrow('503 from the archive');
+    await expect(save('dicomweb')).rejects.toThrow('503 from the archive');
 
-    expect(segmentationService.getWorkingCopy(workingCopyId)).toMatchObject({ dirty: true });
-    expect(segmentationService.getWorkingCopy(workingCopyId).saved).toBeUndefined();
+    expect(session.hasUnsavedChanges()).toBe(true);
+    expect(session.getPredecessorImageId('sr-1')).toBe('dicomweb:sr-predecessor');
   });
 
-  it('saves a copy from its report loaded again under another id, never from another report', async () => {
-    context = setup();
-    const { actions, catalog, reportRow, sr, storeFn } = context;
-    const { workingCopyId } = await actions.editStructuredReport({
-      displaySetInstanceUID: 'sr-1',
-      viewportId: 'vp',
-    });
+  it('keeps a change unsaved that is made while the report is stored', async () => {
+    const { actions, session } = await loaded();
+    delivers('first', () => annotation.state.removeAnnotation(uidsOf('sr-1')[0]));
+
+    await actions.saveStructuredReport({ displaySetInstanceUID: 'sr-1', dataSource: 'dicomweb' });
+    expect(session.hasUnsavedChanges()).toBe(true);
+    expect(session.getPredecessorImageId('sr-1')).toBe('dicomweb:first');
+  });
+
+  it('saves a report whose row left the catalog, in the context of the report itself', async () => {
+    const { actions, catalog, sr, storeFn } = await loaded();
+    catalog.splice(catalog.indexOf(sr), 1);
+    sr.release();
     storeFn.mockResolvedValue({ kind: 'download' });
 
-    // Another report of the series holds the id of the copy's report.
-    const other = reportRow(
-      'sr-1',
-      measurementReport([lengthGroup({ tuid: 'tuid-9', sop: 'sop-1' })], {
-        imageId: 'dicomweb:other-report',
-      })
-    );
-    catalog.splice(catalog.indexOf(sr), 1, other);
-    await expect(
-      actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'download' })
-    ).rejects.toThrow('Reload the original report');
-    expect(storeFn).not.toHaveBeenCalled();
+    await actions.saveStructuredReport({ displaySetInstanceUID: 'sr-1', dataSource: 'download' });
 
-    // The report itself is loaded again, under another id.
-    const reloaded = reportRow('sr-2', { ...sr.instance });
-    catalog.push(reloaded);
-    await expect(
-      actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'download' })
-    ).resolves.toEqual({ receipt: { kind: 'download' } });
-    const [, options, , sourceInstance] = mockGenerateReport.mock.calls[0];
-    expect(sourceInstance).toBe(reloaded.instance);
+    const [annotations, options, , sourceInstance] = mockGenerateReport.mock.calls[0];
+    expect(annotations).toHaveLength(3);
     expect(options.predecessorImageId).toBe('dicomweb:sr-predecessor');
+    expect(sourceInstance).toBe(sr.instance);
   });
 
-  it.each([
-    ['of another study', { StudyInstanceUID: 'study-2' }],
-    ['of another series', { SeriesInstanceUID: 'sr-series-2' }],
-    ['without its report content', { ContentSequence: undefined }],
-  ])('refuses to save a copy from a row of its SOP instance %s', async (_, change) => {
+  it('saves nothing for a report that is not loaded for editing', async () => {
     context = setup();
-    const { actions, catalog, displaySetService, reportRow, sr, storeFn } = context;
-    const { workingCopyId } = await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
-    const row = reportRow('sr-2', { ...sr.instance, ...change });
-    catalog.splice(catalog.indexOf(sr), 1, row);
-    displaySetService.getDisplaySetForSOPInstanceUID.mockReturnValue(row);
-
+    await context.displaySetService.load('sr-1');
     await expect(
-      actions.saveStructuredReportCopy({ workingCopyId, dataSource: 'download' })
-    ).rejects.toThrow('Reload the original report');
-    expect(storeFn).not.toHaveBeenCalled();
+      context.actions.saveStructuredReport({
+        displaySetInstanceUID: 'sr-1',
+        dataSource: 'dicomweb',
+      })
+    ).rejects.toThrow('no loaded report sr-1');
+    expect(context.storeFn).not.toHaveBeenCalled();
+  });
+
+  it('deletes a loaded report, after a question when it has unsaved changes', async () => {
+    const { actions, session, sr, uiDialogService, viewportGridService } = await loaded();
+    const remove = () => actions.deleteStructuredReport({ displaySetInstanceUID: 'sr-1' });
+    const answer = async (choose: (dialog: Record<string, any>) => void) => {
+      const result = remove();
+      choose(uiDialogService.show.mock.lastCall[0]);
+      return result;
+    };
+    annotation.state.updateAnnotationData(uidsOf('sr-1')[0], { label: 'Edited' });
+
+    await expect(answer(dialog => dialog.contentProps.onDecision(false))).resolves.toBe(false);
+    await expect(answer(dialog => dialog.onClose(dialog.id))).resolves.toBe(false);
+    expect(uidsOf('sr-1')).toHaveLength(3);
+    expect(viewportGridService.forgetCollection).not.toHaveBeenCalled();
+
+    await expect(answer(dialog => dialog.contentProps.onDecision(true))).resolves.toBe(true);
+    expect(viewportGridService.forgetCollection.mock.calls).toEqual([['sr-1']]);
+    expect(collections.get('sr-1')).toBeUndefined();
+    expect(sr.isLoaded).toBe(false);
+    expect(session.hasUnsavedChanges()).toBe(false);
+    await expect(remove()).resolves.toBe(false);
+    expect(uiDialogService.show).toHaveBeenCalledTimes(3);
+  });
+
+  it('deletes a loaded report without changes at once, and leaves one that is only open', async () => {
+    context = setup();
+    const { actions, displaySetService, uiDialogService } = context;
+    await displaySetService.load('sr-1');
+    const remove = () => actions.deleteStructuredReport({ displaySetInstanceUID: 'sr-1' });
+    await expect(remove()).resolves.toBe(false);
+    expect(uidsOf('sr-1')).toHaveLength(3);
+
+    await actions.editStructuredReport({ displaySetInstanceUID: 'sr-1' });
+    await expect(remove()).resolves.toBe(true);
+    expect(uiDialogService.show).not.toHaveBeenCalled();
+    expect(collections.get('sr-1')).toBeUndefined();
   });
 
   it.each([
@@ -493,24 +481,6 @@ describe('report commands', () => {
     ).rejects.toThrow('gone');
   });
 
-  it('discards a copy, and the pane reviews the report again', async () => {
-    context = setup();
-    const { actions, segmentationService, viewportGridService } = context;
-    const { workingCopyId, collectionId } = await actions.editStructuredReport({
-      displaySetInstanceUID: 'sr-1',
-      viewportId: 'vp',
-    });
-
-    expect(discardCopy({ segmentationService, viewportGridService } as never, workingCopyId)).toBe(
-      true
-    );
-
-    expect(viewportGridService.forgetCollection).toHaveBeenCalledWith(collectionId, 'sr-1');
-    expect(segmentationService.getWorkingCopy(workingCopyId)).toBeUndefined();
-    expect(collections.get(collectionId)).toBeUndefined();
-    expect(annotation.state.getAnnotations({ collectionId: 'sr-1' })).toHaveLength(3);
-  });
-
   it('steps through the findings of the report that a pane opened', async () => {
     context = setup();
     const { actions, viewport, viewportGridService, sr } = context;
@@ -537,6 +507,21 @@ describe('report commands', () => {
       source: 'ct-other',
       view: { initialViewReference: sr.measurements[2].viewReference },
     });
+  });
+
+  it('steps through the findings that are left in a loaded report', async () => {
+    const { actions, viewport, sr } = await loaded();
+    const [first, second, third] = sr.measurements;
+    annotation.state.removeAnnotation(second.annotationUID);
+    const step = () => actions.navigateStructuredReportFinding({ viewportId: 'vp', direction: 1 });
+
+    await expect(step()).resolves.toBe(first.index);
+    await expect(step()).resolves.toBe(third.index);
+    expect(viewport.setViewReference).toHaveBeenLastCalledWith(third.viewReference);
+    await expect(step()).resolves.toBe(first.index);
+    await expect(
+      actions.navigateStructuredReportFinding({ viewportId: 'vp', findingIndex: second.index })
+    ).resolves.toBeUndefined();
   });
 
   it('steps from the finding already shown when the grid opened the report', async () => {

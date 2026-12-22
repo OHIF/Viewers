@@ -34,7 +34,7 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
     cornerstoneViewportService,
     trackedMeasurementsService,
     measurementService,
-    segmentationService,
+    structuredReportService,
   } = servicesManager.services;
 
   const { backgroundDisplaySet } = useViewportDisplaySets(viewportId);
@@ -59,8 +59,7 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
           viewportId,
           measurement =>
             measurement.referenceSeriesUID === seriesInstanceUID ||
-            (!!measurement.collectionId &&
-              segmentationService?.getWorkingCopy(measurement.collectionId)?.kind === 'annotation')
+            !!structuredReportService?.getUnlockedReport(measurement.collectionId)
         )
         .map(measurement => measurement.uid);
       return { isTracked: true, isLocked, trackedMeasurementUIDs };
@@ -114,7 +113,7 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
     seriesInstanceUID,
     cornerstoneViewportService,
     trackedMeasurementsService,
-    segmentationService,
+    structuredReportService,
     measurementService,
   ]);
 

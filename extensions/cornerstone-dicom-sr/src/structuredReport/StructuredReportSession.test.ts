@@ -2,7 +2,7 @@
  * The session against the real Cornerstone 6 annotation store and the real
  * SR adapters. Only the OHIF services are stand-ins; no viewport is mounted.
  */
-import { metaData } from '@cornerstonejs/core';
+import { metaData, utilities as csUtils } from '@cornerstonejs/core';
 import { annotation, collections } from '@cornerstonejs/tools';
 
 import type { StructuredReportSession } from './StructuredReportSession';
@@ -55,6 +55,7 @@ function createServices(catalog: Record<string, any>[]) {
         getSourceMappings: () => [{ annotationType: 'Length' }],
       },
       customizationService: { getCustomization: (_id: string): unknown => undefined },
+      viewportGridService: { forgetCollection: jest.fn() },
     },
   };
   const extensionManager = {
@@ -193,7 +194,7 @@ describe('StructuredReportSession', () => {
       CodeValue: '1234',
       CodingSchemeDesignator: '99VENDOR',
     });
-    // A saved copy writes the finding again as the report stored it.
+    // A save writes the finding again as the report stored it.
     expect(record.data.storedFinding).toHaveProperty(
       'measurementGroups',
       finding.measurementGroups
@@ -460,5 +461,324 @@ describe('StructuredReportSession', () => {
     expect(sr.measurements).toEqual([]);
     expect(collections.get('sr-text')).toBeUndefined();
     expect(sr.resolveReferences()).toBeUndefined();
+  });
+
+  describe('loaded for editing', () => {
+    const history = csUtils.HistoryMemo.DefaultHistoryMemo;
+    const recordHistory = true;
+    const annotationsOf = (collectionId: string) =>
+      annotation.state.getAnnotations({ collectionId });
+    const uidsOf = (collectionId: string) => annotationsOf(collectionId).map(a => a.annotationUID);
+    const labelOf = (uid: string) => annotation.state.getAnnotation(uid)?.data.label;
+    const rename = (uid: string, label: string) =>
+      annotation.state.updateAnnotationData(uid, { label }, { recordHistory });
+
+    let sr: Record<string, any>;
+    let first: string;
+
+    beforeEach(async () => {
+      history.clear?.();
+      sr = loadReport('sr-1', [
+        lengthGroup({ tuid: 'a', sop: 'sop-1' }),
+        pointGroup({ tuid: 'b', sop: 'sop-2' }),
+      ]);
+      await sr.load({});
+      [first] = uidsOf('sr-1');
+    });
+
+    /** Another row that shows the same stored report. */
+    const rowOf = (instance: Record<string, unknown>, id: string) => {
+      const row: Record<string, any> = {
+        displaySetInstanceUID: id,
+        instances: [instance],
+        dataSourceName: 'dicomweb',
+      };
+      extendStructuredReportDisplaySet(row as never, services as never);
+      return row;
+    };
+
+    it('makes the same annotations measurements of the viewer', () => {
+      const uids = uidsOf('sr-1');
+      expect(session.getUnlockedReport('sr-1')).toBeUndefined();
+
+      session.unlock(sr as never);
+
+      expect(uidsOf('sr-1')).toEqual(uids);
+      uids.forEach(uid => expect(annotation.get(uid).isReadOnly).toBe(false));
+      expect(collections.get('sr-1').display.getStyle()).not.toHaveProperty('lineDash', '4,4');
+      expect(session.getUnlockedReport('sr-1')).toBe(sr);
+      expect(session.hasUnsavedChanges()).toBe(false);
+
+      // Load again is no new start: the edit is still unsaved.
+      rename(first, 'Edited');
+      session.unlock(sr as never);
+      expect(session.hasUnsavedChanges()).toBe(true);
+    });
+
+    it('unlocks nothing that is not loaded', () => {
+      const other = loadReport('sr-2', [lengthGroup({ tuid: 'c', sop: 'sop-1' })]);
+      expect(() => session.unlock(other as never)).toThrow('sr-2 is not loaded');
+      expect(() => session.beginSave('sr-1')).toThrow('no loaded report sr-1');
+      expect(session.delete('sr-1')).toBe(false);
+      expect(uidsOf('sr-1')).toHaveLength(2);
+    });
+
+    it.each([
+      ['a new label', () => rename(first, 'Edited')],
+      [
+        'a moved handle',
+        () => {
+          const { handles } = annotation.state.getAnnotation(first).data;
+          const points = [handles.points[0], [9, 9, 1]];
+          annotation.state.updateAnnotationData(
+            first,
+            { handles: { ...handles, points } } as never,
+            { recordHistory }
+          );
+        },
+      ],
+      [
+        'a new finding code',
+        () =>
+          annotation.state.updateAnnotationData(
+            first,
+            { finding: { CodeValue: '1', CodingSchemeDesignator: '99T', text: 'Cyst' } } as never,
+            { recordHistory }
+          ),
+      ],
+      ['a deletion', () => annotation.state.removeAnnotation(first, { recordHistory })],
+      [
+        'a drawing that joins it',
+        () => {
+          const drawn = csUtils.deepClone(annotation.state.getAnnotation(first));
+          drawn.annotationUID = 'drawn';
+          annotation.state.addAnnotations([drawn] as never, {
+            collectionId: 'sr-1',
+            recordHistory,
+          });
+        },
+      ],
+    ])('has unsaved changes after %s, and none after its undo', (_name, change) => {
+      session.unlock(sr as never);
+
+      change();
+      expect(session.hasUnsavedChanges()).toBe(true);
+      expect(session.hasUnsavedChanges('sr-1')).toBe(true);
+      expect(session.hasUnsavedChanges('sr-2')).toBe(false);
+
+      history.undo();
+      expect(session.hasUnsavedChanges()).toBe(false);
+      history.redo();
+      expect(session.hasUnsavedChanges()).toBe(true);
+    });
+
+    it('takes no measured value, eye or selection of the viewer for an edit', () => {
+      session.unlock(sr as never);
+      const stats = { [`imageId:${imageIdOf('sop-1')}`]: { length: 1, unit: 'px' } };
+      annotation.state.updateAnnotationData(first, { cachedStats: stats } as never);
+      annotation.get(first).display.setVisible(false);
+      annotation.selection.setAnnotationSelected(first, true);
+      expect(session.hasUnsavedChanges()).toBe(false);
+    });
+
+    it('is saved by a confirmed store alone, up to what the store wrote', () => {
+      session.unlock(sr as never);
+      rename(first, 'One');
+      expect(session.getPredecessorImageId('sr-1')).toBe('dicomweb:sr-predecessor');
+
+      // A save that nobody confirms, as a download or a failure, saves nothing.
+      session.beginSave('sr-1');
+      expect(session.hasUnsavedChanges()).toBe(true);
+
+      const confirmFirst = session.beginSave('sr-1');
+      rename(first, 'Two');
+      confirmFirst({ predecessorImageId: 'dicomweb:first' } as never);
+      expect(session.hasUnsavedChanges()).toBe(true);
+      expect(session.getPredecessorImageId('sr-1')).toBe('dicomweb:first');
+
+      // The receipt of an earlier save that comes late changes nothing.
+      const confirmLate = session.beginSave('sr-1');
+      rename(first, 'Three');
+      const confirmLast = session.beginSave('sr-1');
+      confirmLast({ predecessorImageId: 'dicomweb:last' } as never);
+      confirmLate({ predecessorImageId: 'dicomweb:late' } as never);
+      expect(session.hasUnsavedChanges()).toBe(false);
+      expect(session.getPredecessorImageId('sr-1')).toBe('dicomweb:last');
+
+      // The archive holds the last name now: undoing it is a change.
+      history.undo();
+      expect(labelOf(first)).toBe('Two');
+      expect(session.hasUnsavedChanges()).toBe(true);
+    });
+
+    it('keeps its edits when it loads again and when its row leaves the catalog', async () => {
+      session.unlock(sr as never);
+      const uids = uidsOf('sr-1');
+      rename(first, 'Edited');
+
+      await sr.load({});
+      catalog.splice(catalog.indexOf(sr), 1);
+      sr.release();
+
+      expect(uidsOf('sr-1')).toEqual(uids);
+      expect(labelOf(first)).toBe('Edited');
+      // The grid keeps showing a row that is still loaded.
+      expect(sr.isLoaded).toBe(true);
+      expect(session.hasUnsavedChanges()).toBe(true);
+
+      // Another report under the same id cannot take their place.
+      const other = rowOf(measurementReport([lengthGroup({ tuid: 'z', sop: 'sop-1' })]), 'sr-1');
+      catalog.push(other);
+      await expect(other.load({})).rejects.toThrow('still edits another report');
+      expect(other.isLoaded).toBe(false);
+      expect(other.canEdit()).toBe(false);
+      catalog.pop();
+
+      // The same report comes back in another row, which takes them over.
+      const again = rowOf(sr.instance, 'sr-1');
+      catalog.push(again);
+      await again.load({});
+      expect(again).toMatchObject({ isLoaded: true, measurements: sr.measurements });
+      expect(session.getUnlockedReport('sr-1')).toBe(again);
+      expect(uidsOf('sr-1')).toEqual(uids);
+      expect(session.hasUnsavedChanges()).toBe(true);
+    });
+
+    it('goes to a row that takes the place of its own', () => {
+      session.unlock(sr as never);
+      rename(first, 'Edited');
+      const next = { ...sr };
+      catalog.splice(catalog.indexOf(sr), 1, next);
+      sr.release();
+      expect(session.isLoaded(next as never)).toBe(true);
+      expect(next.measurements).toBe(sr.measurements);
+      expect(labelOf(first)).toBe('Edited');
+    });
+
+    it('names only the findings that are left, and stays editable without any', () => {
+      session.unlock(sr as never);
+      const [length, point] = sr.measurements;
+      const ct = { displaySetInstanceUID: 'ct' };
+      expect(sr.getInitialView(ct)).toEqual({ initialViewReference: length.viewReference });
+
+      annotation.state.removeAnnotation(first, { recordHistory });
+      expect(session.getFindings(sr as never)).toEqual([point]);
+      expect(sr.getInitialView(ct)).toEqual({ initialViewReference: point.viewReference });
+      // The only finding of a tool is gone. New ones can take its place.
+      expect(sr.canEdit()).toBe(true);
+    });
+
+    it('opens in place of the report that it came from and of each version it was saved as', () => {
+      const version = rowOf(measurementReport([]), 'sr-2');
+      const elsewhere = { ...version, dataSourceName: 'archive-2' };
+      const { forgetCollection } = services.servicesManager.services.viewportGridService;
+      catalog.push(version, elsewhere);
+      expect(sr.resolveOpen()).toBe('sr-1');
+      expect(version.resolveOpen()).toBe('sr-2');
+
+      session.unlock(sr as never);
+      session.beginSave('sr-1')(version as never);
+      expect(sr.resolveOpen()).toBe('sr-1');
+      expect(version.resolveOpen()).toBe('sr-1');
+      expect(session.resolveOpen({ ...elsewhere, displaySetInstanceUID: 'sr-3' } as never)).toBe(
+        'sr-3'
+      );
+      expect(forgetCollection).not.toHaveBeenCalled();
+    });
+
+    it('ends when it opens again with nothing left in it, and the stored report loads', async () => {
+      session.unlock(sr as never);
+      const { forgetCollection } = services.servicesManager.services.viewportGridService;
+      uidsOf('sr-1').forEach(uid => annotation.state.removeAnnotation(uid, { recordHistory }));
+      // Until then it is still there: an undo brings a finding back.
+      expect(session.hasUnsavedChanges()).toBe(true);
+      expect(session.getUnlockedReport('sr-1')).toBe(sr);
+
+      expect(sr.resolveOpen()).toBe('sr-1');
+
+      expect(forgetCollection.mock.calls).toEqual([['sr-1']]);
+      expect(session.getUnlockedReport('sr-1')).toBeUndefined();
+      expect(sr.isLoaded).toBe(false);
+      await sr.load({});
+      expect(uidsOf('sr-1')).toHaveLength(2);
+      uidsOf('sr-1').forEach(uid => expect(annotation.get(uid).isReadOnly).toBe(true));
+      expect(session.hasUnsavedChanges()).toBe(false);
+      // The undo of the deletions belongs to the report that ended.
+      history.undo();
+      expect(uidsOf('sr-1')).toHaveLength(2);
+    });
+
+    it('leaves with its edits when the reader deletes it and when the route ends', async () => {
+      session.unlock(sr as never);
+      rename(first, 'Edited');
+      expect(session.delete('sr-1')).toBe(true);
+      expect(collections.get('sr-1')).toBeUndefined();
+      expect(sr).toMatchObject({ isLoaded: false, measurements: [] });
+      expect(session.hasUnsavedChanges()).toBe(false);
+
+      await sr.load({});
+      expect(annotationsOf('sr-1').map(record => record.data.label)).not.toContain('Edited');
+      session.unlock(sr as never);
+      rename(uidsOf('sr-1')[0], 'Edited');
+      session.end();
+      expect(collections.get('sr-1')).toBeUndefined();
+      expect(session.hasUnsavedChanges()).toBe(false);
+    });
+
+    describe('with a finding whose images arrive late', () => {
+      let late: Record<string, any>;
+      let placeholder: string;
+      const imagesArrive = () => {
+        const images = ctDisplaySet('ct-late', ['sop-9']);
+        catalog.push(images);
+        services.displaySetService.emit('added', { displaySetsAdded: [images] });
+      };
+
+      beforeEach(async () => {
+        late = loadReport('sr-late', [lengthGroup({ tuid: 'late', sop: 'sop-9' })]);
+        await late.load({});
+        session.unlock(late as never);
+        [placeholder] = uidsOf('sr-late');
+      });
+
+      it('places it editable, which is no change of the report', () => {
+        imagesArrive();
+        const [placed] = uidsOf('sr-late');
+        expect(placed).not.toBe(placeholder);
+        expect(late.measurements[0]).toMatchObject({ status: 'shown', annotationUID: placed });
+        expect(annotation.get(placed).isReadOnly).toBe(false);
+        expect(session.hasUnsavedChanges()).toBe(false);
+      });
+
+      it('keeps the name that the reader gave it, unsaved or saved', () => {
+        rename(placeholder, 'Named early');
+        imagesArrive();
+        const [placed] = uidsOf('sr-late');
+        expect(labelOf(placed)).toBe('Named early');
+        expect(annotation.state.getAnnotation(placed).metadata.toolName).toBe('Length');
+        expect(session.hasUnsavedChanges()).toBe(true);
+      });
+
+      it('takes a saved name for a saved one', () => {
+        rename(placeholder, 'Named early');
+        session.beginSave('sr-late')({} as never);
+        imagesArrive();
+        expect(labelOf(uidsOf('sr-late')[0])).toBe('Named early');
+        expect(session.hasUnsavedChanges()).toBe(false);
+      });
+
+      it('does not bring back a deleted one, except by undo', () => {
+        annotation.state.removeAnnotation(placeholder, { recordHistory });
+        imagesArrive();
+        expect(uidsOf('sr-late')).toEqual([]);
+
+        history.undo();
+        expect(uidsOf('sr-late')).toEqual([placeholder]);
+        services.displaySetService.emit('added', { displaySetsAdded: [] });
+        expect(late.measurements[0].status).toBe('shown');
+        expect(uidsOf('sr-late')).toEqual([late.measurements[0].annotationUID]);
+        expect(session.hasUnsavedChanges()).toBe(false);
+      });
+    });
   });
 });

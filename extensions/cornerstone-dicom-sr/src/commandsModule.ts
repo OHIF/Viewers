@@ -1,8 +1,11 @@
 import { imagingMeasurementsOf, toList } from './structuredReport/parseMeasurementReport';
 import OHIF, { derivedDisplaySets, utils } from '@ohif/core';
+import i18n from '@ohif/i18n';
+import { DiscardChanges } from '@ohif/ui-next';
 import { annotation as csAnnotation, collections } from '@cornerstonejs/tools';
 
 import generateReport from './utils/generateReport';
+import { annotationsOfReport } from './structuredReport/reportEdits';
 import { getStructuredReportSession } from './structuredReport/sessions';
 import type { ContentItem, StructuredReportFinding } from './structuredReport/types';
 
@@ -30,25 +33,28 @@ type StoreReceipt =
     }
   | { kind: 'download' | 'copyToClipboard' };
 
+/** Measurements of the measurement service, with what the UI says about them. */
+type MeasurementData = {
+  uid: string;
+  label?: string;
+  finding?: unknown;
+  findingSites?: unknown[];
+}[];
+
 type StoreFunction = (
   dicom: unknown,
   options: { measurementData?: unknown; dicomDict?: unknown }
 ) => Promise<StoreReceipt>;
 
-/** The annotations of a collection that a report writes: its measurements, hidden ones too. */
 function annotationsOfCollection(collectionId: string): Annotation[] {
   if (!collections.get(collectionId)) {
     throw new Error(`There is no collection ${collectionId} to write.`);
   }
-  return csAnnotation.state
-    .getAnnotations({ collectionId })
-    .filter(
-      record => !record.data?.segmentation && !record.metadata?.segmentationId
-    ) as Annotation[];
+  return annotationsOfReport(collectionId) as Annotation[];
 }
 
 /** The annotations of measurements of the measurement service, every one or none. */
-function annotationsOfMeasurements(measurementData: { uid: string }[]): Annotation[] {
+function annotationsOfMeasurements(measurementData: MeasurementData): Annotation[] {
   const missing = measurementData.filter(
     measurement => !csAnnotation.state.getAnnotation(measurement.uid)
   );
@@ -113,14 +119,37 @@ const commandsModule = (props: withAppTypes) => {
     };
   }
 
-  /** The report that a pane opened, or undefined. */
+  /** The report that a viewport opened, or the loaded one that it edits. */
   function reportOfViewport(viewportId: string) {
     const { viewportGridService, displaySetService } = servicesManager.services;
-    const opened = viewportGridService.getAssignment(viewportId)?.opened;
-    const displaySet = opened
-      ? (displaySetService.getDisplaySetByUID(opened) as ReportDisplaySet)
-      : undefined;
+    const { opened, display } = viewportGridService.get(viewportId) ?? {};
+    const displaySet = (
+      opened
+        ? displaySetService.getDisplaySetByUID(opened)
+        : session.getUnlockedReport(display?.drawTo)
+    ) as ReportDisplaySet;
     return displaySet?.isImagingMeasurementReport ? displaySet : undefined;
+  }
+
+  function confirmDelete(): Promise<boolean> {
+    const { uiDialogService } = servicesManager.services;
+    return new Promise(resolve => {
+      uiDialogService.show({
+        id: 'delete-structured-report',
+        modal: true,
+        title: i18n.t('MeasurementTable:Delete report?'),
+        content: DiscardChanges,
+        contentProps: {
+          message: i18n.t('MeasurementTable:Unsaved changes to this report will be lost.'),
+          onDecision: resolve,
+        },
+        shouldCloseOnEsc: true,
+        onClose: dialogId => {
+          uiDialogService.hide(dialogId);
+          resolve(false);
+        },
+      });
+    });
   }
 
   // Multiple findings can share a slice. Keep the last choice only for the
@@ -130,7 +159,7 @@ const commandsModule = (props: withAppTypes) => {
   const actions = {
     /**
      * Writes a structured report and stores it. The annotations are a whole
-     * collection (`collectionId`), hidden measurements included, or the
+     * collection (`collectionId`), hidden measurements included, and the
      * measurements of `measurementData`, whose label, finding and finding
      * sites win over the stored ones.
      *
@@ -141,18 +170,13 @@ const commandsModule = (props: withAppTypes) => {
      *   local export.
      */
     storeMeasurements: async ({
-      measurementData,
+      measurementData = [],
       collectionId,
       sourceInstance,
       dataSource,
       options = {},
     }: {
-      measurementData?: {
-        uid: string;
-        label?: string;
-        finding?: unknown;
-        findingSites?: unknown[];
-      }[];
+      measurementData?: MeasurementData;
       collectionId?: string;
       sourceInstance?: ContentItem;
       dataSource: string;
@@ -171,9 +195,13 @@ const commandsModule = (props: withAppTypes) => {
       }
 
       try {
-        const annotations = collectionId
-          ? annotationsOfCollection(collectionId)
-          : annotationsOfMeasurements(measurementData ?? []);
+        // A measurement can also name one of the collection, to give it a label or codes.
+        const annotations = [
+          ...new Set([
+            ...(collectionId ? annotationsOfCollection(collectionId) : []),
+            ...annotationsOfMeasurements(measurementData),
+          ]),
+        ];
         // dcmjs stamps the series date/time of the series it derives in UTC,
         // which is the wrong wall clock reading anywhere else and, around
         // midnight, the wrong day - DICOM DA and TM are displayed as they are
@@ -192,7 +220,7 @@ const commandsModule = (props: withAppTypes) => {
             ...options,
             ...(personName ? { PersonName: personName } : {}),
           },
-          collectionId ? [] : measurementData,
+          measurementData,
           sourceInstance
         );
 
@@ -218,13 +246,13 @@ const commandsModule = (props: withAppTypes) => {
         if (typeof onBeforeDicomStore === 'function') {
           dicomDict = onBeforeDicomStore({
             dicomDict,
-            measurementData: measurementData ?? annotations,
+            measurementData: collectionId ? annotations : measurementData,
             naturalizedReport,
           });
         }
 
         return await storeFn(naturalizedReport, {
-          measurementData: measurementData ?? annotations,
+          measurementData: collectionId ? annotations : measurementData,
           dicomDict,
         });
       } catch (error) {
@@ -235,8 +263,8 @@ const commandsModule = (props: withAppTypes) => {
     },
 
     /**
-     * Opens a measurement report in a pane, on the display set of one of its
-     * findings, at that finding. Without a finding that shows, the grid
+     * Opens a measurement report in a viewport, on the display set of one of
+     * its findings, at that finding. Without a finding that shows, the grid
      * chooses the source of the report.
      */
     openStructuredReport: async ({
@@ -255,7 +283,7 @@ const commandsModule = (props: withAppTypes) => {
       const displaySet = displaySetService.getDisplaySetByUID(
         displaySetInstanceUID
       ) as ReportDisplaySet;
-      const findings: StructuredReportFinding[] = displaySet?.measurements ?? [];
+      const findings = displaySet ? session.getFindings(displaySet) : [];
       const finding = findings.find(item => item.index === findingIndex);
       if (finding?.status === 'shown' && finding.displaySetInstanceUID) {
         return viewportGridService.open(viewportId, displaySetInstanceUID, {
@@ -277,8 +305,8 @@ const commandsModule = (props: withAppTypes) => {
 
     /**
      * Shows the next (`direction` 1) or previous (-1) finding of the report
-     * that a pane opened, or the finding `findingIndex`. A finding on another
-     * display set opens the report on that display set.
+     * that a viewport opened or edits, or the finding `findingIndex`. A finding
+     * on another display set opens the report on that display set.
      *
      * @returns the index of the finding shown, or undefined when none shows.
      */
@@ -301,12 +329,13 @@ const commandsModule = (props: withAppTypes) => {
       if (!displaySet) {
         return undefined;
       }
-      const findings: StructuredReportFinding[] = displaySet.measurements ?? [];
-      const shown = findings.filter(finding => finding.status === 'shown' && finding.viewReference);
+      const shown = session
+        .getFindings(displaySet)
+        .filter(finding => finding.status === 'shown' && finding.viewReference);
       if (!shown.length) {
         return undefined;
       }
-      const source = viewportGridService.getAssignment(viewportId)?.source;
+      const source = viewportGridService.get(viewportId)?.source;
       const viewport = cornerstoneViewportService?.getCornerstoneViewport(viewportId);
       const positions = navigationIndex.get(displaySet) ?? new Map<string, number>();
       const current = positions.get(viewportId);
@@ -376,173 +405,126 @@ const commandsModule = (props: withAppTypes) => {
     },
 
     /**
-     * Makes an editable copy of a report's findings, under new UIDs, and lets
-     * a pane edit it: the copy is drawn and edited there (`editing: true`),
-     * the report stays available for read-only review. A pane that did not open the
-     * report opens it first. The copy that was made from the report, or saved
-     * as it, is used again with its later edits.
+     * Loads a report for editing. Its findings, the same annotations, become
+     * measurements of the viewer in every viewport that they fit, and new
+     * drawings in this viewport join them. A viewport that does not show the
+     * report opens it first. A report that is loaded, or a version that it was
+     * saved as, keeps its edits.
      *
-     * @returns the working copy, and the study and series of the findings.
+     * @param options.viewportId - the active viewport by default
+     * @returns the collection of the findings, and the study and series that they are on
      */
     editStructuredReport: async ({
       displaySetInstanceUID,
-      viewportId,
+      viewportId = servicesManager.services.viewportGridService.getActiveViewportId(),
     }: {
       displaySetInstanceUID: string;
       viewportId?: string;
     }) => {
-      const { segmentationService, viewportGridService } = servicesManager.services;
+      const { viewportGridService, displaySetService } = servicesManager.services;
       if (customizationService.getCustomization('panelMeasurement.disableEditing')) {
         throw new Error('Editing measurements is turned off.');
       }
-      if (viewportId && viewportGridService.isLocked(viewportId)) {
+      if (viewportGridService.isLocked(viewportId)) {
         throw new Error('This viewport is view-only.');
       }
-      if (
-        viewportId &&
-        viewportGridService.getAssignment(viewportId)?.opened !== displaySetInstanceUID
-      ) {
-        const opened = await actions.openStructuredReport({ viewportId, displaySetInstanceUID });
+      const requested = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
+      const reportId = requested ? session.resolveOpen(requested) : displaySetInstanceUID;
+      const { collections: shown } = viewportGridService.get(viewportId)?.display ?? {};
+      if ((shown?.[reportId] ?? 'hide') === 'hide') {
+        const opened = await viewportGridService.open(viewportId, reportId);
+        if (opened.status === 'rejected') {
+          // The grid already told the reader why.
+          return null;
+        }
         if (opened.status !== 'opened') {
           throw new Error('Open the report on its source images before editing.');
         }
       }
-      const { displaySet, collectionId } = await requireLoadedReport(displaySetInstanceUID);
-      if (
-        viewportId &&
-        viewportGridService.getAssignment(viewportId)?.opened !== displaySetInstanceUID
-      ) {
-        throw new Error('The pane no longer shows this report.');
-      }
+      const { displaySet, collectionId } = await requireLoadedReport(reportId);
       if (displaySet.canEdit && !displaySet.canEdit()) {
         throw new Error('The report contains no editable findings.');
       }
-      // Deleting the last finding is an edit. Resume the same copy until
-      // the user explicitly discards it. A copy of another report that held
-      // this id before stays that report's.
-      const copy =
-        segmentationService
-          .getWorkingCopies({ kind: 'annotation' })
-          .filter(({ id }) => segmentationService.isWorkingCopyOf(id, displaySet))
-          .at(-1) ??
-        segmentationService.createAnnotationWorkingCopy({
-          sourceCollectionId: collectionId,
-          provenance: {
-            displaySetInstanceUID,
-            dataSourceName: displaySet.dataSourceName,
-            StudyInstanceUID: displaySet.StudyInstanceUID,
-            SeriesInstanceUID: displaySet.SeriesInstanceUID,
-            SOPInstanceUID: displaySet.SOPInstanceUID,
-          },
-        });
-
-      const { references, StudyInstanceUID, SeriesInstanceUIDs } = referencedSeriesOf(displaySet);
-      const shares = viewportGridService.getCollectionShares();
-      const sourcesOf = (id: string) =>
-        shares.find(share => share.collectionId === id)?.sourceDisplaySetIds;
-      viewportGridService.shareCollection({
-        collectionId: copy.collectionId,
-        replaces: collectionId,
-        isCopyOf: stored => segmentationService.isWorkingCopyOf(copy.id, stored),
-        displaySetId: displaySetInstanceUID,
-        // A resumed copy can have findings that this version was saved without.
-        sourceDisplaySetIds: [
-          ...(sourcesOf(collectionId) ?? references),
-          ...(sourcesOf(copy.collectionId) ?? []),
-        ],
-        access: 'edit',
-      });
-
-      const assignment = viewportId ? viewportGridService.getAssignment(viewportId) : undefined;
-      if (assignment) {
-        const planes = viewportGridService.getReviewViewportIds(viewportId);
-        const viewOnly = planes.filter(id => viewportGridService.isLocked(id));
-        const editable = planes.filter(id => !viewOnly.includes(id));
-        const changes = editable.map(id => {
-          const { display } = viewportGridService.getAssignment(id);
-          const target = segmentationService.getWorkingCopyDisplay(copy.id, {
-            ...display?.collections,
-            [collectionId]: 'hide',
-          });
-          return { viewportId: id, display: { ...display, ...target, editing: true } };
-        });
-        viewportGridService.setDisplays(changes);
-        // The review ends in its view-only planes too. The share shows the copy there.
-        for (const id of viewOnly) {
-          viewportGridService.setCollectionAccess(id, collectionId, 'hide');
-        }
+      if (
+        !viewportGridService.keepReview(viewportId, reportId, {
+          access: 'edit',
+          drawTo: collectionId,
+        })
+      ) {
+        throw new Error('The viewport no longer shows this report.');
       }
-
-      return {
-        workingCopyId: copy.id,
-        collectionId: copy.collectionId,
-        StudyInstanceUID,
-        SeriesInstanceUIDs,
-      };
+      session.unlock(displaySet);
+      const { StudyInstanceUID, SeriesInstanceUIDs } = referencedSeriesOf(displaySet);
+      return { collectionId, StudyInstanceUID, SeriesInstanceUIDs };
     },
 
     /**
-     * Stores the complete collection of a working copy as a new report. The
-     * copy is marked saved only for a stored instance that the viewer then
-     * holds; a local export, a cancel or a failure leaves it unsaved. The
-     * report the copy was made from gives the context of the new one: the
-     * catalog must hold that report, under its own id or another one.
+     * Stores a loaded report, with all its findings, as a new DICOM instance
+     * that names its predecessor. Its changes are saved only once the archive
+     * confirms the instance and the viewer holds it. A local export, a cancel or
+     * a failure leaves them unsaved, and so do changes made in the meantime.
      *
-     * @returns the receipt of the store, and the display set of a stored report.
+     * @param options.measurementData - other measurements to store in the same report
+     * @returns the receipt of the store, and the display set of a stored report
      */
-    saveStructuredReportCopy: async ({
-      workingCopyId,
+    saveStructuredReport: async ({
+      displaySetInstanceUID,
+      measurementData,
       dataSource,
       options = {},
     }: {
-      workingCopyId: string;
+      displaySetInstanceUID: string;
+      measurementData?: MeasurementData;
       dataSource: string;
       options?: Record<string, any>;
     }) => {
-      const { segmentationService, displaySetService } = servicesManager.services;
-      const copy = segmentationService.getWorkingCopy(workingCopyId);
-      if (!copy || copy.kind !== 'annotation') {
-        throw new Error(`There is no annotation working copy ${workingCopyId}.`);
-      }
-      const report = derivedDisplaySets.findInstanceDisplaySet(
-        displaySetService,
-        copy.provenance
-      ) as ReportDisplaySet;
-      if (!report?.isImagingMeasurementReport || !report.instance) {
-        throw new Error(
-          'Reload the original report before saving this copy. Its context is unavailable.'
-        );
-      }
-      const predecessorImageId =
-        'predecessorImageId' in options
-          ? options.predecessorImageId
-          : predecessorOfCopy(copy, report, displaySetService);
-      const confirm = segmentationService.beginWorkingCopySave(copy.id);
+      const confirm = session.beginSave(displaySetInstanceUID);
       const receipt = await actions.storeMeasurements({
-        collectionId: copy.collectionId,
-        sourceInstance: report.instance,
+        collectionId: displaySetInstanceUID,
+        measurementData,
+        sourceInstance: session.getUnlockedReport(displaySetInstanceUID).instance,
         dataSource,
-        options: { ...options, predecessorImageId },
+        options: {
+          predecessorImageId: session.getPredecessorImageId(displaySetInstanceUID),
+          ...options,
+        },
       });
       if (receipt?.kind !== 'stored') {
         return { receipt };
       }
-      const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID } = receipt.instance;
-      const stored = derivedDisplaySets.findInstanceDisplaySet(displaySetService, receipt.instance);
+      const stored = derivedDisplaySets.findInstanceDisplaySet(
+        servicesManager.services.displaySetService,
+        receipt.instance
+      ) as ReportDisplaySet;
       if (!stored) {
         throw new Error(
-          'The report was stored, but the viewer does not hold its instance: the copy stays unsaved.'
+          'The report was stored, but the viewer does not hold its instance: its changes stay unsaved.'
         );
       }
-      // The copy and this report are the same findings: a pane shows one of them.
-      confirm({
-        dataSourceName: stored.dataSourceName,
-        SOPInstanceUID,
-        SeriesInstanceUID,
-        StudyInstanceUID,
-        predecessorImageId: stored.predecessorImageId,
-      });
+      confirm(stored);
       return { receipt, displaySetInstanceUID: stored.displaySetInstanceUID };
+    },
+
+    /**
+     * Deletes a loaded report from the viewer, everywhere and without undo.
+     * Asks first when it has unsaved changes. The archive keeps the report:
+     * opening its row shows it as stored.
+     *
+     * @returns whether the report was deleted
+     */
+    deleteStructuredReport: async ({
+      displaySetInstanceUID,
+    }: {
+      displaySetInstanceUID: string;
+    }): Promise<boolean> => {
+      const report = session.getUnlockedReport(displaySetInstanceUID);
+      const confirmed =
+        report && (!session.hasUnsavedChanges(displaySetInstanceUID) || (await confirmDelete()));
+      // The report can be gone by the time the reader answers.
+      if (!confirmed || session.getUnlockedReport(displaySetInstanceUID) !== report) {
+        return false;
+      }
+      return session.delete(displaySetInstanceUID);
     },
   };
 
@@ -551,7 +533,8 @@ const commandsModule = (props: withAppTypes) => {
     openStructuredReport: actions.openStructuredReport,
     navigateStructuredReportFinding: actions.navigateStructuredReportFinding,
     editStructuredReport: actions.editStructuredReport,
-    saveStructuredReportCopy: actions.saveStructuredReportCopy,
+    saveStructuredReport: actions.saveStructuredReport,
+    deleteStructuredReport: actions.deleteStructuredReport,
   };
 
   return {
@@ -560,20 +543,5 @@ const commandsModule = (props: withAppTypes) => {
     defaultContext: 'CORNERSTONE_STRUCTURED_REPORT',
   };
 };
-
-/**
- * The instance that a copy is saved after: the report it last stored, else
- * the report it was copied from, so a saved copy is a revision in its series.
- */
-function predecessorOfCopy(copy, report: ReportDisplaySet, displaySetService): string | undefined {
-  const saved = copy.saved;
-  if (saved?.SOPInstanceUID) {
-    const stored = derivedDisplaySets.findInstanceDisplaySet(displaySetService, saved);
-    if (stored?.predecessorImageId) {
-      return stored.predecessorImageId;
-    }
-  }
-  return report.predecessorImageId;
-}
 
 export default commandsModule;

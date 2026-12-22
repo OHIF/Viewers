@@ -2,15 +2,14 @@
  * Round trips of measurement reports through DICOM Part 10: a report that
  * Cornerstone tools wrote through the real beta SR adapters, extended by
  * another vendor, loaded into the real Cornerstone 6 annotation store,
- * copied by the real working copies of the segmentation service, edited,
- * saved by `generateReport`, written as a file and loaded again. Only the
- * OHIF services around them are stand-ins; no viewport is mounted.
+ * unlocked and edited there, saved by `generateReport`, written as a file and
+ * loaded again. Only the OHIF services around them are stand-ins; no viewport
+ * is mounted.
  */
 import { metaData } from '@cornerstonejs/core';
 import { annotation } from '@cornerstonejs/tools';
 import { DicomMetadataStore } from '@ohif/core';
 
-import SegmentationService from '../../../cornerstone/src/services/SegmentationService/SegmentationService';
 import { extendStructuredReportDisplaySet } from '../getSopClassHandlerModule';
 import generateReport from '../utils/generateReport';
 import { codeOf, toList } from './parseMeasurementReport';
@@ -75,9 +74,6 @@ function setup(editable = EDITABLE) {
       customizationService: { getCustomization: () => undefined },
     },
   };
-  const segmentationService = new SegmentationService({ servicesManager } as never);
-  segmentationService.onModeEnter();
-  servicesManager.services.segmentationService = segmentationService;
   const dataSource = { retrieve: { bulkDataURI: jest.fn() } };
   const extensionManager = {
     getDataSources: () => [dataSource],
@@ -107,7 +103,14 @@ function setup(editable = EDITABLE) {
     return displaySet;
   };
 
-  return { catalog, segmentationService, session, addStoredReport };
+  /** The annotations of a report that is loaded for editing. */
+  const loadForEditing = async (sr: Dataset) => {
+    await sr.load({});
+    session.unlock(sr as never);
+    return annotation.state.getAnnotations({ collectionId: sr.displaySetInstanceUID });
+  };
+
+  return { catalog, session, addStoredReport, loadForEditing };
 }
 
 /**
@@ -170,24 +173,20 @@ describe('a measurement report saved again', () => {
 
   afterEach(() => {
     context.session.end();
-    context.segmentationService.destroy();
     annotation.state.removeAllAnnotations();
   });
 
-  async function loadAndCopy() {
+  async function loadReport() {
     const sr = context.addStoredReport(vendorExtendedReport(), 'sr-1');
-    await sr.load({});
-    const copy = context.segmentationService.createAnnotationWorkingCopy({
-      sourceCollectionId: 'sr-1',
-    });
-    const records = () => annotation.state.getAnnotations({ collectionId: copy.collectionId });
+    await context.loadForEditing(sr);
+    const records = () => annotation.state.getAnnotations({ collectionId: 'sr-1' });
     const byTrackingUID = (uid: string) =>
       records().find(record => record.data.TrackingUniqueIdentifier === uid);
     return { sr, stored: sr.instance as Dataset, records, byTrackingUID };
   }
 
   it('loads every finding: the tool ones as tools, the rest as the report draws them', async () => {
-    const { sr } = await loadAndCopy();
+    const { sr } = await loadReport();
 
     expect(
       sr.measurements.map(finding => [finding.status, finding.isNative ? 'native' : 'display'])
@@ -204,8 +203,8 @@ describe('a measurement report saved again', () => {
     expect(sr.measurements[5]).toMatchObject({ frameNumber: 2, frameNumbers: [2, 3] });
   });
 
-  it('writes an unchanged copy, hidden findings included, as the report stored it', async () => {
-    const { stored, records } = await loadAndCopy();
+  it('writes an unchanged report, hidden findings included, as it was stored', async () => {
+    const { stored, records } = await loadReport();
     for (const record of records()) {
       annotation.get(record.annotationUID).display.setVisible(false);
     }
@@ -234,12 +233,8 @@ describe('a measurement report saved again', () => {
     // The report says the Length is on frames 2 and 3, which no adapter writes.
     reference.ReferencedFrameNumber = [2, 3];
     const sr = context.addStoredReport(report, 'sr-1');
-    await sr.load({});
+    const [record] = await context.loadForEditing(sr);
     expect(sr.measurements[0]).toMatchObject({ isNative: true, frameNumbers: [2, 3] });
-    const copy = context.segmentationService.createAnnotationWorkingCopy({
-      sourceCollectionId: 'sr-1',
-    });
-    const [record] = annotation.state.getAnnotations({ collectionId: copy.collectionId });
     record.data.handles.points[0] = fx.world(fx.mfImageId(2), 2, 2);
 
     const saved = fx.throughPart10(generateReport([record], {}));
@@ -255,7 +250,7 @@ describe('a measurement report saved again', () => {
   });
 
   it('changes only what was edited, and keeps the rest of every finding as stored', async () => {
-    const { sr, stored, records, byTrackingUID } = await loadAndCopy();
+    const { sr, stored, records, byTrackingUID } = await loadReport();
     const [lengthUID, bidirectionalUID, arrowUID, circleUID, pendingUID] = sr.measurements.map(
       finding => finding.TrackingUniqueIdentifier
     );
@@ -396,11 +391,7 @@ describe('a measurement report saved again', () => {
       },
     ];
     const sr = context.addStoredReport(report, 'sr-1');
-    await sr.load({});
-    const copy = context.segmentationService.createAnnotationWorkingCopy({
-      sourceCollectionId: 'sr-1',
-    });
-    const records = annotation.state.getAnnotations({ collectionId: copy.collectionId });
+    const records = await context.loadForEditing(sr);
     const length = records.find(
       record => record.data.TrackingUniqueIdentifier === sr.measurements[0].TrackingUniqueIdentifier
     );
@@ -417,10 +408,10 @@ describe('a measurement report saved again', () => {
   });
 
   it('writes a new measurement after the stored findings, and leaves out a deleted one', async () => {
-    const { sr, stored, records, byTrackingUID } = await loadAndCopy();
+    const { sr, stored, records, byTrackingUID } = await loadReport();
     const circleUID = sr.measurements[3].TrackingUniqueIdentifier;
     const collectionId = records()[0].collectionId;
-    const drawn = fx.lengthAnnotation(fx.ctImageId(2), 'Drawn in the copy');
+    const drawn = fx.lengthAnnotation(fx.ctImageId(2), 'Drawn in the report');
     expect(annotation.state.addAnnotations([drawn as never], { collectionId })).toHaveLength(1);
     expect(annotation.state.removeAnnotation(byTrackingUID(circleUID).annotationUID)).toBe(true);
 
@@ -434,7 +425,7 @@ describe('a measurement report saved again', () => {
     const savedUIDs = groupsOf(saved).map(trackingUIDOf);
     expect(savedUIDs.slice(0, -1)).toEqual(kept);
     expect(savedUIDs.at(-1)).toMatch(/^2\.25\./);
-    expect(itemsOf(groupsOf(saved).at(-1), '121106')[0].TextValue).toBe('Drawn in the copy');
+    expect(itemsOf(groupsOf(saved).at(-1), '121106')[0].TextValue).toBe('Drawn in the report');
     for (const uid of kept) {
       expect(fx.comparable(groupByTrackingUID(saved, uid))).toEqual(
         fx.comparable(groupByTrackingUID(stored, uid))
@@ -487,11 +478,8 @@ describe('a measurement report saved again', () => {
       { ReferencedSOPClassUID: fx.CT_CLASS, ReferencedSOPInstanceUID: fx.ctSop(5) },
     ];
     const sr = context.addStoredReport(report, 'sr-1');
-    await sr.load({});
-    const copy = context.segmentationService.createAnnotationWorkingCopy({
-      sourceCollectionId: 'sr-1',
-    });
-    const records = () => annotation.state.getAnnotations({ collectionId: copy.collectionId });
+    await context.loadForEditing(sr);
+    const records = () => annotation.state.getAnnotations({ collectionId: 'sr-1' });
     const circle = records().find(
       record => record.data.TrackingUniqueIdentifier === sr.measurements[3].TrackingUniqueIdentifier
     );
@@ -522,7 +510,7 @@ describe('a measurement report saved again', () => {
   });
 
   it('leaves out the values that a moved finding of the viewer no longer has', async () => {
-    const { sr, stored, records } = await loadAndCopy();
+    const { sr, stored, records } = await loadReport();
     const uid = sr.measurements[3].TrackingUniqueIdentifier;
     const circle = records().find(record => record.data.TrackingUniqueIdentifier === uid);
     expect(itemsOf(groupByTrackingUID(stored, uid), '373098007')).toHaveLength(1);
@@ -547,7 +535,7 @@ describe('a measurement report saved again', () => {
   });
 
   it('refuses to save a moved finding that no adapter writes, and names it', async () => {
-    const { records, sr } = await loadAndCopy();
+    const { records, sr } = await loadReport();
     const point = records().find(
       record => record.data.TrackingUniqueIdentifier === sr.measurements[5].TrackingUniqueIdentifier
     );
@@ -561,7 +549,7 @@ describe('a measurement report saved again', () => {
   });
 
   it('writes a relabelled finding that no adapter reads, with its other content as stored', async () => {
-    const { records, sr, stored } = await loadAndCopy();
+    const { records, sr, stored } = await loadReport();
     const uid = sr.measurements[5].TrackingUniqueIdentifier;
     const point = records().find(record => record.data.TrackingUniqueIdentifier === uid);
     expect(point.data.finding).toMatchObject({ CodeValue: fx.codes.nodule.CodeValue });
@@ -618,17 +606,13 @@ describe('the context of a report saved again', () => {
 
   afterEach(() => {
     context.session.end();
-    context.segmentationService.destroy();
     annotation.state.removeAllAnnotations();
   });
 
-  async function loadCopy(report: Dataset, id: string) {
+  async function loadReport(report: Dataset, id: string) {
     const sr = context.addStoredReport(report, id);
-    await sr.load({});
-    const copy = context.segmentationService.createAnnotationWorkingCopy({
-      sourceCollectionId: id,
-    });
-    const records = () => annotation.state.getAnnotations({ collectionId: copy.collectionId });
+    await context.loadForEditing(sr);
+    const records = () => annotation.state.getAnnotations({ collectionId: id });
     const byTrackingUID = (uid: string) =>
       records().find(record => record.data.TrackingUniqueIdentifier === uid);
     return { sr, stored: sr.instance as Dataset, records, byTrackingUID };
@@ -636,7 +620,7 @@ describe('the context of a report saved again', () => {
 
   it('keeps the language, procedures and time point of the report, names its writer as the observer, and keeps the device as the observer of what it left unchanged', async () => {
     context = setup();
-    const { sr, stored, records, byTrackingUID } = await loadCopy(deviceReport(), 'sr-1');
+    const { sr, stored, records, byTrackingUID } = await loadReport(deviceReport(), 'sr-1');
     const uids = sr.measurements.map(finding => finding.TrackingUniqueIdentifier);
     const [lengthUID, bidirectionalUID] = uids;
     const length = byTrackingUID(lengthUID);
@@ -702,7 +686,7 @@ describe('the context of a report saved again', () => {
     }
 
     // Saved again unchanged by someone else: what Eve edited is now hers, the rest stays.
-    const again = await loadCopy(saved, 'sr-2');
+    const again = await loadReport(saved, 'sr-2');
     const savedAgain = fx.throughPart10(
       generateReport(again.records(), { PersonName: 'Reviewer^Rob' })
     );
@@ -721,7 +705,7 @@ describe('the context of a report saved again', () => {
 
   it('keeps the source study and context when every original finding has been replaced', async () => {
     context = setup();
-    const { stored, records } = await loadCopy(deviceReport(), 'sr-1');
+    const { stored, records } = await loadReport(deviceReport(), 'sr-1');
     const collectionId = records()[0].collectionId;
     annotation.state.removeAnnotations({ collectionId });
     const prior = fx.lengthAnnotation(fx.priorImageId(1), 'Replacement');
@@ -741,7 +725,7 @@ describe('the context of a report saved again', () => {
 
   it('puts the time point of the report with its findings when a new finding is on another study', async () => {
     context = setup();
-    const { sr, stored, records } = await loadCopy(deviceReport(), 'sr-1');
+    const { sr, stored, records } = await loadReport(deviceReport(), 'sr-1');
     const uids = sr.measurements.map(finding => finding.TrackingUniqueIdentifier);
     // The only finding that the adapters write is on the prior study.
     const prior = fx.lengthAnnotation(fx.priorImageId(1), 'On the prior');
@@ -770,13 +754,13 @@ describe('the context of a report saved again', () => {
 
   it('keeps the context of each of two reports with its own findings and content', async () => {
     context = setup();
-    const a = await loadCopy(deviceReport({ timePoint: 'Baseline' }), 'sr-a');
+    const a = await loadReport(deviceReport({ timePoint: 'Baseline' }), 'sr-a');
     const plain = fx.throughPart10(
       generateReport([fx.lengthAnnotation(fx.ctImageId(4), 'From the other report')], {
         SeriesInstanceUID: `${fx.SR_SERIES}.2`,
       })
     );
-    const b = await loadCopy(plain, 'sr-b');
+    const b = await loadReport(plain, 'sr-b');
 
     const saved = fx.throughPart10(generateReport([...a.records(), ...b.records()], {}));
 
@@ -812,15 +796,15 @@ describe('the context of a report saved again', () => {
       ...toList(withEvaluations.ContentSequence),
       fx.reportQualitativeEvaluations(fx.codes.response),
     ];
-    const c = await loadCopy(withEvaluations, 'sr-c');
+    const c = await loadReport(withEvaluations, 'sr-c');
     expect(() => generateReport([...a.records(), ...c.records()], {})).toThrow(
       'each hold their own report-level content'
     );
   });
 
-  it('refuses two copies of one finding of a report', async () => {
+  it('refuses two annotations of one finding of a report', async () => {
     context = setup();
-    const { sr, records, byTrackingUID } = await loadCopy(vendorExtendedReport(), 'sr-1');
+    const { sr, records, byTrackingUID } = await loadReport(vendorExtendedReport(), 'sr-1');
     const length = byTrackingUID(sr.measurements[0].TrackingUniqueIdentifier);
     const copy = JSON.parse(JSON.stringify(length));
     copy.annotationUID = 'copy-of-the-length';
@@ -842,7 +826,7 @@ describe('the context of a report saved again', () => {
         );
       }
     }
-    const { records } = await loadCopy(report, 'sr-1');
+    const { records } = await loadReport(report, 'sr-1');
 
     expect(() => generateReport(records(), {})).toThrow(
       `whose study and series are not known, which its evidence must list: ${fx.ctSop(9)}`
@@ -871,7 +855,7 @@ describe('the context of a report saved again', () => {
       fx.vendorProbeGroup(kept, fx.ctImageId(2), fx.pointValues.probe),
       fx.vendorProbeGroup(measuredAtPoint, fx.ctImageId(3), fx.pointValues.mean),
     ];
-    const { sr, stored, records, byTrackingUID } = await loadCopy(report, 'sr-1');
+    const { sr, stored, records, byTrackingUID } = await loadReport(report, 'sr-1');
     const points = sr.measurements.filter(finding =>
       [kept, measuredAtPoint].includes(finding.TrackingUniqueIdentifier)
     );
@@ -899,7 +883,7 @@ describe('the context of a report saved again', () => {
 
   it('writes a moved 3D point of a report whose volume is not loaded', async () => {
     context = setup(['Probe', ...EDITABLE]);
-    const { sr, records, byTrackingUID } = await loadCopy(vendorExtendedReport(), 'sr-1');
+    const { sr, records, byTrackingUID } = await loadReport(vendorExtendedReport(), 'sr-1');
     const uid = sr.measurements[6].TrackingUniqueIdentifier;
     expect(sr.measurements[6]).toMatchObject({ isNative: true, is3DMeasurement: true });
     const point = byTrackingUID(uid);

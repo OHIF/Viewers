@@ -88,7 +88,7 @@ describe('extendStructuredReportDisplaySet', () => {
     });
     expect(typeof displaySet.load).toBe('function');
     expect(typeof displaySet.resolveReferences).toBe('function');
-    // Hydration is gone: a report is loaded or not, and edited as a copy.
+    // Loading unlocks the annotations of the open report.
     expect(displaySet).not.toHaveProperty('isHydrated');
     expect(displaySet).not.toHaveProperty('isRehydratable');
     expect(displaySet).not.toHaveProperty('addInstances');

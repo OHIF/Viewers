@@ -34,8 +34,8 @@ const useTrackedMeasurements = () => useContext(TrackedMeasurementsContext);
 /**
  * The measurement tracking of a mode. It needs no viewport of its own: it
  * follows the measurements that users draw, styles every pane by whether it
- * shows a tracked series. A report is edited in its own collection and can
- * be opened alongside unrelated tracked drawings.
+ * shows a tracked series. A loaded report keeps its own collection, next to
+ * unrelated tracked drawings.
  */
 function TrackedMeasurementsContextProvider(
   { servicesManager, commandsManager, extensionManager }: withAppTypes, // Bound by consumer
@@ -70,7 +70,6 @@ function TrackedMeasurementsContextProvider(
     clearSavedMeasurements: (_ctx, evt) => {
       const saved = new Set(evt.data.savedMeasurementUIDs);
       measurementService.clearMeasurements(row => isDrawing(row) && saved.has(row.uid));
-      measurementService.setIsMeasurementDeletedIndividually(false);
     },
     clearAllMeasurements: (ctx, evt) => {
       const trackingContext = evt.trackedStudy
@@ -81,7 +80,6 @@ function TrackedMeasurementsContextProvider(
         trackingContext ? trackedEditableFilter(evt) : isDrawing,
         trackingContext ? { trackingContext } : undefined
       );
-      measurementService.setIsMeasurementDeletedIndividually(false);
     },
     updatedViewports: (ctx, evt) => {
       const { displaySetInstanceUID, viewportId } = evt.data ?? evt;
@@ -176,7 +174,8 @@ function TrackedMeasurementsContextProvider(
   }, [activeViewportId, sendTrackedMeasurementsEvent]);
 
   // A measurement that a user finished drawing asks to be tracked. Imports (a
-  // report that loads, a copy, a restore) are not drawings.
+  // report, a restore) are not drawings, and neither is a measurement that
+  // joins a loaded report.
   useEffect(() => {
     const { unsubscribe } = measurementService.subscribe(
       measurementService.EVENTS.MEASUREMENT_ADDED,

@@ -33,13 +33,7 @@ function openViewer(mode: string) {
         id === 'measurement.promptBeginTracking' ? promptBeginTracking : undefined,
     },
     displaySetService: { getDisplaySetByUID: id => ({ SeriesInstanceUID: id }) },
-    segmentationService: {
-      getWorkingCopy: () => ({
-        kind: 'annotation',
-        collectionId: 'copy',
-        provenance: { StudyInstanceUID: 'study', SeriesInstanceUID: 'sr', SOPInstanceUID: 'sop' },
-      }),
-    },
+    structuredReportService: { getUnlockedReport: () => ({ StudyInstanceUID: 'study' }) },
   };
   const grid = { getActiveViewportId: () => 'pane', getCollectionShares: () => [] };
   const viewer = createElement(() =>
@@ -71,9 +65,9 @@ function openViewer(mode: string) {
           },
         })
       ),
-    /** The pane goes to a report on the PET and edits its copy. */
+    /** The pane goes to a report on the PET and edits it. */
     loadReport: () => {
-      showPane({ source: 'pet', display: { drawTo: 'copy', collections: { copy: 'edit' } } });
+      showPane({ source: 'pet', display: { drawTo: 'sr', collections: { sr: 'edit' } } });
       view.rerender(createElement(viewer.type));
     },
     series: () => trackedMeasurementsService.updateTrackedSeries.mock.lastCall[0],

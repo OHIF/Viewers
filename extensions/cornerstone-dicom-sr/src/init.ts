@@ -3,13 +3,21 @@ import type { Types } from '@ohif/core';
 import { Enums as CornerstoneEnums } from '@ohif/extension-cornerstone';
 import DICOMSRDisplayTool from './tools/DICOMSRDisplayTool';
 import SRPointTool from './tools/SRPointTool';
+import { getStructuredReportSession } from './structuredReport/sessions';
 import addToolInstance from './utils/addToolInstance';
 import toolNames from './tools/toolNames';
 import { getSRRectangleROITextLines } from './utils/srToolGetTextLines';
 import { reportFindingMeasurement } from './reportFindingMeasurement';
 
 /** Ordinary measurements use the same tools as new drawings. */
-export default function init({ servicesManager }: Types.Extensions.ExtensionParams): void {
+export default function init({
+  servicesManager,
+  extensionManager,
+}: Types.Extensions.ExtensionParams): void {
+  servicesManager.registerService({
+    name: 'structuredReportService',
+    create: () => getStructuredReportSession(servicesManager, extensionManager),
+  });
   addTool(DICOMSRDisplayTool);
   addTool(SRPointTool);
   addToolInstance(toolNames.SRRectangleROI, RectangleROITool, {

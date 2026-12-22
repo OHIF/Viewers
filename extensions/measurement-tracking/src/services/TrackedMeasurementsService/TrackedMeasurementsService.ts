@@ -43,8 +43,8 @@ export class TrackedMeasurementsService extends PubSubService {
   }
 
   /**
-   * Whether leaving the viewer would lose a tracked drawing. The working copy of
-   * a loaded report answers for its own findings.
+   * Whether leaving the viewer would lose a tracked drawing. The SR extension
+   * answers for the findings of a loaded report.
    */
   public hasUnsavedChanges(): boolean {
     const { measurementService, panelService } = this._servicesManager.services;

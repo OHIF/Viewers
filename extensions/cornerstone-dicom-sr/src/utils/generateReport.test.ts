@@ -177,11 +177,11 @@ describe('generateReport', () => {
     expect(() => generateReport([])).toThrow('There are no measurements to write');
   });
 
-  it('refuses two copies of one finding of a report', () => {
+  it('refuses two measurements for one finding of a report', () => {
     const group = fx.vendorPoint3DGroup('1.2.3.4');
-    const copy = { ...storedDisplay(group), annotationUID: 'display-2' };
+    const duplicate = { ...storedDisplay(group), annotationUID: 'display-2' };
 
-    expect(() => generateReport([storedDisplay(group), copy])).toThrow(
+    expect(() => generateReport([storedDisplay(group), duplicate])).toThrow(
       'display-1 (DICOMSRDisplay) and display-2 (DICOMSRDisplay) (tracking UID 1.2.3.4)'
     );
     // A finding without a tracking UID is the groups it stored.

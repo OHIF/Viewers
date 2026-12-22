@@ -32,7 +32,7 @@ export function isPaneTracked(
   trackedSeries: string[]
 ): boolean {
   const { viewportGridService, displaySetService } = servicesManager.services;
-  const source = viewportGridService.getAssignment(viewportId)?.source;
+  const source = viewportGridService.get(viewportId)?.source;
   const displaySet = source ? displaySetService.getDisplaySetByUID(source) : undefined;
   return !!displaySet && trackedSeries.includes(displaySet.SeriesInstanceUID);
 }

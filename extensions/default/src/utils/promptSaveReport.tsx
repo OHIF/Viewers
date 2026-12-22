@@ -1,4 +1,4 @@
-import { derivedDisplaySets, utils } from '@ohif/core';
+import { utils } from '@ohif/core';
 
 import createReportAsync from '../Actions/createReportAsync';
 import { createReportDialogPrompt } from '../Panels';
@@ -8,7 +8,8 @@ const { filterAnd, filterMeasurementsByStudyUID, filterMeasurementsBySeriesUID }
   utils.MeasurementFilters;
 
 async function promptSaveReport({ servicesManager, commandsManager, extensionManager }, ctx, evt) {
-  const { measurementService, displaySetService } = servicesManager.services;
+  const { measurementService, displaySetService, structuredReportService } =
+    servicesManager.services;
   const viewportId = evt.viewportId ?? evt.data?.viewportId;
   const isBackupSave = evt.isBackupSave ?? evt.data?.isBackupSave;
   const StudyInstanceUID = evt?.data?.StudyInstanceUID || ctx.trackedStudy;
@@ -26,21 +27,23 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
   } = ctx;
   let displaySetInstanceUIDs;
 
-  // The current report and drawings on the same images have separate lifetimes.
+  // The reader's drawings, and the findings of a loaded report. A report that
+  // is not loaded is stored already.
+  const isLoadedFinding = measurement =>
+    !!structuredReportService?.getUnlockedReport(measurement.collectionId);
   const selected = measurement =>
-    (!measurement.collectionId || measurement.collectionId === 'default') &&
     !measurement.isReadOnly &&
+    (!measurement.collectionId ||
+      measurement.collectionId === 'default' ||
+      isLoadedFinding(measurement)) &&
     measurementFilter(measurement);
   let savedMeasurementUIDs: string[] = [];
-  const copy =
-    ctx.workingCopyId &&
-    servicesManager.services.segmentationService.getWorkingCopy(ctx.workingCopyId);
-  const previous =
-    copy &&
-    derivedDisplaySets.findInstanceDisplaySet(displaySetService, copy.saved ?? copy.provenance);
-  const predecessorImageId =
-    previous?.predecessorImageId ??
-    (!copy ? findPredecessorImageId(measurementService.getMeasurements(selected)) : undefined);
+  const measurements = measurementService.getMeasurements(selected);
+  // A loaded report is saved as a new version of it.
+  const reportId = measurements.find(isLoadedFinding)?.collectionId;
+  const predecessorImageId = reportId
+    ? structuredReportService.getPredecessorImageId(reportId)
+    : findPredecessorImageId(measurements);
 
   try {
     const promptResult = await createReportDialogPrompt({
@@ -59,7 +62,7 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
 
       // Capture rows after the dialog. Use this exact selection for export and
       // cleanup, including when users edit while the store is in flight.
-      const pending = ctx.workingCopyId ? undefined : measurementService.beginSave(selected);
+      const pending = measurementService.beginSave(selected);
       const getReport = async () => {
         const common = {
           dataSource: dataSourceName,
@@ -69,12 +72,15 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
             predecessorImageId: series,
           },
         };
-        // A working copy may include hidden or unrenderable findings that do
-        // not have a row in the measurements panel. Store the entire collection.
-        if (ctx.workingCopyId) {
+        if (reportId) {
+          // The command stores the whole report, with the drawings of the selection.
           const result = await commandsManager.runCommand(
-            'saveStructuredReportCopy',
-            { ...common, workingCopyId: ctx.workingCopyId },
+            'saveStructuredReport',
+            {
+              ...common,
+              displaySetInstanceUID: reportId,
+              measurementData: pending.measurements.filter(m => m.collectionId !== reportId),
+            },
             'CORNERSTONE_STRUCTURED_REPORT'
           );
           return result?.receipt;
@@ -99,11 +105,13 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
         ? displaySetService.getDisplaySetByUID(displaySetInstanceUIDs[0])
         : undefined;
 
-      if (storedDisplaySet && pending?.confirm()) {
+      if (storedDisplaySet && pending.confirm()) {
         savedMeasurementUIDs = pending.measurements.map(m => m.uid);
-        if (storedDisplaySet.predecessorImageId) {
+        // A finding of a loaded report keeps naming the report that it came from.
+        const drawings = pending.measurements.filter(m => !isLoadedFinding(m));
+        if (drawings.length && storedDisplaySet.predecessorImageId) {
           commandsManager.runCommand('recordMeasurementsPredecessor', {
-            measurements: pending.measurements,
+            measurements: drawings,
             predecessorImageId: storedDisplaySet.predecessorImageId,
           });
         }

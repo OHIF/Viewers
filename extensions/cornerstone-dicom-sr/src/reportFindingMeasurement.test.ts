@@ -1,15 +1,5 @@
 import { reportFindingMeasurement } from './reportFindingMeasurement';
 
-/** A working copy of the report `sr`, with the DICOM identity of that report. */
-const copy = {
-  provenance: {
-    displaySetInstanceUID: 'sr',
-    StudyInstanceUID: 'study',
-    SeriesInstanceUID: 'sr-series',
-    SOPInstanceUID: 'sr-sop',
-  },
-};
-
 const services = {
   displaySetService: {
     getDisplaySetByUID: id => ({
@@ -17,9 +7,6 @@ const services = {
       SeriesInstanceUID: id + '-series',
       StudyInstanceUID: 'study',
     }),
-  },
-  segmentationService: {
-    getWorkingCopy: id => (id === 'copy' ? copy : undefined),
   },
 } as unknown as AppTypes.Services;
 
@@ -31,7 +18,8 @@ it('shows the reported precision and the reason an unplaced finding cannot be dr
     labels: [{ label: 'Length', value: '3.400 mm' }],
     TrackingUniqueIdentifier: '1.2.3',
   };
-  const row = reportFindingMeasurement({ collectionId: 'copy', data, metadata: {} }, services);
+  const metadata = { sourceStudyInstanceUID: 'study' };
+  const row = reportFindingMeasurement({ data, metadata }, services);
   expect(row).toMatchObject({
     displaySetInstanceUID: undefined,
     referenceSeriesUID: undefined,
@@ -44,28 +32,18 @@ it('shows the reported precision and the reason an unplaced finding cannot be dr
   });
 });
 
-it('keeps an unplaced finding of a copy in the study of its own report', () => {
-  const project = (collectionId: string, rows: Record<string, unknown>) =>
-    reportFindingMeasurement({ collectionId, data: { status: 'pending' }, metadata: {} }, {
-      ...services,
-      displaySetService: { getDisplaySetByUID: id => rows[id] },
-    } as unknown as AppTypes.Services).referenceStudyUID;
-  const other = { displaySetInstanceUID: 'sr', StudyInstanceUID: 'study-2', SOPInstanceUID: 'x' };
-
-  // The catalog no longer holds the copy's report, or holds another report under its id.
-  expect(project('copy', {})).toBe('study');
-  expect(project('copy', { sr: other })).toBe('study');
-  // A finding of the report itself is in the study of the row that loaded it.
-  expect(project('sr', { sr: other })).toBe('study-2');
+it('keeps an unplaced finding in the study of its report, whatever the catalog holds', () => {
+  const metadata = { displaySetId: 'gone', sourceStudyInstanceUID: 'study' };
+  const row = reportFindingMeasurement({ data: { status: 'pending' }, metadata }, {
+    displaySetService: { getDisplaySetByUID: () => undefined },
+  } as unknown as AppTypes.Services);
+  expect(row.referenceStudyUID).toBe('study');
+  expect(row.displaySetInstanceUID).toBeUndefined();
 });
 
 it('groups a placed report graphic with its source', () => {
   const row = reportFindingMeasurement(
-    {
-      collectionId: 'sr',
-      data: { status: 'shown' },
-      metadata: { displaySetId: 'ct' },
-    },
+    { data: { status: 'shown' }, metadata: { displaySetId: 'ct' } },
     services
   );
   expect(row.displaySetInstanceUID).toBe('ct');
@@ -79,14 +57,7 @@ it('projects label edits and clears without changing reported values or a second
     { label: 'Additional comment', value: '' },
   ];
   const project = label =>
-    reportFindingMeasurement(
-      {
-        collectionId: 'copy',
-        data: { label, labels },
-        metadata: {},
-      },
-      services
-    );
+    reportFindingMeasurement({ data: { label, labels }, metadata: {} }, services);
   expect(project('Lesion').displayText.primary).toEqual([
     'Length 3.400 mm',
     'Lesion',

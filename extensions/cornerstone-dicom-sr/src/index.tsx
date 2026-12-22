@@ -8,6 +8,8 @@ import toolNames from './tools/toolNames';
 import Enums from './enums';
 import { getStructuredReportSession } from './structuredReport/sessions';
 import { REPORT_COLLECTION_STYLE } from './structuredReport/StructuredReportSession';
+// Import types to ensure they're included in the build
+import './types';
 
 const Component = React.lazy(() => {
   return import(/* webpackPrefetch: true */ './components/OHIFCornerstoneSRTextViewport');
@@ -24,7 +26,8 @@ const ReportContent = props => {
 /**
  * DICOM SR. A measurement report opens on the images it measures: its
  * findings load, read-only, into a collection whose id is the display set
- * id, and the image viewport draws them. A text report, a dose report and
+ * id, and the image viewport draws them. Load makes the same findings
+ * editable, and a save stores them as a new report. A text report, a dose report and
  * the other reports without measurements show in the `dicom-sr` viewport.
  */
 const dicomSRExtension = {
@@ -56,7 +59,7 @@ const dicomSRExtension = {
       {
         name: 'structuredReport',
         exports: {
-          /** The read-only collection of a loaded report's findings; undefined before it loads. */
+          /** The collection of a report's findings; undefined before they are in the viewer. */
           getCollectionId: (displaySetInstanceUID: string) =>
             session.getCollectionId(displaySetInstanceUID),
           /** The display sets a report's findings are on, read from the report itself. */

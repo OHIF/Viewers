@@ -19,12 +19,12 @@ const mockRow = (uid: string, collectionId: string, extra = {}) => ({
 /** An arrow: the panel lists it in a table of its own, "Additional Findings". */
 const mockArrow = { type: 'value_type::point', referencedImageId: 'image' };
 
-/** A stored report, the copy of it that the reader edits, and drawings in two studies. */
+/** A read-only report, a loaded report, and drawings in two studies. */
 const mockMeasurements = [
   mockRow('stored length', 'report', { isReadOnly: true }),
   mockRow('stored arrow', 'report', { isReadOnly: true, ...mockArrow }),
-  mockRow('edited length', 'copy'),
-  mockRow('hidden arrow', 'copy', { isVisible: false, ...mockArrow }),
+  mockRow('edited length', 'loaded-report'),
+  mockRow('hidden arrow', 'loaded-report', { isVisible: false, ...mockArrow }),
   mockRow('drawing', 'default'),
   mockRow('drawing in another study', 'default', { referenceStudyUID: 'another study' }),
   // Another provider can use the same name for a measurement outside these groups.
@@ -99,7 +99,7 @@ const studies = createElement(
 );
 
 it('limits Save and Delete to the listed rows when a custom panel supplies no filter', () => {
-  const items = mockMeasurements.filter(row => row.collectionId === 'copy');
+  const items = mockMeasurements.filter(row => row.collectionId === 'loaded-report');
   const { commandsManager } = useSystem();
   const save = commandsManager.run as jest.Mock;
   const remove = commandsManager.runCommand as jest.Mock;
@@ -122,7 +122,7 @@ it('limits Save and Delete to the listed rows when a custom panel supplies no fi
 
 describe('the CSV of a study in the measurement panel', () => {
   it.each([
-    ['the copy of a report, a hidden finding too', 'copy', [['edited length', 'hidden arrow']]],
+    ['a loaded report, including its hidden finding', 'loaded-report', [['edited length', 'hidden arrow']]],
     ['a stored report under review', 'report', [['stored length', 'stored arrow']]],
     ['the drawings of each study', 'default', [['drawing'], ['drawing in another study']]],
   ])('has %s, and nothing else', (_name, collectionId, expected) => {

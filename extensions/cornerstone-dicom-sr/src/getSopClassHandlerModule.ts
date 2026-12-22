@@ -9,7 +9,6 @@ import {
 } from './id';
 import { CodeNameCodeSequenceValues } from './enums';
 import { codeOf } from './structuredReport/parseMeasurementReport';
-import type { StructuredReportFinding } from './structuredReport/types';
 import { getStructuredReportSession } from './structuredReport/sessions';
 
 const { sopClassDictionary } = utils;
@@ -30,8 +29,6 @@ type ExtendOptions = {
 
 type ReportRow = OhifTypes.DisplaySet & Record<string, any>;
 
-const findingsOf = (row: ReportRow) => (row.measurements ?? []) as StructuredReportFinding[];
-
 /**
  * Adds the SR fields to a display set that the split rules made with the
  * `structuredReport` handler: one display set for each stored report, so the
@@ -39,11 +36,13 @@ const findingsOf = (row: ReportRow) => (row.measurements ?? []) as StructuredRep
  *
  * A measurement report (TID 1500 with content) gets a `load` that puts its
  * findings, read-only, in a collection whose id is the display set id, a
- * `release` that unloads them when the row leaves the catalog, and a
- * `resolveReferences` that names the display sets its findings are on.
+ * `release` that unloads them when the row leaves the catalog, unless the
+ * reader edits them, and a `resolveReferences` that names the display sets its
+ * findings are on. Its `resolveOpen` names the loaded report that shows in its
+ * place, if there is one.
  *
  * Each hook acts on the row it is called on: the catalog may hold this
- * display set again later, or a copy of it in its place.
+ * display set again later, or another row in its place.
  */
 export function extendStructuredReportDisplaySet(
   displaySet: ReportRow,
@@ -112,17 +111,27 @@ export function extendStructuredReportDisplaySet(
   // Called on its own, a hook acts on this display set.
   const rowOf = (row: ReportRow | undefined): ReportRow => row ?? displaySet;
   displaySet.canEdit = function (this: ReportRow | undefined) {
-    return findingsOf(rowOf(this)).some(finding => finding.isNative && finding.status === 'shown');
+    const row = rowOf(this);
+    // Deleting the last finding is an edit too: the report stays editable.
+    return (
+      session.getUnlockedReport(row.displaySetInstanceUID) === row ||
+      session.getFindings(row).some(finding => finding.isNative && finding.status === 'shown')
+    );
   };
   displaySet.getInitialView = function (this: ReportRow | undefined, source) {
-    const first = findingsOf(rowOf(this)).find(
-      finding =>
-        finding.status === 'shown' &&
-        finding.viewReference &&
-        (!finding.displaySetInstanceUID ||
-          finding.displaySetInstanceUID === source.displaySetInstanceUID)
-    );
+    const first = session
+      .getFindings(rowOf(this))
+      .find(
+        finding =>
+          finding.status === 'shown' &&
+          finding.viewReference &&
+          (!finding.displaySetInstanceUID ||
+            finding.displaySetInstanceUID === source.displaySetInstanceUID)
+      );
     return first ? { initialViewReference: first.viewReference } : undefined;
+  };
+  displaySet.resolveOpen = function (this: ReportRow | undefined) {
+    return session.resolveOpen(rowOf(this));
   };
   displaySet.load = function (this: ReportRow | undefined, options) {
     return session.load(rowOf(this), options ?? {});

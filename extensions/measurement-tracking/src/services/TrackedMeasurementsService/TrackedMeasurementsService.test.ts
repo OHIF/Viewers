@@ -37,8 +37,8 @@ it.each([
   [false, 'a drawing that a report stored', { isDirty: false }],
   [false, 'a drawing on a series that is not tracked', { referenceSeriesUID: 'mr' }],
   [false, 'a drawing in another study', { referenceStudyUID: 'prior' }],
-  [false, 'a finding of a loaded report', { collectionId: 'copy' }],
-  [false, 'a stored finding', { collectionId: 'sr', isReadOnly: true }],
+  [false, 'a finding of a loaded report', { collectionId: 'sr' }],
+  [false, 'a finding of a report that is not loaded', { collectionId: 'sr', isReadOnly: true }],
   [false, 'an ultrasound line, which no report stores', { toolName: 'UltrasoundPleuraBLineTool' }],
   [false, 'a line that calibrates the image', { toolName: 'CalibrationLine' }],
 ])('answers %s for %s', (expected, _name, change) => {

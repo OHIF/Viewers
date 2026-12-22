@@ -1,4 +1,4 @@
-import { annotation as csAnnotation, collections, unload } from '@cornerstonejs/tools';
+import { annotation as csAnnotation, collections, setReadOnly, unload } from '@cornerstonejs/tools';
 import { Enums as CSExtensionEnums } from '@ohif/extension-cornerstone';
 
 import { createFindingAnnotation } from './findingAnnotations';
@@ -6,13 +6,14 @@ import type { FindingAnnotationContext } from './findingAnnotations';
 import { ImageIndex, imageIdsGetter, placeFinding } from './findingPlaces';
 import { parseMeasurementReport } from './parseMeasurementReport';
 import { derivedDisplaySets, getDisplaySetDataSource } from '@ohif/core';
+import { annotationsOfReport, ReportEdits } from './reportEdits';
 import { retrieveBulkData } from './retrieveBulkData';
-import { indexReport } from './storedFinding';
+import { changedParts, fingerprintOf, indexReport, storedFindingOf } from './storedFinding';
 import type { StructuredReportFinding } from './types';
 
 const { CORNERSTONE_3D_TOOLS_SOURCE_NAME, CORNERSTONE_3D_TOOLS_SOURCE_VERSION } = CSExtensionEnums;
 
-/** How the read-only findings of a report are drawn: dashed, as a report. */
+/** How the read-only findings of a report are drawn: dashed, until Load unlocks them. */
 export const REPORT_COLLECTION_STYLE = { lineDash: '4,4' };
 
 type DisplaySet = AppTypes.DisplaySet & Record<string, any>;
@@ -21,8 +22,13 @@ type Annotation = Record<string, any>;
 
 /** A report whose findings are in the annotation store. */
 type LoadedReport = {
+  /** The row that loaded the findings. A save takes the context of the report from it. */
   displaySet: DisplaySet;
   collectionId: string;
+  /** Set once the findings are unlocked. */
+  edits?: ReportEdits;
+  /** The rows of the reports that the unlocked findings were saved as. */
+  revisions?: DisplaySet[];
 };
 
 /**
@@ -32,6 +38,15 @@ type LoadedReport = {
  * annotation store when that row leaves the catalog (its `release`) or the
  * route ends. A finding whose images are not loaded yet keeps a placeholder
  * until they arrive.
+ *
+ * `unlock` makes the findings measurements of the viewer: the same annotations,
+ * in the same collection, which the reader edits and saves. They stay until
+ * the reader deletes them or the route ends, whatever becomes of the row.
+ *
+ * It is the `structuredReportService`, so that the viewer asks it for unsaved
+ * changes in every mode.
+ *
+ * @internal
  */
 export class StructuredReportSession {
   /** The loaded reports by display set id, each with the row that loaded it. */
@@ -65,7 +80,7 @@ export class StructuredReportSession {
     ];
   }
 
-  /** Ends the route: unloads the findings of every report it loaded. */
+  /** Ends the route: unloads the findings of every report, with their edits. */
   public end(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
     this.subscriptions = [];
@@ -78,12 +93,19 @@ export class StructuredReportSession {
    * A report row left the catalog: it was removed or replaced, or the catalog
    * ended. Unloads the findings that this row loaded, and nothing else: a
    * late or repeated call leaves the findings of the row that holds the id
-   * now, and the working copies of the report keep their own collections. A
-   * row that the catalog holds is not released.
+   * now. Unlocked findings stay, and another row of the same report takes
+   * them over. A row that the catalog holds is not released.
    */
   public release(displaySet: DisplaySet): void {
     const holder = this.getCatalogRow(displaySet.displaySetInstanceUID);
     if (holder === displaySet) {
+      return;
+    }
+    const report = this.reports.get(displaySet.displaySetInstanceUID);
+    if (report?.edits && report.displaySet === displaySet) {
+      if (isSameReport(holder, displaySet)) {
+        handOver(report, holder);
+      }
       return;
     }
     this.unloadReport(displaySet);
@@ -111,8 +133,108 @@ export class StructuredReportSession {
   }
 
   /**
+   * Unlocks the findings of a loaded report. They are the same annotations as
+   * before, drawn as the measurements of the viewer. The reader's edits,
+   * deletions and new measurements in the collection belong to the report.
+   */
+  public unlock(displaySet: DisplaySet): void {
+    if (!this.isLoaded(displaySet)) {
+      throw new Error(`The report ${displaySet.displaySetInstanceUID} is not loaded.`);
+    }
+    const report = this.reports.get(displaySet.displaySetInstanceUID);
+    if (report.edits) {
+      return;
+    }
+    const { collectionId } = report;
+    for (const { annotationUID } of csAnnotation.state.getAnnotations({ collectionId })) {
+      setReadOnly({ annotationUID }, false);
+    }
+    collections.get(collectionId).display.resetStyle('lineDash');
+    report.edits = new ReportEdits(collectionId, displaySet.predecessorImageId);
+    report.revisions = [];
+  }
+
+  /** The row of a report that `unlock` made editable, by its collection. */
+  public getUnlockedReport(collectionId: string): DisplaySet | undefined {
+    return this.getUnlocked(collectionId)?.displaySet;
+  }
+
+  /** The stored report that the next save of an unlocked report revises. */
+  public getPredecessorImageId(collectionId: string): string | undefined {
+    return this.getUnlocked(collectionId)?.edits.predecessorImageId;
+  }
+
+  /** Whether the reader changed a report, or any report, since the archive stored it. */
+  public hasUnsavedChanges(collectionId?: string): boolean {
+    const ids = collectionId ? [collectionId] : [...this.reports.keys()];
+    return ids.some(id => !!this.getUnlocked(id)?.edits.hasUnsavedChanges());
+  }
+
+  /**
+   * Starts a save of an unlocked report. The function that it returns takes the
+   * row of the stored report. See {@link ReportEdits.beginSave}.
+   */
+  public beginSave(collectionId: string): (stored: DisplaySet) => void {
+    const report = this.getUnlocked(collectionId);
+    if (!report) {
+      throw new Error(`There is no loaded report ${collectionId} to save.`);
+    }
+    const confirm = report.edits.beginSave();
+    return stored => {
+      report.revisions.push(stored);
+      confirm(stored.predecessorImageId);
+    };
+  }
+
+  /**
+   * The display set that shows when the reader opens a report. A loaded report
+   * shows in place of the stored one that it came from, and of those that it was
+   * saved as. When the reader has deleted all its findings it ends instead, and
+   * the row opens as stored.
+   */
+  public resolveOpen(displaySet: DisplaySet): string {
+    for (const { displaySet: loaded, collectionId, revisions } of this.reports.values()) {
+      if (
+        !this.getUnlocked(collectionId) ||
+        ![loaded, ...revisions].some(row => isSameReport(row, displaySet))
+      ) {
+        continue;
+      }
+      if (annotationsOfReport(collectionId).length) {
+        return collectionId;
+      }
+      this.delete(collectionId);
+    }
+    return displaySet.displaySetInstanceUID;
+  }
+
+  /**
+   * Deletes an unlocked report from the viewer, with its edits and without
+   * undo. The archive keeps the report: its row opens it again as stored.
+   */
+  public delete(collectionId: string): boolean {
+    const report = this.getUnlocked(collectionId);
+    if (!report) {
+      return false;
+    }
+    // First, because a viewport that still names the collection loads it again.
+    this.servicesManager.services.viewportGridService.forgetCollection(collectionId);
+    this.unloadReport(report.displaySet);
+    return true;
+  }
+
+  /** The findings of a loaded report that the reader did not delete. */
+  public getFindings(displaySet: DisplaySet): StructuredReportFinding[] {
+    const findings: StructuredReportFinding[] = displaySet.measurements ?? [];
+    return this.getUnlockedReport(displaySet.displaySetInstanceUID)
+      ? findings.filter(finding => csAnnotation.state.getAnnotation(finding.annotationUID))
+      : findings;
+  }
+
+  /**
    * Loads a report: its bulk data, then its findings into its collection.
-   * A report without measurements loads nothing.
+   * A report without measurements loads nothing, and neither does one that is
+   * loaded: the reader may have edited it.
    */
   public async load(
     displaySet: DisplaySet,
@@ -122,6 +244,16 @@ export class StructuredReportSession {
     derivedDisplaySets.requireCurrentDisplaySet(displaySetService, displaySet, signal);
     if (this.isLoaded(displaySet)) {
       displaySet.isLoaded = true;
+      return;
+    }
+    const unlocked = this.getUnlocked(displaySet.displaySetInstanceUID);
+    if (unlocked) {
+      if (!isSameReport(displaySet, unlocked.displaySet)) {
+        throw new Error(
+          `The viewer still edits another report as ${displaySet.displaySetInstanceUID}.`
+        );
+      }
+      handOver(unlocked, displaySet);
       return;
     }
     if (!displaySet.isImagingMeasurementReport) {
@@ -161,8 +293,8 @@ export class StructuredReportSession {
     );
     const lost = placed.filter(finding => !finding.annotationUID);
     if (lost.length) {
-      // A copy of the report is saved from its collection: a finding without
-      // an annotation would be left out of it, so the report does not load.
+      // A report is saved from its collection: a finding without an annotation
+      // would be left out of it, so the report does not load.
       if (collections.get(collectionId)) {
         unload({ collectionId });
       }
@@ -207,10 +339,14 @@ export class StructuredReportSession {
     return ids;
   }
 
-  /** Places the pending findings of each loaded report whose images arrived. */
+  /**
+   * Places the pending findings of each loaded report whose images arrived. In
+   * an unlocked report, a finding keeps what the reader named it, and a deleted
+   * one waits for an undo.
+   */
   public placePendingFindings(): void {
     for (const report of this.reports.values()) {
-      const { displaySet, collectionId } = report;
+      const { displaySet, collectionId, edits } = report;
       const findings: StructuredReportFinding[] = displaySet.measurements ?? [];
       if (!findings.some(finding => finding.status === 'pending')) {
         continue;
@@ -222,7 +358,8 @@ export class StructuredReportSession {
       const context = this.createAnnotationContext(displaySet);
       let changed = false;
       const next = findings.map(finding => {
-        if (finding.status !== 'pending') {
+        const placeholder = csAnnotation.state.getAnnotation(finding.annotationUID) as Annotation;
+        if (finding.status !== 'pending' || (edits && !placeholder)) {
           return finding;
         }
         const place = placeFinding(finding, index);
@@ -236,13 +373,20 @@ export class StructuredReportSession {
           place,
           context
         );
-        const [added] = this.addAnnotations(collectionId, [annotation], [placed], context);
+        if (edits) {
+          keepNames(placeholder, annotation);
+        }
+        const [added] = this.addAnnotations(collectionId, [annotation], [placed], context, !edits);
         if (!added.annotationUID) {
           // The placeholder stays: the finding is never without an annotation.
           console.warn('Structured report: a finding stays pending', added.reason);
           return finding;
         }
-        if (finding.annotationUID && csAnnotation.state.getAnnotation(finding.annotationUID)) {
+        if (placeholder) {
+          edits?.replace(
+            placeholder as never,
+            csAnnotation.state.getAnnotation(added.annotationUID) as never
+          );
           unload({ annotationUID: finding.annotationUID });
         }
         changed = true;
@@ -276,6 +420,12 @@ export class StructuredReportSession {
     }
   }
 
+  /** An unlocked report whose collection is in the store. */
+  private getUnlocked(collectionId: string): LoadedReport | undefined {
+    const report = this.reports.get(collectionId);
+    return report?.edits && collections.get(collectionId) ? report : undefined;
+  }
+
   /** The row that the catalog holds under an id, if any. */
   private getCatalogRow(displaySetId: string): DisplaySet | undefined {
     const { displaySetService } = this.servicesManager.services;
@@ -285,7 +435,7 @@ export class StructuredReportSession {
   }
 
   /**
-   * Adds the annotations of findings, read-only, to the report's collection.
+   * Adds the annotations of findings to the report's collection.
    * The store takes a batch whole or not at all; when it refuses one, each is
    * added alone, and one it refuses still keeps its finding as a placeholder.
    * A finding returned without an annotation UID has no annotation at all.
@@ -294,9 +444,10 @@ export class StructuredReportSession {
     collectionId: string,
     annotations: Annotation[],
     findings: StructuredReportFinding[],
-    context: FindingAnnotationContext
+    context: FindingAnnotationContext,
+    readOnly = true
   ): StructuredReportFinding[] {
-    const options = { collectionId, readOnly: true };
+    const options = { collectionId, readOnly };
     try {
       const added = csAnnotation.state.addAnnotations(annotations as never, options);
       if (added.length === annotations.length) {
@@ -370,6 +521,34 @@ export class StructuredReportSession {
       ),
       displaySet,
     };
+  }
+}
+
+/** Whether two rows show the same stored instance of the same archive. */
+function isSameReport(a: DisplaySet | undefined, b: DisplaySet): boolean {
+  return (
+    !!a &&
+    ['dataSourceName', 'StudyInstanceUID', 'SeriesInstanceUID', 'SOPInstanceUID'].every(
+      key => a[key] === b[key]
+    )
+  );
+}
+
+/** Gives the unlocked findings of a report to another row that shows the report. */
+function handOver(report: LoadedReport, displaySet: DisplaySet): void {
+  const { measurements, referencedImages } = report.displaySet;
+  Object.assign(displaySet, { measurements, referencedImages, isLoaded: true });
+  report.displaySet = displaySet;
+}
+
+/** Gives an annotation the label and codes that the reader gave its placeholder. */
+function keepNames(placeholder: Annotation, annotation: Annotation): void {
+  const { fingerprint } = storedFindingOf(placeholder);
+  const changed = changedParts(fingerprint, fingerprintOf(placeholder));
+  for (const part of ['label', 'finding', 'findingSites'] as const) {
+    if (changed.has(part)) {
+      annotation.data[part] = placeholder.data[part];
+    }
   }
 }
 

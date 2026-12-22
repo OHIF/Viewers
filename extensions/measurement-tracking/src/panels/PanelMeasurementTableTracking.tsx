@@ -45,7 +45,7 @@ const TrackingHeader = ({ actions, ...props }) => (
 );
 
 /**
- * The tracked drawings, while the pane edits a report. Saving or deleting the
+ * The tracked drawings, while the viewport edits a report. Saving or deleting the
  * report leaves them alone, so they have a table of their own below it. Their row
  * numbers continue those of the report.
  */
@@ -84,6 +84,7 @@ function PanelMeasurementTableTracking(props) {
   const report = getReportTarget(servicesManager, pane);
   const opened =
     pane?.opened && servicesManager.services.displaySetService.getDisplaySetByUID(pane.opened);
+  // A report that was added to what the viewport shows leaves its drawings editable.
   const review = opened?.isImagingMeasurementReport && pane.display?.editing === false;
   const trackedFilter = trackedStudy
     ? trackedEditableFilter({ trackedStudy, trackedSeries })
@@ -107,7 +108,7 @@ function PanelMeasurementTableTracking(props) {
 
   const onDelete = () => {
     if (report) {
-      commandsManager.runCommand('discardCopy', { id: report.copy.id });
+      commandsManager.runCommand('deleteStructuredReport', { displaySetInstanceUID: report.id });
       return;
     }
     if (review) {
@@ -137,7 +138,6 @@ function PanelMeasurementTableTracking(props) {
         return commandsManager.runCommand('promptSaveReport', {
           StudyInstanceUID,
           measurementFilter: editableFilter,
-          workingCopyId: report.copy.id,
         });
       }
       if (review) {

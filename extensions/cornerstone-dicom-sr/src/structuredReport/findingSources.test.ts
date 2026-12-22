@@ -2,16 +2,14 @@
  * Where the findings of a report are placed when more than one data source
  * holds images with the same UIDs, in the real display set service: the split
  * rules and the SR handler make the rows, the service tags the members of a
- * configured merge, the real Cornerstone 6 annotation store keeps the
- * findings, and the working copies are those of the real segmentation
- * service. Each data source gives its images image ids of its own host. No
+ * configured merge, and the real Cornerstone 6 annotation store keeps the
+ * findings. Each data source gives its images image ids of its own host. No
  * viewport is mounted.
  */
 import { metaData } from '@cornerstonejs/core';
 import { annotation } from '@cornerstonejs/tools';
 import { DisplaySetService } from '@ohif/core';
 
-import SegmentationService from '../../../cornerstone/src/services/SegmentationService/SegmentationService';
 import commandsModule from '../commandsModule';
 import getSopClassHandlerModule from '../getSopClassHandlerModule';
 import { getStructuredReportSession } from './sessions';
@@ -25,6 +23,7 @@ import {
 } from './__tests__/reportFixtures';
 
 jest.mock('@ohif/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
+jest.mock('@ohif/ui-next', () => ({ DiscardChanges: () => null }));
 
 metaData.addProvider(imageMetadataProvider, 10000);
 
@@ -92,19 +91,21 @@ function setup({ merge }: { merge?: string[] } = {}) {
         ? { sourceName: 'merge', configuration: { seriesMerge: { dataSourceNames: merge } } }
         : { sourceName: 'pacs-a', configuration: {} },
   };
-  const shareCollection = jest.fn();
   const servicesManager: Record<string, any> = {
     services: {
       customizationService: { getCustomization: (): unknown => undefined },
       measurementService: { getSourceMappings: () => [{ annotationType: 'Length' }] },
-      viewportGridService: { getCollectionShares: () => [], shareCollection },
+      viewportGridService: {
+        getActiveViewportId: () => 'vp',
+        get: () => undefined,
+        isLocked: () => false,
+        open: async () => ({ status: 'opened' }),
+        keepReview: () => true,
+      },
     },
   };
   const displaySetService = new DisplaySetService({ servicesManager } as never);
   servicesManager.services.displaySetService = displaySetService;
-  const segmentationService = new SegmentationService({ servicesManager } as never);
-  segmentationService.onModeEnter();
-  servicesManager.services.segmentationService = segmentationService;
 
   const [srHandler] = getSopClassHandlerModule({ servicesManager, extensionManager } as never);
   handlers[SR_HANDLER_ID] = srHandler;
@@ -146,9 +147,7 @@ function setup({ merge }: { merge?: string[] } = {}) {
     displaySetService,
     imageRowOf,
     loadedReport,
-    segmentationService,
     session,
-    shareCollection,
   };
 }
 
@@ -158,7 +157,6 @@ describe('the findings of a report, when data sources hold images with the same 
   afterEach(() => {
     context.session.end();
     context.displaySetService.onModeExit();
-    context.segmentationService.destroy();
     annotation.state.removeAllAnnotations();
   });
 
@@ -290,28 +288,23 @@ describe('the findings of a report, when data sources hold images with the same 
       ).toMatchObject({ length: 12.5 });
     });
 
-    it('give an editable copy that is shared with the display sets of the report data source only', async () => {
-      const { actions, arrive, imageRowOf, loadedReport, annotationsOf, shareCollection } = context;
+    it('are edited on the images of the report data source only', async () => {
+      const { actions, annotationsOf, arrive, imageRowOf, loadedReport } = context;
       arrive('pacs-a', [ctImage('pacs-a', 'sop-1')]);
-      arrive('pacs-b', [ctImage('pacs-b', 'sop-1')]);
+      arrive('pacs-b', [ctImage('pacs-b', 'sop-1', { series: 'ct-other' })]);
       const own = imageRowOf('pacs-a', 'sop-1');
-      const sr = await loadedReport('pacs-a', [lengthGroup({ tuid: 'own', sop: 'sop-1' })]);
+      const { displaySetInstanceUID } = await loadedReport('pacs-a', [
+        lengthGroup({ tuid: 'own', sop: 'sop-1' }),
+      ]);
 
-      const copy = await actions.editStructuredReport({
-        displaySetInstanceUID: sr.displaySetInstanceUID,
-      });
-
-      expect(shareCollection).toHaveBeenCalledTimes(1);
-      expect(shareCollection.mock.calls[0][0]).toMatchObject({
-        collectionId: copy.collectionId,
-        sourceDisplaySetIds: [own.displaySetInstanceUID],
-        access: 'edit',
-      });
-      expect(copy).toMatchObject({
+      await expect(actions.editStructuredReport({ displaySetInstanceUID })).resolves.toEqual({
+        collectionId: displaySetInstanceUID,
         StudyInstanceUID: 'study-1',
         SeriesInstanceUIDs: ['ct-series'],
       });
-      const [edited] = annotationsOf(copy.collectionId);
+
+      const [edited] = annotationsOf(displaySetInstanceUID);
+      expect(annotation.get(edited.annotationUID).isReadOnly).toBe(false);
       expect(edited.metadata).toMatchObject({
         displaySetId: own.displaySetInstanceUID,
         referencedImageId: imageIdFrom('pacs-a', 'sop-1'),
@@ -389,8 +382,8 @@ describe('the findings of a report, when data sources hold images with the same 
       ]);
     });
 
-    it('reference the display set of the report data source, not the copy of another member', async () => {
-      const { actions, arrive, imageRowOf, loadedReport, shareCollection } = context;
+    it('reference the display set of the report data source, not that of another member', async () => {
+      const { arrive, imageRowOf, loadedReport } = context;
       arrive('pacs-a', [ctImage('pacs-a', 'sop-1')]);
       arrive('pacs-b', [ctImage('pacs-b', 'sop-1')]);
       const own = imageRowOf('pacs-a', 'sop-1');
@@ -405,10 +398,6 @@ describe('the findings of a report, when data sources hold images with the same 
         imageId: imageIdFrom('pacs-a', 'sop-1'),
       });
       expect(sr.resolveReferences()).toEqual([own.displaySetInstanceUID]);
-      await actions.editStructuredReport({ displaySetInstanceUID: sr.displaySetInstanceUID });
-      expect(shareCollection.mock.calls[0][0].sourceDisplaySetIds).toEqual([
-        own.displaySetInstanceUID,
-      ]);
     });
 
     it('stay off another study and off a data source outside the merge', async () => {

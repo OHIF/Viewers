@@ -48,7 +48,7 @@ describe('tracking styles', () => {
       services: {
         viewportGridService: {
           getState: () => ({ viewports: new Map(Object.keys(viewports).map(id => [id, {}])) }),
-          getAssignment: (id: string) => (sources[id] ? { source: sources[id] } : undefined),
+          get: (id: string) => (sources[id] ? { source: sources[id] } : undefined),
         },
         displaySetService: {
           getDisplaySetByUID: (id: string) => ({ SeriesInstanceUID: `${id}-series` }),

@@ -31,7 +31,7 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
           variant="ghost"
           className="pl-1.5"
           onClick={() => {
-            // Hidden rows belong to the CSV. Stored originals of edited findings do not.
+            // Include hidden rows in the selected group.
             commandsManager.runCommand('downloadCSVMeasurementsReport', {
               StudyInstanceUID,
               measurementFilter: filterForRows(items),
