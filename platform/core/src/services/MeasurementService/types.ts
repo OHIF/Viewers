@@ -144,12 +144,11 @@ export type MeasurementChanges = {
  *   object back, and its unsaved state comes back with it.
  * - `updated` with `edited`: the geometry, the label or the finding changed.
  *   Without it, only results, selection, locks or the eye changed.
- * - `removed` with `gesture`: a user removed it in a pane.
  */
 export type MeasurementSourceChange =
   | { type: 'added'; uids: string[]; origin: 'drawing' | 'completed' | 'import' }
   | { type: 'updated'; uids: string[]; edited?: boolean }
-  | { type: 'removed'; uids: string[]; gesture?: boolean };
+  | { type: 'removed'; uids: string[] };
 
 /**
  * What a source gives the measurement service: reads of its stored
@@ -184,9 +183,8 @@ export interface MeasurementSourceProvider {
 }
 
 export type MeasurementMapping = {
+  /** The tool name, for Cornerstone. */
   annotationType: string;
-  matchingCriteria: unknown;
-  toAnnotationSchema: (...args: unknown[]) => unknown;
   /** Called with `{ annotation }`, the stored annotation. Null or undefined skips it. */
   toMeasurementSchema: (detail: {
     annotation: unknown;

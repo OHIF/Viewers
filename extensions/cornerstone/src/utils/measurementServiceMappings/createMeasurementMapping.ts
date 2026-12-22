@@ -162,9 +162,6 @@ function pointsText(points: unknown): string | undefined {
 export function createMeasurementMapping(spec: MeasurementMappingSpec) {
   return {
     spec,
-    /** The Cornerstone annotation store is the truth: a measurement never writes an annotation back. */
-    toAnnotation: () => undefined,
-
     toMeasurement(
       { annotation }: { annotation: Annotation },
       displaySetService: AppTypes.DisplaySetService,

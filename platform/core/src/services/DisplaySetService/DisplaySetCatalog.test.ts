@@ -55,16 +55,6 @@ describe('DisplaySetCatalog', () => {
     expect(catalog.put(after)).toBeUndefined();
   });
 
-  it('finds the rows of an identity of any data source', () => {
-    const catalog = new DisplaySetCatalog();
-    catalog.put(row('a'), { identity: identity('k') });
-    catalog.put(row('b'), { identity: identity('k', { dataSourceName: 'other' }) });
-    catalog.put(row('c'), { identity: identity('k', { SOPInstanceUID: 'sop' }) });
-
-    expect(catalog.findByIdentity(identity('k')).map(found => found)).toHaveLength(2);
-    expect(catalog.findByIdentity(identity('k', { SOPInstanceUID: 'sop' }))).toEqual([row('c')]);
-  });
-
   it('clears every row and gives back what it kept of each', () => {
     const catalog = new DisplaySetCatalog();
     catalog.put(row('a'), { identity: identity('k') });

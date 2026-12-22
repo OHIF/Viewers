@@ -1479,12 +1479,15 @@ describe('DisplaySetService', () => {
       setCustomization({ ...testSplitRules, createDisplaySetFromGroup });
     });
 
-    const identityOf = (displaySet, dataSourceName?: string) => ({
-      dataSourceName,
-      StudyInstanceUID: displaySet.StudyInstanceUID,
-      SeriesInstanceUID: displaySet.SeriesInstanceUID,
-      splitKey: displaySet.splitKey,
-    });
+    /** How a caller finds the row of a saved record again. */
+    const findSaved = (saved, dataSourceName?: string) =>
+      service.getDisplaySetsBy(
+        displaySet =>
+          displaySet.StudyInstanceUID === saved.StudyInstanceUID &&
+          displaySet.SeriesInstanceUID === saved.SeriesInstanceUID &&
+          displaySet.splitKey === saved.splitKey &&
+          (!dataSourceName || displaySet.dataSourceName === dataSourceName)
+      );
 
     it('keeps the display sets of one series from two data sources apart', () => {
       const instances = [1, 2, 3].map(() => makeInstance());
@@ -1493,15 +1496,16 @@ describe('DisplaySetService', () => {
 
       expect(fromOther).not.toBe(fromWeb);
       expect([fromWeb.dataSourceName, fromOther.dataSourceName]).toEqual(['dicomweb', 'other']);
-      expect(service.getDisplaySetByIdentity(identityOf(fromWeb, 'dicomweb'))).toBe(fromWeb);
-      expect(service.getDisplaySetByIdentity(identityOf(fromWeb, 'other'))).toBe(fromOther);
-      // Without a data source, two display sets fit: none is chosen.
-      expect(service.getDisplaySetByIdentity(identityOf(fromWeb))).toBeUndefined();
+      expect(findSaved(fromWeb, 'dicomweb')).toEqual([fromWeb]);
+      expect(findSaved(fromWeb, 'other')).toEqual([fromOther]);
+      // Without a data source, both fit.
+      expect(findSaved(fromWeb)).toHaveLength(2);
     });
 
-    it('finds the display set of a group by its identity, not by the order of the groups', () => {
+    it('keeps the split key of a group when the order of the groups changes', () => {
       const first = [1, 2, 3].map(() => makeInstance());
       const [volume] = service.makeDisplaySets(first);
+      const saved = { ...volume };
       expect(volume.splitNumber).toBe(0);
 
       // A caller that passes only the new instances: a CR image is a new group
@@ -1513,8 +1517,8 @@ describe('DisplaySetService', () => {
       expect(added.map(ds => ds.splitRuleId)).toEqual(['singleImageModality']);
       expect(volume.extendInstances).toHaveBeenCalledWith([slice], expect.anything(), service);
       expect(volume.instances).toHaveLength(4);
-      expect(service.getDisplaySetByIdentity(identityOf(volume, 'dicomweb'))).toBe(volume);
-      expect(service.getDisplaySetByIdentity(identityOf(volume))).toBe(volume);
+      expect(findSaved(saved, 'dicomweb')).toEqual([volume]);
+      expect(findSaved(saved)).toEqual([volume]);
     });
 
     it('keeps the data source that it saw first for a series', () => {
@@ -1532,6 +1536,7 @@ describe('DisplaySetService', () => {
     it('keeps the identity of a display set that a mode adds back after a mode change', () => {
       const instances = [1, 2].map(() => makeInstance());
       const [displaySet] = service.makeDisplaySets(instances);
+      const saved = { ...displaySet };
       service.onModeExit();
 
       service.init(extensionManager, [SR_HANDLER_ID, IMAGE_HANDLER_ID]);
@@ -1541,7 +1546,7 @@ describe('DisplaySetService', () => {
 
       expect(service.getActiveDisplaySets()).toEqual([displaySet]);
       expect(displaySet.instances).toHaveLength(3);
-      expect(service.getDisplaySetByIdentity(identityOf(displaySet, 'dicomweb'))).toBe(displaySet);
+      expect(findSaved(saved, 'dicomweb')).toEqual([displaySet]);
     });
   });
 
@@ -1596,14 +1601,13 @@ describe('DisplaySetService', () => {
       ]);
       expect(added[0].splitKey).toBe(added[1].splitKey);
       expect(
-        service.getDisplaySetByIdentity({
-          dataSourceName: 'dicomweb',
-          StudyInstanceUID: 'study-1',
-          SeriesInstanceUID: 'seg-series',
-          splitKey: added[1].splitKey,
-          SOPInstanceUID: 'seg-b',
-        })
-      ).toBe(added[1]);
+        service.getDisplaySetsBy(
+          displaySet =>
+            displaySet.dataSourceName === 'dicomweb' &&
+            displaySet.splitKey === added[1].splitKey &&
+            displaySet.instance.SOPInstanceUID === 'seg-b'
+        )
+      ).toEqual([added[1]]);
       expect(added.some(ds => displaySetRegistry.has(ds.displaySetInstanceUID))).toBe(false);
     });
 

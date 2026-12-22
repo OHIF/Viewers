@@ -297,11 +297,11 @@ export function createCornerstoneMeasurementProvider(
         }
       };
       const removed = (evt: Event) => {
-        const { annotation: record, viewportId } = (evt as CustomEvent).detail ?? {};
+        const { annotation: record } = (evt as CustomEvent).detail ?? {};
         // The record left the store: judge it by its own fields. A restore
         // that put a record with the same uid back did not remove it.
         if (isMeasurementRecord(record) && !annotation.state.getAnnotation(record.annotationUID)) {
-          listener({ type: 'removed', uids: [record.annotationUID], gesture: !!viewportId });
+          listener({ type: 'removed', uids: [record.annotationUID] });
         }
       };
       const changedMany = (uids: string[]) => {

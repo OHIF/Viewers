@@ -29,15 +29,9 @@ beforeEach(() => {
   history.clear();
   service = new MeasurementService();
   const source = service.createSource('Cornerstone', '1');
-  service.addMapping(
-    source,
-    'Length',
-    [{}],
-    () => undefined,
-    ({ annotation: record }) => ({
-      label: (record as Types.Annotation).data.label,
-    })
-  );
+  service.addMapping(source, 'Length', ({ annotation: record }) => ({
+    label: (record as Types.Annotation).data.label,
+  }));
   disconnect = service.connectSource(source, createCornerstoneMeasurementProvider());
 });
 

@@ -194,17 +194,16 @@ describe('the measurement of a threshold ROI', () => {
     ).toThrow('No display set shows RectangleROIStartEndThreshold roi');
   });
 
-  it('maps both threshold ROIs as manual ROI thresholds that never write back', () => {
+  it('maps both threshold ROIs as manual ROI thresholds', () => {
     const mappings = createThresholdROIMappings(displaySetService);
     expect(mappings.map(mapping => mapping.toolName)).toEqual([
       'RectangleROIStartEndThreshold',
       'CircleROIStartEndThreshold',
     ]);
     for (const mapping of mappings) {
-      expect(mapping.matchingCriteria).toEqual([
-        { valueType: MeasurementService.VALUE_TYPES.ROI_THRESHOLD_MANUAL },
-      ]);
-      expect(mapping.toAnnotation()).toBeUndefined();
+      expect(mapping.toMeasurement({ annotation: thresholdROI({ displaySetId: 'pt' }) }).type).toBe(
+        MeasurementService.VALUE_TYPES.ROI_THRESHOLD_MANUAL
+      );
     }
   });
 });

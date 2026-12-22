@@ -67,24 +67,6 @@ export class DisplaySetCatalog {
     return displaySetId === undefined ? undefined : this.rows.get(displaySetId);
   }
 
-  /** The rows whose identity has these fields, whatever their data source. */
-  public findByIdentity(identity: Omit<DisplaySetIdentity, 'dataSourceName'>): DisplaySet[] {
-    const found: DisplaySet[] = [];
-    for (const [displaySetId, info] of this.infos) {
-      const known = info.identity;
-      if (
-        known &&
-        known.StudyInstanceUID === identity.StudyInstanceUID &&
-        known.SeriesInstanceUID === identity.SeriesInstanceUID &&
-        known.splitKey === identity.splitKey &&
-        (known.SOPInstanceUID ?? null) === (identity.SOPInstanceUID ?? null)
-      ) {
-        found.push(this.rows.get(displaySetId));
-      }
-    }
-    return found;
-  }
-
   /**
    * Adds a row, or replaces the row of the same id and keeps its place.
    * A row keeps the identity it has unless `identity` names another one; an

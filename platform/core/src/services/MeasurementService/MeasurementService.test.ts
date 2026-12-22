@@ -131,7 +131,7 @@ describe('MeasurementService', () => {
     service = new MeasurementService();
     store = createStore();
     source = service.createSource('Cornerstone3DTools', '0.1');
-    service.addMapping(source, 'Length', [{ points: 2 }], () => undefined, lengthMapping);
+    service.addMapping(source, 'Length', lengthMapping);
     service.connectSource(source, store.provider);
     events = [];
     for (const name of Object.values(MeasurementService.EVENTS)) {
@@ -244,7 +244,7 @@ describe('MeasurementService', () => {
     it('keep undo and save receipts local to the source, even with a shared annotation', () => {
       const other = createStore();
       const otherSource = service.createSource('Other', '1');
-      service.addMapping(otherSource, 'Length', [{}], () => undefined, lengthMapping);
+      service.addMapping(otherSource, 'Length', lengthMapping);
       service.remove('a');
       service.connectSource(otherSource, other.provider);
       other.add(drawn);
@@ -303,22 +303,10 @@ describe('MeasurementService', () => {
     });
 
     it('shows a measurement that no mapping reads as unmapped, and leaves out a skipped one', () => {
-      service.addMapping(
-        source,
-        'Skipped',
-        [{}],
-        () => undefined,
-        () => null
-      );
-      service.addMapping(
-        source,
-        'Broken',
-        [{}],
-        () => undefined,
-        () => {
-          throw new Error('no display set');
-        }
-      );
+      service.addMapping(source, 'Skipped', () => null);
+      service.addMapping(source, 'Broken', () => {
+        throw new Error('no display set');
+      });
       store.records.set('u', { annotationUID: 'u', toolName: 'Height', label: 'H' });
       store.records.set('s', { annotationUID: 's', toolName: 'Skipped' });
       store.records.set('b', { annotationUID: 'b', toolName: 'Broken' });
@@ -371,22 +359,30 @@ describe('MeasurementService', () => {
       expect(service.getViewportMeasurements('right')).toEqual([]);
     });
 
-    it('lets a later mapping of a type replace the earlier one', () => {
-      service.addMapping(
-        source,
-        'Length',
-        [{}],
-        () => undefined,
-        ({ annotation }: { annotation: Row }) => ({
-          uid: annotation.annotationUID,
-          displaySetInstanceUID: 'ds-2',
-        })
-      );
+    it('lets a later mapping of a tool replace the earlier one', () => {
+      const toMeasurement = ({ annotation }: { annotation: Row }) => ({
+        uid: annotation.annotationUID,
+        displaySetInstanceUID: 'ds-2',
+      });
+      service.addMapping(source, 'Length', toMeasurement);
       store.records.set('a', { annotationUID: 'a', toolName: 'Length' });
 
       expect(service.getMeasurement('a').displaySetInstanceUID).toBe('ds-2');
-      expect(service.getSourceMappings('Cornerstone3DTools', '0.1')).toHaveLength(1);
+      // The SR extension reads which tools have a mapping.
+      expect(service.getSourceMappings('Cornerstone3DTools', '0.1')).toEqual([
+        { annotationType: 'Length', toMeasurementSchema: toMeasurement },
+      ]);
       expect(service.createSource('Cornerstone3DTools', '0.1')).toBe(source);
+    });
+
+    it('tells a caller of the 3.14 addMapping what to remove, and keeps the mapping it has', () => {
+      const addMapping = service.addMapping.bind(service) as (...args: unknown[]) => void;
+      expect(() =>
+        addMapping(source, 'Length', [{ points: 2 }], () => undefined, lengthMapping)
+      ).toThrow(/Length: the third argument must be the function.*Remove the matching criteria/);
+      expect(() => addMapping(source, '', lengthMapping)).toThrow('Tool name not provided.');
+      expect(() => addMapping({ ...source }, 'Length', lengthMapping)).toThrow('Invalid source.');
+      expect(service.getSourceMappings('Cornerstone3DTools', '0.1')).toHaveLength(1);
     });
   });
 
@@ -411,7 +407,7 @@ describe('MeasurementService', () => {
       expect(service.getMeasurement('imported').isDirty).toBe(true);
     });
 
-    it('publishes a removal with the uid, and a removal by a user gesture as a deletion', () => {
+    it('publishes a removal with the uid', () => {
       store.add({ annotationUID: 'a', toolName: 'Length' });
       store.records.delete('a');
       store.emit({ type: 'removed', uids: ['a'] });
@@ -420,10 +416,6 @@ describe('MeasurementService', () => {
         MeasurementService.EVENTS.MEASUREMENT_REMOVED,
         { source, measurement: 'a', uid: 'a' },
       ]);
-      expect(service.getIsMeasurementDeletedIndividually()).toBe(false);
-
-      store.emit({ type: 'removed', uids: ['b'], gesture: true });
-      expect(service.getIsMeasurementDeletedIndividually()).toBe(true);
     });
 
     it('stops reading a source that is connected again', () => {
@@ -457,7 +449,6 @@ describe('MeasurementService', () => {
       expect(payload.trackingContext).toBe(trackingContext);
       // The locked measurement stays.
       expect(service.getMeasurements().map(m => m.uid)).toEqual(['locked']);
-      expect(service.getIsMeasurementDeletedIndividually()).toBe(false);
     });
 
     it('publishes nothing for a clear that removed nothing', () => {
@@ -470,7 +461,6 @@ describe('MeasurementService', () => {
       expect(events).toEqual([
         [MeasurementService.EVENTS.MEASUREMENT_REMOVED, { source, measurement: 'a', uid: 'a' }],
       ]);
-      expect(service.getIsMeasurementDeletedIndividually()).toBe(true);
 
       events.length = 0;
       expect(service.remove('locked')).toBe(false);
@@ -527,7 +517,6 @@ describe('MeasurementService', () => {
 
     it('unloads every measurement on mode exit, protected ones too, in one event', () => {
       store.emit({ type: 'updated', uids: ['a'], edited: true });
-      service.setIsMeasurementDeletedIndividually(true);
       events.length = 0;
 
       service.onModeExit();
@@ -537,7 +526,6 @@ describe('MeasurementService', () => {
         MeasurementService.EVENTS.MEASUREMENTS_CLEARED,
       ]);
       expect(events[0][1].measurements.map(m => m.uid)).toEqual(['a', 'b', 'locked']);
-      expect(service.getIsMeasurementDeletedIndividually()).toBe(false);
 
       store.records.set('a', { annotationUID: 'a', toolName: 'Length' });
       expect(service.getMeasurement('a').isDirty).toBe(false);

@@ -43,31 +43,7 @@ const VALUE_TYPE_OF_TOOL: Record<string, string> = {
 
 const getValueTypeFromToolType = (toolName: string) => VALUE_TYPE_OF_TOOL[toolName];
 
-const MATCHING_CRITERIA = {
-  Length: [{ valueType: POLYLINE, points: 2 }],
-  Bidirectional: [
-    { valueType: POLYLINE, points: 2 },
-    { valueType: POLYLINE, points: 2 },
-  ],
-  SegmentBidirectional: [
-    { valueType: POLYLINE, points: 2 },
-    { valueType: POLYLINE, points: 2 },
-  ],
-  EllipticalROI: [{ valueType: ELLIPSE }],
-  CircleROI: [{ valueType: CIRCLE }],
-  RectangleROI: [{ valueType: POLYLINE }],
-  PlanarFreehandROI: [{ valueType: POLYLINE }],
-  SplineROI: [{ valueType: POLYLINE }],
-  LivewireContour: [{ valueType: POLYLINE }],
-  ArrowAnnotate: [{ valueType: POINT, points: 1 }],
-  Probe: [{ valueType: POINT, points: 1 }],
-  CobbAngle: [{ valueType: ANGLE }],
-  Angle: [{ valueType: ANGLE }],
-  UltrasoundDirectional: [{ valueType: POLYLINE, points: 2 }],
-  UltrasoundPleuraBLine: [{ valueType: POLYLINE, points: 2 }],
-};
-
-const MAPPINGS: Record<keyof typeof MATCHING_CRITERIA, CornerstoneMeasurementMapping> = {
+const MAPPINGS = {
   Length,
   Bidirectional,
   SegmentBidirectional,
@@ -83,41 +59,33 @@ const MAPPINGS: Record<keyof typeof MATCHING_CRITERIA, CornerstoneMeasurementMap
   Angle,
   UltrasoundDirectional,
   UltrasoundPleuraBLine,
-};
+} satisfies Record<string, CornerstoneMeasurementMapping>;
 
-export type MeasurementServiceMapping = {
-  toAnnotation: () => undefined;
-  /** Called with `{ annotation }`, the stored Cornerstone annotation. */
-  toMeasurement: (detail: { annotation }) => Record<string, unknown> | null;
-  matchingCriteria: unknown[];
-};
+/** Called with `{ annotation }`, the stored Cornerstone annotation. */
+type ToMeasurement = (detail: { annotation }) => Record<string, unknown> | null;
 
 /**
- * The mappings of the Cornerstone tools, bound to the services they read.
- * Each maps a stored annotation to a measurement on every read.
+ * The function that makes the measurement of each Cornerstone tool, bound to
+ * the services it reads. It maps a stored annotation on every read.
  */
 const measurementServiceMappingsFactory = (
   _measurementService: unknown,
   displaySetService: AppTypes.DisplaySetService,
   cornerstoneViewportService?: unknown,
   customizationService?: AppTypes.CustomizationService
-): Record<keyof typeof MATCHING_CRITERIA, MeasurementServiceMapping> => {
-  const factories = {} as Record<keyof typeof MATCHING_CRITERIA, MeasurementServiceMapping>;
+): Record<keyof typeof MAPPINGS, ToMeasurement> => {
+  const mappings = {} as Record<keyof typeof MAPPINGS, ToMeasurement>;
   for (const [name, mapping] of Object.entries(MAPPINGS)) {
-    factories[name] = {
-      toAnnotation: mapping.toAnnotation,
-      toMeasurement: detail =>
-        mapping.toMeasurement(
-          detail,
-          displaySetService,
-          cornerstoneViewportService,
-          getValueTypeFromToolType,
-          customizationService
-        ),
-      matchingCriteria: MATCHING_CRITERIA[name],
-    };
+    mappings[name] = detail =>
+      mapping.toMeasurement(
+        detail,
+        displaySetService,
+        cornerstoneViewportService,
+        getValueTypeFromToolType,
+        customizationService
+      );
   }
-  return factories;
+  return mappings;
 };
 
 export { getValueTypeFromToolType };

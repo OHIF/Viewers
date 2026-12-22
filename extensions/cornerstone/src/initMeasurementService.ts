@@ -55,8 +55,7 @@ const initMeasurementService = (
   );
 
   for (const [toolName, mappingName] of Object.entries(MAPPING_OF_TOOL)) {
-    const { matchingCriteria, toAnnotation, toMeasurement } = mappings[mappingName];
-    measurementService.addMapping(source, toolName, matchingCriteria, toAnnotation, toMeasurement);
+    measurementService.addMapping(source, toolName, mappings[mappingName]);
   }
 
   return source;

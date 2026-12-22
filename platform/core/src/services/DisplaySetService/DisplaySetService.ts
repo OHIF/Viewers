@@ -1083,22 +1083,6 @@ export default class DisplaySetService extends PubSubService {
   }
 
   /**
-   * The display set of an identity (see {@link DisplaySetIdentity}). Without a
-   * `dataSourceName`, the one display set of any data source that has the
-   * other fields; undefined when there are several.
-   */
-  public getDisplaySetByIdentity(identity: DisplaySetIdentity): DisplaySet | undefined {
-    if (!identity?.splitKey || !identity.StudyInstanceUID || !identity.SeriesInstanceUID) {
-      return undefined;
-    }
-    if (identity.dataSourceName !== undefined) {
-      return this.catalog.getByIdentityKey(getIdentityKey(identity));
-    }
-    const found = this.catalog.findByIdentity(identity);
-    return found.length === 1 ? found[0] : undefined;
-  }
-
-  /**
    * Refresh the catalog and tell consumers what changed. Use 'pixels' for an
    * in-place write, 'remount' for replacement buffers and 'reload' only when
    * the backing source needs to be read again.
@@ -1240,6 +1224,8 @@ export default class DisplaySetService extends PubSubService {
    * Verify ownership just before a viewport mounts a source or a layer.
    * Cornerstone may have cleared its registry since the row was loaded.
    * Restore that row, but never replace a descriptor from a different owner.
+   *
+   * @internal The viewport service calls it for each display set that it mounts.
    */
   public requireRegisteredDisplaySet(displaySetId: string): DisplaySet {
     const row = this.catalog.get(displaySetId);

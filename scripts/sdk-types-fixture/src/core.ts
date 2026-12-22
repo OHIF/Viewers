@@ -53,7 +53,6 @@ export type CheckTypes = [
   Expect<IsNotAny<Types.DisplaySet>>,
   Expect<Equal<Types.DisplaySet['viewportType'], string | undefined>>,
   Expect<Equal<ReturnType<DisplaySetService['getActiveDisplaySets']>, Types.DisplaySet[]>>,
-  Expect<Equal<ReturnType<DisplaySetService['requireRegisteredDisplaySet']>, Types.DisplaySet>>,
   Expect<Equal<Types.DisplaySet['imageId'], string | undefined>>,
   Expect<Equal<Types.DisplaySet['release'], ((this: Types.DisplaySet) => void) | undefined>>,
 ];

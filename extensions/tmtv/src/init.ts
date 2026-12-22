@@ -31,12 +31,6 @@ export default function init({ servicesManager }: withAppTypes): void {
   }
 
   for (const mapping of createThresholdROIMappings(displaySetService)) {
-    measurementService.addMapping(
-      source,
-      mapping.toolName,
-      mapping.matchingCriteria,
-      mapping.toAnnotation,
-      mapping.toMeasurement
-    );
+    measurementService.addMapping(source, mapping.toolName, mapping.toMeasurement);
   }
 }

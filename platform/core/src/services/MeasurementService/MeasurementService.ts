@@ -95,7 +95,6 @@ class MeasurementService extends PubSubService {
   private mappings = new Map<string, MeasurementMapping[]>();
   private connections = new Map<string, Connection & { disconnect: () => void }>();
   private saveSequence = 0;
-  private deletedIndividually = false;
   /** Collects the removals of a clear, which publishes them in one event. */
   private clearing: string[] | null = null;
 
@@ -138,37 +137,32 @@ class MeasurementService extends PubSubService {
   }
 
   /**
-   * Maps an annotation type of a source to measurements. The newest mapping
-   * of a type wins, so an extension can replace a mapping of another.
+   * Maps the annotations of a tool to measurements. The newest mapping of a
+   * tool wins, so an extension can replace a mapping of another.
    *
-   * @param toMeasurementSchema - called with `{ annotation }`; null or undefined leaves the annotation out
+   * @param toMeasurement - called with `{ annotation }`; null or undefined leaves the annotation out
    */
   public addMapping(
     source: MeasurementSource,
-    annotationType: string,
-    matchingCriteria: unknown,
-    toAnnotationSchema: MeasurementMapping['toAnnotationSchema'],
-    toMeasurementSchema: MeasurementMapping['toMeasurementSchema']
+    toolName: string,
+    toMeasurement: MeasurementMapping['toMeasurementSchema']
   ): void {
     if (!this.isSource(source)) {
       throw new Error('Invalid source.');
     }
-    if (!matchingCriteria) {
-      throw new Error('Matching criteria not provided.');
+    if (!toolName) {
+      throw new Error('Tool name not provided.');
     }
-    if (!annotationType) {
-      throw new Error('annotationType not provided.');
-    }
-    if (!toAnnotationSchema) {
-      throw new Error('Mapping function to source schema not provided.');
-    }
-    if (!toMeasurementSchema) {
-      throw new Error('Measurement mapping function not provided.');
+    if (typeof toMeasurement !== 'function') {
+      // A call written for OHIF 3.14 has its matching criteria here.
+      throw new Error(
+        `addMapping of ${toolName}: the third argument must be the function that makes the measurement. Remove the matching criteria and the function that makes an annotation.`
+      );
     }
     const mappings = this.mappings.get(source.uid) ?? [];
     this.mappings.set(source.uid, [
-      ...mappings.filter(mapping => mapping.annotationType !== annotationType),
-      { annotationType, matchingCriteria, toAnnotationSchema, toMeasurementSchema },
+      ...mappings.filter(mapping => mapping.annotationType !== toolName),
+      { annotationType: toolName, toMeasurementSchema: toMeasurement },
     ]);
   }
 
@@ -334,7 +328,6 @@ class MeasurementService extends PubSubService {
     const measurements = this.getMeasurements(m => uids.has(m.uid));
     const removed = this.removeEach(measurements, undefined);
     if (removed.length) {
-      this.deletedIndividually = true;
       if (measurements.length === 1) {
         const [{ source, uid }] = measurements;
         this._broadcastEvent(EVENTS.MEASUREMENT_REMOVED, { source, measurement: uid, uid });
@@ -431,13 +424,6 @@ class MeasurementService extends PubSubService {
     this._broadcastEvent(EVENTS.JUMP_TO_MEASUREMENT, { viewportId, measurement });
   }
 
-  /** Whether a user deleted single measurements since the last clear. */
-  public getIsMeasurementDeletedIndividually = (): boolean => this.deletedIndividually;
-
-  public setIsMeasurementDeletedIndividually = (isDeletedIndividually: boolean): void => {
-    this.deletedIndividually = !!isDeletedIndividually;
-  };
-
   /**
    * Ends the session of the mode: every measurement leaves its source,
    * protected ones too, without undo, and MEASUREMENTS_CLEARED publishes
@@ -455,7 +441,6 @@ class MeasurementService extends PubSubService {
       connection.revisions.clear();
       connection.removedUnsaved = new WeakSet();
     }
-    this.deletedIndividually = false;
     if (measurements.length) {
       this._broadcastEvent(EVENTS.MEASUREMENTS_CLEARED, { measurements });
     }
@@ -542,9 +527,6 @@ class MeasurementService extends PubSubService {
         if (this.clearing) {
           this.clearing.push(uid);
           continue;
-        }
-        if (change.gesture) {
-          this.deletedIndividually = true;
         }
         this._broadcastEvent(EVENTS.MEASUREMENT_REMOVED, { source, measurement: uid, uid });
       }

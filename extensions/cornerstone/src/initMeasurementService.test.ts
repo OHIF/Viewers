@@ -481,7 +481,6 @@ describe('user edits through the service', () => {
     expect(events).toEqual([
       [MeasurementService.EVENTS.MEASUREMENT_REMOVED, expect.objectContaining({ uid })],
     ]);
-    expect(service.getIsMeasurementDeletedIndividually()).toBe(true);
 
     expect(history.undo()).toBe(true);
     expect(service.getMeasurement(uid)).toMatchObject({ uid, label: 'Original' });

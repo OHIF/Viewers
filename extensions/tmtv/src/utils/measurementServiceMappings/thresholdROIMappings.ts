@@ -25,8 +25,6 @@ export function createThresholdROIMappings(displaySetService: AppTypes.DisplaySe
     );
     return {
       toolName,
-      matchingCriteria: [{ valueType }],
-      toAnnotation: mapping.toAnnotation,
       toMeasurement: (detail: { annotation: ToolTypes.Annotation }) =>
         mapping.toMeasurement(detail, displaySetService, undefined, () => valueType),
     };

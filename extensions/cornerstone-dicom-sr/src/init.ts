@@ -20,11 +20,7 @@ export default function init({ servicesManager }: Types.Extensions.ExtensionPara
     CornerstoneEnums.CORNERSTONE_3D_TOOLS_SOURCE_NAME,
     CornerstoneEnums.CORNERSTONE_3D_TOOLS_SOURCE_VERSION
   );
-  measurementService.addMapping(
-    source,
-    toolNames.DICOMSRDisplay,
-    [],
-    () => undefined,
-    ({ annotation }) => reportFindingMeasurement(annotation, servicesManager.services)
+  measurementService.addMapping(source, toolNames.DICOMSRDisplay, ({ annotation }) =>
+    reportFindingMeasurement(annotation, servicesManager.services)
   );
 }
