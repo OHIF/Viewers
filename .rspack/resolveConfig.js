@@ -49,10 +49,17 @@ const dedupeAlias = {
   '@ohif/ui-next$': path.join(REPO_ROOT, 'platform', 'ui-next'),
   '@cornerstonejs/core$': path.join(REPO_ROOT, 'node_modules', '@cornerstonejs', 'core'),
   '@cornerstonejs/tools$': path.join(REPO_ROOT, 'node_modules', '@cornerstonejs', 'tools'),
+  '@cornerstonejs/utils$': path.join(REPO_ROOT, 'node_modules', '@cornerstonejs', 'utils'),
+  '@cornerstonejs/metadata$': path.join(REPO_ROOT, 'node_modules', '@cornerstonejs', 'metadata'),
   'react-router$': path.join(REPO_ROOT, 'node_modules', 'react-router'),
   'react-router-dom$': path.join(REPO_ROOT, 'node_modules', 'react-router-dom'),
   'i18next$': path.join(REPO_ROOT, 'node_modules', 'i18next'),
   'react-i18next$': path.join(REPO_ROOT, 'node_modules', 'react-i18next'),
+  // One loglevel for OHIF, Cornerstone3D and dcmjs, also when cs3d:link gives
+  // Cornerstone3D its own node_modules.
+  'loglevel$': path.join(REPO_ROOT, 'node_modules', 'loglevel'),
+  // One dcmjs tag registry for OHIF and a linked Cornerstone3D.
+  '@dcmjs-org/core$': path.join(REPO_ROOT, 'node_modules', '@dcmjs-org', 'core'),
 };
 
 const alias = {

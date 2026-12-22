@@ -22,6 +22,7 @@ rule customization from an earlier build of the split rules.
 | With the rules on, a SOP class handler of another extension does not run | Breaking, only with the rules on |
 | A SOP class handler can declare `handlerNames` and `extendDisplaySet` | New, optional |
 | `splitRules` with a `priority` for each rule is replaced by `displaySetRules` and `displaySetRuleOrder` | Breaking, only for a customization of the rules |
+| The viewport overlay shows the series description of the display set | Visible to the user, also with the rules off |
 
 ## What the user sees
 
@@ -39,6 +40,44 @@ that it declares.
 - A deployment can remove `unsupported` from the rule order. Then OHIF gives
   each instance that no rule claims to the SOP class handlers, as with the
   rules off.
+
+## The viewport overlay shows the description of the display set
+
+This change applies also with the rules off.
+
+**Change.** The `SeriesDescription` item of `viewportOverlay.topLeft` reads
+`displaySet.SeriesDescription` first, and then the `SeriesDescription` of the
+reference instance. In 3.13, the item read the reference instance only.
+
+**Effect.** The overlay now shows the same description as the thumbnail of the
+study browser:
+
+- A display set of a split rule shows the description of the rule, for example
+  `DTI_high_iso SENSE b=800` (`dwiByBValue`) or `DIXON TE=2.39`
+  (`multiEchoByEchoTime`). In 3.13, the overlay showed `DTI_high_iso SENSE` for
+  each display set of the series.
+- Each other display set that has its own description also shows that
+  description. For example, the SR key-image stack shows
+  `<SR description> KO <n>`.
+- A display set with no description of its own shows the description of the
+  instance, as in 3.13. A display set and an instance with no description show
+  no item.
+
+**To get the 3.13 text back**, replace the item in the `bootstrap` phase of a
+customization, or with `customizationService.setCustomizations`:
+
+```js
+customizationService.setCustomizations({
+  'viewportOverlay.topLeft': {
+    $apply: items =>
+      items.map(item =>
+        item.id === 'SeriesDescription'
+          ? { ...item, contentF: ({ referenceInstance }) => referenceInstance?.SeriesDescription }
+          : item
+      ),
+  },
+});
+```
 
 ## What an extension adds
 

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import i18n from '@ohif/i18n';
 import { I18nextProvider } from 'react-i18next';
-import { BrowserRouter, type BrowserRouterProps } from 'react-router-dom';
+import { BrowserRouter } from 'react-router-dom';
 
 import Compose from './routes/Mode/Compose';
 import {
@@ -51,11 +51,6 @@ function getMax3DTextureSize() {
   const gl = canvas.getContext('webgl2');
   return gl ? gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) : undefined;
 }
-
-const routerFutureFlags: BrowserRouterProps['future'] = {
-  v7_startTransition: true,
-  v7_relativeSplatPath: true,
-};
 
 function App({
   config = {
@@ -190,10 +185,7 @@ function App({
 
   return (
     <CombinedProviders>
-      <BrowserRouter
-        basename={routerBasename}
-        future={routerFutureFlags}
-      >
+      <BrowserRouter basename={routerBasename}>
         {authRoutes}
         {appRoutes}
       </BrowserRouter>

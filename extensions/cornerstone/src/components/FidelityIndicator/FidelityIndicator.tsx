@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Icons, Tooltip, TooltipTrigger, TooltipContent } from '@ohif/ui-next';
 import { useViewportFidelity, type FidelityPresentation } from '../../hooks/useViewportFidelity';
 import type { Types } from '@cornerstonejs/core';
+import { fidelityAmountOf } from './fidelityAmount';
 
 function labelKeyOf(presentation: FidelityPresentation): string | null {
   if (presentation === 'transient') {
@@ -90,12 +91,15 @@ function FidelityIndicator({
   }
 
   const labelKey = labelKeyOf(presentation);
-  const cause = causeSummary(state, t);
+  const amount = fidelityAmountOf(state);
+  // A load line names the cause itself, so the generic cause line is left out.
+  const cause = amount.some(line => line.kind === 'load') ? null : causeSummary(state, t);
   const ariaPresentation = presentation === 'none' ? 'recovered' : presentation;
   const isIdle = presentation === 'none' && idleRevealer;
 
   return (
-    <Tooltip>
+    // A status glyph answers on hover; the 700 ms Radix default made it look slow during a load.
+    <Tooltip delayDuration={150}>
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -130,11 +134,19 @@ function FidelityIndicator({
         </button>
       </TooltipTrigger>
       <TooltipContent
-        side="bottom"
+        side="left"
         className="max-w-[16rem]"
       >
         <div>{t(ariaKeyOf(ariaPresentation))}</div>
         {cause ? <div className="mt-1 opacity-[.85]">{cause}</div> : null}
+        {amount.map(line => (
+          <div
+            key={line.key}
+            className="mt-1 opacity-[.85]"
+          >
+            {t(line.key, line.values)}
+          </div>
+        ))}
         {/* VF-INFO-11: Cornerstone3D gives the issue messages in English only. */}
         {state?.issues?.map(issue => (
           <div

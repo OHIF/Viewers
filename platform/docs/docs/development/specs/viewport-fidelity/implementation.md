@@ -212,6 +212,12 @@ reason (`VF-DET-3`, `VF-DET-10`), and the interactive performance (`VF-DET-4`, `
 > Examples: `Decimated volume x/2, y/2, z/4`; `This GPU only supports textures up to <n>`;
 > `Output resolution 50% to maintain 30 fps`.
 
+**VF-UX-5**
+The indicator tooltip shall open after a delay of 150 ms. The indicator sets its own
+`delayDuration`, and does not use the delay of the global tooltip provider. The tooltip shall
+show these lines in this order: the state, the cause line or a load line in its place, the amount
+lines, and the display issue messages. Satisfies `VF-INFO-3`, `VF-INFO-4`.
+
 **Open design latitude:** the exact colours and their accessibility treatment, the
 detail-view container (popover versus dialog), behaviour at small viewport sizes, the length of
 the recovered hold, and the grouping of causes into user-facing language.
@@ -285,13 +291,14 @@ The known limitations shall be documented:
 
 ## 8. Status of the implementation
 
-OHIF/Viewers#6440 implements the indicator. This table lists the requirements that it does not
-meet yet.
+OHIF/Viewers#6440 implements the indicator, and OHIF/Viewers#6514 adds the amount lines of the
+tooltip. This table lists the requirements that the indicator does not meet yet.
 
-| Requirement | Status in #6440 |
+| Requirement | Status |
 |---|---|
-| `VF-DET-1` to `VF-DET-10`, `VF-UX-4` | Not met. The indicator has a hover tooltip with the state, one cause line, and the display issue messages. Activation opens no detail view. The magnitude, the operating point, and the "still loading" note of `VF-VIS-5a` are not shown. |
-| `VF-INFO-2`, `VF-INFO-3`, `VF-INFO-7`, `VF-INFO-8` | Not met. They depend on the detail view. |
+| `VF-DET-1` to `VF-DET-10`, `VF-UX-4` | Not met. The indicator has a hover tooltip with the state, one cause line, or a load line in its place, the amount lines of `VF-INFO-3`, and the display issue messages. Activation opens no detail view. The operating point and the "still loading" note of `VF-VIS-5a` are not shown. |
+| `VF-INFO-3` | Partly met. The tooltip gives the reduction factors (`magnitude`) of a reduced volume. After the cause line, for example "Reduced to fit this device", the tooltip gives one line for the slices ("By slices by a factor of 2") and one line for the image size ("By image size by a factor of 2"), each only when that factor is above 1. The image size line gives columns × rows only when the two factors differ. During a load that shows copies of nearby slices, the tooltip gives the largest distance from a copy to the slice that it copies. `progressive.lowest` gives the replicate quality of the farthest copy, and the Cornerstone3D `ProgressiveRetrieveImages.replicateDistanceOf` gives its distance. The Cornerstone3D `isReduced` and `formatReductionFactor` select and format the factors. For a replicate quality that `replicateDistanceOf` does not know, the tooltip shows the load line with no distance. The tooltip gives no amount for `lossyDecode`, for `performanceTarget` (sample distance), or for `missingFrames`. |
+| `VF-INFO-2`, `VF-INFO-7`, `VF-INFO-8` | Not met. They depend on the detail view. |
 | `VF-VOCAB-1` to `VF-VOCAB-6`, `VF-DOC-2` | Not met. The causes map to fixed i18n keys in `FidelityIndicator.tsx`, and an unknown cause shows a generic text (`VF-STATE-4`). |
 | `VF-LANG-2` | Not met. No help text for each cause. |
 | `VF-LANG-4` | Partly met. The display issue messages come from Cornerstone3D in English, and do not pass through the translation layer. |

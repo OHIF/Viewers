@@ -75,7 +75,9 @@ test('migrate --dry-run report names every mandated rewrite and changes nothing'
     'add pnpm-workspace.yaml with autoInstallPeers: false',
     'peerDependencies["react"]: "^18.3.1" -> "^19.0.0"',
     'peerDependencies["react-dom"]: "^18.3.1" -> "^19.0.0"',
-    "Note: the versions of react, react-dom will be set to the host's.",
+    'peerDependencies["react-router"]: "^6.23.1" -> "^7.0.0"',
+    'peerDependencies["react-router-dom"]: "^6.23.1" -> "^7.0.0"',
+    "Note: the versions of react, react-dom, react-router, react-router-dom will be set to the host's.",
     'pin to exact versions (cross-env ^7.0.3 -> 7.0.3)',
     "devDependencies: dotenv isn't used by any script, config or source file — remove it",
     'add AGENTS.md',
@@ -83,8 +85,7 @@ test('migrate --dry-run report names every mandated rewrite and changes nothing'
   ]) {
     assert.ok(report.includes(needle), `report must mention: ${needle}\n---\n${report}`);
   }
-  // React Router and react-i18next peers are already on the host's majors.
-  assert.ok(!report.includes('peerDependencies["react-router'), report);
+  // The react-i18next peer is already on the host's major.
   assert.ok(!report.includes('peerDependencies["react-i18next"]'), report);
   assert.ok(report.includes('dry-run'), 'report states dry-run mode');
 
@@ -160,27 +161,30 @@ test('migrate moves React Router and i18next from dependencies to peerDependenci
   delete scaffolded.peerDependencies['react-router-dom'];
   scaffolded.dependencies = {
     ...scaffolded.dependencies,
-    'react-router-dom': '^6.4.0',
+    'react-router-dom': '^7.1.0',
     i18next: '^19.9.2',
   };
   fs.writeFileSync(pkgPath, JSON.stringify(scaffolded, null, 2));
 
   const report = migrate(target, '--dry-run');
   for (const needle of [
-    'dependencies: move "react-router-dom" "^6.4.0" to peerDependencies "^6.4.0"',
+    'dependencies: move "react-router-dom" "^7.1.0" to peerDependencies "^7.1.0"',
     'dependencies: move "i18next" "^19.9.2" to peerDependencies "^19.9.2"',
   ]) {
     assert.ok(report.includes(needle), `report must mention: ${needle}\n---\n${report}`);
   }
-  // Both were already on the host's majors, so the note names only React (the
-  // CLI-era template's React 18 peers).
-  assert.ok(report.includes("Note: the versions of react, react-dom will be set to the host's."), report);
+  // Both were already on the host's majors, so the note names only the
+  // CLI-era template's React 18 and React Router 6 peers.
+  assert.ok(
+    report.includes("Note: the versions of react, react-dom, react-router will be set to the host's."),
+    report
+  );
 
   migrate(target);
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
   assert.ok(!('react-router-dom' in pkg.dependencies));
   assert.ok(!('i18next' in pkg.dependencies));
-  assert.equal(pkg.peerDependencies['react-router-dom'], '^6.4.0');
+  assert.equal(pkg.peerDependencies['react-router-dom'], '^7.1.0');
   assert.equal(pkg.peerDependencies.i18next, '^19.9.2');
 });
 
@@ -190,7 +194,7 @@ test("migrate keeps a shared package's version on the host's major as a peer", (
     for (const name of ['react', 'react-dom', 'react-router-dom']) {
       delete pkg.peerDependencies[name];
     }
-    pkg.peerDependencies['react-router'] = '6.30.0';
+    pkg.peerDependencies['react-router'] = '7.18.0';
     pkg.dependencies = {
       ...pkg.dependencies,
       react: '19.2.0',
@@ -206,10 +210,10 @@ test("migrate keeps a shared package's version on the host's major as a peer", (
     'dependencies: move "react" "19.2.0" to peerDependencies "^19.2.0"',
     'dependencies: move "react-dom" "^19.1.0" to peerDependencies "^19.1.0"',
     // Another major takes the host's.
-    'dependencies: move "react-router-dom" "^5.3.0" to peerDependencies "^6.0.0"',
+    'dependencies: move "react-router-dom" "^5.3.0" to peerDependencies "^7.0.0"',
     // An existing peer wins over the dependency.
     `dependencies: drop "react-i18next" "^12.1.0" (it's already a peer, "^12.2.2"`,
-    'peerDependencies["react-router"]: "6.30.0" -> "^6.30.0" (an exact peer is met by that one release only',
+    'peerDependencies["react-router"]: "7.18.0" -> "^7.18.0" (an exact peer is met by that one release only',
     // Only react-router-dom changed major.
     "Note: the versions of react-router-dom will be set to the host's.",
   ]) {
@@ -229,8 +233,8 @@ test("migrate keeps a shared package's version on the host's major as a peer", (
     {
       react: '^19.2.0',
       'react-dom': '^19.1.0',
-      'react-router': '^6.30.0',
-      'react-router-dom': '^6.0.0',
+      'react-router': '^7.18.0',
+      'react-router-dom': '^7.0.0',
       'react-i18next': '^12.2.2',
     }
   );
@@ -878,8 +882,8 @@ function scaffoldInTree(kind, name) {
       dependencies: {
         react: '19.2.7',
         'react-dom': '19.2.7',
-        'react-router': '6.30.3',
-        'react-router-dom': '6.30.3',
+        'react-router': '7.18.7',
+        'react-router-dom': '7.18.7',
         i18next: '19.9.2',
         'react-i18next': '12.3.1',
       },
@@ -1072,7 +1076,7 @@ test("migrate moves shared cornerstone and dcmjs dependencies to peers on the ho
       '@cornerstonejs/core': '^3.32.5',
       '@cornerstonejs/adapters': '^3.32.5',
       '@cornerstonejs/codec-charls': '^1.2.3',
-      dcmjs: '0.29.0',
+      dcmjs: '1.0.0',
     });
     pkg.devDependencies['@cornerstonejs/core'] = '^3.32.5';
   });
@@ -1080,10 +1084,10 @@ test("migrate moves shared cornerstone and dcmjs dependencies to peers on the ho
   const report = migrate(target);
   for (const needle of [
     'dependencies: move "@cornerstonejs/core" "^3.32.5" to peerDependencies "^5.0.0" (the host provides @cornerstonejs/core 5',
-    'dependencies: move "dcmjs" "0.29.0" to peerDependencies "^0.52.0"',
+    'dependencies: move "dcmjs" "1.0.0" to peerDependencies "^1.0.0"',
     // The dev copy is the author's: flagged, not rewritten.
     'devDependencies["@cornerstonejs/core"]: "^3.32.5" — the host runs @cornerstonejs/core 5; update your dev copy to a 5.x release',
-    "devDependencies: dcmjs is a peer now, and peers aren't installed — if your code or tests import it, add a 0.52.x release",
+    "devDependencies: dcmjs is a peer now, and peers aren't installed — if your code or tests import it, add a 1.x release",
     // Released with core but not shared, so it stays bundled and must match.
     'dependencies["@cornerstonejs/adapters"]: "^3.32.5" — cornerstone\'s packages are released together, and the host runs @cornerstonejs/core 5.x',
   ]) {
@@ -1095,12 +1099,14 @@ test("migrate moves shared cornerstone and dcmjs dependencies to peers on the ho
   const pinFlags = report.split('\n').filter(line => line.includes('not pinned to exact versions'));
   assert.ok(pinFlags.some(line => line.includes('@cornerstonejs/codec-charls')), pinFlags.join('\n'));
   assert.ok(!pinFlags.some(line => /adapters|@cornerstonejs\/core/.test(line)), pinFlags.join('\n'));
-  assert.ok(/Note: the versions of [^\n]*@cornerstonejs\/core[^\n]*dcmjs/.test(report), report);
+  assert.ok(/Note: the versions of [^\n]*@cornerstonejs\/core/.test(report), report);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8'));
   assert.equal(pkg.peerDependencies['@cornerstonejs/core'], '^5.0.0');
-  assert.equal(pkg.peerDependencies.dcmjs, '^0.52.0');
-  assert.ok(!('@cornerstonejs/core' in pkg.dependencies) && !('dcmjs' in pkg.dependencies));
+  assert.equal(pkg.peerDependencies.dcmjs, '^1.0.0');
+  assert.ok(
+    !('@cornerstonejs/core' in pkg.dependencies) && !('dcmjs' in pkg.dependencies)
+  );
   assert.equal(pkg.devDependencies['@cornerstonejs/core'], '^3.32.5');
   assert.ok(!migrate(target, '--dry-run').includes('move "@cornerstonejs/core"'), 'second run moves nothing');
 });

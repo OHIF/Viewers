@@ -14,3 +14,4 @@ const dicomVideoExtension = {
 };
 
 export default dicomVideoExtension;
+export { extensionDicomVideoLog } from './log';

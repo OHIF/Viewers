@@ -198,6 +198,34 @@ function getToolGroupToolsCustomization({ commandsManager }) {
         { toolName: toolNames.LivewireContour },
       ],
     },
+
+    /**
+     * The orientation cube for the `volume3d` tool group. The basic, longitudinal,
+     * segmentation, ultrasound pleura B-line and preclinical 4D modes add it by default.
+     * CS3D does not show it on generic ("next") viewports.
+     */
+    'cornerstone.orientationControllerTools': {
+      enabled: [
+        {
+          toolName: toolNames.OrientationController,
+          configuration: {
+            faceColors: {
+              topBottom: [173, 202, 240], // --neutral-light
+              frontBack: [173, 202, 240],
+              leftRight: [173, 202, 240],
+            },
+            letterColorScheme: 'black',
+            edgeColor: [127, 148, 173], // --neutral
+            cornerColor: [127, 148, 173],
+            highlightColor: [53, 140, 253], // --primary
+            restingAmbient: 0.65,
+            hoverAmbient: 1.0,
+            keepOrientationUp: true,
+            size: 0.028,
+          },
+        },
+      ],
+    },
   };
 }
 

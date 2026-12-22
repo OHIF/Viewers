@@ -36,6 +36,7 @@ export interface IOverlayText {
   locator: Locator;
   get windowLevel(): Locator;
   get instanceNumber(): Locator;
+  get seriesDescription(): Locator;
 }
 function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
   const locator = viewport.getByTestId(id);
@@ -46,6 +47,9 @@ function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
     },
     get instanceNumber() {
       return locator.getByTitle('Instance Number');
+    },
+    get seriesDescription() {
+      return locator.getByTitle('Series description');
     },
   };
 }
@@ -88,9 +92,15 @@ export interface IViewportPageObject {
     dataOverlay: DataOverlayPageObject;
     orientation: {
       button: Locator;
+      /** The view directions of the 3D compass of this viewport, in the open menu. */
+      getCompass: () => Promise<Locator>;
       click: () => Promise<void>;
     };
     windowLevel: {
+      button: Locator;
+      click: () => Promise<void>;
+    };
+    volumeCropping: {
       button: Locator;
       click: () => Promise<void>;
     };
@@ -98,10 +108,14 @@ export interface IViewportPageObject {
   pane: Locator;
   /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
   getViewportType: () => Promise<string | undefined>;
+  /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
+  getActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
   getSvgAnnotationStatTextLines: (uid: string) => Locator;
   /** The text box of each annotation drawn in the viewport. */
   annotationTextBoxes: Locator;
+  /** Every shape drawn for annotations in the viewport: outlines, handles, lines and text boxes. */
+  annotationShapes: Locator;
   /** The two axes of each bidirectional measurement drawn in the viewport. */
   bidirectionalAxes: Locator;
   navigationArrows: {
@@ -295,10 +309,28 @@ export class ViewportPageObject {
   }
 
   private async getOverlayMenu(viewport: Locator) {
+    const { page } = this;
     return {
       dataOverlay: new DataOverlayPageObject(this.page, await this.getViewportId(viewport)),
       get orientation() {
-        const button = viewport.locator('[data-cy^="orientationMenu"]');
+        const button = viewport.getByTestId('orientationMenu-btn');
+        // The compass renders in a portal, outside the viewport. The trigger names its popover.
+        const trigger = viewport.locator('[aria-controls]', {
+          has: page.getByTestId('orientationMenu-btn'),
+        });
+        return {
+          button,
+          async getCompass() {
+            const popoverId = await trigger.getAttribute('aria-controls');
+            return page.locator(`[id="${popoverId}"]`).getByTestId('volume3d-compass');
+          },
+          async click() {
+            await button.click();
+          },
+        };
+      },
+      get windowLevel() {
+        const button = viewport.getByTestId('windowLevelMenu-btn');
         return {
           button,
           async click() {
@@ -306,8 +338,8 @@ export class ViewportPageObject {
           },
         };
       },
-      get windowLevel() {
-        const button = viewport.locator('[data-cy^="windowLevelMenu"]');
+      get volumeCropping() {
+        const button = viewport.getByTestId('volumeCroppingMenu-btn');
         return {
           button,
           async click() {
@@ -505,6 +537,14 @@ export class ViewportPageObject {
           { viewportId, services: await this.page.evaluateHandle('window.services') }
         );
       },
+      getActiveToolName: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          ({ services, viewportId }) =>
+            (services as any).toolGroupService.getActiveToolForViewport(viewportId),
+          { viewportId, services: await this.page.evaluateHandle('window.services') }
+        );
+      },
       svg: (innerElement?: SvgInnerElement) => {
         return this.getSvg(viewport, innerElement);
       },
@@ -512,6 +552,9 @@ export class ViewportPageObject {
         return this.getSvg(viewport).locator(`g[data-annotation-uid="${uid}"]`).locator('tspan');
       },
       annotationTextBoxes: this.getSvg(viewport).locator('g[data-annotation-uid] > text'),
+      annotationShapes: this.getSvg(viewport).locator(
+        ':is(circle, ellipse, rect, line, polyline, path, text):not(defs *)'
+      ),
       bidirectionalAxes: this.getSvg(viewport).locator(
         'line[data-id$="-line-1"], line[data-id$="-line-2"]'
       ),

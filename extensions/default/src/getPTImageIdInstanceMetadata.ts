@@ -1,4 +1,5 @@
 import OHIF, { utils } from '@ohif/core';
+import { asArrayFirst, asMultiValueArray, getPrivateTagValue } from '@cornerstonejs/utils';
 
 import type { InstanceMetadata, PhilipsPETPrivateGroup } from '@cornerstonejs/calculate-suv';
 
@@ -39,7 +40,8 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
   }
 
   const instanceMetadata: InstanceMetadata = {
-    CorrectedImage: dicomMetaData.CorrectedImage,
+    // A DICOMweb source can write the values as one backslash-joined value.
+    CorrectedImage: asMultiValueArray(dicomMetaData.CorrectedImage),
     Units: dicomMetaData.Units,
     RadionuclideHalfLife: radionuclideHalfLife,
     RadionuclideTotalDose: radionuclideTotalDose,
@@ -53,13 +55,9 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     AcquisitionTime: dicomMetaData.AcquisitionTime,
   };
 
-  // Philips PET private group. Only populated with values that coerce to real
-  // numbers; an unresolved bulkdata object yields undefined and is dropped so it
-  // can never corrupt the SUV calculation. SUVScaleFactor is (7053,1000) and
-  // ActivityConcentrationScaleFactor is (7053,1009). These are resolved from
-  // bulkdata upstream during ingestion (utils.resolveBulkDataTags).
-  const suvScaleFactor = coerceNumber(dicomMetaData['70531000']);
-  const activityConcentrationScaleFactor = coerceNumber(dicomMetaData['70531009']);
+  // Only finite numbers; see readPhilipsFactor.
+  const suvScaleFactor = readPhilipsFactor(dicomMetaData, 0x00);
+  const activityConcentrationScaleFactor = readPhilipsFactor(dicomMetaData, 0x09);
   if (suvScaleFactor !== undefined || activityConcentrationScaleFactor !== undefined) {
     const philipsPETPrivateGroup: PhilipsPETPrivateGroup = {
       SUVScaleFactor: suvScaleFactor,
@@ -68,8 +66,9 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     instanceMetadata.PhilipsPETPrivateGroup = philipsPETPrivateGroup;
   }
 
-  if (dicomMetaData['0009100d'] !== undefined) {
-    instanceMetadata.GEPrivatePostInjectionDateTime = dicomMetaData['0009100d'];
+  const gePostInjectionDateTime = readGEPostInjectionDateTime(dicomMetaData);
+  if (gePostInjectionDateTime !== undefined) {
+    instanceMetadata.GEPrivatePostInjectionDateTime = gePostInjectionDateTime;
   }
 
   const frameReferenceTime = coerceNumber(dicomMetaData.FrameReferenceTime);
@@ -82,7 +81,8 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     instanceMetadata.ActualFrameDuration = actualFrameDuration;
   }
 
-  if (dicomMetaData.PatientSex !== undefined) {
+  // An empty Patient Sex (a cleared SUV panel field) is missing, not invalid.
+  if (dicomMetaData.PatientSex) {
     instanceMetadata.PatientSex = dicomMetaData.PatientSex;
   }
 
@@ -95,6 +95,44 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
 }
 
 export { getPTImageIdInstanceMetadata };
+
+/**
+ * Reads a factor of the Philips PET private group (7053,xxEE), creator
+ * `Philips PET Private Group`: element 0x00 is the SUV Scale Factor, and 0x09
+ * the Activity Concentration Scale Factor. `getPrivateTagValue` reads the dcmjs
+ * 1.0 block, which survives the copy of a multi-frame instance
+ * (`combineFrameInstance`), and the hex-key form. dcmjs 1.0 gives the value as a
+ * list. `utils.resolveBulkDataTags` resolves a bulk data value during
+ * ingestion; a value that is still an object gives `undefined`.
+ */
+function readPhilipsFactor(instance: object, element: number): number | undefined {
+  return coerceNumber(
+    asArrayFirst(getPrivateTagValue(instance, 0x7053, 'Philips PET Private Group', element))
+  );
+}
+
+/**
+ * Reads the GE post-injection date time (0009,xx0D), creator `GEMS_PETD_01`,
+ * in any private block. An Implicit VR file gives the value as bytes
+ * (`[ArrayBuffer]`), which this reads as Latin-1 text; a DICOMweb server can
+ * give `{ BulkDataURI }`, which gives `undefined`. Returns the trimmed DT string
+ * only when calculate-suv can parse it: YYYYMMDDHH[MM[SS[.F{1,6}]]], with no UTC
+ * offset, because the calculate-suv `parseTM` does not read an offset. Otherwise
+ * `undefined`, so calculate-suv falls back to the acquisition time.
+ */
+function readGEPostInjectionDateTime(instance: object): string | undefined {
+  const raw = asArrayFirst(getPrivateTagValue(instance, 0x0009, 'GEMS_PETD_01', 0x0d));
+  const value =
+    // A tag check, because `instanceof ArrayBuffer` fails for a buffer of another realm.
+    ArrayBuffer.isView(raw) || Object.prototype.toString.call(raw) === '[object ArrayBuffer]'
+      ? new TextDecoder('latin1').decode(raw as ArrayBuffer).replace(/\0/g, '')
+      : raw;
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const dateTime = value.trim();
+  return /^\d{10}(\d{2}(\d{2}(\.\d{1,6})?)?)?$/.test(dateTime) ? dateTime : undefined;
+}
 
 /**
  * Coerces a naturalized DICOM value into a finite number, or returns undefined.

@@ -60,6 +60,21 @@ export class DOMOverlayPageObject {
         return new DicomTagBrowserPageObject(page);
       },
 
+      get captureViewport() {
+        const includeAnnotations = page.getByTestId('capture-include-annotations');
+        const cancelButton = page.getByTestId('capture-cancel-btn');
+        return {
+          includeAnnotations,
+          cancelButton,
+          toggleAnnotations: async () => {
+            await includeAnnotations.click();
+          },
+          cancel: async () => {
+            await cancelButton.click();
+          },
+        };
+      },
+
       get colorPicker() {
         const locator = page.getByTestId('color-picker-dialog');
         const hexInput = locator.getByLabel('hex');

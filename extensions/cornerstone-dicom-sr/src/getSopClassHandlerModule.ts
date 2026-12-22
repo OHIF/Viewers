@@ -9,6 +9,7 @@ import {
 import i18n from '@ohif/i18n';
 import { Enums as CSExtensionEnums } from '@ohif/extension-cornerstone';
 import { adaptersSR } from '@cornerstonejs/adapters';
+import { asArray, asArrayFirst } from '@cornerstonejs/utils';
 
 import addSRAnnotation from './utils/addSRAnnotation';
 import isRehydratable from './utils/isRehydratable';
@@ -379,7 +380,7 @@ function _checkIfCanAddMeasurementsToDisplaySet(
     }
 
     const { ReferencedSOPInstanceUID } = referencedSOPSequence;
-    const frame = referencedSOPSequence.ReferencedFrameNumber || 1;
+    const frame = _getReferencedFrameNumber(referencedSOPSequence);
     const key = `${ReferencedSOPInstanceUID}:${frame}`;
     const imageId = imageIdMap.get(key);
 
@@ -399,6 +400,15 @@ function _checkIfCanAddMeasurementsToDisplaySet(
 }
 
 /**
+ * The first ReferencedFrameNumber of a ReferencedSOPSequence item, or 1.
+ * dcmjs 1.0 gives a one-value IS 1-n as a list, and an empty element as `[]`
+ * (an invalid but seen DICOM value), so both read as frame 1.
+ */
+function _getReferencedFrameNumber(referencedSOPSequence) {
+  return Number(asArray(referencedSOPSequence?.ReferencedFrameNumber)[0]) || 1;
+}
+
+/**
  * Checks if a measurement references a specific SOP Instance UID.
  * @param {any} measurement - The measurement object.
  * @param {string} sopInstanceUID - The SOP Instance UID to check against.
@@ -412,12 +422,11 @@ function _measurementReferencesSOPInstanceUID(measurement, SOPInstanceUID, frame
    * NOTE: The ReferencedFrameNumber can be multiple values according to the DICOM
    * Standard. But for now, we will support only one ReferenceFrameNumber.
    */
-  const ReferencedFrameNumber =
-    (measurement.coords[0].ReferencedSOPSequence &&
-      measurement.coords[0].ReferencedSOPSequence?.ReferencedFrameNumber) ||
-    1;
+  const ReferencedFrameNumber = _getReferencedFrameNumber(
+    measurement.coords[0].ReferencedSOPSequence
+  );
 
-  if (frameNumber && Number(frameNumber) !== Number(ReferencedFrameNumber)) {
+  if (frameNumber && Number(frameNumber) !== ReferencedFrameNumber) {
     return false;
   }
 
@@ -468,7 +477,7 @@ function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) 
  * @returns {any[]} The array of measurements.
  */
 function _getMeasurements(ImagingMeasurementReportContentSequence) {
-  const ImagingMeasurements = ImagingMeasurementReportContentSequence.find(
+  const ImagingMeasurements = _getSequenceAsArray(ImagingMeasurementReportContentSequence).find(
     item =>
       item.ConceptNameCodeSequence.CodeValue === CodeNameCodeSequenceValues.ImagingMeasurements
   );
@@ -616,9 +625,11 @@ function _processTID1410Measurement(mergedContentSequence) {
 
   NUMContentItems.forEach(item => {
     const { ConceptNameCodeSequence, MeasuredValueSequence } = item;
-    if (MeasuredValueSequence) {
+    // An unavailable measurement has an empty MeasuredValueSequence: no label.
+    const measuredValue = asArrayFirst(MeasuredValueSequence);
+    if (measuredValue) {
       measurement.labels.push(
-        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredValueSequence)
+        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, measuredValue)
       );
     }
   });
@@ -719,44 +730,22 @@ function _processNonGeometricallyDefinedMeasurement(mergedContentSequence) {
   NUMContentItems.forEach(item => {
     const { ConceptNameCodeSequence, ContentSequence, MeasuredValueSequence } = item;
 
-    // Handle spatial reference ONLY if ContentSequence exists.
-    // ContentSequence may be a scalar SCOORD or an array when additional named
-    // SCOORDs (e.g. control points) are nested alongside the primary geometry.
-    // Pick the primary geometry entry: prefer the SCOORD without a
-    // ConceptNameCodeSequence (plain polyline), falling back to the first SCOORD.
-    if (ContentSequence) {
-      const scoordItem = Array.isArray(ContentSequence)
-        ? (ContentSequence.find(
-            cs =>
-              (cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D') &&
-              !cs.ConceptNameCodeSequence
-          ) ?? ContentSequence.find(cs => cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D'))
-        : ContentSequence;
-
-      if (!scoordItem) {
-        console.warn(
-          'ContentSequence array contains no SCOORD or SCOORD3D entry, skipping annotation.'
-        );
-        return;
-      }
-
-      const { ValueType } = scoordItem;
-
-      if (ValueType !== 'SCOORD' && ValueType !== 'SCOORD3D') {
-        console.warn(`Graphic ${ValueType} not currently supported, skipping annotation.`);
-        return;
-      }
-
-      const coords = _getCoordsFromSCOORDOrSCOORD3D(scoordItem);
-
-      if (coords) {
-        measurement.coords.push(coords);
-      }
+    // ContentSequence can hold the geometry, named SCOORDs (control points) and
+    // HAS CONCEPT MOD items (calibration). Prefer the SCOORD without a concept name.
+    // A NUM without a SCOORD (Area, Radius) still gives its label.
+    const scoords = ContentSequence
+      ? asArray(ContentSequence).filter(cs => cs.ValueType === 'SCOORD' || cs.ValueType === 'SCOORD3D')
+      : [];
+    const scoordItem = scoords.find(cs => !cs.ConceptNameCodeSequence) ?? scoords[0];
+    if (scoordItem) {
+      measurement.coords.push(_getCoordsFromSCOORDOrSCOORD3D(scoordItem));
     }
 
-    if (MeasuredValueSequence) {
+    // An unavailable measurement has an empty MeasuredValueSequence: no label.
+    const measuredValue = asArrayFirst(MeasuredValueSequence);
+    if (measuredValue) {
       measurement.labels.push(
-        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredValueSequence)
+        _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, measuredValue)
       );
     }
   });
@@ -792,7 +781,11 @@ function _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredVal
   const { CodeMeaning } = ConceptNameCodeSequence;
   const { NumericValue, MeasurementUnitsCodeSequence } = MeasuredValueSequence;
   const { CodeValue } = MeasurementUnitsCodeSequence;
-  const formatedNumericValue = NumericValue ? Number(NumericValue).toFixed(2) : '';
+  // dcmjs 1.x gives a list: [] has no value, and an RGB statistic has three values.
+  const formatedNumericValue = asArray(NumericValue)
+    .filter(value => value != null && value !== '')
+    .map(value => Number(value).toFixed(2))
+    .join(', ');
   return {
     label: CodeMeaning,
     value: `${formatedNumericValue} ${CodeValue}`,
@@ -806,7 +799,7 @@ function _getLabelFromMeasuredValueSequence(ConceptNameCodeSequence, MeasuredVal
  * @returns {any[]} The list of referenced images.
  */
 function _getReferencedImagesList(ImagingMeasurementReportContentSequence) {
-  const ImageLibrary = ImagingMeasurementReportContentSequence.find(
+  const ImageLibrary = _getSequenceAsArray(ImagingMeasurementReportContentSequence).find(
     item => item.ConceptNameCodeSequence.CodeValue === CodeNameCodeSequenceValues.ImageLibrary
   );
 
@@ -872,5 +865,5 @@ function isTextPosition(group) {
   );
 }
 
-export { _checkIfCanAddMeasurementsToDisplaySet };
+export { _checkIfCanAddMeasurementsToDisplaySet, _processNonGeometricallyDefinedMeasurement };
 export default getSopClassHandlerModule;
