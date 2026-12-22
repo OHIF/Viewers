@@ -86,6 +86,11 @@ const segmentationToolbarButtons: Button[] = [
           name: 'evaluate.cornerstone.hasSegmentationOfType',
           segmentationRepresentationType: 'Contour',
         },
+        {
+          name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+          interpolateOptionId: 'planarFreehandInterpolateContours',
+          toolName: 'PlanarFreehandContourSegmentationTool',
+        },
       ],
       commands: [
         {
@@ -139,6 +144,11 @@ const segmentationToolbarButtons: Button[] = [
           name: 'evaluate.cornerstone.hasSegmentationOfType',
           segmentationRepresentationType: 'Contour',
         },
+        {
+          name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+          interpolateOptionId: 'livewireInterpolateContours',
+          toolName: 'LivewireContourSegmentationTool',
+        },
       ],
       commands: [
         {
@@ -191,6 +201,11 @@ const segmentationToolbarButtons: Button[] = [
         {
           name: 'evaluate.cornerstone.hasSegmentationOfType',
           segmentationRepresentationType: 'Contour',
+        },
+        {
+          name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+          interpolateOptionId: 'splineInterpolateContours',
+          toolName: 'CatmullRomSplineROI',
         },
       ],
       commands: [
@@ -251,9 +266,6 @@ const segmentationToolbarButtons: Button[] = [
           value: false,
           commands: {
             commandName: 'setInterpolationToolConfiguration',
-            commandOptions: {
-              toolNames: ['CatmullRomSplineROI', 'LinearSplineROI', 'BSplineROI'],
-            },
           },
         },
       ],

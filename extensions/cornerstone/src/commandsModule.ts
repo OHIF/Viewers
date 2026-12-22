@@ -2570,27 +2570,39 @@ function commandsModule({
         updateCursorSize: isDynamicCursorSize ? 'dynamic' : '',
       };
     },
-    setInterpolationToolConfiguration: ({ value: interpolateContours, toolNames }) => {
+    setInterpolationToolConfiguration: ({
+      value: interpolateContours,
+      toolNames = [
+        'PlanarFreehandContourSegmentationTool',
+        'LivewireContourSegmentationTool',
+        'CatmullRomSplineROI',
+        'LinearSplineROI',
+        'BSplineROI',
+      ],
+    }) => {
       const viewportId = viewportGridService.getActiveViewportId();
-      const toolGroup = toolGroupService.getToolGroupForViewport(viewportId);
-
-      // Set the interpolation configuration for the active tool.
       const activeTool = toolGroupService.getActiveToolForViewport(viewportId);
-      const interpolationConfig = {
-        interpolation: {
-          enabled: interpolateContours,
-        },
-      };
-      toolGroup.setToolConfiguration(activeTool, interpolationConfig);
 
-      // Now set the interpolation configuration for the other tools specified.
-      if (toolNames) {
-        Object.values(toolGroup.getToolInstances()).forEach(toolInstance => {
-          if (toolNames?.includes(toolInstance.toolName)) {
-            toolGroup.setToolConfiguration(toolInstance.toolName, interpolationConfig);
+      // Interpolation is one setting that all the contour tools share, so set it
+      // on each of them and not only on the tool that is active right now.
+      const toolNamesToConfigure = new Set([activeTool, ...toolNames]);
+
+      toolGroupService.getToolGroupIds().forEach(toolGroupId => {
+        const toolGroup = toolGroupService.getToolGroup(toolGroupId);
+        toolNamesToConfigure.forEach(toolName => {
+          if (toolGroup.hasTool(toolName)) {
+            toolGroup.setToolConfiguration(toolName, {
+              interpolation: {
+                enabled: interpolateContours,
+              },
+            });
           }
         });
-      }
+      });
+
+      // Selecting a tool sends the value of its switch again, so the switches of
+      // the other tools must show the new setting before one of them is selected.
+      toolbarService.refreshToolbarState({ viewportId });
     },
     setSimplifiedSplineForSplineContourSegmentationTool: ({ value: simplifiedSpline }) => {
       const viewportId = viewportGridService.getActiveViewportId();
