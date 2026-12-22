@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import dcmjs from 'dcmjs';
 import { expect, test, visitStudy } from './utils';
+import { downloadAsString } from './utils/download';
 import { openReport } from './utils/structuredReport';
 import { getPaneFindings, getStoredAnnotations, getWorkingCopies } from './utils/findings';
 
@@ -63,6 +64,15 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
       return pane.annotations.find(row => row.annotationUID === copy[1].annotationUID)?.visible;
     })
     .toBe(false);
+
+  // The CSV has the two findings of the panel, the hidden one too, not the stored originals.
+  const csvDownload = page.waitForEvent('download');
+  await panel.locator.getByRole('button', { name: 'CSV' }).click();
+  const [, ...csvRows] = (await downloadAsString(await csvDownload)).split('\n');
+  expect(
+    csvRows.map(row => ['Revised length', 'Label1', 'Label2'].find(label => row.includes(label)))
+  ).toEqual(['Revised length', 'Label2']);
+
   await panel.save();
   const download = page.waitForEvent('download', { timeout: 20000 });
   await page.getByTestId('report-download-button').click();

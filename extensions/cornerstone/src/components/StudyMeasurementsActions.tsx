@@ -3,6 +3,14 @@ import { Button, Icons } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core';
 import { useTranslation } from 'react-i18next';
 
+// Columns come from the service, but only the measurements listed in this
+// group belong to its actions. Another source can reuse a measurement UID.
+function filterForRows(items) {
+  const key = ({ source, uid }) => JSON.stringify([source?.uid, uid]);
+  const selected = new Set(items.map(key));
+  return item => selected.has(key(item));
+}
+
 export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementFilter, actions }) {
   const { commandsManager } = useSystem();
   const { t } = useTranslation('MeasurementTable');
@@ -23,9 +31,10 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
           variant="ghost"
           className="pl-1.5"
           onClick={() => {
+            // Hidden rows belong to the CSV. Stored originals of edited findings do not.
             commandsManager.runCommand('downloadCSVMeasurementsReport', {
               StudyInstanceUID,
-              measurementFilter,
+              measurementFilter: filterForRows(items),
             });
           }}
         >
@@ -48,7 +57,7 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
                 }
                 commandsManager.run('promptSaveReport', {
                   StudyInstanceUID,
-                  measurementFilter,
+                  measurementFilter: measurementFilter ?? filterForRows(items),
                 });
               }}
             >
@@ -66,7 +75,7 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
                   return;
                 }
                 commandsManager.runCommand('clearMeasurements', {
-                  measurementFilter,
+                  measurementFilter: measurementFilter ?? filterForRows(items),
                 });
               }}
             >
