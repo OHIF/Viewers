@@ -59,7 +59,7 @@ export type PaneFindings = {
 };
 
 /** The view of a pane, to check that an action keeps it. */
-export type PaneView = {
+export type ViewportView = {
   zoom: number;
   pan: [number, number];
   sliceIndex: number;
@@ -115,8 +115,8 @@ export async function getPaneFindings(
     return {
       viewportId,
       viewportType: viewport.type,
-      sourceDisplaySetUID: pane.assignment?.source,
-      openedDisplaySetUID: pane.assignment?.opened,
+      sourceDisplaySetUID: pane.content?.source,
+      openedDisplaySetUID: pane.content?.opened,
       editing: display.editing,
       collections: { ...display.collections },
       activeSegmentationId: display.activeSegmentationId,
@@ -301,7 +301,7 @@ export function blocksUnload(page: Page): Promise<boolean> {
 }
 
 /** The zoom, pan, slice and direction of a pane. */
-export async function getPaneView(page: Page, viewportId: string): Promise<PaneView> {
+export async function getPaneView(page: Page, viewportId: string): Promise<ViewportView> {
   return page.evaluate(viewportId => {
     const viewport = (window as any).services.cornerstoneViewportService.getCornerstoneViewport(
       viewportId

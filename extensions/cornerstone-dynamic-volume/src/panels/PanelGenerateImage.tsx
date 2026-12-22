@@ -55,10 +55,10 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
 
   const [{ cines }, cineService] = useCine();
   const [{ activeViewportId, viewports }] = useViewportGrid();
-  const assignment = viewports.get(activeViewportId)?.assignment;
+  const content = viewports.get(activeViewportId)?.content;
 
   const [dynamicDisplaySet, setDynamicDisplaySet] = useState<AppTypes.DisplaySet | undefined>(() =>
-    selectDynamicDisplaySet(displaySetService.getActiveDisplaySets(), assignment)
+    selectDynamicDisplaySet(displaySetService.getActiveDisplaySets(), content)
   );
   const [volume, setVolume] = useState<DynamicVolume | undefined>(() =>
     getDynamicVolume(dynamicDisplaySet)
@@ -83,16 +83,13 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
   const frameRate = playback?.frameRate ?? DEFAULT_FRAME_RATE;
   const isComputedShown =
     !!computedDisplaySetUID &&
-    [...viewports.values()].some(pane => paneShows(pane.assignment, computedDisplaySetUID));
+    [...viewports.values()].some(pane => paneShows(pane.content, computedDisplaySetUID));
 
   // The 4D series and its volume, which a pane makes when it mounts the series.
   useEffect(() => {
     let current = volume;
     const update = () => {
-      const displaySet = selectDynamicDisplaySet(
-        displaySetService.getActiveDisplaySets(),
-        assignment
-      );
+      const displaySet = selectDynamicDisplaySet(displaySetService.getActiveDisplaySets(), content);
       const next = getDynamicVolume(displaySet);
       setDynamicDisplaySet(displaySet);
       setComputedDisplaySetUID(
@@ -113,7 +110,7 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
       update
     );
     return unsubscribe;
-  }, [assignment, cornerstoneViewportService, displaySetService, volume]);
+  }, [content, cornerstoneViewportService, displaySetService, volume]);
 
   // The dimension groups of the 4D series that have not loaded yet.
   useEffect(() => {

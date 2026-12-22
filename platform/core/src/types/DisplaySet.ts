@@ -1,7 +1,7 @@
 import type { DisplaySetDescriptor } from '@cornerstonejs/metadata';
 import type { DisplaySetMessageList } from '../services/DisplaySetService/DisplaySetMessage';
 import { InstanceMetadata } from './StudyMetadata';
-import type { PaneView } from './ViewportGridType';
+import type { ViewportView } from './ViewportGridType';
 
 export type ReferencedInstance = {
   ReferencedSOPClassUID: string;
@@ -172,7 +172,7 @@ export type DisplaySet = Pick<DisplaySetDescriptor, 'imageId' | 'geometryId' | '
   /** Whether the loaded collection supports editing. */
   canEdit?: () => boolean;
   /** Navigation when the user opens a finding without picking an image. */
-  getInitialView?: (source: DisplaySet) => PaneView | undefined;
+  getInitialView?: (source: DisplaySet) => ViewportView | undefined;
   firstSegmentedSliceImageId?: string;
   /** flag indicating if it supports window level */
   supportsWindowLevel?: boolean;

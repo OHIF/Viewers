@@ -143,8 +143,7 @@ function PaneContent({
 }) {
   const { servicesManager } = useSystem();
   const { displaySetService, customizationService, viewportGridService } = servicesManager.services;
-  const { viewportId, viewportOptions, displaySetOptions, displaySetInstanceUIDs, assignment } =
-    pane;
+  const { viewportId, viewportOptions, displaySetOptions, displaySetInstanceUIDs, content } = pane;
   // Only the source can choose a host. Never promote an overlay if its
   // source leaves the catalog while the layout is being restored.
   const displaySets = displaySetInstanceUIDs.map(id => displaySetService.getDisplaySetByUID(id));
@@ -154,14 +153,14 @@ function PaneContent({
     : customizationService.getCustomization('viewportGrid.emptyViewport') || EmptyViewport;
   return React.createElement(component, {
     displaySets: source ? displaySets.filter(Boolean) : [],
-    assignment,
+    content,
     viewportLabel,
     viewportId,
     dataSource,
     viewportOptions,
     displaySetOptions,
     isHangingProtocolLayout,
-    onViewportReady: () => viewportGridService.markViewportReady(viewportId, assignment),
+    onViewportReady: () => viewportGridService.markViewportReady(viewportId, content),
   });
 }
 

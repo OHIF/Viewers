@@ -4,8 +4,8 @@
 // cornerstoneViewportService.
 import { createDefaultDisplaySet, utils, type Types } from '@ohif/core';
 import type {
-  ViewportAssignmentInput,
-  ViewportLifecycleState,
+  ViewportMountInput,
+  ViewportRenderState,
   ViewportRequestResult,
   ViewportStatus,
 } from '@ohif/extension-cornerstone/types';
@@ -16,8 +16,8 @@ export async function showInPane(servicesManager: AppTypes.ServicesManager, view
   const { cornerstoneViewportService, viewportGridService, displaySetService } =
     servicesManager.services;
   const pane = viewportGridService.getState().viewports.get(viewportId);
-  const input: ViewportAssignmentInput = {
-    assignment: pane?.assignment,
+  const input: ViewportMountInput = {
+    content: pane?.content,
     displaySets: displaySetService.getActiveDisplaySets(),
     viewportOptions: pane?.viewportOptions,
     displaySetOptions: [],
@@ -38,7 +38,7 @@ export type CheckServices = [
   Expect<
     Equal<
       ReturnType<AppTypes.CornerstoneViewportService['getRenderState']>,
-      ViewportLifecycleState | undefined
+      ViewportRenderState | undefined
     >
   >,
   Expect<Equal<Shown['state']['status'], ViewportStatus>>,
@@ -50,8 +50,24 @@ export function showPair(services: AppTypes.ServicesManager['services']) {
   services.viewportGridService.resizeLayout({
     numRows: 1,
     numCols: 2,
-    createViewport: services.hangingProtocolService.createViewportMatcher(),
   });
+}
+
+// A plugin can open a fusion and update a single view property.
+export async function showFusion(
+  grid: AppTypes.Services['viewportGridService'],
+  viewportId: string,
+  ctId: string,
+  petId: string
+) {
+  if (grid.get(viewportId)?.opened) {
+    grid.close(viewportId);
+  }
+  const result = await grid.open(viewportId, ctId, { layers: [{ displaySetId: petId }] });
+  if (result.status === 'opened') {
+    grid.update(viewportId, { view: { orientation: 'coronal' } });
+  }
+  return grid.get(viewportId);
 }
 
 // The props of a viewport component in the grid.
@@ -68,14 +84,14 @@ export type CheckHostProps = [
   Expect<Equal<HostProps['displaySets'], Types.DisplaySet[]>>,
   Expect<Equal<HostProps['onViewportReady'], () => void>>,
   Expect<Equal<HostProps['viewportOptions'], AppTypes.ViewportGrid.GridViewportOptions>>,
-  Expect<Equal<NonNullable<HostProps['assignment']>, AppTypes.ViewportGrid.PaneAssignment>>,
+  Expect<Equal<NonNullable<HostProps['content']>, AppTypes.ViewportGrid.ViewportContent>>,
 ];
 
-export function reviewAssignment(
+export function openedContent(
   viewportId: string,
   source: string,
   overlay: string
-): AppTypes.ViewportGrid.PaneAssignment {
+): AppTypes.ViewportGrid.ViewportContent {
   return {
     viewportId,
     source,

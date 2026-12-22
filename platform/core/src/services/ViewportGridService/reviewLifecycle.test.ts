@@ -148,9 +148,9 @@ function layout(
 
 /** What the pane shows by itself, as the host and Cornerstone get it. */
 const shown = (service: Service, id: string) => {
-  const { assignment, displaySetInstanceUIDs, displaySetOptions, viewportOptions } =
+  const { content, displaySetInstanceUIDs, displaySetOptions, viewportOptions } =
     service.getViewportState(id);
-  return { assignment, displaySetInstanceUIDs, displaySetOptions, viewportOptions };
+  return { content, displaySetInstanceUIDs, displaySetOptions, viewportOptions };
 };
 
 const collectionsOf = (service: Service, id: string) =>
@@ -182,7 +182,7 @@ describe('closing a review', () => {
 
     expect(service.close('left')).toBe(true);
     expect(shown(service, 'left')).toEqual(before);
-    expect(service.get('left').layers).toEqual(before.assignment.layers);
+    expect(service.get('left').layers).toEqual(before.content.layers);
     expect(service.getViewportState('left').reviewId).toBeUndefined();
     expect(service.get('left')?.opened).toBeUndefined();
     expect(service.get('right')).toBe(right);
@@ -394,7 +394,7 @@ describe('closing a review', () => {
     await service.open('left', 'seg');
     loadToEdit(service, 'left', 'seg');
     const before = shown(service, 'left');
-    expect(before.assignment.display).toMatchObject({
+    expect(before.content.display).toMatchObject({
       editing: true,
       activeSegmentationId: 'seg',
       collections: { seg: 'edit' },
@@ -417,7 +417,7 @@ describe('closing a review', () => {
     const loaded = shown(service, 'left');
     await service.open('left', 'rt', { source: 'ct', view: {}, add: true });
     const added = shown(service, 'left');
-    expect(added.assignment.display).toMatchObject({ editing: true, activeSegmentationId: 'seg' });
+    expect(added.content.display).toMatchObject({ editing: true, activeSegmentationId: 'seg' });
     // A thumbnail takes the place of neither.
     await service.open('left', 'segOfMr');
     service.close('left');
@@ -702,7 +702,7 @@ describe('closing a review across the panes of a protocol', () => {
       expect(collectionsOf(service, plane)).toEqual([]);
     }
     service.restoreLayout(saved);
-    expect(service.get('left')).toEqual(before.assignment);
+    expect(service.get('left')).toEqual(before.content);
     // The other pane had opened the object on its own.
     expect(service.get('right')?.opened).toBe('seg');
   });
@@ -790,7 +790,7 @@ describe('a pane that is view-only by itself', () => {
     expect(service.get('left').source).toBe('ct');
     expect(service.isLocked('left')).toBe(true);
     if (service.close('left')) {
-      expect(shown(service, 'left').assignment).toEqual(before.assignment);
+      expect(shown(service, 'left').content).toEqual(before.content);
     }
   });
 
@@ -820,14 +820,14 @@ describe('a pane that is view-only by itself', () => {
       collections: { default: 'edit', seg2: 'view' },
     });
     service.forgetCollection('seg2');
-    expect(service.get('left')).toEqual(before.assignment);
+    expect(service.get('left')).toEqual(before.content);
   });
 
   it('keeps the lock with findings from the overlay menu, and counts them as its own', async () => {
     const { service, before } = await lockedPane();
     await service.open('left', 'seg', { source: 'ct', view: {}, add: true });
     const overlay = shown(service, 'left');
-    expect(overlay.assignment.display.editing).toBe(false);
+    expect(overlay.content.display.editing).toBe(false);
     // A thumbnail opens over them, and closing it returns to them.
     await service.open('left', 'rt');
     service.close('left');

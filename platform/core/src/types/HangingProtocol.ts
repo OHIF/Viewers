@@ -217,7 +217,7 @@ export type initialImageOptions = {
 
 export type ViewportOptions = {
   /** Findings policy of this protocol pane, including display scope. */
-  display?: AppTypes.ViewportGrid.PaneDisplay;
+  display?: AppTypes.ViewportGrid.ViewportDisplay;
   toolGroupId?: CustomOption<string>;
   viewportType?: CustomOption<string>;
   id?: string;

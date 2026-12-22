@@ -298,12 +298,12 @@ export default class SyncGroupService {
   private getModality({
     viewportId,
     viewportOptions,
-    assignment,
+    content,
   }: AppTypes.ViewportGrid.Viewport): string | undefined {
     const { cornerstoneViewportService, displaySetService } = this.servicesManager.services;
     // While another series opens, the viewport is still in the groups of its last request.
     const requested = cornerstoneViewportService.getRenderState(viewportId)?.requested;
-    const source = (requested ?? assignment)?.source;
+    const source = (requested ?? content)?.source;
     const displaySet = source ? displaySetService.getDisplaySetByUID(source) : undefined;
     return resolveViewportFamily(displaySet, viewportOptions) === 'planar'
       ? displaySet?.Modality

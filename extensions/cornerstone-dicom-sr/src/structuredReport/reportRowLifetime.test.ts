@@ -373,7 +373,9 @@ describe('the findings of a report row', () => {
     // One placement for each arrival: the report it changed brings no images.
     expect(scans).toHaveBeenCalledTimes(2);
     // Every finding has one annotation, and the replaced row placed nothing.
-    expect(findingsIn(id).sort()).toEqual(replacement.measurements.map(f => f.annotationUID).sort());
+    expect(findingsIn(id).sort()).toEqual(
+      replacement.measurements.map(f => f.annotationUID).sort()
+    );
     expect(sr.measurements).toEqual([]);
   });
 

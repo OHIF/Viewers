@@ -24,11 +24,11 @@ export function toggleSynchronization(
   }
   const panes = Array.from(grid.getState().viewports.values());
   const members = panes.flatMap(pane => {
-    const { viewportId, viewportOptions, assignment } = pane;
-    if (!assignment || (viewportIds && !viewportIds.includes(viewportId))) {
+    const { viewportId, viewportOptions, content } = pane;
+    if (!content || (viewportIds && !viewportIds.includes(viewportId))) {
       return [];
     }
-    const source = catalog.getDisplaySetByUID(assignment.source);
+    const source = catalog.getDisplaySetByUID(content.source);
     if (!source || resolveViewportFamily(source, viewportOptions) !== 'planar') {
       return [];
     }

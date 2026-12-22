@@ -101,7 +101,7 @@ type NavigatorServices = Pick<
 
 /**
  * The view reference of an annotation: its metadata without the tool's own
- * fields, as a plain copy, so that a pane assignment holds no live record.
+ * fields, as a plain copy, so that viewport content holds no live record.
  */
 export function viewReferenceOf(metadata: Record<string, unknown> | undefined) {
   if (!metadata) {
@@ -125,7 +125,7 @@ function isPlanar(viewportGridService: AppTypes.ViewportGridService, viewportId:
   return !viewportType || !NOT_PLANAR.has(viewportType.toLowerCase());
 }
 
-type Pane = AppTypes.ViewportGrid.PaneAssignment;
+type Pane = AppTypes.ViewportGrid.ViewportContent;
 
 function ownsFinding(pane: Pane | undefined, collectionId: string | undefined): boolean {
   if (!collectionId || !pane?.display) {
@@ -180,7 +180,7 @@ function choosePane(
 /**
  * Waits until the pane shows the display set: its Cornerstone viewport
  * committed a request for it. Resolves `true` then, `false` when that mount
- * failed, and `undefined` when another assignment of the pane, the signal or
+ * failed, and `undefined` when another content of the pane, the signal or
  * the timeout came first.
  */
 export function waitForCommit(
@@ -208,14 +208,14 @@ export function waitForCommit(
     const aborted = () => finish(undefined);
 
     const check = () => {
-      // The grid holds the intent of the pane: only another assignment there
+      // The grid holds the intent of the pane: only another content there
       // means that something else won.
       if (viewportGridService.get(viewportId)?.source !== displaySetId) {
         return finish(undefined);
       }
       const state = cornerstoneViewportService.getRenderState(viewportId);
       if (state?.requested?.source !== displaySetId) {
-        // The host of the pane has not asked for the new assignment yet: the
+        // The host of the pane has not asked for the new content yet: the
         // viewport can still report its previous request.
         return;
       }
@@ -293,7 +293,7 @@ function sharedFindingPlane(
 
 /**
  * Turns a pane to a reference. A jump that turns the plane of the pane leaves
- * the pane in that plane, and the grid holds what a pane shows: its assignment
+ * the pane in that plane, and the grid holds what a pane shows: its content
  * takes the plane, so the orientation menu, the presentation of the pane and
  * a later mount follow it, and a pick of the former plane in the menu turns it
  * back. The plane is the one the viewport has, so the host applies nothing

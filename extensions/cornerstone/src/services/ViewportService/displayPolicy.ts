@@ -16,7 +16,7 @@ type DisplaySettings = {
 };
 
 /**
- * Applies the findings policy of an assignment to a live viewport, as the
+ * Applies the findings policy of the content to a live viewport, as the
  * change from the policy this viewport instance has: a field that did not
  * change is not written, so an update never resets eyes, styles, the scope's
  * exceptions or the view. The edit target is separate
@@ -73,7 +73,7 @@ export function applyDisplayPolicy(
       throw new Error(`The viewport refused its findings policy (${result.reason})`);
     }
   } catch (error) {
-    // Fail closed even if the previous assignment was editable. The failed
+    // Fail closed even if the previous content was editable. The failed
     // request is retryable and must not be recorded as the applied policy.
     view.configure({ editing: false });
     throw error;

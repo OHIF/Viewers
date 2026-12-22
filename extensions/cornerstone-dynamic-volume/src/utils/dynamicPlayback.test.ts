@@ -24,8 +24,8 @@ function createViewer() {
   const grid = {
     activeViewportId: 'ptAxial',
     viewports: new Map([
-      ['ptAxial', { viewportId: 'ptAxial', assignment: { viewportId: 'ptAxial', source: 'pt4d' } }],
-      ['ctAxial', { viewportId: 'ctAxial', assignment: { viewportId: 'ctAxial', source: 'ct' } }],
+      ['ptAxial', { viewportId: 'ptAxial', content: { viewportId: 'ptAxial', source: 'pt4d' } }],
+      ['ctAxial', { viewportId: 'ctAxial', content: { viewportId: 'ctAxial', source: 'ct' } }],
     ]),
   };
   const viewportGridService = {

@@ -154,7 +154,7 @@ const labelmapRow = (segmentationId: string, extra: Partial<Row> = {}): Row => (
 describe('segmentation commands', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('setActiveSegmentation chooses the pane edit target now and in its assignment', () => {
+  it('setActiveSegmentation chooses the pane edit target now and in its content', () => {
     const { actions, segmentationService, assignments } = setup({
       segmentations: { s1: { segmentationId: 's1' } },
     });

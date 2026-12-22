@@ -13,33 +13,33 @@ import type {
   GridViewports,
   OpenOptions,
   OpenResult,
-  PaneAssignment,
+  ViewportContent,
   PaneBeforeReview,
-  PaneDisplay,
-  PaneLayer,
-  PaneLoadState,
+  ViewportDisplay,
+  ViewportLayer,
+  LoadState,
   PaneReview,
-  PaneView,
+  ViewportView,
   UpdateOptions,
   ViewportGridState,
   ViewportGridSnapshot,
 } from '../../types/ViewportGridType';
 import {
   DEFAULT_OPEN_ROLES,
-  assignmentFromDisplaySetIds,
+  contentFromDisplaySetIds,
   explicitDisplayOf,
-  getAssignmentDisplaySetIds,
+  getContentDisplaySetIds,
   getCornerstoneDisplay,
   mergeOptions,
-  normalizeAssignment,
+  normalizeContent,
   viewFromViewportOptions,
   withLoadedAccess,
   withSharedCollections,
   withoutPaneContent,
-} from './paneAssignments';
+} from './viewportContent';
 import PaneReviews, { showsCollection } from './PaneReviews';
 import PaneLoads, { isRowReady, type LoadOutcome } from './PaneLoads';
-import type { PaneRole } from './paneAssignments';
+import type { OpenRole } from './viewportContent';
 
 type PresentationIdProvider = (
   id: string,
@@ -47,7 +47,7 @@ type PresentationIdProvider = (
 ) => unknown;
 
 /** Where the reader is in a display set that a pane shows; undefined when the pane does not show it. */
-type ViewReader = (viewportId: string, displaySetId: string) => PaneView | undefined;
+type ViewReader = (viewportId: string, displaySetId: string) => ViewportView | undefined;
 
 type LayoutOptions = {
   numCols: number;
@@ -89,12 +89,12 @@ type ViewportUpdate = {
 type PaneInput = {
   viewportId: string;
   /** Undefined for an empty pane. */
-  assignment?: PaneAssignment;
+  content?: ViewportContent;
   viewportOptions: GridViewportOptions;
   /** Protocol display options, by display set. */
   optionsById: Map<string, unknown>;
   /**
-   * The pane whose display the assignment carries, when it is not the pane
+   * The pane whose display the content carries, when it is not the pane
    * that the commit replaces (a pane of a stored layout).
    */
   displayOrigin?: GridViewport;
@@ -106,7 +106,7 @@ type PaneInput = {
 };
 
 /** The phase of an `open` of a pane that the loads do not say. */
-type PanePhase = Omit<PaneLoadState, 'viewportId'>;
+type PanePhase = Omit<LoadState, 'viewportId'>;
 
 /** A layout can name several findings before their image source is known. */
 type RequestOptions = OpenOptions & {
@@ -156,7 +156,7 @@ class OpenRejection extends Error {
 }
 
 /** The modality of a display set that has no handler name. */
-const MODALITY_ROLES: Readonly<Record<string, PaneRole>> = Object.freeze({
+const MODALITY_ROLES: Readonly<Record<string, OpenRole>> = Object.freeze({
   SEG: 'collection',
   RTSTRUCT: 'collection',
   PMAP: 'layer',
@@ -252,15 +252,15 @@ function rejected(code: string, reason: string): OpenResult {
 }
 
 /** Whether a pane shows a display set over its source. */
-function showsOver(assignment: PaneAssignment | undefined, id: string): boolean {
+function showsOver(content: ViewportContent | undefined, id: string): boolean {
   return (
-    showsCollection(assignment, id) ||
-    !!assignment?.layers?.some(layer => layer.displaySetId === id && id !== assignment.source)
+    showsCollection(content, id) ||
+    !!content?.layers?.some(layer => layer.displaySetId === id && id !== content.source)
   );
 }
 
 /** Synchronization and a layout's edit restriction stay with the pane when
- * its images change. A review's temporary restriction belongs to its assignment. */
+ * its images change. A review's temporary restriction belongs to its content. */
 function withPaneSettings(
   options: GridViewportOptions,
   current?: GridViewportOptions
@@ -273,8 +273,8 @@ function withPaneSettings(
 }
 
 /** What a pane shows by itself, without its view and without what the grid shares into it. */
-function contentOf({ assignment, sharedCollectionIds }: GridViewport) {
-  const { source, opened, layers, display } = assignment ?? ({} as Partial<PaneAssignment>);
+function contentOf({ content, sharedCollectionIds }: GridViewport) {
+  const { source, opened, layers, display } = content ?? ({} as Partial<ViewportContent>);
   return {
     source,
     opened,
@@ -348,7 +348,7 @@ export function isEligibleByMetadata({
  *
  * Every change of what a pane shows goes through one path - the layout of a
  * hanging protocol, a stage change, a drop, a one-up toggle, a stored layout,
- * `open` and `update` - which gives each pane a {@link PaneAssignment}, applies
+ * `open` and `update` - which gives each pane a {@link ViewportContent}, applies
  * the shared collections to it, and mounts the layers that are loaded.
  *
  * The grid holds its state itself; the React provider subscribes to it.
@@ -377,8 +377,8 @@ class ViewportGridService extends PubSubService {
   public static getDefaultState = createDefaultState;
   /** See {@link getCornerstoneDisplay}. */
   public static getCornerstoneDisplay = getCornerstoneDisplay;
-  /** See {@link getAssignmentDisplaySetIds}. */
-  public static getAssignmentDisplaySetIds = getAssignmentDisplaySetIds;
+  /** See {@link getContentDisplaySetIds}. */
+  public static getContentDisplaySetIds = getContentDisplaySetIds;
   public static isEligibleByMetadata = isEligibleByMetadata;
 
   servicesManager: AppTypes.ServicesManager;
@@ -392,7 +392,7 @@ class ViewportGridService extends PubSubService {
   private shares = new Map<string, GridShare>();
   private readonly reviews = new PaneReviews(id => !!this.shares.get(id)?.loaded);
   private unsubscribeFromCatalog?: () => void;
-  // Remember when an assignment or pending open was created. An ID may
+  // Remember when the content or pending open was created. An ID may
   // return after removal, but an old layout must never display its new owner.
   // It also must not lock again what was loaded since.
   // No saved layout or display set is retained by this history.
@@ -415,7 +415,7 @@ class ViewportGridService extends PubSubService {
     }
   );
   private panePhases = new Map<string, PanePhase>();
-  private paneLoadStates = new Map<string, PaneLoadState>();
+  private paneLoadStates = new Map<string, LoadState>();
   private paneRequests = new Map<string, PaneRequest>();
   private requestCounter = 0;
   /** Discarded with the layout, including when its replacement reuses every id. */
@@ -474,8 +474,8 @@ class ViewportGridService extends PubSubService {
    * over it, its `view` and `display` settings, and the SEG, RTSTRUCT or SR that
    * is open on top (`opened`). Undefined for an empty viewport.
    */
-  public get(viewportId: string): PaneAssignment | undefined {
-    return this.state.viewports.get(viewportId)?.assignment;
+  public get(viewportId: string): ViewportContent | undefined {
+    return this.state.viewports.get(viewportId)?.content;
   }
 
   public getActiveViewportId(): string | null {
@@ -575,10 +575,10 @@ class ViewportGridService extends PubSubService {
     }, 0);
   }
 
-  public markViewportReady(viewportId: string, assignment: PaneAssignment): void {
+  public markViewportReady(viewportId: string, content: ViewportContent): void {
     const pane = this.state.viewports.get(viewportId);
     // A pane id can outlive both the layout and the display set it showed.
-    if (!pane || pane.isReady || !assignment || pane.assignment !== assignment) {
+    if (!pane || pane.isReady || !content || pane.content !== content) {
       return;
     }
     const viewports = new Map(this.state.viewports);
@@ -607,13 +607,13 @@ class ViewportGridService extends PubSubService {
         return false;
       }
     }
-    const panes = Array.from(this.state.viewports.values()).filter(pane => pane.assignment?.source);
+    const panes = Array.from(this.state.viewports.values()).filter(pane => pane.content?.source);
     return (
       panes.length > 0 &&
       panes.every(
         pane =>
           pane.isReady &&
-          pane.displaySetInstanceUIDs.length === getAssignmentDisplaySetIds(pane.assignment).length
+          pane.displaySetInstanceUIDs.length === getContentDisplaySetIds(pane.content).length
       )
     );
   }
@@ -636,7 +636,7 @@ class ViewportGridService extends PubSubService {
    * which has a viewport of its own, is a source. The `viewportGrid.openRoles`
    * customization (`{ [handlerName]: role }`) changes the role of a name.
    */
-  public getOpenRole(displaySetId: string): PaneRole {
+  public getOpenRole(displaySetId: string): OpenRole {
     const displaySet = this._findRow(displaySetId);
     if (!displaySet || displaySet.unsupported) {
       return 'source';
@@ -646,9 +646,9 @@ class ViewportGridService extends PubSubService {
     const roles = {
       ...DEFAULT_OPEN_ROLES,
       ...(customRoles && typeof customRoles === 'object' ? customRoles : {}),
-    } as Record<string, PaneRole>;
+    } as Record<string, OpenRole>;
 
-    let role: PaneRole | undefined = handlerName ? roles[handlerName] : undefined;
+    let role: OpenRole | undefined = handlerName ? roles[handlerName] : undefined;
     if (!role && !handlerName) {
       role =
         displaySet.Modality === 'SR' ? 'collection' : MODALITY_ROLES[displaySet.Modality as string];
@@ -818,7 +818,7 @@ class ViewportGridService extends PubSubService {
         this._commitReview(inputs, viewportId, request.id);
         return this._finishRequest(viewportId, request.id, {
           status: 'opened',
-          viewports: this._assignmentsOf(inputs),
+          viewports: this._contentOf(inputs),
         });
       }
 
@@ -847,7 +847,7 @@ class ViewportGridService extends PubSubService {
 
       const { source, references } = resolved;
       this._checkLayers(source, options.layers);
-      const currentSource = this._layoutPane(viewportId)?.assignment?.source;
+      const currentSource = this._layoutPane(viewportId)?.content?.source;
       // A layout supplied its own pane matches. Keep their display options
       // and resolve all findings together, within this cancellable request.
       const inputs = options.layout
@@ -866,11 +866,11 @@ class ViewportGridService extends PubSubService {
           ? [this._inputForPane(this._layoutPane(viewportId))]
           : this._inputsForSource(viewportId, source);
       const target = inputs.find(input => input.viewportId === viewportId);
-      if (!target?.assignment) {
+      if (!target?.content) {
         throw new OpenRejection('NO_SOURCE', 'There is nothing to show in this viewport.');
       }
       if (options.layers) {
-        target.assignment = { ...target.assignment, layers: options.layers };
+        target.content = { ...target.content, layers: options.layers };
       }
 
       // A segmentation drawn in this viewer already belongs to the default
@@ -892,10 +892,10 @@ class ViewportGridService extends PubSubService {
         }
       } else {
         const sameSource = options.layout || options.layers || source === currentSource;
-        target.assignment = {
-          ...target.assignment,
+        target.content = {
+          ...target.content,
           layers: [
-            ...((sameSource && target.assignment.layers) || []).filter(
+            ...((sameSource && target.content.layers) || []).filter(
               layer => layer.displaySetId !== displaySetId
             ),
             { displaySetId, appearance: options.appearance },
@@ -903,7 +903,7 @@ class ViewportGridService extends PubSubService {
         };
       }
       if (options.view) {
-        target.assignment.view = { ...target.assignment.view, ...options.view };
+        target.content.view = { ...target.content.view, ...options.view };
       }
       this._clearPanePhase(viewportId);
       this._commitReview(inputs, viewportId, request.id);
@@ -945,26 +945,25 @@ class ViewportGridService extends PubSubService {
         const pane = this._layoutPane(viewportId);
         // A source image index is meaningful in acquisition order. Reformat
         // layouts have their own center, axis and number of slices.
-        const orientation = pane?.assignment?.view?.orientation;
+        const orientation = pane?.content?.view?.orientation;
         const canPosition =
           initial?.initialImageIdIndex === undefined ||
           ((!orientation || orientation === 'acquisition') &&
             pane?.viewportOptions?.viewportType !== 'volume3d');
-        if (initial && canPosition && pane?.assignment?.source === source) {
+        if (initial && canPosition && pane?.content?.source === source) {
           if (returnsTo) {
             // The reader can have moved on while the findings loaded.
             returnsTo.view = this.readView?.(viewportId, source) ?? returnsTo.view;
           }
           const input = this._inputForPane(pane);
-          const { initialImageIdIndex, initialViewReference, ...view } =
-            input.assignment.view ?? {};
-          input.assignment = { ...input.assignment, view: { ...view, ...initial } };
+          const { initialImageIdIndex, initialViewReference, ...view } = input.content.view ?? {};
+          input.content = { ...input.content, view: { ...view, ...initial } };
           this._commit([input], { requestId: request.id, onlyIfChanged: true });
         }
       }
       return this._finishRequest(viewportId, request.id, {
         status: 'opened',
-        viewports: this._assignmentsOf(inputs),
+        viewports: this._contentOf(inputs),
       });
     } catch (error) {
       if (!isCurrent()) {
@@ -997,7 +996,7 @@ class ViewportGridService extends PubSubService {
     const { viewportId } = target;
     const { displaySetId, sourceDisplaySetIds } = opened;
     const previous = this._layoutPane(viewportId);
-    const sameSource = previous?.assignment?.source === target.assignment.source;
+    const sameSource = previous?.content?.source === target.content.source;
     let returnsTo: PaneBeforeReview | undefined;
     if (share === 'compatible') {
       this.shares.set(displaySetId, {
@@ -1012,25 +1011,25 @@ class ViewportGridService extends PubSubService {
       !layout &&
       access === 'view' &&
       !editing &&
-      previous?.assignment?.opened === displaySetId &&
-      previous.assignment.display?.editing === false &&
+      previous?.content?.opened === displaySetId &&
+      previous.content.display?.editing === false &&
       this._followFinding(inputs, target, displaySetId);
     if (!continues) {
       if (sameSource && !add && this.reviews.isReplaced(previous)) {
-        target.assignment = this.reviews.end(target.assignment, previous);
+        target.content = this.reviews.end(target.content, previous);
       }
       target.reviewId = this.reviews.start(previous, opened, add);
       const before = target.reviewId.before.get(viewportId);
       if (before?.pane === previous && sameSource) {
         returnsTo = before;
-        returnsTo.view = this.readView?.(viewportId, target.assignment.source);
+        returnsTo.view = this.readView?.(viewportId, target.content.source);
       }
     }
-    target.assignment = this.reviews.open(
-      target.assignment,
+    target.content = this.reviews.open(
+      target.content,
       displaySetId,
       access,
-      editing ?? (add ? target.assignment.display?.editing : false)
+      editing ?? (add ? target.content.display?.editing : false)
     );
     return returnsTo;
   }
@@ -1056,10 +1055,10 @@ class ViewportGridService extends PubSubService {
     const locked = this.reviews.isLocked(previous);
     if (
       !add &&
-      previous?.assignment?.source === target.assignment.source &&
+      previous?.content?.source === target.content.source &&
       this.reviews.isReplaced(previous)
     ) {
-      target.assignment = this.reviews.end(target.assignment, previous);
+      target.content = this.reviews.end(target.content, previous);
     }
     for (const input of inputs) {
       if (input !== target) {
@@ -1068,15 +1067,15 @@ class ViewportGridService extends PubSubService {
       }
     }
     const editTarget = local ? { activeSegmentationId: local } : share?.target;
-    const display = target.assignment.display;
+    const display = target.content.display;
     const { [displaySetId]: _hidden, ...collections } = display?.collections ?? {};
     if (local && collections.default === 'hide') {
       collections.default = locked ? 'view' : 'edit';
     }
     const scope = display?.scope;
     const excluded = local && scope?.exclude?.some(item => item.segmentationId === local);
-    target.assignment = {
-      ...target.assignment,
+    target.content = {
+      ...target.content,
       display: {
         ...display,
         collections,
@@ -1106,16 +1105,16 @@ class ViewportGridService extends PubSubService {
       console.warn(`ViewportGridService.update: no viewport ${viewportId} in the grid`);
       return;
     }
-    const input = { ...this._inputForPane(pane), waits: !pane.assignment };
+    const input = { ...this._inputForPane(pane), waits: !pane.content };
     if (syncGroups) {
       input.viewportOptions = { ...input.viewportOptions, syncGroups };
     }
-    if (pane.assignment) {
-      input.assignment = {
-        ...pane.assignment,
-        ...(view && { view: { ...pane.assignment.view, ...view } }),
+    if (pane.content) {
+      input.content = {
+        ...pane.content,
+        ...(view && { view: { ...pane.content.view, ...view } }),
         ...(layers && { layers }),
-        ...(display && { display: { ...pane.assignment.display, ...display } }),
+        ...(display && { display: { ...pane.content.display, ...display } }),
       };
       if (view && 'orientation' in view) {
         // A pane without an orientation of its own takes the one of its layout.
@@ -1131,8 +1130,8 @@ class ViewportGridService extends PubSubService {
     const loading = this.paneRequests.get(viewportId)?.displaySetId;
     this._commit([input], { keepRequests: true, onlyIfChanged: true });
     if (
-      showsOver(pane.assignment, loading) &&
-      !showsOver(this._layoutPane(viewportId)?.assignment, loading)
+      showsOver(pane.content, loading) &&
+      !showsOver(this._layoutPane(viewportId)?.content, loading)
     ) {
       this._dropRequest(viewportId);
       this._refreshPaneLoadStates();
@@ -1151,18 +1150,18 @@ class ViewportGridService extends PubSubService {
     access: CollectionAccess | undefined
   ): void {
     const pane = this._layoutPane(viewportId);
-    if (!pane?.assignment) {
+    if (!pane?.content) {
       return;
     }
-    const { assignment, sharedCollectionIds } = pane;
+    const { content, sharedCollectionIds } = pane;
     const explicit = explicitDisplayOf(
-      assignment.display,
-      assignment.display,
+      content.display,
+      content.display,
       sharedCollectionIds,
-      assignment.opened
+      content.opened
     );
     const { [collectionId]: _former, ...collections } = explicit?.collections ?? {};
-    const display: PaneDisplay = { ...explicit, collections };
+    const display: ViewportDisplay = { ...explicit, collections };
     if (access !== undefined) {
       collections[collectionId] = access;
     }
@@ -1178,7 +1177,7 @@ class ViewportGridService extends PubSubService {
     }
     this._change(pane, {
       ...this._inputForPane(pane),
-      assignment: { ...assignment, display },
+      content: { ...content, display },
       // The display is the caller's part already.
       displayOrigin: { ...pane, sharedCollectionIds: [] },
     });
@@ -1212,11 +1211,11 @@ class ViewportGridService extends PubSubService {
    */
   public close(viewportId: string): boolean {
     const pane = this._layoutPane(viewportId);
-    if (!pane?.assignment?.opened) {
+    if (!pane?.content?.opened) {
       return false;
     }
     const review = pane.reviewId;
-    const below = this.reviews.below(pane.assignment, review);
+    const below = this.reviews.below(pane.content, review);
     const projections = this._projectionsOf(pane);
     const inputs = projections.map(projection =>
       this._withoutShare(
@@ -1253,7 +1252,7 @@ class ViewportGridService extends PubSubService {
   private _inputEnding(pane: GridViewport): PaneInput {
     return {
       ...this._inputForPane(pane),
-      assignment: this.reviews.end(pane.assignment, pane),
+      content: this.reviews.end(pane.content, pane),
     };
   }
 
@@ -1261,7 +1260,7 @@ class ViewportGridService extends PubSubService {
   private _inputBelow(pane: GridViewport, below: PaneReview): PaneInput {
     return {
       ...this._inputForPane(pane),
-      assignment: this.reviews.endOver(pane.assignment, below),
+      content: this.reviews.endOver(pane.content, below),
       reviewId: below,
     };
   }
@@ -1288,19 +1287,19 @@ class ViewportGridService extends PubSubService {
   ): PaneInput | undefined {
     const { pane } = before;
     const { input } = this._inputFromLayoutResult(pane, pane.viewportId, this.state);
-    let { assignment } = input;
-    if (!assignment) {
+    let { content } = input;
+    if (!content) {
       return undefined;
     }
     if (before.reviewed) {
-      assignment = this.reviews.end(assignment, pane);
+      content = this.reviews.end(content, pane);
     }
     if (before.view) {
-      assignment = { ...assignment, view: { ...assignment.view, ...before.view } };
+      content = { ...content, view: { ...content.view, ...before.view } };
     }
     return {
       ...input,
-      assignment,
+      content,
       viewportOptions: withPaneSettings(input.viewportOptions, currentOptions),
       returns: true,
     };
@@ -1310,22 +1309,22 @@ class ViewportGridService extends PubSubService {
    * An open that shares its findings shows them in the other panes for as long
    * as the grid has the share. The pane that closes them leaves them out.
    */
-  private _withoutShare(input: PaneInput, { assignment: { opened } }: GridViewport): PaneInput {
-    const { assignment } = input;
+  private _withoutShare(input: PaneInput, { content: { opened } }: GridViewport): PaneInput {
+    const { content } = input;
     if (
       !this.shares.has(opened) ||
-      showsCollection(assignment, opened) ||
-      !this._sharedCollectionsFor(assignment)[opened]
+      showsCollection(content, opened) ||
+      !this._sharedCollectionsFor(content)[opened]
     ) {
       return input;
     }
-    const collections: PaneDisplay['collections'] = {
-      ...assignment.display?.collections,
+    const collections: ViewportDisplay['collections'] = {
+      ...content.display?.collections,
       [opened]: 'hide',
     };
     return {
       ...input,
-      assignment: { ...assignment, display: { ...assignment.display, collections } },
+      content: { ...content, display: { ...content.display, collections } },
     };
   }
 
@@ -1349,7 +1348,7 @@ class ViewportGridService extends PubSubService {
    */
   public keepReview(
     viewportId: string,
-    displaySetId = this._layoutPane(viewportId)?.assignment?.opened,
+    displaySetId = this._layoutPane(viewportId)?.content?.opened,
     {
       access = 'view',
       drawTo,
@@ -1358,7 +1357,7 @@ class ViewportGridService extends PubSubService {
   ): boolean {
     const pane = this._layoutPane(viewportId);
     const row = this._findRow(displaySetId);
-    if (!row || !showsCollection(pane?.assignment, displaySetId)) {
+    if (!row || !showsCollection(pane?.content, displaySetId)) {
       return false;
     }
     const review = this.reviews.find(pane, displaySetId);
@@ -1373,7 +1372,7 @@ class ViewportGridService extends PubSubService {
       collectionId: displaySetId,
       displaySetId,
       sourceDisplaySetIds: unique([
-        pane.assignment.source,
+        pane.content.source,
         ...(review?.sourceDisplaySetIds ?? []),
         ...(former?.sourceDisplaySetIds ?? []),
       ]),
@@ -1388,15 +1387,15 @@ class ViewportGridService extends PubSubService {
     const edits = (other: GridViewport) =>
       target &&
       !this.reviews.isLocked(other) &&
-      other.assignment.display?.collections?.[displaySetId] !== 'hide' &&
+      other.content.display?.collections?.[displaySetId] !== 'hide' &&
       (other.viewportId === viewportId ||
         (review && other.reviewId === pane.reviewId) ||
         (activeSegmentationId && this._canEditToo(other, pane, displaySetId)));
     const inputs = this._panesWithSource().map(other => {
       const input = this._inputForPane(other);
-      const { display } = other.assignment;
-      input.assignment = {
-        ...other.assignment,
+      const { display } = other.content;
+      input.content = {
+        ...other.content,
         display: {
           ...withLoadedAccess(display, id => (id === displaySetId ? granted : undefined)),
           ...(edits(other) && { ...target, editing: true }),
@@ -1410,9 +1409,9 @@ class ViewportGridService extends PubSubService {
 
   /** Whether a pane beside the one that loads a segmentation is free to edit it as well. */
   private _canEditToo(other: GridViewport, pane: GridViewport, displaySetId: string): boolean {
-    const { source, opened, display } = other.assignment;
+    const { source, opened, display } = other.content;
     return (
-      source === pane.assignment.source &&
+      source === pane.content.source &&
       !display?.activeSegmentationId &&
       (display?.editing !== false || opened === displaySetId)
     );
@@ -1425,7 +1424,7 @@ class ViewportGridService extends PubSubService {
    * @internal
    */
   public isReviewed(viewportId: string, displaySetId: string): boolean {
-    const display = this._layoutPane(viewportId)?.assignment?.display;
+    const display = this._layoutPane(viewportId)?.content?.display;
     return (
       display?.collections?.[displaySetId] === 'view' && !this.shares.get(displaySetId)?.loaded
     );
@@ -1464,7 +1463,7 @@ class ViewportGridService extends PubSubService {
   }
 
   /** The state of an open or a load in the viewport; undefined when there is none. */
-  public getLoadState(viewportId: string): PaneLoadState | undefined {
+  public getLoadState(viewportId: string): LoadState | undefined {
     return this.paneLoadStates.get(viewportId);
   }
 
@@ -1519,7 +1518,7 @@ class ViewportGridService extends PubSubService {
     if (request?.displaySetId === displaySetId) {
       this._dropRequest(viewportId);
     }
-    if (phase || !pane?.assignment || !displaySetId) {
+    if (phase || !pane?.content || !displaySetId) {
       if (pane?.pendingDisplaySetIds) {
         this._commit([this._inputForPane(pane)]);
       }
@@ -1536,7 +1535,7 @@ class ViewportGridService extends PubSubService {
       // Withdraw it only if no other pane chose it independently.
       if (
         !share.loaded &&
-        pane.assignment.opened === displaySetId &&
+        pane.content.opened === displaySetId &&
         !this._hasOtherReview(viewportId, share)
       ) {
         this.shares.delete(displaySetId);
@@ -1544,15 +1543,15 @@ class ViewportGridService extends PubSubService {
         hidden[displaySetId] = 'hide';
       }
     }
-    if (pane.assignment.opened === displaySetId && !share?.loaded && !hidden[displaySetId]) {
+    if (pane.content.opened === displaySetId && !share?.loaded && !hidden[displaySetId]) {
       this.close(viewportId);
       this._recomputeSharing();
       return;
     }
     const input = this._withoutContent(pane, removed);
-    if (input.assignment && Object.keys(hidden).length) {
-      const display = input.assignment.display;
-      input.assignment.display = {
+    if (input.content && Object.keys(hidden).length) {
+      const display = input.content.display;
+      input.content.display = {
         ...display,
         collections: { ...display?.collections, ...hidden },
       };
@@ -1563,10 +1562,10 @@ class ViewportGridService extends PubSubService {
 
   private _hasOtherReview(viewportId: string, share: CollectionShare): boolean {
     for (const pane of this.getLayoutState().viewports.values()) {
-      if (pane.viewportId === viewportId || !pane.assignment) {
+      if (pane.viewportId === viewportId || !pane.content) {
         continue;
       }
-      const { opened, display } = pane.assignment;
+      const { opened, display } = pane.content;
       const access = display?.collections?.[share.collectionId];
       if (
         opened === share.displaySetId ||
@@ -1583,7 +1582,7 @@ class ViewportGridService extends PubSubService {
    * Sets the layout. `findOrCreateViewport(position, positionId)`
    * gives the pane of each position: a pane of a stored layout, or a protocol match
    * `{ displaySetInstanceUIDs, viewportOptions, displaySetOptions }`, or an
-   * `assignment` with `viewportOptions`. A pane that keeps its viewport id and
+   * `content` with `viewportOptions`. A pane that keeps its viewport id and
    * its display sets keeps what it shows.
    *
    * @param numCols, numRows - the number of columns and rows to apply
@@ -1622,7 +1621,7 @@ class ViewportGridService extends PubSubService {
     const inDisplay = new Set<string>();
     const reserve = (pane: Partial<GridViewport>) => {
       const ids = pane.pendingDisplaySetIds ?? pane.displaySetInstanceUIDs ?? [];
-      const removed = this._removedSince(pane.pendingDisplaySetIds ?? pane.assignment);
+      const removed = this._removedSince(pane.pendingDisplaySetIds ?? pane.content);
       for (const id of ids) {
         if (id && !removed.has(id)) {
           inDisplay.add(id);
@@ -1928,7 +1927,7 @@ class ViewportGridService extends PubSubService {
     };
   }
 
-  private _removedSince(saved: PaneAssignment | string[] | undefined) {
+  private _removedSince(saved: ViewportContent | string[] | undefined) {
     const version = this.savedAt.get(saved);
     return {
       has: (id: string) => {
@@ -1936,7 +1935,7 @@ class ViewportGridService extends PubSubService {
         if (removal === undefined) {
           return false;
         }
-        // An explicit new assignment can already name a replacement row.
+        // An explicit new content can already name a replacement row.
         return version === undefined
           ? !this._getDisplaySet(id) && !this.shares.has(id)
           : removal > version;
@@ -1959,16 +1958,16 @@ class ViewportGridService extends PubSubService {
   }
 
   /** What a saved pane shows now: without what was removed since, and with the access of what was loaded since. */
-  private _sinceSaved(saved: PaneAssignment): PaneAssignment | undefined {
-    const assignment = this.removedAt.size
+  private _sinceSaved(saved: ViewportContent): ViewportContent | undefined {
+    const content = this.removedAt.size
       ? withoutPaneContent(saved, this._removedSince(saved))
       : saved;
     const version = this.savedAt.get(saved);
-    const display = withLoadedAccess(assignment?.display, id => {
+    const display = withLoadedAccess(content?.display, id => {
       const share = this.shares.get(id);
       return share?.loaded > version ? share.access : undefined;
     });
-    return assignment && { ...assignment, display };
+    return content && { ...content, display };
   }
 
   /** Drop a removed item from the grid, even from a pane hidden by one-up. */
@@ -1989,11 +1988,11 @@ class ViewportGridService extends PubSubService {
           removed.has(request.options.source) ||
           request.options.layout?.displaySetIds.some(id => removed.has(id)) ||
           phase?.candidates?.some(id => removed.has(id)) ||
-          removed.has(pane.assignment?.source));
+          removed.has(pane.content?.source));
       if (lostRequest) {
         this._dropRequest(pane.viewportId);
       }
-      if (pane.assignment || (lostRequest && pane.pendingDisplaySetIds)) {
+      if (pane.content || (lostRequest && pane.pendingDisplaySetIds)) {
         inputs.push(this._withoutContent(pane, removed));
       }
     }
@@ -2018,8 +2017,8 @@ class ViewportGridService extends PubSubService {
 
   private _withoutContent(pane: GridViewport, removed: Set<string>): PaneInput {
     const input = this._inputForPane(pane);
-    if (pane.assignment) {
-      input.assignment = withoutPaneContent(pane.assignment, removed);
+    if (pane.content) {
+      input.content = withoutPaneContent(pane.content, removed);
     }
     return input;
   }
@@ -2042,14 +2041,14 @@ class ViewportGridService extends PubSubService {
   }
 
   private _panesWithSource(): GridViewport[] {
-    return Array.from(this.getLayoutState().viewports.values()).filter(pane => pane.assignment);
+    return Array.from(this.getLayoutState().viewports.values()).filter(pane => pane.content);
   }
 
   /** The input that keeps the pane as it is. */
   private _inputForPane(pane: GridViewport): PaneInput {
     return {
       viewportId: pane.viewportId,
-      assignment: pane.assignment,
+      content: pane.content,
       viewportOptions: pane.viewportOptions,
       optionsById: this._optionsById(pane),
     };
@@ -2109,27 +2108,27 @@ class ViewportGridService extends PubSubService {
     });
 
     if (!displaySetIds.length) {
-      return { viewportId: update.viewportId, assignment: undefined, viewportOptions, optionsById };
+      return { viewportId: update.viewportId, content: undefined, viewportOptions, optionsById };
     }
-    const assignment = assignmentFromDisplaySetIds({
+    const content = contentFromDisplaySetIds({
       viewportId: update.viewportId,
       displaySetIds,
       getRole: id => this.getOpenRole(id),
       getAccess: id => this._accessOf(id),
       view: viewFromViewportOptions(viewportOptions),
       policy: viewportOptions.display,
-      previous: previous?.assignment,
+      previous: previous?.content,
       mountedIds: previous?.displaySetInstanceUIDs,
     });
-    if (!assignment) {
+    if (!content) {
       return undefined;
     }
-    return { viewportId: update.viewportId, assignment, viewportOptions, optionsById };
+    return { viewportId: update.viewportId, content, viewportOptions, optionsById };
   }
 
   /**
    * The input of a pane that `findOrCreateViewport` or a stored layout gives.
-   * A pane of a stored layout keeps its assignment; a protocol match gets one,
+   * A pane of a stored layout keeps its content; a protocol match gets one,
    * and keeps what the pane with its viewport id showed when its source stays.
    */
   private _inputFromLayoutResult(
@@ -2139,7 +2138,7 @@ class ViewportGridService extends PubSubService {
     remembered?: { pane: GridViewport; keepAddedLayers: boolean }
   ): { input: PaneInput; openIds?: string[] } {
     // The review of a saved pane can have been closed in another layout.
-    const saved = created.assignment ? (created as GridViewport) : remembered?.pane;
+    const saved = created.content ? (created as GridViewport) : remembered?.pane;
     const before = saved && this.reviews.returnsTo(saved);
     const returning =
       before &&
@@ -2163,18 +2162,18 @@ class ViewportGridService extends PubSubService {
       };
     }
 
-    if (created.assignment?.source) {
-      const assignmentIds = getAssignmentDisplaySetIds(created.assignment);
-      const keepsAssignment =
+    if (created.content?.source) {
+      const contentIds = getContentDisplaySetIds(created.content);
+      const keepsContent =
         !created.displaySetInstanceUIDs ||
-        (displaySetIds[0] === created.assignment.source &&
-          displaySetIds.every(id => assignmentIds.includes(id)));
-      if (keepsAssignment) {
+        (displaySetIds[0] === created.content.source &&
+          displaySetIds.every(id => contentIds.includes(id)));
+      if (keepsContent) {
         // Initial navigation is consumed by the first successful mount. When
         // restoring a layout, the reader's last position takes precedence.
         // A pending pane hidden by one-up still needs its initial target.
-        const current = this._sinceSaved(created.assignment);
-        const view = { ...created.assignment.view };
+        const current = this._sinceSaved(created.content);
+        const view = { ...created.content.view };
         if (created.isReady) {
           delete view.initialViewReference;
           delete view.initialImageIdIndex;
@@ -2184,7 +2183,7 @@ class ViewportGridService extends PubSubService {
         return {
           input: {
             viewportId,
-            assignment: current && { ...current, viewportId, view },
+            content: current && { ...current, viewportId, view },
             viewportOptions,
             optionsById: this._optionsById(created as GridViewport),
             displayOrigin: created as GridViewport,
@@ -2198,13 +2197,13 @@ class ViewportGridService extends PubSubService {
       optionsById.set(id, created.displaySetOptions?.[index] ?? {});
     });
     if (!displaySetIds.length) {
-      return { input: { viewportId, assignment: undefined, viewportOptions, optionsById } };
+      return { input: { viewportId, content: undefined, viewportOptions, optionsById } };
     }
 
-    const origin = created.assignment
+    const origin = created.content
       ? (created as GridViewport)
       : (remembered?.pane ?? prevState.viewports.get(viewportId));
-    const previous = origin?.assignment && this._sinceSaved(origin.assignment);
+    const previous = origin?.content && this._sinceSaved(origin.content);
     // A protocol rematches its own slots. Keep user-added layers that had no
     // selector, including ones that finished loading before the stage changed.
     // A projection of the active source chooses its own layers. This must
@@ -2214,11 +2213,11 @@ class ViewportGridService extends PubSubService {
     const mountedIds = !remembered
       ? origin?.displaySetInstanceUIDs
       : !remembered.keepAddedLayers
-        ? getAssignmentDisplaySetIds(previous)
-        : getAssignmentDisplaySetIds(previous).filter(
+        ? getContentDisplaySetIds(previous)
+        : getContentDisplaySetIds(previous).filter(
             (id, index) => index === 0 || (originOptions.get(id) as { id?: string })?.id
           );
-    const assignment = assignmentFromDisplaySetIds({
+    const content = contentFromDisplaySetIds({
       viewportId,
       displaySetIds,
       getRole: id => this.getOpenRole(id),
@@ -2228,10 +2227,10 @@ class ViewportGridService extends PubSubService {
       previous,
       mountedIds,
     });
-    if (!assignment) {
+    if (!content) {
       // No source to draw yet: the pane opens its first display set once it is placed.
       return {
-        input: { viewportId, assignment: undefined, viewportOptions, optionsById },
+        input: { viewportId, content: undefined, viewportOptions, optionsById },
         openIds: displaySetIds,
       };
     }
@@ -2241,12 +2240,12 @@ class ViewportGridService extends PubSubService {
       }
     });
     return {
-      input: { viewportId, assignment, viewportOptions, optionsById, displayOrigin: origin },
+      input: { viewportId, content, viewportOptions, optionsById, displayOrigin: origin },
     };
   }
 
   /**
-   * Builds a pane: its assignment with the shared collections, the display sets
+   * Builds a pane: its content with the shared collections, the display sets
    * that it mounts (the source, and the layers that are loaded), their options,
    * and its presentation ids.
    *
@@ -2277,34 +2276,34 @@ class ViewportGridService extends PubSubService {
     const inputPresentationIds = viewportOptions.presentationIds;
     delete viewportOptions.presentationIds;
 
-    let assignment: PaneAssignment | undefined;
+    let content: ViewportContent | undefined;
     let review: PaneReview | undefined;
     let sharedCollectionIds: string[] = [];
-    if (input.assignment?.source) {
+    if (input.content?.source) {
       const origin = input.displayOrigin ?? previous;
       const explicit = explicitDisplayOf(
-        input.assignment.display,
-        origin?.assignment?.display,
+        input.content.display,
+        origin?.content?.display,
         origin?.sharedCollectionIds,
-        input.assignment.opened
+        input.content.opened
       );
-      // A restored assignment or a display update cannot grant edits in a view-only pane.
+      // A restored content or a display update cannot grant edits in a view-only pane.
       const display =
         viewportOptions.display?.editing === false ? { ...explicit, editing: false } : explicit;
-      const given = normalizeAssignment({ ...input.assignment, viewportId, display });
+      const given = normalizeContent({ ...input.content, viewportId, display });
       const sameReview =
-        given.opened === origin?.assignment?.opened && given.source === origin?.assignment?.source;
+        given.opened === origin?.content?.opened && given.source === origin?.content?.source;
       const settled = this.reviews.settle({
         viewportOptions,
-        assignment: given,
+        content: given,
         reviewId: input.reviewId ?? (sameReview ? origin.reviewId : undefined),
       });
       review = settled.review;
-      const candidate = normalizeAssignment(settled.assignment);
+      const candidate = normalizeContent(settled.content);
       const access = this._sharedCollectionsFor(candidate);
       // A view-only pane shows what is loaded, without the edit that it, or the
       // pane that it continues, had. It gets that back with its own edit.
-      if (this.reviews.isLocked({ viewportOptions, assignment: candidate, reviewId: review })) {
+      if (this.reviews.isLocked({ viewportOptions, content: candidate, reviewId: review })) {
         candidate.display = this._withoutLoadedEdits(candidate.display, access);
         Object.keys(access).forEach(id => {
           access[id] = 'view';
@@ -2316,17 +2315,17 @@ class ViewportGridService extends PubSubService {
       // The orientation of the view is the orientation of the pane; a view
       // without one keeps the orientation of the layout.
       const orientation = candidate.view?.orientation ?? viewportOptions.orientation;
-      let view: PaneView | undefined = candidate.view;
+      let view: ViewportView | undefined = candidate.view;
       if (orientation !== undefined) {
         viewportOptions.orientation = orientation;
         view = { ...(view || {}), orientation };
       } else {
         delete viewportOptions.orientation;
       }
-      assignment = normalizeAssignment({ ...candidate, view, display: shared.display });
+      content = normalizeContent({ ...candidate, view, display: shared.display });
     }
 
-    const allIds = getAssignmentDisplaySetIds(assignment);
+    const allIds = getContentDisplaySetIds(content);
     const mountedIds = allIds.filter((id, index) => index === 0 || this.loads.isReady(id));
     const pendingDisplaySetOptions: Record<string, unknown> = {};
     allIds.forEach(id => {
@@ -2350,7 +2349,7 @@ class ViewportGridService extends PubSubService {
         mountedIds.length === base.displaySetInstanceUIDs?.length &&
         mountedIds.every((id, index) => id === base.displaySetInstanceUIDs[index]),
     };
-    delete pane.assignment;
+    delete pane.content;
     delete pane.reviewId;
     if (review) {
       pane.reviewId = review;
@@ -2360,9 +2359,9 @@ class ViewportGridService extends PubSubService {
       delete pane.pendingDisplaySetOptions;
       delete pane.pendingDisplaySetIds;
     }
-    if (assignment) {
-      pane.assignment = assignment;
-      this.savedAt.set(assignment, this.contentVersion);
+    if (content) {
+      pane.content = content;
+      this.savedAt.set(content, this.contentVersion);
     }
     if (sharedCollectionIds.length) {
       pane.sharedCollectionIds = sharedCollectionIds;
@@ -2428,7 +2427,7 @@ class ViewportGridService extends PubSubService {
     inputs.forEach(input => lastInputs.set(input.viewportId, input));
 
     // A protocol may update linked panes that are hidden in one-up. Retain
-    // those assignments without mounting them or starting their loads.
+    // their content without mounting the viewports or starting their loads.
     const fullLayout = this.oneUpLayout && this.getLayoutState();
     for (const [viewportId, input] of lastInputs) {
       const previous = prevState.viewports.get(viewportId) ?? fullLayout?.viewports.get(viewportId);
@@ -2502,13 +2501,13 @@ class ViewportGridService extends PubSubService {
       const { viewportId: id } = input;
       const pane = this._layoutPane(id);
       const before = review.before.get(id);
-      if (pane?.assignment && !(before?.left && isSameContent(pane, before.left))) {
+      if (pane?.content && !(before?.left && isSameContent(pane, before.left))) {
         review.before.set(id, { pane });
       }
       // Findings never unlock a pane, wherever they take it.
-      if (input.assignment && this.reviews.isLocked(pane)) {
-        const display = { ...input.assignment.display, editing: false };
-        input.assignment = { ...input.assignment, display };
+      if (input.content && this.reviews.isLocked(pane)) {
+        const display = { ...input.content.display, editing: false };
+        input.content = { ...input.content, display };
       }
     }
     this._commit(inputs, { requestId });
@@ -2624,11 +2623,11 @@ class ViewportGridService extends PubSubService {
   /** Lets the findings of one pane go with it to the source that the input gives it. */
   private _moveFindings(input: PaneInput, collectionId?: string): boolean {
     const pane = this._layoutPane(input.viewportId);
-    const next = input.assignment;
-    if (!pane?.assignment || !next) {
+    const next = input.content;
+    if (!pane?.content || !next) {
       return false;
     }
-    const share = this.shares.get(pane.assignment.opened ?? pane.assignment.display?.drawTo);
+    const share = this.shares.get(pane.content.opened ?? pane.content.display?.drawTo);
     const moved = this.reviews.followFinding(
       pane,
       next,
@@ -2639,7 +2638,7 @@ class ViewportGridService extends PubSubService {
     if (!moved) {
       return false;
     }
-    input.assignment = this.reviews.keepVisibility(pane.assignment, moved);
+    input.content = this.reviews.keepVisibility(pane.content, moved);
     input.reviewId = pane.reviewId;
     return true;
   }
@@ -2651,13 +2650,13 @@ class ViewportGridService extends PubSubService {
     options: OpenOptions
   ) {
     const target = inputs.find(input => input.viewportId === viewportId);
-    if (!target?.assignment) {
+    if (!target?.content) {
       throw new OpenRejection('NO_SOURCE', 'There is nothing to show in this viewport.');
     }
     const previous = this._layoutPane(viewportId);
     if (options.layers) {
-      target.assignment = {
-        ...target.assignment,
+      target.content = {
+        ...target.content,
         source: displaySetId,
         layers: options.layers,
       };
@@ -2665,7 +2664,7 @@ class ViewportGridService extends PubSubService {
     const follows =
       options.view?.initialViewReference &&
       this._followFinding(inputs, target, options.collectionId);
-    if (!follows && previous?.assignment?.opened && previous.assignment.source === displaySetId) {
+    if (!follows && previous?.content?.opened && previous.content.source === displaySetId) {
       // The reader asks for the images alone.
       this.reviews.finish(previous.reviewId, 'ended');
       for (const pane of this._projectionsOf(previous)) {
@@ -2673,15 +2672,15 @@ class ViewportGridService extends PubSubService {
           inputs.push(this._inputForPane(pane));
         }
       }
-      target.assignment = this.reviews.end(target.assignment, previous);
+      target.content = this.reviews.end(target.content, previous);
     }
     if (options.view) {
-      target.assignment.view = { ...target.assignment.view, ...options.view };
+      target.content.view = { ...target.content.view, ...options.view };
     }
   }
 
   /** The layers that a caller gives an open. A fusion without its layer is not what was asked. */
-  private _checkLayers(source: string, layers: PaneLayer[] = []): void {
+  private _checkLayers(source: string, layers: ViewportLayer[] = []): void {
     for (const { displaySetId } of layers) {
       if (
         displaySetId !== source &&
@@ -2692,8 +2691,8 @@ class ViewportGridService extends PubSubService {
     }
   }
 
-  private _assignmentsOf(inputs: PaneInput[]): PaneAssignment[] {
-    return inputs.map(input => this._layoutPane(input.viewportId)?.assignment).filter(Boolean);
+  private _contentOf(inputs: PaneInput[]): ViewportContent[] {
+    return inputs.map(input => this._layoutPane(input.viewportId)?.content).filter(Boolean);
   }
 
   private _recomputeSharing() {
@@ -2705,9 +2704,9 @@ class ViewportGridService extends PubSubService {
 
   /** Leaves the loaded collections of a pane to their share, or to `view` where that does not apply. */
   private _withoutLoadedEdits(
-    display: PaneDisplay,
+    display: ViewportDisplay,
     shared: Record<string, CollectionShare['access']>
-  ): PaneDisplay {
+  ): ViewportDisplay {
     const entries = Object.entries(display.collections ?? {}).filter(
       ([id, access]) => access !== 'edit' || !(id in shared)
     );
@@ -2726,15 +2725,15 @@ class ViewportGridService extends PubSubService {
     return share?.loaded ? share.access : 'view';
   }
 
-  /** The shared collections that apply to an assignment, and their access. */
+  /** The shared collections and access levels for this viewport. */
   private _sharedCollectionsFor(
-    assignment: PaneAssignment
+    content: ViewportContent
   ): Record<string, CollectionShare['access']> {
     const shared: Record<string, CollectionShare['access']> = {};
     if (!this.shares.size) {
       return shared;
     }
-    const shown = getAssignmentDisplaySetIds(assignment);
+    const shown = getContentDisplaySetIds(content);
     for (const {
       collectionId,
       displaySetId,
@@ -2795,7 +2794,7 @@ class ViewportGridService extends PubSubService {
       return { source: options.source, references };
     }
 
-    const currentSource = this._layoutPane(viewportId)?.assignment?.source;
+    const currentSource = this._layoutPane(viewportId)?.content?.source;
     // Opening a finding follows its actual evidence. Another reconstruction
     // in the same frame may show the finding as an overlay, but must not
     // silently replace the referenced images when opening from a thumbnail.
@@ -2895,18 +2894,18 @@ class ViewportGridService extends PubSubService {
    * share only needs a load while a pane actually uses it.
    */
   private _paneLoadIds(pane: GridViewport): string[] {
-    const assignment = pane.assignment;
-    if (!assignment) {
+    const content = pane.content;
+    if (!content) {
       return [];
     }
     // The source loads in its host; an entry for it only sets its appearance.
-    const ids = (assignment.layers || [])
+    const ids = (content.layers || [])
       .map(layer => layer.displaySetId)
-      .filter(id => id !== assignment.source);
-    if (assignment.opened && this.getOpenRole(assignment.opened) === 'collection') {
-      ids.push(assignment.opened);
+      .filter(id => id !== content.source);
+    if (content.opened && this.getOpenRole(content.opened) === 'collection') {
+      ids.push(content.opened);
     }
-    for (const [collectionId, access] of Object.entries(assignment.display?.collections || {})) {
+    for (const [collectionId, access] of Object.entries(content.display?.collections || {})) {
       if (access === 'hide') {
         continue;
       }
@@ -2922,7 +2921,7 @@ class ViewportGridService extends PubSubService {
   }
 
   private _refreshPaneLoadStates() {
-    const next = new Map<string, PaneLoadState>();
+    const next = new Map<string, LoadState>();
     for (const pane of this.state.viewports.values()) {
       const { viewportId } = pane;
       const status =
@@ -2973,7 +2972,7 @@ class ViewportGridService extends PubSubService {
     const inputs = Array.from(this.getLayoutState().viewports.values())
       .filter(
         pane =>
-          pane.assignment?.layers?.some(layer => layer.displaySetId === displaySetId) &&
+          pane.content?.layers?.some(layer => layer.displaySetId === displaySetId) &&
           !pane.displaySetInstanceUIDs.includes(displaySetId)
       )
       .map(pane => this._inputForPane(pane));

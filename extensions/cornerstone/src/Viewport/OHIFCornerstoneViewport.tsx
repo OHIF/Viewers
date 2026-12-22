@@ -8,12 +8,12 @@ import CornerstoneOverlays from './Overlays/CornerstoneOverlays';
 import CinePlayer from '../components/CinePlayer';
 import OHIFViewportActionCorners from '../components/OHIFViewportActionCorners';
 import ViewportMountStatus from './ViewportMountStatus';
-import type { ViewportAssignment } from '../services/ViewportService/types';
+import type { ViewportContent } from '../services/ViewportService/types';
 
 type OHIFCornerstoneViewportProps = withAppTypes<{
   viewportId?: string;
-  /** The grid's assignment of this pane. */
-  assignment: ViewportAssignment;
+  /** The grid's content of this pane. */
+  content: ViewportContent;
   /** The source and scalar layer display sets of the pane. */
   displaySets?: AppTypes.DisplaySet[];
   viewportOptions?: AppTypes.ViewportGrid.GridViewportOptions;
@@ -22,7 +22,7 @@ type OHIFCornerstoneViewportProps = withAppTypes<{
   dataSource?: unknown;
   viewportLabel?: string;
   isHangingProtocolLayout?: boolean;
-  /** Commits this assignment to the grid, including reuse of mounted data. */
+  /** Commits this content to the grid, including reuse of mounted data. */
   onViewportReady?: () => void;
 }>;
 
@@ -31,22 +31,22 @@ const viewportDimensions = new Map<string, { width: number; height: number }>();
 
 /**
  * The one Cornerstone viewport host of OHIF. It owns the pane element and
- * forwards the pane's assignment to `cornerstoneViewportService`, which owns
+ * forwards the pane's content to `cornerstoneViewportService`, which owns
  * the rendering engine, the mount lifecycle, the tool and sync groups and the
  * presentation. A SEG, an RTSTRUCT or a parametric map opens in this host
- * like any image: the assignment names the images to show and the findings
+ * like any image: the content names the images to show and the findings
  * policy of the pane.
  */
 function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
   const {
-    assignment,
+    content,
     displaySets,
     viewportOptions,
     displaySetOptions,
     servicesManager,
     onViewportReady,
   } = props;
-  const viewportId = props.viewportId ?? viewportOptions?.viewportId ?? assignment?.viewportId;
+  const viewportId = props.viewportId ?? viewportOptions?.viewportId ?? content?.viewportId;
 
   if (!viewportId) {
     throw new Error('Viewport ID is required');
@@ -62,14 +62,14 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
 
   // The latest callbacks, for listeners that outlive a render. The grid passes
   // new functions on every render; none of them is a reason to attach again.
-  const latest = useRef({ register, unregister, onViewportReady, assignment });
+  const latest = useRef({ register, unregister, onViewportReady, content });
   useEffect(() => {
-    latest.current = { register, unregister, onViewportReady, assignment };
+    latest.current = { register, unregister, onViewportReady, content };
   });
 
   // The pane element joins the service when it mounts and leaves it last.
   // A plane change can switch from an acquired image to a reconstruction
-  // without a new assignment. Refresh tools only on that transition, not on scroll.
+  // without a new content. Refresh tools only on that transition, not on scroll.
   useEffect(() => {
     if (!element) {
       return;
@@ -112,7 +112,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
   }, [element, viewportId, cornerstoneViewportService]);
 
   // A mount that fails is tried again only by its Retry, so the pane is ready
-  // when the service commits the assignment this host shows, whoever asked.
+  // when the service commits the content this host shows, whoever asked.
   useEffect(() => {
     if (!element) {
       return;
@@ -124,7 +124,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
           changedViewportId !== viewportId ||
           status !== 'committed' ||
           !state?.requested ||
-          state.requested !== latest.current.assignment ||
+          state.requested !== latest.current.content ||
           cornerstoneViewportService.getCornerstoneViewport(viewportId)?.element !== element
         ) {
           return;
@@ -146,7 +146,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
     const { onViewportReady } = latest.current;
     void cornerstoneViewportService
       .mount(viewportId, {
-        assignment,
+        content,
         displaySets,
         viewportOptions,
         displaySetOptions,
@@ -168,7 +168,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
   }, [
     element,
     viewportId,
-    assignment,
+    content,
     displaySets,
     viewportOptions,
     displaySetOptions,

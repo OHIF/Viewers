@@ -10,7 +10,7 @@ function servicesFor(...sources: string[][]) {
   const viewports = new Map(
     sources.map(([source, ...layers], index) => [
       String(index),
-      { assignment: source && { source, layers: layers.map(displaySetId => ({ displaySetId })) } },
+      { content: source && { source, layers: layers.map(displaySetId => ({ displaySetId })) } },
     ])
   );
   return {

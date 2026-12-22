@@ -435,7 +435,7 @@ export function paneStatus(pane: Locator) {
 export type PaneLayers = {
   source?: string;
   opened?: string;
-  /** The layers of the grid assignment of the pane, with their appearance. */
+  /** The layers of the grid content of the pane, with their appearance. */
   layers: { displaySetId: string; appearance?: Record<string, unknown> }[];
   /** What the Cornerstone viewport of the pane mounted, in draw order, and the role of each. */
   shown: { displaySetId: string; role?: string }[];
@@ -450,7 +450,7 @@ export async function getPaneLayers(
 ): Promise<PaneLayers | undefined> {
   return page.evaluate(viewportId => {
     const { viewportGridService, cornerstoneViewportService } = (window as any).services;
-    const assignment = viewportGridService.getState().viewports.get(viewportId)?.assignment;
+    const content = viewportGridService.getState().viewports.get(viewportId)?.content;
     const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
     if (!viewport?.getDisplaySets) {
       return undefined;
@@ -459,9 +459,9 @@ export async function getPaneLayers(
     const mounted = viewport.getDisplaySets() ?? [];
     const plain = new Set(mounted.map(entry => entry.displaySetId));
     return {
-      source: assignment?.source,
-      opened: assignment?.opened,
-      layers: (assignment?.layers ?? []).map(({ displaySetId, appearance }) =>
+      source: content?.source,
+      opened: content?.opened,
+      layers: (content?.layers ?? []).map(({ displaySetId, appearance }) =>
         appearance === undefined ? { displaySetId } : { displaySetId, appearance }
       ),
       shown: mounted.map(entry => ({

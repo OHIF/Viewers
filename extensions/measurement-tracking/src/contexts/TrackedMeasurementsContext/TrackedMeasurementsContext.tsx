@@ -144,8 +144,8 @@ function TrackedMeasurementsContextProvider(
   }
 
   const [trackedMeasurements, sendTrackedMeasurementsEvent] = useTrackingMachine(machineOptions);
-  const assignment = viewports.get(activeViewportId)?.assignment;
-  const report = getReportTarget(servicesManager, assignment);
+  const content = viewports.get(activeViewportId)?.content;
+  const report = getReportTarget(servicesManager, content);
   const trackedSeries = withLoadedReportSeries(
     servicesManager.services,
     viewports,

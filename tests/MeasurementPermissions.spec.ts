@@ -32,7 +32,7 @@ test('the same annotation is protected in a review pane and editable in the draw
         return {
           viewportId,
           viewportOptions: { viewportId, viewportType: 'planar' },
-          assignment: {
+          content: {
             viewportId,
             source,
             display: { collections: { default: position === 0 ? 'edit' : 'view' } },

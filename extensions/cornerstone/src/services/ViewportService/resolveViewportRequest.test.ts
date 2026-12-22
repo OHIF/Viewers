@@ -44,7 +44,7 @@ describe('resolveViewportRequest', () => {
   it('keeps the source out of its layers and changes the content key with the images', () => {
     const ct = displaySet('ct');
     const input = {
-      assignment: {
+      content: {
         viewportId: 'vp',
         source: 'ct',
         layers: [
@@ -73,7 +73,7 @@ describe('resolveViewportRequest', () => {
     };
     for (const modality of ['CT', 'PT']) {
       const request = resolveViewportRequest('vp', {
-        assignment: { viewportId: 'vp', source: 'source' },
+        content: { viewportId: 'vp', source: 'source' },
         displaySets: [displaySet('source', { Modality: modality })],
         viewportOptions,
       });
@@ -82,9 +82,9 @@ describe('resolveViewportRequest', () => {
     expect(viewportOptions.syncGroups[0].id).toBe('windows');
   });
 
-  it('combines a grid assignment with the protocol settings of just its mounted layers', () => {
+  it('combines a grid content with the protocol settings of just its mounted layers', () => {
     const request = resolveViewportRequest('vp', {
-      assignment: {
+      content: {
         viewportId: 'vp',
         source: 'ct',
         layers: [
@@ -110,7 +110,7 @@ describe('resolveViewportRequest', () => {
 
   it('honors a protocol selector and the initial camera of a 3D pane', () => {
     const request = resolveViewportRequest('vp', {
-      assignment: { viewportId: 'vp', source: 'ct', view: { orientation: 'coronal' } },
+      content: { viewportId: 'vp', source: 'ct', view: { orientation: 'coronal' } },
       viewportOptions: { viewportType: 'volume3d' },
       displaySets: [displaySet('ct', { Modality: 'CT' })],
       displaySetOptions: [
@@ -123,7 +123,7 @@ describe('resolveViewportRequest', () => {
 
   it('computes the initial slice within a dimension group', () => {
     const request = resolveViewportRequest('vp', {
-      assignment: { viewportId: 'vp', source: 'pt' },
+      content: { viewportId: 'vp', source: 'pt' },
       viewportOptions: { initialImageOptions: { preset: 'middle' } },
       displaySets: [
         displaySet('pt', {
@@ -143,7 +143,7 @@ describe('resolveViewportRequest', () => {
 
   it('resolves protocol appearance for the assigned fusion layers', () => {
     const request = resolveViewportRequest('vp', {
-      assignment: { viewportId: 'vp', source: 'ct', layers: [{ displaySetId: 'pt' }] },
+      content: { viewportId: 'vp', source: 'ct', layers: [{ displaySetId: 'pt' }] },
       displaySets: [displaySet('ct'), displaySet('pt')],
       viewportOptions: {
         viewportType: 'planar',
@@ -181,7 +181,7 @@ describe('resolveViewportRequest', () => {
       resolveViewportRequest(
         'vp',
         {
-          assignment: {
+          content: {
             viewportId: 'vp',
             source: 'mr',
             layers: [{ displaySetId: 'map', ...layer }],
@@ -250,7 +250,7 @@ describe('resolveViewportRequest', () => {
       const request = resolveViewportRequest(
         'vp',
         {
-          assignment: { viewportId: 'vp', source: 'ct', layers: [{ displaySetId: 'pt' }] },
+          content: { viewportId: 'vp', source: 'ct', layers: [{ displaySetId: 'pt' }] },
           displaySets: [displaySet('ct', { Modality: 'CT' }), displaySet('pt', { Modality: 'PT' })],
         },
         { layerSettingsByModality: settings }
@@ -264,7 +264,7 @@ describe('resolveViewportRequest', () => {
       const request = resolveViewportRequest(
         'vp',
         {
-          assignment: { viewportId: 'vp', source: 'pt', layers: [{ displaySetId: 'mr2' }] },
+          content: { viewportId: 'vp', source: 'pt', layers: [{ displaySetId: 'mr2' }] },
           displaySets: [
             displaySet('pt', { Modality: 'PT' }),
             displaySet('mr2', { Modality: 'MR' }),
@@ -281,7 +281,7 @@ describe('resolveViewportRequest', () => {
 
     it('comes from the shipped customization when the host passes no defaults', () => {
       const input = {
-        assignment: { viewportId: 'vp', source: 'mr', layers: [{ displaySetId: 'map' }] },
+        content: { viewportId: 'vp', source: 'mr', layers: [{ displaySetId: 'map' }] },
         displaySets: [mr, map],
       };
       expect(resolveViewportRequest('vp', input).layers[0].appearance).toEqual({
@@ -293,7 +293,7 @@ describe('resolveViewportRequest', () => {
 
     it('is in the mount key and not in the content key: the same look mounts nothing, another one applies in place', () => {
       const input = {
-        assignment: { viewportId: 'vp', source: 'mr', layers: [{ displaySetId: 'map' }] },
+        content: { viewportId: 'vp', source: 'mr', layers: [{ displaySetId: 'map' }] },
         displaySets: [mr, map],
       };
       const rainbow = resolveViewportRequest('vp', input, { layerSettingsByModality: settings });

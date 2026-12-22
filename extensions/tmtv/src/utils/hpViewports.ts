@@ -14,7 +14,7 @@ const cameraPositionSync = (id: string) => ({
  * the CT shows on the PET with its SUV statistics. Cornerstone's own rule keeps an annotation on its display set.
  * Segmentations follow the same rule by default, so they need no sync group.
  */
-export const petCtPaneDisplay: AppTypes.ViewportGrid.PaneDisplay = {
+export const petCtPaneDisplay: AppTypes.ViewportGrid.ViewportDisplay = {
   scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
 };
 

@@ -45,8 +45,8 @@ async function getPaneSources(page: Page) {
       panes.map(pane => [
         pane.viewportId,
         {
-          source: pane.assignment?.source,
-          layers: (pane.assignment?.layers ?? []).map(layer => layer.displaySetId),
+          source: pane.content?.source,
+          layers: (pane.content?.layers ?? []).map(layer => layer.displaySetId),
         },
       ])
     ) as Record<string, { source?: string; layers: string[] }>;
@@ -310,7 +310,7 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
           return {
             viewportId,
             viewportOptions: { viewportId },
-            assignment: { viewportId, source },
+            content: { viewportId, source },
           };
         },
       });

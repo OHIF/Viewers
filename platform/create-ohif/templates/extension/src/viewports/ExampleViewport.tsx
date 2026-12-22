@@ -3,9 +3,9 @@ import { useEffect } from 'react';
 type ExampleViewportProps = {
   /** The pane's source display set first, then its loaded layers. */
   displaySets?: { displaySetInstanceUID: string; label?: string }[];
-  /** Tells the grid that the pane shows its current assignment. */
+  /** Tells the grid that the pane shows its current content. */
   onViewportReady?: () => void;
-  /** The other host props: viewportId, assignment, viewportOptions, dataSource, ... */
+  /** The other host props: viewportId, content, viewportOptions, dataSource, ... */
   [prop: string]: unknown;
 };
 

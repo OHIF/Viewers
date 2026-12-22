@@ -19,7 +19,7 @@ type OpacityMappingPoint = { value: number; opacity: number };
  * phase only where that phase shows. Segmentations follow the same rule by
  * default, so they need no sync group.
  */
-const dynamicPaneDisplay: AppTypes.ViewportGrid.PaneDisplay = {
+const dynamicPaneDisplay: AppTypes.ViewportGrid.ViewportDisplay = {
   scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
 };
 

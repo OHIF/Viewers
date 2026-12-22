@@ -141,7 +141,7 @@ describe('getViewportSegmentations', () => {
     expect(record.segmentation.canLoad).toBe(false);
   });
 
-  it('leaves out what the pane assignment removed, and offers it again', () => {
+  it('leaves out what the viewport content removed, and offers it again', () => {
     const result = getViewportSegmentations(
       setup({
         display: {

@@ -8,8 +8,8 @@ import modalityColorMapCustomization from '../../customizations/modalityColorMap
 import getCornerstoneBlendMode from '../../utils/getCornerstoneBlendMode';
 import { groupForSource } from '../../utils/syncGroups';
 import type {
-  ViewportAssignment,
-  ViewportAssignmentInput,
+  ViewportContent,
+  ViewportMountInput,
   ViewportDisplayPolicy,
   ViewportFamily,
   ViewportLayer,
@@ -20,7 +20,7 @@ const DEFAULT_TOOL_GROUP_ID = 'default';
 
 type Appearance = Record<string, unknown>;
 
-/** What the host gives a request besides its assignment. */
+/** What the host gives a request besides its content. */
 export type ViewportRequestDefaults = {
   /**
    * The look of a scalar layer by the `Modality` of its display set, in the
@@ -44,20 +44,20 @@ const SHIPPED_DEFAULTS: ViewportRequestDefaults = {
 const INITIAL_VIEW_STATE_KEYS = ['rotation', 'flipHorizontal', 'flipVertical', 'displayArea'];
 
 /**
- * One pane request, resolved from an assignment. Everything the lifecycle
+ * One pane request, resolved from the content. Everything the lifecycle
  * compares or mounts is here; nothing in it is a live Cornerstone object.
  */
 export type ViewportRequest = {
   viewportId: string;
   family: ViewportFamily;
-  assignment: ViewportAssignment;
+  content: ViewportContent;
   source: string;
   sourceAppearance?: Appearance;
-  /** Snapshot at assignment time, before an edit can change the metadata. */
+  /** Snapshot at content time, before an edit can change the metadata. */
   petUnits: LutPresentation['petUnits'];
   /** Image layers over the source, in draw order. */
   layers: ViewportLayer[];
-  /** `ACQUISITION` when the assignment names none. Planar only. */
+  /** `ACQUISITION` when the content names none. Planar only. */
   orientation?:
     | Enums.OrientationAxis
     | { viewPlaneNormal: csTypes.Point3; viewUp?: csTypes.Point3 };
@@ -79,7 +79,7 @@ export type ViewportRequest = {
 
 /**
  * The appearance of a layer is what the protocol options of its display set
- * give, under what its assignment entry gives. A layer of a planar pane that
+ * give, under what its content entry gives. A layer of a planar pane that
  * names no look, no colormap and no opacity, takes the look of its modality
  * from `defaults` (see {@link withModalityLook}); the source never does.
  *
@@ -89,19 +89,19 @@ export type ViewportRequest = {
  */
 export function resolveViewportRequest(
   viewportId: string,
-  input: ViewportAssignmentInput,
+  input: ViewportMountInput,
   defaults: ViewportRequestDefaults = SHIPPED_DEFAULTS
 ): ViewportRequest | undefined {
   const { viewportOptions = {} as AppTypes.ViewportGrid.GridViewportOptions } = input;
-  const { assignment } = input;
-  if (!assignment?.source) {
+  const { content } = input;
+  if (!content?.source) {
     return undefined;
   }
 
-  const sourceDisplaySet = findDisplaySet(input.displaySets, assignment.source);
+  const sourceDisplaySet = findDisplaySet(input.displaySets, content.source);
   const family = resolveViewportFamily(sourceDisplaySet, viewportOptions);
   // The grid aligns protocol options with the *mounted* display sets. A
-  // pending parametric map may already be in the assignment, but its index
+  // pending parametric map may already be in the content, but its index
   // must not be used to read a subsequent PET layer's settings.
   const petUnits: ViewportRequest['petUnits'] = {};
   const mounted = new Map(
@@ -117,11 +117,11 @@ export function resolveViewportRequest(
   function appearanceFor(id: string, override?: Appearance) {
     return nonEmpty({ ...mounted.get(id), ...override });
   }
-  const sourceLayer = assignment.layers?.find(layer => layer.displaySetId === assignment.source);
-  const layers = uniqueLayers(assignment.layers ?? [])
+  const sourceLayer = content.layers?.find(layer => layer.displaySetId === content.source);
+  const layers = uniqueLayers(content.layers ?? [])
     .filter(
       layer =>
-        layer.displaySetId !== assignment.source &&
+        layer.displaySetId !== content.source &&
         (!input.displaySets || mounted.has(layer.displaySetId))
     )
     .map(layer => ({
@@ -135,7 +135,7 @@ export function resolveViewportRequest(
     }));
   const view = {
     ...viewFromOptions(viewportOptions, sourceDisplaySet),
-    ...assignment.view,
+    ...content.view,
   };
   const orientation =
     family === 'planar' || family === 'volume3d'
@@ -150,10 +150,10 @@ export function resolveViewportRequest(
   const request: ViewportRequest = {
     viewportId,
     family,
-    assignment,
-    source: assignment.source,
+    content,
+    source: content.source,
     petUnits,
-    sourceAppearance: appearanceFor(assignment.source, sourceLayer?.appearance),
+    sourceAppearance: appearanceFor(content.source, sourceLayer?.appearance),
     layers,
     orientation,
     centerPlane:
@@ -167,7 +167,7 @@ export function resolveViewportRequest(
       : undefined,
     initialViewReference: view.initialViewReference ?? undefined,
     initialViewState,
-    display: assignment.display,
+    display: content.display,
     toolGroupId: viewportOptions.toolGroupId || DEFAULT_TOOL_GROUP_ID,
     syncGroups,
     background: viewportOptions.background as csTypes.Point3 | undefined,
@@ -289,7 +289,7 @@ export function normalizeOrientation(
 function viewFromOptions(
   viewportOptions: AppTypes.ViewportGrid.GridViewportOptions,
   source: OhifTypes.DisplaySet | undefined
-): ViewportAssignment['view'] {
+): ViewportContent['view'] {
   const { orientation, initialImageOptions } = viewportOptions;
   // An anatomical plane has its own slice order and count. Cornerstone centers
   // it when setting the orientation, both on mount and when reusing a pane.
@@ -362,7 +362,7 @@ export function appearanceFromOptions(
   }
 
   // A protocol supplies a selector { id, options }. Programmatic
-  // assignments can supply the appearance options directly.
+  // requests can supply the appearance options directly.
   const settings = (options.options ?? options) as Record<string, unknown>;
   const { voi, voiInverted, colormap, blendMode, slabThickness, displayPreset } = settings as {
     voi?: { windowWidth?: number; windowCenter?: number };

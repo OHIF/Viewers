@@ -19,7 +19,7 @@ function setup(syncGroups?: Group[]) {
   /** The Cornerstone viewports, by the source that each one was last asked to show. */
   const live = new Map<string, string>();
   const add = (viewportId: string, source: string, viewportOptions = {}, mounted = true) => {
-    panes.set(viewportId, { viewportId, viewportOptions, assignment: { viewportId, source } });
+    panes.set(viewportId, { viewportId, viewportOptions, content: { viewportId, source } });
     if (mounted) {
       live.set(viewportId, source);
     }

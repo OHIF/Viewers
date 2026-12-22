@@ -30,15 +30,15 @@ import {
   type ViewportRequest,
 } from './resolveViewportRequest';
 import type {
-  ViewportAssignmentInput,
+  ViewportMountInput,
   ViewportCommittedContent,
   ViewportDataChangedEvent,
   ViewportDisplayPolicy,
   ViewportFamily,
-  ViewportLifecycleState,
+  ViewportRenderState,
   ViewportRequestResult,
   ViewportRequestStatus,
-  ViewportStateChangedEvent,
+  RenderStateChangedEvent,
   ViewportStatus,
 } from './types';
 import type { Presentations } from '../../types/Presentation';
@@ -53,7 +53,7 @@ const EVENTS = {
 export const WITH_NAVIGATION = { withNavigation: true, withOrientation: false };
 export const WITH_ORIENTATION = { withNavigation: true, withOrientation: true };
 
-type PaneRequest = ViewportRequest & { requestId: number; input: ViewportAssignmentInput };
+type PaneRequest = ViewportRequest & { requestId: number; input: ViewportMountInput };
 
 type MountEntry = { displaySetId: string; options: Record<string, unknown> };
 
@@ -123,7 +123,7 @@ type Pane = {
 
 /**
  * Owns the Cornerstone rendering engine of the viewer and the lifecycle of
- * each pane on it: attaching the element, applying the pane's assignment to
+ * each pane on it: attaching the element, applying the pane's content to
  * its live viewport, keeping the requested and the committed content apart,
  * and tearing the pane down. Cornerstone 6 decides how a planar pane draws
  * its data; this service never picks a stack or a volume.
@@ -241,7 +241,7 @@ class CornerstoneViewportService extends PubSubService {
 
   /**
    * Gives a pane its element. Nothing is enabled until the pane gets an
-   * assignment, since the family of its viewport comes with it. A new element
+   * content, since the family of its viewport comes with it. A new element
    * for a pane with content shows that content on it.
    */
   public attachElement(viewportId: string, element: HTMLDivElement): void {
@@ -302,7 +302,7 @@ class CornerstoneViewportService extends PubSubService {
       status: 'empty',
       previousStatus,
       state: { viewportId, status: 'empty', requestId: pane.seq },
-    } as ViewportStateChangedEvent);
+    } as RenderStateChangedEvent);
   }
 
   /** The ids of the panes that have an element. */
@@ -322,7 +322,7 @@ class CornerstoneViewportService extends PubSubService {
   }
 
   /** Where a pane is in its lifecycle, as a plain snapshot. */
-  public getRenderState(viewportId: string): ViewportLifecycleState | undefined {
+  public getRenderState(viewportId: string): ViewportRenderState | undefined {
     const pane = this.panes.get(viewportId);
     return pane ? this.snapshot(pane) : undefined;
   }
@@ -350,13 +350,13 @@ class CornerstoneViewportService extends PubSubService {
   }
 
   /**
-   * Shows an assignment in a pane. The newest request of a pane wins: it
+   * Shows the content in a pane. The newest request of a pane wins: it
    * supersedes what is pending, and only the parts that changed are applied,
    * so a new policy, orientation or edit target never remounts or resets the
    * view, and new image layers keep the slice, the framing and the windows.
    * Resolves when the request committed or lost; it never rejects.
    */
-  public mount(viewportId: string, input: ViewportAssignmentInput): Promise<ViewportRequestResult> {
+  public mount(viewportId: string, input: ViewportMountInput): Promise<ViewportRequestResult> {
     const pane = this.panes.get(viewportId);
 
     if (!pane?.element) {
@@ -368,7 +368,7 @@ class CornerstoneViewportService extends PubSubService {
 
   private assign(
     pane: Pane,
-    input: ViewportAssignmentInput,
+    input: ViewportMountInput,
     retry: boolean
   ): Promise<ViewportRequestResult> {
     const { viewportId } = pane;
@@ -596,7 +596,7 @@ class CornerstoneViewportService extends PubSubService {
 
   /**
    * Where the reader is in a display set that a pane shows as its source, as
-   * the view of an assignment: a view reference to start on. Undefined while
+   * the initial view reference of the viewport. Undefined while
    * the pane shows something else, and for a view without slices.
    *
    * @internal The grid reads it, to come back to this view when it closes findings.
@@ -604,7 +604,7 @@ class CornerstoneViewportService extends PubSubService {
   public getPaneView(
     viewportId: string,
     displaySetId: string
-  ): AppTypes.ViewportGrid.PaneView | undefined {
+  ): AppTypes.ViewportGrid.ViewportView | undefined {
     if (this.panes.get(viewportId)?.committed?.sourceDisplaySetId !== displaySetId) {
       return undefined;
     }
@@ -659,7 +659,7 @@ class CornerstoneViewportService extends PubSubService {
   /**
    * The pane that can show a reference with the least change: the active pane
    * by navigation, then any pane by navigation, then the best aligned pane
-   * that can turn to its plane. Null when every pane needs another assignment.
+   * that can turn to its plane. Null when every pane needs another content.
    */
   public findNavigationCompatibleViewportId(
     activeViewportId: string,
@@ -1493,7 +1493,7 @@ class CornerstoneViewportService extends PubSubService {
       status: pane.status,
       previousStatus,
       state: this.snapshot(pane),
-    } as ViewportStateChangedEvent);
+    } as RenderStateChangedEvent);
   }
 
   private broadcastDataChanged(pane: Pane, requestId: number | undefined): void {
@@ -1514,13 +1514,13 @@ class CornerstoneViewportService extends PubSubService {
     } as ViewportDataChangedEvent);
   }
 
-  private snapshot(pane: Pane): ViewportLifecycleState {
+  private snapshot(pane: Pane): ViewportRenderState {
     return Object.freeze({
       viewportId: pane.viewportId,
       status: pane.status,
       requestId: pane.statusRequestId,
       family: pane.family,
-      requested: pane.requested?.assignment,
+      requested: pane.requested?.content,
       committed: pane.committed,
       ...(pane.error !== undefined ? { error: pane.error } : {}),
     });

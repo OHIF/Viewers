@@ -2,9 +2,9 @@ import type {
   CollectionShare,
   EditTarget,
   GridViewport,
-  PaneAssignment,
+  ViewportContent,
   PaneBeforeReview,
-  PaneDisplay,
+  ViewportDisplay,
   PaneReview,
 } from '../../types/ViewportGridType';
 
@@ -16,15 +16,15 @@ import type {
  */
 type Outcome = 'closed' | 'ended' | EditTarget;
 
-type PaneState = Pick<GridViewport, 'assignment' | 'reviewId' | 'viewportOptions'>;
+type PaneState = Pick<GridViewport, 'content' | 'reviewId' | 'viewportOptions'>;
 
 /** Whether a pane itself shows a collection. */
-export function showsCollection(assignment: PaneAssignment | undefined, id: string): boolean {
-  return (assignment?.display?.collections?.[id] ?? 'hide') !== 'hide';
+export function showsCollection(content: ViewportContent | undefined, id: string): boolean {
+  return (content?.display?.collections?.[id] ?? 'hide') !== 'hide';
 }
 
 /** Drops the entries of findings that are no longer open in a pane, but not a choice to leave them out. */
-function withoutEntries(display: PaneDisplay | undefined, ids: string[]): PaneDisplay {
+function withoutEntries(display: ViewportDisplay | undefined, ids: string[]): ViewportDisplay {
   const next = { ...display };
   const entries = Object.entries(next.collections ?? {}).filter(
     ([id, access]) => access === 'hide' || !ids.includes(id)
@@ -60,11 +60,11 @@ export default class PaneReviews {
    * opened it was; a projection can be in a pane that its layout makes view-only.
    */
   isLocked(pane: PaneState | undefined): boolean {
-    if (pane?.assignment?.display?.editing !== false) {
+    if (pane?.content?.display?.editing !== false) {
       return false;
     }
     return (
-      !pane.assignment.opened ||
+      !pane.content.opened ||
       !!pane.reviewId?.locked ||
       pane.viewportOptions?.display?.editing === false
     );
@@ -80,11 +80,11 @@ export default class PaneReviews {
    * are part of what it shows.
    */
   isReplaced(pane: GridViewport): boolean {
-    if (!pane.assignment?.opened) {
+    if (!pane.content?.opened) {
       return false;
     }
     if (!pane.reviewId) {
-      return pane.assignment.display?.editing === false;
+      return pane.content.display?.editing === false;
     }
     for (let review = pane.reviewId; review; review = review.over) {
       if (!review.added && this.isOpen(review)) {
@@ -110,7 +110,7 @@ export default class PaneReviews {
     }
     const reviewed = this.isReplaced(pane);
     const before = new Map(reviewed ? current?.before : undefined);
-    if (pane.assignment && !before.has(pane.viewportId)) {
+    if (pane.content && !before.has(pane.viewportId)) {
       before.set(pane.viewportId, { pane, reviewed });
     }
     return { ...review, before };
@@ -123,9 +123,9 @@ export default class PaneReviews {
   }
 
   /** The findings under the ones that a pane opened last, while it still shows them. */
-  below(assignment: PaneAssignment, review: PaneReview | undefined): PaneReview | undefined {
+  below(content: ViewportContent, review: PaneReview | undefined): PaneReview | undefined {
     let under = review?.over;
-    while (under && !(this.isOpen(under) && showsCollection(assignment, under.displaySetId))) {
+    while (under && !(this.isOpen(under) && showsCollection(content, under.displaySetId))) {
       under = under.over;
     }
     return under;
@@ -144,9 +144,9 @@ export default class PaneReviews {
    * Whether a pane stays on its images when its review closes: findings under it
    * were loaded since, and show there.
    */
-  keepsImages({ assignment, reviewId }: PaneState): boolean {
+  keepsImages({ content, reviewId }: PaneState): boolean {
     for (let under = reviewId?.over; under; under = under.over) {
-      if (this.isLoaded(under.displaySetId) && showsCollection(assignment, under.displaySetId)) {
+      if (this.isLoaded(under.displaySetId) && showsCollection(content, under.displaySetId)) {
         return true;
       }
     }
@@ -155,12 +155,12 @@ export default class PaneReviews {
 
   /** What a saved pane returns to, when its review was closed in another layout. */
   returnsTo(pane: GridViewport): PaneBeforeReview | undefined {
-    const { reviewId: review, assignment } = pane;
+    const { reviewId: review, content } = pane;
     if (
       review &&
       this.outcomes.get(review) === 'closed' &&
-      assignment?.opened &&
-      !this.below(assignment, review) &&
+      content?.opened &&
+      !this.below(content, review) &&
       !this.keepsImages(pane)
     ) {
       return review.before.get(pane.viewportId);
@@ -173,68 +173,68 @@ export default class PaneReviews {
    * else since. It goes on with the ones under them. Every pane that the grid
    * makes passes through here, so `opened` always names something that is open.
    */
-  settle(pane: PaneState): { assignment: PaneAssignment; review?: PaneReview } {
-    const { assignment, reviewId: review } = pane;
-    const { opened } = assignment;
+  settle(pane: PaneState): { content: ViewportContent; review?: PaneReview } {
+    const { content, reviewId: review } = pane;
+    const { opened } = content;
     if (!opened) {
-      return { assignment };
+      return { content };
     }
     const outcome = this.outcomes.get(review);
-    if (!outcome && !this.isLoaded(opened) && showsCollection(assignment, opened)) {
-      return { assignment, review };
+    if (!outcome && !this.isLoaded(opened) && showsCollection(content, opened)) {
+      return { content, review };
     }
-    const below = this.below(assignment, review);
-    const settled = below ? this.endOver(assignment, below) : this.end(assignment, pane);
+    const below = this.below(content, review);
+    const settled = below ? this.endOver(content, below) : this.end(content, pane);
     if (typeof outcome === 'object' && this.isLoaded(opened) && !this.isLocked(pane)) {
       settled.display = { ...settled.display, ...outcome, editing: true };
     }
-    return { assignment: settled, review: below };
+    return { content: settled, review: below };
   }
 
   /**
    * Leaves the images of the review of a pane, with the findings that the grid
    * shares. The pane can be edited again, unless it is view-only by itself.
    */
-  end(assignment: PaneAssignment, pane: PaneState): PaneAssignment {
-    const ids = [assignment.opened];
+  end(content: ViewportContent, pane: PaneState): ViewportContent {
+    const ids = [content.opened];
     for (let each = pane.reviewId; each; each = each.over) {
       ids.push(each.displaySetId);
     }
-    const display = withoutEntries(assignment.display, ids);
+    const display = withoutEntries(content.display, ids);
     if (display.editing === false && !this.isLocked(pane)) {
       delete display.editing;
     }
-    return { ...assignment, opened: undefined, display };
+    return { ...content, opened: undefined, display };
   }
 
   /** Takes the findings that a pane opened last off the ones below them. */
-  endOver(assignment: PaneAssignment, below: PaneReview): PaneAssignment {
+  endOver(content: ViewportContent, below: PaneReview): ViewportContent {
     return {
-      ...assignment,
+      ...content,
       opened: below.displaySetId,
-      display: withoutEntries(assignment.display, [assignment.opened]),
+      display: withoutEntries(content.display, [content.opened]),
     };
   }
 
   /** A pane opens findings. While they are open read-only, it edits nothing else either. */
   open(
-    assignment: PaneAssignment,
+    content: ViewportContent,
     displaySetId: string,
     access: CollectionShare['access'],
     editing: boolean | undefined
-  ): PaneAssignment {
-    const collections = { ...assignment.display?.collections, [displaySetId]: access };
-    const display = { ...assignment.display, collections, editing };
+  ): ViewportContent {
+    const collections = { ...content.display?.collections, [displaySetId]: access };
+    const display = { ...content.display, collections, editing };
     if (editing === false) {
       delete display.activeSegmentationId;
       delete display.drawTo;
     }
-    return { ...assignment, opened: displaySetId, display };
+    return { ...content, opened: displaySetId, display };
   }
 
   /** Keep a pane's filters even when it has hidden the review itself. Do
    * not carry access grants or drawing targets over to an unrelated source. */
-  keepVisibility(from: PaneAssignment, to: PaneAssignment): PaneAssignment {
+  keepVisibility(from: ViewportContent, to: ViewportContent): ViewportContent {
     const scope = from.display?.scope;
     const hidden = Object.entries(from.display?.collections ?? {}).filter(
       ([, access]) => access === 'hide'
@@ -242,7 +242,7 @@ export default class PaneReviews {
     if (!scope && !hidden.length) {
       return to;
     }
-    const display: PaneDisplay = { ...to.display };
+    const display: ViewportDisplay = { ...to.display };
     if (scope) {
       display.scope = scope;
     }
@@ -258,12 +258,12 @@ export default class PaneReviews {
    */
   followFinding(
     from: GridViewport,
-    to: PaneAssignment,
+    to: ViewportContent,
     collectionId: string | undefined,
     loaded: CollectionShare | undefined,
     isEligible: (findings: Pick<CollectionShare, 'displaySetId' | 'sourceDisplaySetIds'>) => boolean
-  ): PaneAssignment | undefined {
-    const { opened, display } = from.assignment;
+  ): ViewportContent | undefined {
+    const { opened, display } = from.content;
     const readOnly = !!opened && display?.editing === false;
     const id = readOnly ? opened : display?.drawTo;
     if (!id || (collectionId && collectionId !== id) || to.display?.collections?.[id] === 'hide') {
@@ -275,7 +275,7 @@ export default class PaneReviews {
       !findings ||
       !findings.sourceDisplaySetIds.includes(to.source) ||
       !isEligible(findings) ||
-      !showsCollection(from.assignment, id)
+      !showsCollection(from.content, id)
     ) {
       return;
     }

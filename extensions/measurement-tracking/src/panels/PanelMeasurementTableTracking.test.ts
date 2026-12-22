@@ -87,10 +87,10 @@ const adding = {
   display: { collections: { default: 'edit', sr: 'view' } },
 };
 
-function renderPanel(assignment: object, context: typeof mockContext) {
+function renderPanel(content: object, context: typeof mockContext) {
   mockContext = context;
   (useViewportGrid as jest.Mock).mockReturnValue([
-    { activeViewportId: 'pane', viewports: new Map([['pane', { assignment }]]) },
+    { activeViewportId: 'pane', viewports: new Map([['pane', { content }]]) },
   ]);
   return render(createElement(PanelMeasurementTableTracking, {}));
 }
@@ -124,8 +124,8 @@ it.each([
     tracked,
     { Listed: ['tracked drawing', 'stored finding'], 'Saved and deleted': ['tracked drawing'] },
   ],
-])('%s', (_name, assignment, context, expected) => {
-  const { container } = renderPanel(assignment, context);
+])('%s', (_name, content, context, expected) => {
+  const { container } = renderPanel(content, context);
   const shown = [...container.querySelectorAll('section')].map(section => [
     section.title,
     [...section.children].map(row => row.textContent),

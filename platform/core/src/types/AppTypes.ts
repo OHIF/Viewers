@@ -351,7 +351,7 @@ declare global {
       /** The host receives the assigned source first, followed by its loaded scalar layers. */
       export interface HostProps {
         displaySets: DisplaySet[];
-        assignment?: PaneAssignment;
+        content?: ViewportContent;
         viewportLabel: string | null;
         viewportId: string;
         dataSource: unknown;
@@ -378,14 +378,13 @@ declare global {
       export type State = ViewportGridTypes.ViewportGridState;
       export type Viewports = ViewportGridTypes.GridViewports;
       export type GridViewportOptions = ViewportGridTypes.GridViewportOptions;
-      export type PaneAssignment = ViewportGridTypes.PaneAssignment;
-      export type PaneLayer = ViewportGridTypes.PaneLayer;
-      export type PaneView = ViewportGridTypes.PaneView;
-      export type PaneScope = ViewportGridTypes.PaneScope;
-      export type PaneDisplay = ViewportGridTypes.PaneDisplay;
+      export type ViewportContent = ViewportGridTypes.ViewportContent;
+      export type ViewportLayer = ViewportGridTypes.ViewportLayer;
+      export type ViewportView = ViewportGridTypes.ViewportView;
+      export type ViewportScope = ViewportGridTypes.ViewportScope;
+      export type ViewportDisplay = ViewportGridTypes.ViewportDisplay;
       export type CollectionAccess = ViewportGridTypes.CollectionAccess;
-      export type CollectionShare = ViewportGridTypes.CollectionShare;
-      export type PaneLoadState = ViewportGridTypes.PaneLoadState;
+      export type LoadState = ViewportGridTypes.LoadState;
       export type OpenOptions = ViewportGridTypes.OpenOptions;
       export type UpdateOptions = ViewportGridTypes.UpdateOptions;
       export type OpenResult = ViewportGridTypes.OpenResult;

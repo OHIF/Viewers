@@ -13,7 +13,7 @@ export function useLayerChoices(viewportId: string) {
   const { servicesManager } = useSystem();
   const { displaySetService: catalog, viewportGridService: grid } = servicesManager.services;
   const [{ viewports }] = useViewportGrid();
-  const pane = viewports.get(viewportId)?.assignment;
+  const pane = viewports.get(viewportId)?.content;
   const source = pane?.source;
   const [choices, setChoices] = useState<{ source: string; items: Choice[] }>();
   useEffect(() => {

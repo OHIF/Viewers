@@ -6,7 +6,7 @@ const PET_CT = '1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463
 /** The TG18 test patterns: single radiographs of other sizes. */
 const TG18 = '2.16.124.113543.6004.101.103.20021117.061159.1';
 
-type PaneView = {
+type ViewportView = {
   series: string;
   sliceIndex: number;
   scale: number[];
@@ -23,7 +23,7 @@ type PaneView = {
 };
 
 /** The series, slice and view of the active pane, and where its image lands on the canvas. */
-function readActivePane(page: Page): Promise<PaneView> {
+function readActivePane(page: Page): Promise<ViewportView> {
   return page.evaluate(() => {
     const { services, cornerstone } = window as any;
     const { cornerstoneViewportService, viewportGridService, displaySetService } = services;
@@ -101,7 +101,7 @@ async function turnFlipZoomAndPan(page: Page, mainToolbarPageObject, viewportPag
 }
 
 /** The image is fitted in the pane, centred, neither turned nor flipped, and all of it shows. */
-function expectFittedAndUpright(view: PaneView) {
+function expectFittedAndUpright(view: ViewportView) {
   expect(view).toMatchObject({
     scale: [1, 1],
     scaleMode: 'fit',
@@ -125,7 +125,7 @@ function expectFittedAndUpright(view: PaneView) {
 }
 
 /** The reader changed the view: turned, flipped, zoomed and moved the image off the centre. */
-function expectChangedByReader(view: PaneView) {
+function expectChangedByReader(view: ViewportView) {
   expect(view).toMatchObject({ flipHorizontal: true, flipVertical: false });
   expect(view.rotation).not.toBe(0);
   expect(Math.abs(view.scale[1] - 1)).toBeGreaterThan(0.1);

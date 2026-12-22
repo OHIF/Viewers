@@ -91,7 +91,7 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
       selectDynamicDisplaySet(
         displaySetService.getActiveDisplaySets(),
         viewportGridService.getState().viewports.get(viewportGridService.getActiveViewportId())
-          ?.assignment
+          ?.content
       ),
     /** The images computed in this session from the dimension groups of the 4D series. */
     getComputedDisplaySets: () => {

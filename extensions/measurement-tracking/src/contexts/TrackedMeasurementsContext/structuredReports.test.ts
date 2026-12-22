@@ -55,12 +55,12 @@ describe('structured reports in tracking', () => {
 
   it('lists and tracks a loaded report on a peer series without changing its edit target', () => {
     const { services: all } = services as { services: AppTypes.Services };
-    const peer: AppTypes.ViewportGrid.PaneAssignment = {
+    const peer: AppTypes.ViewportGrid.ViewportContent = {
       viewportId: 'peer',
       source: 'b',
       display: { collections: { default: 'edit', loaded: 'edit' } },
     };
-    const panes = new Map([['peer', { assignment: peer }]]);
+    const panes = new Map([['peer', { content: peer }]]);
     expect(withLoadedReportSeries(all, panes, ['ct'])).toEqual(['pt', 'ct']);
     expect(getDisplayedReportFilter(all, peer)({ collectionId: 'loaded' })).toBe(true);
     expect(getDisplayedReportFilter(all, peer)({ collectionId: 'sr' })).toBe(false);

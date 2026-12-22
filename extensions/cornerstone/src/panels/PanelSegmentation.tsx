@@ -29,7 +29,7 @@ type PanelSegmentationProps = {
 /**
  * The segmentations of the active pane. Everything it shows comes from the
  * pane: Cornerstone's display list (eyes, locks, edit target, access) and the
- * pane's grid assignment (what it leaves out). A typed panel shows the pane's
+ * pane's grid content (what it leaves out). A typed panel shows the pane's
  * edit target when it is of its type, else its first editable segmentation of
  * that type.
  */

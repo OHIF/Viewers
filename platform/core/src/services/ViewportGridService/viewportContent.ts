@@ -2,15 +2,15 @@
  * Pure helpers of the viewport grid: the role of
  * a display set in a pane, the sharing of collections, and the conversion of
  * hanging protocol matches (`displaySetInstanceUIDs`, `viewportOptions`,
- * `displaySetOptions`) to pane assignments.
+ * `displaySetOptions`) to viewport content.
  */
 import type {
   CollectionAccess,
   GridViewportOptions,
-  PaneAssignment,
-  PaneDisplay,
-  PaneLayer,
-  PaneView,
+  ViewportContent,
+  ViewportDisplay,
+  ViewportLayer,
+  ViewportView,
 } from '../../types/ViewportGridType';
 
 /**
@@ -23,10 +23,10 @@ import type {
  * - `collection`: findings that show on the images that they reference: a
  *   SEG, an RTSTRUCT, a measurement SR.
  */
-export type PaneRole = 'source' | 'layer' | 'collection';
+export type OpenRole = 'source' | 'layer' | 'collection';
 
 /** The role of each SOP class handler name that is not a source. */
-export const DEFAULT_OPEN_ROLES: Readonly<Record<string, PaneRole>> = Object.freeze({
+export const DEFAULT_OPEN_ROLES: Readonly<Record<string, OpenRole>> = Object.freeze({
   segmentation: 'collection',
   rtStructureSet: 'collection',
   structuredReport: 'collection',
@@ -70,11 +70,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /** The view of a pane from the protocol viewport options. */
 export function viewFromViewportOptions(
   viewportOptions: GridViewportOptions | undefined
-): PaneView | undefined {
+): ViewportView | undefined {
   if (!viewportOptions) {
     return undefined;
   }
-  const view: PaneView = {};
+  const view: ViewportView = {};
   if (viewportOptions.orientation !== undefined) {
     view.orientation = viewportOptions.orientation;
   }
@@ -88,28 +88,28 @@ export function viewFromViewportOptions(
   return Object.keys(view).length ? view : undefined;
 }
 
-/** The display sets of the assignment: the source, then the layers. */
-export function getAssignmentDisplaySetIds(assignment: PaneAssignment | undefined): string[] {
-  if (!assignment?.source) {
+/** The display sets of the content: the source, then the layers. */
+export function getContentDisplaySetIds(content: ViewportContent | undefined): string[] {
+  if (!content?.source) {
     return [];
   }
-  const layerIds = (assignment.layers || [])
+  const layerIds = (content.layers || [])
     .map(layer => layer.displaySetId)
-    .filter(id => id && id !== assignment.source);
-  return [assignment.source, ...Array.from(new Set(layerIds))];
+    .filter(id => id && id !== content.source);
+  return [content.source, ...Array.from(new Set(layerIds))];
 }
 
 /**
- * Removes duplicate layers, and drops empty fields, so that two assignments
+ * Removes duplicate layers, and drops empty fields, so that two requests
  * that show the same thing compare equal. A layer whose display set is the
  * source sets the appearance of the source and adds no layer; it stays only
  * with an appearance.
  */
-export function normalizeAssignment(assignment: PaneAssignment): PaneAssignment {
-  const { viewportId, opened, source } = assignment;
+export function normalizeContent(content: ViewportContent): ViewportContent {
+  const { viewportId, opened, source } = content;
   const seen = new Set<string>();
-  const layers: PaneLayer[] = [];
-  for (const layer of assignment.layers || []) {
+  const layers: ViewportLayer[] = [];
+  for (const layer of content.layers || []) {
     if (!layer?.displaySetId || seen.has(layer.displaySetId)) {
       continue;
     }
@@ -123,18 +123,18 @@ export function normalizeAssignment(assignment: PaneAssignment): PaneAssignment 
         : { displaySetId: layer.displaySetId, appearance: layer.appearance }
     );
   }
-  const result: PaneAssignment = { viewportId, source };
+  const result: ViewportContent = { viewportId, source };
   if (opened && opened !== source) {
     result.opened = opened;
   }
   if (layers.length) {
     result.layers = layers;
   }
-  const view = dropUndefined(assignment.view);
+  const view = dropUndefined(content.view);
   if (view) {
     result.view = view;
   }
-  const display = dropUndefined(assignment.display);
+  const display = dropUndefined(content.display);
   if (display) {
     result.display = display;
   }
@@ -155,13 +155,13 @@ function dropUndefined<T extends object>(value: T | undefined): T | undefined {
  * the pane had open ends with its collection: see `PaneReviews.settle`.
  */
 export function withoutPaneContent(
-  assignment: PaneAssignment,
+  content: ViewportContent,
   removed: Pick<ReadonlySet<string>, 'has'>
-): PaneAssignment | undefined {
-  if (removed.has(assignment.source)) {
+): ViewportContent | undefined {
+  if (removed.has(content.source)) {
     return;
   }
-  const display = { ...assignment.display };
+  const display = { ...content.display };
   if (display.collections) {
     const remaining = Object.entries(display.collections).filter(([id]) => !removed.has(id));
     if (remaining.length) {
@@ -189,18 +189,18 @@ export function withoutPaneContent(
           : undefined;
     }
   }
-  return normalizeAssignment({
-    ...assignment,
-    layers: assignment.layers?.filter(layer => !removed.has(layer.displaySetId)),
+  return normalizeContent({
+    ...content,
+    layers: content.layers?.filter(layer => !removed.has(layer.displaySetId)),
     display,
   });
 }
 
 /** Gives what a pane shows read-only the access that it was loaded with, if it was. */
 export function withLoadedAccess(
-  display: PaneDisplay | undefined,
+  display: ViewportDisplay | undefined,
   getAccess: (collectionId: string) => CollectionAccess | undefined
-): PaneDisplay | undefined {
+): ViewportDisplay | undefined {
   if (!display?.collections) {
     return display;
   }
@@ -228,11 +228,11 @@ export function withLoadedAccess(
  * @param opened - what the pane has open: its entry is the pane's own
  */
 export function explicitDisplayOf(
-  display: PaneDisplay | undefined,
-  effective: PaneDisplay | undefined,
+  display: ViewportDisplay | undefined,
+  effective: ViewportDisplay | undefined,
   sharedCollectionIds: readonly string[] | undefined,
   opened?: string
-): PaneDisplay | undefined {
+): ViewportDisplay | undefined {
   if (!display?.collections || !sharedCollectionIds?.length) {
     return display;
   }
@@ -242,7 +242,7 @@ export function explicitDisplayOf(
       delete collections[id];
     }
   }
-  const result: PaneDisplay = { ...display, collections };
+  const result: ViewportDisplay = { ...display, collections };
   if (!Object.keys(collections).length) {
     delete result.collections;
   }
@@ -262,9 +262,9 @@ export function explicitDisplayOf(
  * @returns the display, and the collections that the grid added
  */
 export function withSharedCollections(
-  explicit: PaneDisplay | undefined,
+  explicit: ViewportDisplay | undefined,
   shared: Record<string, Exclude<CollectionAccess, 'hide'>>
-): { display: PaneDisplay | undefined; sharedCollectionIds: string[] } {
+): { display: ViewportDisplay | undefined; sharedCollectionIds: string[] } {
   const explicitCollections = explicit?.collections;
   const added: Record<string, CollectionAccess> = {};
   for (const [collectionId, access] of Object.entries(shared)) {
@@ -301,12 +301,12 @@ export function withSharedCollections(
  * name), and the keys that the pane sets. `scope` goes to
  * `view.scope.configure`, the others to `view.configure`.
  */
-export function getCornerstoneDisplay(display: PaneDisplay | undefined): {
+export function getCornerstoneDisplay(display: ViewportDisplay | undefined): {
   collections?: Record<string, 'view' | 'edit'>;
   editing?: boolean;
   drawTo?: string;
   activeSegmentationId?: string;
-  scope?: PaneDisplay['scope'];
+  scope?: ViewportDisplay['scope'];
 } {
   if (!display) {
     return {};
@@ -334,7 +334,7 @@ export function getCornerstoneDisplay(display: PaneDisplay | undefined): {
 }
 
 /**
- * Builds the assignment of a pane from a protocol list of display sets.
+ * Builds the content of a pane from a protocol list of display sets.
  *
  * The first display set that is a source is the source; the other sources and
  * the layers are the layers, in their order; the collections show with `view`
@@ -345,7 +345,7 @@ export function getCornerstoneDisplay(display: PaneDisplay | undefined): {
  * say: the display set it opened, its display settings, the appearance of its
  * layers, and the layers that it has not mounted yet.
  */
-export function assignmentFromDisplaySetIds({
+export function contentFromDisplaySetIds({
   viewportId,
   displaySetIds,
   getRole,
@@ -357,14 +357,14 @@ export function assignmentFromDisplaySetIds({
 }: {
   viewportId: string;
   displaySetIds: string[];
-  getRole: (displaySetId: string) => PaneRole;
+  getRole: (displaySetId: string) => OpenRole;
   getAccess?: (collectionId: string) => CollectionAccess;
-  view?: PaneView;
-  policy?: PaneDisplay;
-  previous?: PaneAssignment;
+  view?: ViewportView;
+  policy?: ViewportDisplay;
+  previous?: ViewportContent;
   /** The display sets that the pane mounted, for `previous`. */
   mountedIds?: readonly string[];
-}): PaneAssignment | undefined {
+}): ViewportContent | undefined {
   const ids = (displaySetIds || []).filter(Boolean);
   const roles = ids.map(id => getRole(id));
   const sourceIndex = roles.indexOf('source');
@@ -377,7 +377,7 @@ export function assignmentFromDisplaySetIds({
     (previous?.layers || []).map(layer => [layer.displaySetId, layer])
   );
 
-  const layers: PaneLayer[] = [];
+  const layers: ViewportLayer[] = [];
   const collections: Record<string, CollectionAccess> = {};
   ids.forEach((id, index) => {
     if (index === sourceIndex) {
@@ -404,7 +404,7 @@ export function assignmentFromDisplaySetIds({
     }
   }
 
-  let display: PaneDisplay | undefined = sameSource ? previous.display : undefined;
+  let display: ViewportDisplay | undefined = sameSource ? previous.display : undefined;
   if (policy) {
     display = { ...display, ...policy };
     if (policy.collections && sameSource && previous.display?.collections) {
@@ -419,5 +419,5 @@ export function assignmentFromDisplaySetIds({
   }
 
   const opened = sameSource ? previous.opened : undefined;
-  return normalizeAssignment({ viewportId, opened, source, layers, view, display });
+  return normalizeContent({ viewportId, opened, source, layers, view, display });
 }

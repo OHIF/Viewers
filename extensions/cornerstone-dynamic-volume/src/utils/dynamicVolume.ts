@@ -10,7 +10,7 @@ import {
 /** A 4D volume: a volume of the dynamic volume loader, which loads by dimension group. */
 export type DynamicVolume = StreamingDynamicImageVolume;
 
-type PaneAssignment = AppTypes.ViewportGrid.PaneAssignment;
+type ViewportContent = AppTypes.ViewportGrid.ViewportContent;
 type GridViewports = AppTypes.ViewportGrid.Viewports;
 
 /** Whether a display set is a 4D series, which its image handler splits into dimension groups. */
@@ -23,9 +23,9 @@ export function isDynamicDisplaySet(displaySet: AppTypes.DisplaySet | undefined)
  * active study contains more than one 4D series. */
 export function selectDynamicDisplaySet(
   catalog: AppTypes.DisplaySet[],
-  assignment?: PaneAssignment
+  content?: ViewportContent
 ): AppTypes.DisplaySet | undefined {
-  const ids = [assignment?.source, ...(assignment?.layers?.map(layer => layer.displaySetId) ?? [])];
+  const ids = [content?.source, ...(content?.layers?.map(layer => layer.displaySetId) ?? [])];
   const shown = catalog.filter(row => ids.includes(row.displaySetInstanceUID));
   const dynamic = catalog.filter(isDynamicDisplaySet);
   const visible = dynamic.filter(row =>
@@ -37,9 +37,7 @@ export function selectDynamicDisplaySet(
   if (visible.length) {
     return visible.length === 1 ? visible[0] : undefined;
   }
-  const study = shown.find(
-    row => row.displaySetInstanceUID === assignment?.source
-  )?.StudyInstanceUID;
+  const study = shown.find(row => row.displaySetInstanceUID === content?.source)?.StudyInstanceUID;
   const candidates = study ? dynamic.filter(row => row.StudyInstanceUID === study) : dynamic;
   return candidates.length === 1 ? candidates[0] : undefined;
 }
@@ -207,11 +205,11 @@ export function showDimensionGroup(
 }
 
 /** Whether a pane draws a display set, as its source or as a layer. */
-export function paneShows(assignment: PaneAssignment | undefined, displaySetId: string): boolean {
+export function paneShows(content: ViewportContent | undefined, displaySetId: string): boolean {
   return (
-    !!assignment &&
-    (assignment.source === displaySetId ||
-      !!assignment.layers?.some(layer => layer.displaySetId === displaySetId))
+    !!content &&
+    (content.source === displaySetId ||
+      !!content.layers?.some(layer => layer.displaySetId === displaySetId))
   );
 }
 
@@ -226,11 +224,11 @@ export function findPaneShowing(
   activeViewportId?: string | null
 ): string | undefined {
   const active = activeViewportId ? viewports.get(activeViewportId) : undefined;
-  if (paneShows(active?.assignment, displaySetId)) {
+  if (paneShows(active?.content, displaySetId)) {
     return active.viewportId;
   }
   for (const pane of viewports.values()) {
-    if (paneShows(pane.assignment, displaySetId)) {
+    if (paneShows(pane.content, displaySetId)) {
       return pane.viewportId;
     }
   }

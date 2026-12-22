@@ -1,7 +1,7 @@
 import { layerCommands } from './layerCommands';
 
 function setup() {
-  let shown: AppTypes.ViewportGrid.PaneAssignment = {
+  let shown: AppTypes.ViewportGrid.ViewportContent = {
     viewportId: 'a',
     source: 'ct',
     view: { orientation: 'coronal' },

@@ -57,7 +57,7 @@ function createServicesManager(
 describe('createSegmentationForViewport', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('creates over the source the pane draws and makes the pane edit it, in its assignment', async () => {
+  it('creates over the source the pane draws and makes the pane edit it, in its content', async () => {
     const { servicesManager, segmentationService, assignments } = createServicesManager(false, {
       display: { collections: { seg: 'view', default: 'view' }, editing: false },
     });

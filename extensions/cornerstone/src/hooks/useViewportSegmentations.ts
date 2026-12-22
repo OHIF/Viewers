@@ -59,7 +59,7 @@ export type ViewportSegmentationRepresentation = {
   /** The segmentation the pane edits. */
   activeSegmentationId?: string;
   renderInactiveSegmentations: boolean;
-  /** The segmentations the pane's assignment leaves out, which Add to Viewport shows again. */
+  /** The segmentations the pane's content leaves out, which Add to Viewport shows again. */
   removedSegmentations: { segmentationId: string; label: string }[];
 };
 
@@ -122,7 +122,7 @@ function stylesOf(
 /**
  * The segmentations one pane lists, as the segmentation panel shows them:
  * Cornerstone's display list of the pane (its collections, scope, eyes,
- * locks and edit target), without what the pane's assignment leaves out,
+ * locks and edit target), without what the pane's content leaves out,
  * with the source and save status of each segmentation and whether the pane
  * can edit each. Nothing here is stored.
  */
@@ -218,7 +218,7 @@ export function getViewportSegmentations(
 
 /**
  * The segmentations a pane lists, for the segmentation panel. Refreshes on
- * the segmentation, working copy, grid and viewport events.
+ * segmentation, save, grid and viewport events.
  */
 export function useViewportSegmentations({
   viewportId,

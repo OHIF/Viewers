@@ -3,7 +3,7 @@ import { useSystem } from '@ohif/core';
 import { useViewportGrid } from '@ohif/ui-next';
 
 /**
- * Controls act on the committed scene. A pending grid assignment can belong to
+ * Controls act on the committed scene. A pending grid content can belong to
  * a different series, or still be waiting for a layer to load.
  */
 export function useViewportDisplaySets(viewportId?: string) {

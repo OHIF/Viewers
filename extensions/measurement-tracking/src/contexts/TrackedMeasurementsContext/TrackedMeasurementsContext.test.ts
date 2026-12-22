@@ -46,9 +46,9 @@ function openViewer(mode: string) {
       { children: null }
     )
   );
-  const showPane = (assignment: object) =>
+  const showPane = (content: object) =>
     (useViewportGrid as jest.Mock).mockReturnValue([
-      { activeViewportId: 'pane', viewports: new Map([['pane', { assignment }]]) },
+      { activeViewportId: 'pane', viewports: new Map([['pane', { content }]]) },
       grid,
     ]);
   showPane({ source: 'ct' });

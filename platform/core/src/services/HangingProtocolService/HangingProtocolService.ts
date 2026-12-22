@@ -951,7 +951,7 @@ export default class HangingProtocolService extends PubSubService {
       const active = changingStudy ? undefined : grid?.viewports.get(grid.activeViewportId);
       // A preset applies to its selected source. Additional layers use their
       // own protocol selectors and must not inherit the source's 3D preset.
-      const activeSource = active?.assignment?.source ?? active?.displaySetInstanceUIDs?.[0];
+      const activeSource = active?.content?.source ?? active?.displaySetInstanceUIDs?.[0];
       const selectors = this.history.selectors(
         study,
         activeSource,
@@ -1747,9 +1747,9 @@ export default class HangingProtocolService extends PubSubService {
         ? this.getDisplaySetSelectorMapKey(info.activeStudyUID, slot)
         : undefined;
       const saved = useHistory ? this.history.origin(info, viewportId, key) : undefined;
-      const sameSource = !!saved && saved.assignment?.source === first?.displaySetInstanceUID;
+      const sameSource = !!saved && saved.content?.source === first?.displaySetInstanceUID;
       const pane = sameSource ? saved : usesActive ? activePane : undefined;
-      if (pane?.assignment && pane.assignment.source === first?.displaySetInstanceUID) {
+      if (pane?.content && pane.content.source === first?.displaySetInstanceUID) {
         origins.set(viewportId, { pane, keepAddedLayers: sameSource });
       }
     }

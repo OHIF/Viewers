@@ -2,14 +2,14 @@ import type CornerstoneServices from './CornerstoneServices';
 export { type SyncGroup } from '../services/SyncGroupService';
 export type { CornerstoneServices };
 export type {
-  ViewportAssignment,
-  ViewportAssignmentInput,
+  ViewportContent,
+  ViewportMountInput,
   ViewportDisplayPolicy,
   ViewportFamily,
-  ViewportLifecycleState,
+  ViewportRenderState,
   ViewportRequestResult,
   ViewportStatus,
-  ViewportStateChangedEvent,
+  RenderStateChangedEvent,
   ViewportDataChangedEvent,
 } from '../services/ViewportService/types';
 export * from './Presentation';

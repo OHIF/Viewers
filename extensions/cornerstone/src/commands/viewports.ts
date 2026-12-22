@@ -16,7 +16,7 @@ type ImageViewport = PlanarViewport | VolumeViewport3D;
 function layerId(viewport: ImageViewport, requested?: string) {
   const layers = viewport.getDisplaySets({ includeSegmentations: false });
   if (requested) {
-    // A stale menu from a previous assignment must never change the new source.
+    // A stale menu from a previous content must never change the new source.
     return layers.some(layer => layer.displaySetId === requested) ? requested : undefined;
   }
   return viewport instanceof PlanarViewport

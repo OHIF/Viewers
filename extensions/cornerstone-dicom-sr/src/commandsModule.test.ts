@@ -47,7 +47,7 @@ function setup({ disableEditing = false, viewOnly = false, profile = undefined }
     notifyDisplaySetUpdated: jest.fn(),
     load: (id: string) => catalog.find(ds => ds.displaySetInstanceUID === id).load({}),
   };
-  let assignment: Record<string, any> = {
+  let content: Record<string, any> = {
     viewportId: 'vp',
     source: 'ct',
     opened: 'sr-1',
@@ -55,15 +55,15 @@ function setup({ disableEditing = false, viewOnly = false, profile = undefined }
   };
   const viewportGridService = {
     getActiveViewportId: () => 'vp',
-    get: () => assignment,
+    get: () => content,
     isLocked: () => viewOnly,
     /** The grid ends a review only where the report still shows. */
     keepReview: jest.fn((_viewportId, id, { access, drawTo }) => {
-      if (!assignment.display?.collections?.[id]) {
+      if (!content.display?.collections?.[id]) {
         return false;
       }
       const display = { collections: { [id]: access }, drawTo, editing: true };
-      assignment = { ...assignment, opened: undefined, display };
+      content = { ...content, opened: undefined, display };
       return true;
     }),
     forgetCollection: jest.fn(),
@@ -132,7 +132,7 @@ function setup({ disableEditing = false, viewOnly = false, profile = undefined }
     viewport,
     displaySetService,
     viewportGridService,
-    getPane: () => assignment,
+    getPane: () => content,
   };
 }
 

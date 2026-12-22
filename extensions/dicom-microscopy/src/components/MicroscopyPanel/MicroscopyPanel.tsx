@@ -37,7 +37,7 @@ const formatLength = (length, unit) => {
 
 export default function MicroscopyPanel() {
   const [{ activeViewportId, viewports }] = useViewportGrid();
-  const source = viewports.get(activeViewportId)?.assignment?.source;
+  const source = viewports.get(activeViewportId)?.content?.source;
   return source ? (
     <SlideAnnotations key={source} viewportId={activeViewportId} displaySetId={source} />
   ) : null;

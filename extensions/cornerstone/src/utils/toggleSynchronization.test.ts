@@ -11,7 +11,7 @@ function makeGrid() {
     panes.set(viewportId, {
       viewportId,
       viewportOptions,
-      assignment: source && { viewportId, source, layers },
+      content: source && { viewportId, source, layers },
     });
   add('a', 'ct', { syncGroups: ['zoomPan'] });
   add('b', 'pt');

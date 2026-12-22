@@ -16,9 +16,9 @@ function loadedReport(services: AppTypes.Services, collectionId: string) {
 /** A viewport that draws to a loaded report tracks only the findings of that
  * report. Opening a report without loading it never starts or clears a tracking
  * session. A loaded report stays tracked when the catalog drops its row. */
-export function getReportTarget(servicesManager: AppTypes.ServicesManager, assignment) {
-  const id = assignment?.display?.drawTo;
-  if (!id || assignment.display.editing === false) {
+export function getReportTarget(servicesManager: AppTypes.ServicesManager, content) {
+  const id = content?.display?.drawTo;
+  if (!id || content.display.editing === false) {
     return;
   }
   const { displaySetService, viewportGridService } = servicesManager.services;
@@ -27,7 +27,7 @@ export function getReportTarget(servicesManager: AppTypes.ServicesManager, assig
     return;
   }
   const share = viewportGridService.getCollectionShares().find(item => item.collectionId === id);
-  const sources = new Set([assignment.source, ...(share?.sourceDisplaySetIds ?? [])]);
+  const sources = new Set([content.source, ...(share?.sourceDisplaySetIds ?? [])]);
   const series = [...sources]
     .map(source => displaySetService.getDisplaySetByUID(source)?.SeriesInstanceUID)
     .filter(Boolean);
@@ -43,12 +43,12 @@ export function getReportTarget(servicesManager: AppTypes.ServicesManager, assig
  * tracking style and navigation in every viewport that can edit it. */
 export function withLoadedReportSeries(
   services: AppTypes.Services,
-  viewports: ReadonlyMap<string, Pick<AppTypes.ViewportGrid.Viewport, 'assignment'>>,
+  viewports: ReadonlyMap<string, Pick<AppTypes.ViewportGrid.Viewport, 'content'>>,
   trackedSeries: string[] = []
 ) {
   const series = new Set<string>();
-  for (const { assignment } of viewports.values()) {
-    const display = assignment?.display;
+  for (const { content } of viewports.values()) {
+    const display = content?.display;
     if (!display?.collections || display.editing === false) {
       continue;
     }
@@ -57,9 +57,7 @@ export function withLoadedReportSeries(
         ([id, access]) => access === 'edit' && loadedReport(services, id)
       )
     ) {
-      const uid = services.displaySetService.getDisplaySetByUID(
-        assignment.source
-      )?.SeriesInstanceUID;
+      const uid = services.displaySetService.getDisplaySetByUID(content.source)?.SeriesInstanceUID;
       if (uid) {
         series.add(uid);
       }
@@ -74,10 +72,10 @@ export function withLoadedReportSeries(
 
 /** Reports listed alongside the viewport's own measurements. Their presence
  * here grants no rights to save or delete them. */
-export function getDisplayedReportFilter(services: AppTypes.Services, assignment) {
-  const drawTo = assignment?.display?.drawTo;
+export function getDisplayedReportFilter(services: AppTypes.Services, content) {
+  const drawTo = content?.display?.drawTo;
   const reports = new Set(
-    Object.entries(assignment?.display?.collections ?? {})
+    Object.entries(content?.display?.collections ?? {})
       .filter(
         ([id, access]) =>
           (access === 'view' &&

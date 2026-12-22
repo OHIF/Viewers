@@ -18,11 +18,11 @@ export function negativeControl(servicesManager: AppTypes.ServicesManager, viewp
   const state = cornerstoneViewportService.getRenderState(viewportId);
   const status: number = state.status; // error TS2322
   const host: AppTypes.ViewportGrid.HostProps['viewportId'] = 42; // error TS2322
-  const wrongPlane: AppTypes.ViewportGrid.PaneView = { orientation: 123 }; // error TS2322
-  const wrongImage: AppTypes.ViewportGrid.PaneView = { initialViewReference: { referencedImageId: 1 } }; // error TS2322
-  const wrongAccess: AppTypes.ViewportGrid.PaneDisplay = { collections: { original: 'modify' } }; // error TS2322
-  const wrongScope: AppTypes.ViewportGrid.PaneScope = { annotation: { dimensionGroup: false } }; // error TS2322
-  const wrongLayer: AppTypes.ViewportGrid.PaneLayer = { displaySetId: 'pt', appearance: { opacity: 'high' } }; // error TS2322
+  const wrongPlane: AppTypes.ViewportGrid.ViewportView = { orientation: 123 }; // error TS2322
+  const wrongImage: AppTypes.ViewportGrid.ViewportView = { initialViewReference: { referencedImageId: 1 } }; // error TS2322
+  const wrongAccess: AppTypes.ViewportGrid.ViewportDisplay = { collections: { original: 'modify' } }; // error TS2322
+  const wrongScope: AppTypes.ViewportGrid.ViewportScope = { annotation: { dimensionGroup: false } }; // error TS2322
+  const wrongLayer: AppTypes.ViewportGrid.ViewportLayer = { displaySetId: 'pt', appearance: { opacity: 'high' } }; // error TS2322
   utils.notAUtility(); // error TS2339
   roiSpec(42); // error TS2554
   uiUtils.notAUtility(); // error TS2339

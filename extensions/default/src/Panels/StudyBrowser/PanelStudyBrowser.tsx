@@ -264,12 +264,12 @@ function PrimaryStudiesPanel({
   const activePane = viewports.get(activeViewportId);
   const activeDisplaySetInstanceUIDs = [
     ...(activePane?.displaySetInstanceUIDs ?? []),
-    ...Object.entries(activePane?.assignment?.display?.collections ?? {})
+    ...Object.entries(activePane?.content?.display?.collections ?? {})
       .filter(([, access]) => access !== 'hide')
       .map(([id]) => id),
   ];
-  const opened = activePane?.assignment?.opened;
-  if (opened && activePane.assignment.display?.collections?.[opened] !== 'hide') {
+  const opened = activePane?.content?.opened;
+  if (opened && activePane.content.display?.collections?.[opened] !== 'hide') {
     activeDisplaySetInstanceUIDs.push(opened);
   }
 

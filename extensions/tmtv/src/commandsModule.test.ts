@@ -50,7 +50,7 @@ function setup({ canEdit = true, suv = true, mounted = true, pixels = [0, 8, 10,
       getActiveViewportId: () => 'active',
       getLayoutState: () => ({
         viewports: new Map([
-          ['active', { assignment: { source: 'PT', layers: [{ displaySetId: 'CT' }] } }],
+          ['active', { content: { source: 'PT', layers: [{ displaySetId: 'CT' }] } }],
         ]),
       }),
     },

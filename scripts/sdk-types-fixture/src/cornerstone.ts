@@ -9,8 +9,8 @@ import cornerstoneExtension, {
 } from '@ohif/extension-cornerstone';
 import type { MeasurementContext, MeasurementMappingSpec } from '@ohif/extension-cornerstone';
 import type {
-  ViewportAssignment,
-  ViewportAssignmentInput,
+  ViewportContent,
+  ViewportMountInput,
   ViewportRequestResult,
 } from '@ohif/extension-cornerstone/types';
 import type { Equal, Expect, IsNotAny } from './assert';
@@ -35,9 +35,9 @@ export type CheckValues = [
 ];
 
 export type CheckTypes = [
-  Expect<IsNotAny<ViewportAssignment>>,
-  Expect<IsNotAny<ViewportAssignmentInput>>,
+  Expect<IsNotAny<ViewportContent>>,
+  Expect<IsNotAny<ViewportMountInput>>,
   Expect<IsNotAny<ViewportRequestResult>>,
-  Expect<Equal<ViewportAssignmentInput['assignment'], ViewportAssignment>>,
+  Expect<Equal<ViewportMountInput['content'], ViewportContent>>,
   Expect<Equal<ViewportRequestResult['viewportId'], string>>,
 ];

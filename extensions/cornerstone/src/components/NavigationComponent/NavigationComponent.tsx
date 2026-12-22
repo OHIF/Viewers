@@ -15,7 +15,7 @@ export default function NavigationComponent({ viewportId }: { viewportId: string
   const { servicesManager, commandsManager } = useSystem();
   const { segmentationService, displaySetService, measurementService } = servicesManager.services;
   const [{ viewports }] = useViewportGrid();
-  const pane = viewports.get(viewportId)?.assignment;
+  const pane = viewports.get(viewportId)?.content;
   const { isTracked, trackedMeasurementUIDs } = useMeasurementTracking({ viewportId });
   const measurements = useMeasurements({ viewportId });
   const [lastUid, setLastUid] = useState<string>();

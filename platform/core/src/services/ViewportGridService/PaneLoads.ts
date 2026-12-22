@@ -1,4 +1,4 @@
-import type { PaneLoadState } from '../../types/ViewportGridType';
+import type { LoadState } from '../../types/ViewportGridType';
 
 export type LoadOutcome = 'loaded' | 'failed' | 'aborted';
 
@@ -64,7 +64,7 @@ export default class PaneLoads {
     this.failures.delete(id);
   }
 
-  statusFor(ids: string[]): Omit<PaneLoadState, 'viewportId'> | undefined {
+  statusFor(ids: string[]): Omit<LoadState, 'viewportId'> | undefined {
     const failed = ids.find(id => this.failures.has(id));
     if (failed) {
       return {

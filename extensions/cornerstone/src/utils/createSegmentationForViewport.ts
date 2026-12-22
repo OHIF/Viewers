@@ -33,7 +33,7 @@ function shownDimensionGroupNumber(
  * Creates an empty segmentation over the display set a pane draws, and makes
  * the pane edit it: it is the pane's edit target, the pane edits, and the
  * default collection, where a new segmentation goes, is editable there. The
- * choice is kept in the pane's assignment.
+ * choice is kept in the pane's content.
  *
  * A labelmap of a 4D series asks whether it applies to each dimension group
  * or to all of them; `all` makes one labelmap of the dimension group the pane

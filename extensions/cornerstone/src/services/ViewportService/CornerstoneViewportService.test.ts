@@ -390,9 +390,9 @@ function setup() {
 
   const viewport = () => core.__fakes.FakeEngine.current.getViewport('vp');
   const lastCall = (): Call => viewport().calls[viewport().calls.length - 1];
-  const assign = (assignment: Record<string, unknown>, viewportOptions = {}) =>
+  const assign = (content: Record<string, unknown>, viewportOptions = {}) =>
     service.mount('vp', {
-      assignment: { viewportId: 'vp', ...assignment } as never,
+      content: { viewportId: 'vp', ...content } as never,
       viewportOptions: viewportOptions as never,
     });
 
@@ -877,7 +877,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     await first;
     log.length = 0;
 
-    // The same assignment again changes nothing.
+    // The same content again changes nothing.
     await expect(assign({ source: 'ct', opened: 'seg', display: readOnly })).resolves.toMatchObject(
       { status: 'unchanged' }
     );
@@ -1099,14 +1099,14 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     expect(dataChanged.mock.calls[1][0].requestId).toBeUndefined();
   });
 
-  it('mounts a failed assignment again on its retry or for something new, not on every render', async () => {
+  it('mounts a failed content again on its retry or for something new, not on every render', async () => {
     const { service, assign, lastCall, viewport, stateChanged } = setup();
 
     const first = assign({ source: 'ct' });
     lastCall().fail(new Error('not registered yet'));
     await expect(first).resolves.toMatchObject({ status: 'failed', requestId: 1 });
 
-    // Renders of the grid give the same assignment, a new policy or new groups.
+    // Renders of the grid give the same content, a new policy or new groups.
     await expect(assign({ source: 'ct' })).resolves.toMatchObject({
       status: 'failed',
       error: expect.any(Error),
@@ -1155,7 +1155,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
 
     await expect(
       service.mount('elsewhere', {
-        assignment: { viewportId: 'elsewhere', source: 'ct' },
+        content: { viewportId: 'elsewhere', source: 'ct' },
       })
     ).resolves.toMatchObject({ status: 'detached' });
   });
@@ -1642,7 +1642,7 @@ describe('CornerstoneViewportService another series in a pane', () => {
         type === 'scalingModule' && imageId === 'test:pet' ? { suvbw: scale } : undefined;
       core.metaData.addProvider(provider, 10000);
       const input = {
-        assignment: { viewportId: 'vp', source: fusion ? 'ct' : 'pt', layers: fusion ? [PT] : [] },
+        content: { viewportId: 'vp', source: fusion ? 'ct' : 'pt', layers: fusion ? [PT] : [] },
         viewportOptions: ids(fusion ? 'ct' : 'pt'),
         displaySets: (fusion ? [ct, pt] : [pt]) as never,
         displaySetOptions: fusion ? [{}, options] : [options],
@@ -1895,7 +1895,7 @@ describe('grid, host and service', () => {
     const render = (viewportId = 'vp') => {
       const pane = grid.getViewportState(viewportId);
       return service.mount(viewportId, {
-        assignment: pane.assignment,
+        content: pane.content,
         displaySets: pane.displaySetInstanceUIDs.map(id => displaySets.get(id)) as never,
         viewportOptions: pane.viewportOptions,
         displaySetOptions: pane.displaySetOptions as never,

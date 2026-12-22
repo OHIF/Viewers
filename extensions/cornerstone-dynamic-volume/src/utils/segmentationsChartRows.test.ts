@@ -50,7 +50,7 @@ function loadVolume(loaded = [1, 2, 3]) {
 
 /**
  * A viewer of the 4D series, with the chart pane in its grid. While `hold`
- * is set, the grid keeps each assignment of the chart pane pending until the
+ * is set, the grid keeps each content of the chart pane pending until the
  * test settles it.
  */
 function createViewer() {
@@ -86,7 +86,7 @@ function createViewer() {
     grid,
     /** The UIDs of the charts that the grid was asked to show, in order. */
     assigned: () => viewportGridService.open.mock.calls.map(([, source]) => source),
-    /** Settles the pending assignment of a chart. */
+    /** Settles the pending content of a chart. */
     settle: (displaySetInstanceUID: string) => pending.get(displaySetInstanceUID)?.(),
     show: () => showSegmentationsChart({ servicesManager }),
     charts: () =>

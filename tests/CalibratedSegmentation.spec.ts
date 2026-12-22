@@ -397,7 +397,7 @@ test('refuses a calibration line on a view drawn from a volume, and calibrates n
       findOrCreateViewport: () => ({
         viewportId,
         viewportOptions: { viewportId },
-        assignment: { viewportId, source },
+        content: { viewportId, source },
       }),
     });
   });

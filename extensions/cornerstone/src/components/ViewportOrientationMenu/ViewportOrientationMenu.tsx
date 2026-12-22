@@ -30,7 +30,7 @@ function ViewportOrientationMenu({
     return null;
   }
   const orientation =
-    viewports.get(viewportId)?.assignment?.view?.orientation ?? viewport.getViewState().orientation;
+    viewports.get(viewportId)?.content?.view?.orientation ?? viewport.getViewState().orientation;
   const currentOrientation = getPlaneName(orientation);
 
   const handleOrientationChange = (orientation: string) => {

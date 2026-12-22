@@ -310,13 +310,13 @@ test('draws a map opened with no appearance in color, over an MR that stays visi
   leftPanelPageObject,
 }) => {
   // The thumbnail, the drop and the data overlay menu open a layer with no
-  // appearance (`PaneLayer.appearance`): the pane then takes the look of its
+  // appearance (`ViewportLayer.appearance`): the pane then takes the look of its
   // modality from the `cornerstone.modalityOverlayDefaultColorMaps`
   // customization, rainbow_2 at half opacity for a parametric map.
   const { mrId, mapId } = await openStudy(page, 14);
   await leftPanelPageObject.loadSeriesByModality('PMAP');
   await waitForPaneDisplaySets(page, 'default', [mrId, mapId]);
-  // The look is the pane's choice: the assignment of the grid names none.
+  // The look is the pane's choice: the content of the grid names none.
   expect((await getPaneLayers(page, 'default')).layers).toEqual([{ displaySetId: mapId }]);
 
   const { pixels } = await readQuadrantPixels(page);

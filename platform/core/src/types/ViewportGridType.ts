@@ -5,7 +5,7 @@ import type {
   Volume3DDisplaySetAppearance,
 } from '@cornerstonejs/core';
 
-type PaneOrientation = `${Enums.OrientationAxis}` | CornerstoneTypes.OrientationVectors;
+type ViewportOrientation = `${Enums.OrientationAxis}` | CornerstoneTypes.OrientationVectors;
 
 type LayerAppearance = Partial<PlanarDisplaySetAppearance> | Partial<Volume3DDisplaySetAppearance>;
 
@@ -29,12 +29,12 @@ export interface GridViewportOptions {
   presentationIds?: AppTypes.PresentationIds;
   flipHorizontal?: boolean;
   //
-  orientation?: PaneOrientation;
+  orientation?: ViewportOrientation;
   allowUnmatchedView?: boolean;
   background?: [number, number, number];
   syncGroups?: Array<SyncGroup | string>;
   /** Initial display settings. A layout's `editing: false` applies across changes of series. */
-  display?: PaneDisplay;
+  display?: ViewportDisplay;
   rotation?: number;
   initialImageOptions?: unknown;
   customViewportProps?: Record<string, unknown>;
@@ -61,28 +61,28 @@ export type CollectionAccess = 'view' | 'edit' | 'hide';
  * Native scope rules are serializable pane intent. Registered predicates can
  * supply additional keys without loading the tools package in platform/core.
  */
-type PaneSourceRules = {
+type ScopeRules = {
   displaySet?: 'same';
   dimensionGroup?: 'same';
   ohifEligible?: true | 'shared';
   [key: string]: unknown;
 };
 
-type PaneFinding =
+type ScopeTarget =
   | { annotationUID: string; segmentationId?: never; segmentIndex?: never }
   | { segmentationId: string; segmentIndex?: never; annotationUID?: never }
   | { segmentationId: string; segmentIndex: number; annotationUID?: never };
 
-export type PaneScope = {
-  default?: PaneSourceRules;
-  annotation?: PaneSourceRules;
-  segmentation?: PaneSourceRules;
+export type ViewportScope = {
+  default?: ScopeRules;
+  annotation?: ScopeRules;
+  segmentation?: ScopeRules;
   where?: Record<string, unknown> | null;
-  exclude?: readonly PaneFinding[];
+  exclude?: readonly ScopeTarget[];
 };
 
 /** A scalar layer drawn over the source of a pane, such as a parametric map or a PET of a fusion. */
-export interface PaneLayer {
+export interface ViewportLayer {
   /** The display set instance UID of the layer. */
   displaySetId: string;
   /**
@@ -94,9 +94,9 @@ export interface PaneLayer {
 }
 
 /** What the pane looks at when it mounts its source. */
-export interface PaneView {
+export interface ViewportView {
   /** A Cornerstone orientation; unset, a planar pane shows the acquired images. */
-  orientation?: PaneOrientation;
+  orientation?: ViewportOrientation;
   /** The index of the image of the source to start on. */
   initialImageIdIndex?: number;
   /** A Cornerstone view reference to start on. */
@@ -108,7 +108,7 @@ export interface PaneView {
  * The display settings of the pane, in the vocabulary of Cornerstone's
  * `context.forViewport(viewport).configure(...)` and `view.scope.configure(...)`.
  */
-export interface PaneDisplay {
+export interface ViewportDisplay {
   /**
    * The collections of findings in the pane, by collection id, and the
    * access of each. A pane without a map keeps Cornerstone's default
@@ -124,20 +124,16 @@ export interface PaneDisplay {
   /** The segmentation that the brush paints in this pane. */
   activeSegmentationId?: string;
   /** The scope of the pane, as `view.scope.configure` takes it. */
-  scope?: PaneScope;
+  scope?: ViewportScope;
 }
 
 /**
- * What one pane of the grid shows. The grid keeps it as the durable intent of
- * the pane: it survives a layout change, a one-up toggle and a pane that is
- * made again, and the grid applies the current sharing to it each time. It
- * holds no Cornerstone runtime state.
- *
- * The host of the pane gets it as its `assignment` prop, along with
- * `displaySets` (the source, then the scalar layers that are loaded) and the
- * `viewportOptions` of the pane.
+ * What the grid asks a viewport to show. This survives layout changes and
+ * remounts. The grid reapplies sharing each time. The host receives this as
+ * `content`, alongside `displaySets` (source, then loaded scalar layers)
+ * and `viewportOptions`. Cornerstone keeps the live render state.
  */
-export interface PaneAssignment {
+export interface ViewportContent {
   viewportId: string;
   /**
    * The SEG, RTSTRUCT or measurement SR that was opened in this viewport, on the
@@ -153,9 +149,9 @@ export interface PaneAssignment {
    * `displaySetId` is the source sets the appearance of the source and adds
    * no layer.
    */
-  layers?: PaneLayer[];
-  view?: PaneView;
-  display?: PaneDisplay;
+  layers?: ViewportLayer[];
+  view?: ViewportView;
+  display?: ViewportDisplay;
 }
 
 /**
@@ -170,13 +166,13 @@ export interface PaneAssignment {
  *   `open(viewportId, opened, { source })` chooses.
  * - `failed`: the open failed; `retry(viewportId)` runs it again.
  */
-export type PaneLoadStatus = 'resolving' | 'loading' | 'ambiguous' | 'failed';
+export type LoadStatus = 'resolving' | 'loading' | 'ambiguous' | 'failed';
 
-export interface PaneLoadState {
+export interface LoadState {
   viewportId: string;
   /** The display set that the pane opens. */
   displaySetId: string;
-  status: PaneLoadStatus;
+  status: LoadStatus;
   progress?: number;
   /** The display sets to choose from when `status` is `ambiguous`. */
   candidates?: string[];
@@ -192,7 +188,7 @@ export interface OpenOptions {
    * replace the layers of the viewport. An entry for the images themselves sets
    * their appearance.
    */
-  layers?: PaneLayer[];
+  layers?: ViewportLayer[];
   /** The access of an opened SEG, RTSTRUCT or SR. Defaults to `view`, read-only. */
   access?: Exclude<CollectionAccess, 'hide'>;
   /**
@@ -216,24 +212,24 @@ export interface OpenOptions {
   /** The appearance of an opened layer. */
   appearance?: LayerAppearance;
   /** Overrides the view of the viewport. */
-  view?: PaneView;
+  view?: ViewportView;
 }
 
 /** What `ViewportGridService.update` changes. A field that is left out stays as it is. */
 export interface UpdateOptions {
   /** Merges by key. A key set to `undefined` is cleared. */
-  view?: PaneView;
+  view?: ViewportView;
   /** Merges by key. A key set to `undefined` is cleared. `collections` is one key. */
-  display?: PaneDisplay;
+  display?: ViewportDisplay;
   /** All the layers, in draw order. */
-  layers?: PaneLayer[];
+  layers?: ViewportLayer[];
   /** All the synchronization groups. */
   syncGroups?: GridViewportOptions['syncGroups'];
 }
 
 /** The result of `ViewportGridService.open`. */
 export type OpenResult =
-  | { status: 'opened'; viewports: PaneAssignment[] }
+  | { status: 'opened'; viewports: ViewportContent[] }
   | { status: 'ambiguous'; candidates: string[] }
   /** `reason` is a sentence for the user, who has been told. */
   | { status: 'rejected'; reason: string; code: string }
@@ -242,7 +238,8 @@ export type OpenResult =
 
 /**
  * A collection that the grid shows in every pane whose source it is eligible
- * for: the panes of the grid now, and the panes made later. Internal.
+ * for, including viewports added later.
+ * @internal
  */
 export interface CollectionShare {
   collectionId: string;
@@ -253,14 +250,14 @@ export interface CollectionShare {
   access: Exclude<CollectionAccess, 'hide'>;
 }
 
-/** Where the edits of a pane go: new drawings, and the brush. Internal. */
-export type EditTarget = Pick<PaneDisplay, 'drawTo' | 'activeSegmentationId'>;
+/** @internal Where new drawings and brush edits go. */
+export type EditTarget = Pick<ViewportDisplay, 'drawTo' | 'activeSegmentationId'>;
 
-/** A pane before a review. Internal. */
+/** @internal Restore point for a viewport with an open item. */
 export interface PaneBeforeReview {
   pane: GridViewport;
   /** Where the reader was in the source, when the review shows the same one. */
-  view?: PaneView;
+  view?: ViewportView;
   /** The pane was in a review already. Closing goes past that one. */
   reviewed?: boolean;
   /** Another pane, as the review left it. The reader has not changed it since while it is the same. */
@@ -268,7 +265,7 @@ export interface PaneBeforeReview {
 }
 
 /**
- * One open of findings for a read-only review. The projections of its pane, in
+ * @internal One open of findings for a read-only review. The projections of its pane, in
  * other panes and in other layouts, share the object.
  */
 export interface PaneReview {
@@ -293,12 +290,12 @@ export interface PaneReview {
 export interface GridViewport {
   viewportId: string;
   /**
-   * The display sets that the host mounts: the source of the assignment,
-   * then its scalar layers that are loaded. Derived from `assignment`.
+   * The display sets that the host mounts: the source of the content,
+   * then its scalar layers that are loaded. Derived from `content`.
    */
   displaySetInstanceUIDs: string[];
   /** What the pane shows; unset for an empty pane. */
-  assignment?: PaneAssignment;
+  content?: ViewportContent;
   viewportOptions: GridViewportOptions;
   displaySetSelectors: unknown[];
   /** Per display set options, aligned with `displaySetInstanceUIDs`. */
@@ -311,14 +308,14 @@ export interface GridViewport {
   isReady: boolean;
   positionId?: string;
   /**
-   * The collections of `assignment.display.collections` that the grid added
-   * for its shares, rather than the caller of the pane. Internal: the grid
+   * @internal The collections of `content.display.collections` that the grid added
+   * for its shares. The grid
    * takes them back when the shares change.
    */
   sharedCollectionIds?: string[];
-  /** One explicit collection open, retained across projections of that pane. */
+  /** @internal One explicit collection open, retained across projections of that viewport. */
   reviewId?: PaneReview;
-  /** The options of the layers that are not mounted yet. Internal. */
+  /** @internal The options of layers that are not mounted yet. */
   pendingDisplaySetOptions?: Record<string, unknown>;
   /** Layout intent until a derived object resolves to a source or is dismissed. */
   pendingDisplaySetIds?: string[];

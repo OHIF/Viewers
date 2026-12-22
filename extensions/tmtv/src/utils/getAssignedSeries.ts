@@ -10,11 +10,11 @@ export function getAssignedSeries(
   modality: 'PT' | 'CT'
 ): AppTypes.DisplaySet | undefined {
   let match: AppTypes.DisplaySet | undefined;
-  for (const { assignment } of viewportGridService.getLayoutState().viewports.values()) {
-    if (!assignment) {
+  for (const { content } of viewportGridService.getLayoutState().viewports.values()) {
+    if (!content) {
       continue;
     }
-    const ids = [assignment.source, ...(assignment.layers ?? []).map(layer => layer.displaySetId)];
+    const ids = [content.source, ...(content.layers ?? []).map(layer => layer.displaySetId)];
     for (const id of ids) {
       const displaySet = displaySetService.getDisplaySetByUID(id);
       if (displaySet?.Modality !== modality) {

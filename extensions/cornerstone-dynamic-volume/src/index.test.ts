@@ -35,7 +35,7 @@ function createViewer() {
   const viewportGridService = {
     getActiveViewportId: () => 'ptAxial',
     getState: () => ({
-      viewports: new Map([['ptAxial', { viewportId: 'ptAxial', assignment: { source: 'pt4d' } }]]),
+      viewports: new Map([['ptAxial', { viewportId: 'ptAxial', content: { source: 'pt4d' } }]]),
     }),
   };
   const servicesManager = {

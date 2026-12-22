@@ -25,7 +25,7 @@ function createViewer({
   };
   const emit = (event: string, payload) => listeners.get(event)?.forEach(fn => fn(payload));
 
-  const assignments = new Map<string, AppTypes.ViewportGrid.PaneAssignment>(
+  const assignments = new Map<string, AppTypes.ViewportGrid.ViewportContent>(
     Object.entries(sources).map(([viewportId, source]) => [viewportId, { viewportId, source }])
   );
   const states = new Map<string, any>();
@@ -74,7 +74,7 @@ function createViewer({
     getRenderState: (viewportId: string) => states.get(viewportId),
   };
 
-  /** The pane's host asked for its assignment, and Cornerstone did as `status` says. */
+  /** The pane's host asked for its content, and Cornerstone did as `status` says. */
   const commit = (viewportId: string, source: string, status = 'committed') => {
     states.set(viewportId, {
       viewportId,
@@ -217,7 +217,7 @@ describe('createMeasurementNavigator', () => {
     expect(viewer.opens).toEqual([['left', 'ct-1', { view: { initialViewReference: reference } }]]);
 
     // The viewport still reports its previous request: the host of the pane
-    // has not applied the new assignment yet. The navigation waits.
+    // has not applied the new content yet. The navigation waits.
     viewer.commit('left', 'pet-1', 'rendered');
     let settled = false;
     navigation.then(() => (settled = true));
@@ -418,7 +418,7 @@ describe('createMeasurementNavigator', () => {
 
 it('jumps inside the report editor when an independent read-only pane also has that source', async () => {
   const viewer = createViewer({ sources: { left: 'ct-2', right: 'ct-1' } });
-  const editor: AppTypes.ViewportGrid.PaneAssignment = {
+  const editor: AppTypes.ViewportGrid.ViewportContent = {
     viewportId: 'left',
     source: 'ct-2',
     display: {

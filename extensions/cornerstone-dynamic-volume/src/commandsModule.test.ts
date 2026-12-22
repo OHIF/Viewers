@@ -93,11 +93,11 @@ function setup({ activeViewportId = 'ptAxial', openStatus = 'opened' } = {}) {
       'fusionAxial',
       {
         viewportId: 'fusionAxial',
-        assignment: { viewportId: 'fusionAxial', source: 'ct', layers: [{ displaySetId: 'pt4d' }] },
+        content: { viewportId: 'fusionAxial', source: 'ct', layers: [{ displaySetId: 'pt4d' }] },
       },
     ],
-    ['ptAxial', { viewportId: 'ptAxial', assignment: { viewportId: 'ptAxial', source: 'pt4d' } }],
-    ['ctAxial', { viewportId: 'ctAxial', assignment: { viewportId: 'ctAxial', source: 'ct' } }],
+    ['ptAxial', { viewportId: 'ptAxial', content: { viewportId: 'ptAxial', source: 'pt4d' } }],
+    ['ctAxial', { viewportId: 'ctAxial', content: { viewportId: 'ctAxial', source: 'ct' } }],
   ]);
   const shown = { fusionAxial: ['ct', 'pt4d'], ptAxial: ['pt4d'], ctAxial: ['ct'] };
   const segmentations = {
@@ -204,7 +204,7 @@ describe('the 4D commands', () => {
   it('open the 4D series again where the computed image shows', async () => {
     const { actions, services } = setup();
     const ptAxial = services.viewportGridService.getState().viewports.get('ptAxial');
-    ptAxial.assignment = { viewportId: 'ptAxial', source: 'computed' };
+    ptAxial.content = { viewportId: 'ptAxial', source: 'computed' };
     await actions.swapComputedWithDynamicDisplaySet();
     expect(services.viewportGridService.open).toHaveBeenCalledWith('ptAxial', 'pt4d');
     // The computed image of the 4D series in the catalog of this viewer.

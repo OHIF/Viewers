@@ -475,7 +475,7 @@ test('one-up restores a scrolled pane at the last read slice, not its initial fi
           return {
             viewportId,
             viewportOptions: { viewportId, viewportType: 'planar' },
-            assignment: {
+            content: {
               viewportId,
               source: index ? ctId : ptId,
               view: index ? { initialViewReference: { referencedImageId } } : undefined,

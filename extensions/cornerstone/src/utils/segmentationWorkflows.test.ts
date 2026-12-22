@@ -62,7 +62,7 @@ const HANDLERS = {
   seg: { handlerNames: ['segmentation'] },
 };
 
-type Pane = AppTypes.ViewportGrid.PaneAssignment;
+type Pane = AppTypes.ViewportGrid.ViewportContent;
 
 /** What the viewport service makes Cornerstone list in a pane. */
 class PaneModelSegmentationService extends SegmentationService {
@@ -556,7 +556,7 @@ describe('Remove from Viewport', () => {
     expect(grid.get('axial').display.collections[segId]).toBe('view');
   });
 
-  it('excludes a segmentation made from scratch from one pane, in its assignment, and shows it again', async () => {
+  it('excludes a segmentation made from scratch from one pane, in its content, and shows it again', async () => {
     const scratchId = await service.createLabelmapForDisplaySet(displaySets.get('ct-1') as never, {
       segmentationId: 'scratch',
     });

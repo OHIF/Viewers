@@ -1,7 +1,7 @@
 import { segmentation } from '@cornerstonejs/tools';
 
-type PaneAssignment = AppTypes.ViewportGrid.PaneAssignment;
-type PaneDisplay = AppTypes.ViewportGrid.PaneDisplay;
+type ViewportContent = AppTypes.ViewportGrid.ViewportContent;
+type ViewportDisplay = AppTypes.ViewportGrid.ViewportDisplay;
 type CollectionAccess = AppTypes.ViewportGrid.CollectionAccess;
 type Grid = AppTypes.ViewportGridService;
 type Segmentations = AppTypes.SegmentationService;
@@ -9,7 +9,7 @@ type Segmentations = AppTypes.SegmentationService;
 type SegmentationTarget = { segmentationId: string };
 
 /**
- * The pane intent of segmentations, kept in the grid assignment of each pane
+ * The pane intent of segmentations, kept in the grid content of each pane
  * so that it survives a remount, a layout change or a one-up toggle:
  *
  * - `display.activeSegmentationId`: the segmentation the pane edits.
@@ -37,18 +37,18 @@ export function getOwnCollectionId(
   return others ? undefined : collectionId;
 }
 
-function scopeExclusions(display: PaneDisplay): SegmentationTarget[] {
+function scopeExclusions(display: ViewportDisplay): SegmentationTarget[] {
   const exclude = (display.scope as { exclude?: unknown[] } | undefined)?.exclude;
   return Array.isArray(exclude) ? (exclude as SegmentationTarget[]) : [];
 }
 
-function withScopeExclusions(display: PaneDisplay, exclude: SegmentationTarget[]) {
+function withScopeExclusions(display: ViewportDisplay, exclude: SegmentationTarget[]) {
   const { exclude: _previous, ...rules } = (display.scope ?? {}) as Record<string, unknown>;
   const scope = exclude.length ? { ...rules, exclude } : rules;
   return Object.keys(scope).length ? scope : undefined;
 }
 
-function isExcluded(display: PaneDisplay, segmentationId: string): boolean {
+function isExcluded(display: ViewportDisplay, segmentationId: string): boolean {
   return scopeExclusions(display).some(
     target => target?.segmentationId === segmentationId && !('segmentIndex' in target)
   );
@@ -60,7 +60,7 @@ function isExcluded(display: PaneDisplay, segmentationId: string): boolean {
  */
 export function isRemovedFromPane(
   segmentationService: Segmentations,
-  pane: PaneAssignment | undefined,
+  pane: ViewportContent | undefined,
   segmentationId: string
 ): boolean {
   if (!pane?.display) {
@@ -120,7 +120,7 @@ export function removeFromPane(
       viewportGridService.setCollectionAccess(viewportId, collectionId, 'hide');
     }
   } else {
-    // Shown at once; the assignment keeps it out of the next mount too.
+    // Shown at once; the content keeps it out of the next mount too.
     segmentationService.removeRepresentationsFromViewport(viewportId, { segmentationId });
   }
   const nextActive = wasActive
@@ -179,7 +179,7 @@ export function showInPane(
   return changed;
 }
 
-function withoutExclusion(display: PaneDisplay, segmentationId: string) {
+function withoutExclusion(display: ViewportDisplay, segmentationId: string) {
   const exclude = scopeExclusions(display).filter(
     target => target?.segmentationId !== segmentationId
   );

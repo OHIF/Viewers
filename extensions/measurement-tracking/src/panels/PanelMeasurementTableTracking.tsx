@@ -80,7 +80,7 @@ function PanelMeasurementTableTracking(props) {
 
   const [trackedMeasurements, sendTrackedMeasurementsEvent] = useTrackedMeasurements();
   const { trackedStudy, trackedSeries } = trackedMeasurements.context;
-  const pane = viewportGrid.viewports.get(viewportGrid.activeViewportId)?.assignment;
+  const pane = viewportGrid.viewports.get(viewportGrid.activeViewportId)?.content;
   const report = getReportTarget(servicesManager, pane);
   const opened =
     pane?.opened && servicesManager.services.displaySetService.getDisplaySetByUID(pane.opened);

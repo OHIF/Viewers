@@ -415,7 +415,7 @@ describe('ViewportGridService', () => {
 
   it('applies the scope and editing policy of a protocol when the pane is built', async () => {
     const { service } = setup();
-    const display: AppTypes.ViewportGrid.PaneDisplay = {
+    const display: AppTypes.ViewportGrid.ViewportDisplay = {
       scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
       editing: false,
     };
@@ -460,7 +460,7 @@ describe('ViewportGridService', () => {
 
       const left = service.getViewportState('left');
       expect(left.viewportOptions.viewportType).toBe('planar');
-      expect(left.assignment).toEqual({
+      expect(left.content).toEqual({
         viewportId: 'left',
         source: 'ct1',
         layers: [{ displaySetId: 'pt1' }],
@@ -475,7 +475,7 @@ describe('ViewportGridService', () => {
       const right = service.getViewportState('right');
       expect(right.viewportOptions.viewportType).toBe('planar');
       expect(right.viewportOptions.orientation).toBeUndefined();
-      expect(right.assignment).toEqual({ viewportId: 'right', source: 'ct2' });
+      expect(right.content).toEqual({ viewportId: 'right', source: 'ct2' });
     });
 
     it('reads its state synchronously after a change, and tells its subscribers', async () => {
@@ -603,7 +603,7 @@ describe('ViewportGridService', () => {
       ]);
       await service.open('left', 'ct2');
       expect(service.get('right')).toBeUndefined();
-      expect(service.getLayoutState().viewports.get('right').assignment.source).toBe('ct2');
+      expect(service.getLayoutState().viewports.get('right').content.source).toBe('ct2');
       service.toggleOneUp();
       expect(service.get('left').source).toBe('ct2');
       expect(service.get('right').source).toBe('ct2');
@@ -643,7 +643,7 @@ describe('ViewportGridService', () => {
       });
     });
 
-    it('keeps the assignment of a pane that keeps its viewport id and display sets (one-up)', async () => {
+    it('keeps the content of a pane that keeps its viewport id and display sets (one-up)', async () => {
       const { service } = setup({ references: { seg1: ['ct1'] } });
       await layout(service);
       const opening = service.open('left', 'seg1');
@@ -718,9 +718,12 @@ describe('ViewportGridService', () => {
       expect(createViewport).toHaveBeenCalledTimes(1);
       expect(createViewport).toHaveBeenCalledWith(['ct1', 'ct2']);
       expect(service.getViewportState('right').positionId).toBe('1-0');
-      expect(
-        [...service.getState().viewports.values()].map(pane => pane.assignment.source)
-      ).toEqual(['ct1', 'ct1', 'ct2', 'pt1']);
+      expect([...service.getState().viewports.values()].map(pane => pane.content.source)).toEqual([
+        'ct1',
+        'ct1',
+        'ct2',
+        'pt1',
+      ]);
     });
 
     it('matches against the current choice including one-up edits and each newly filled cell', async () => {
@@ -789,9 +792,9 @@ describe('ViewportGridService', () => {
           useActiveProtocol: !!isHangingProtocolLayout,
         });
         expect(fill.mock.calls).toEqual([[['ct1', 'pt1']]]);
-        expect(
-          [...service.getState().viewports.values()].map(pane => pane.assignment.source)
-        ).toEqual(['ct1', 'pt1', 'ct2']);
+        expect([...service.getState().viewports.values()].map(pane => pane.content.source)).toEqual(
+          ['ct1', 'pt1', 'ct2']
+        );
         expect(service.getState().isHangingProtocolLayout).toBe(!!isHangingProtocolLayout);
 
         // A caller that fills them itself asks no protocol.
@@ -1026,7 +1029,7 @@ describe('ViewportGridService', () => {
         loads.get('seg1').resolve();
         await opening;
 
-        // An assignment that a pane gets later, and a pane that a layout makes.
+        // An content that a pane gets later, and a pane that a layout makes.
         await service.open('right', 'ct1');
         const expected =
           share === 'viewport' ? undefined : { collections: { default: 'edit', seg1: 'view' } };
@@ -1548,7 +1551,7 @@ describe('ViewportGridService', () => {
       service.update('left', { syncGroups });
       await service.open('left', 'ct2');
       const pane = service.getState().viewports.get('left');
-      expect(pane.assignment.source).toBe('ct2');
+      expect(pane.content.source).toBe('ct2');
       expect(pane.viewportOptions.syncGroups).toEqual(syncGroups);
     });
   });
@@ -1765,7 +1768,7 @@ describe('ViewportGridService pane lifetime', () => {
     service.toggleOneUp();
     service.toggleOneUp();
     expect(service.get('right').view).toEqual({ orientation: 'axial' });
-    expect(ready.viewports.get('right').assignment.view).toMatchObject(view);
+    expect(ready.viewports.get('right').content.view).toMatchObject(view);
   });
 
   it('can finish resolving and loading a hidden protocol pane without losing the first finding', async () => {
@@ -1780,7 +1783,7 @@ describe('ViewportGridService pane lifetime', () => {
     expect(service.getGridViewportsReady()).toBe(true);
     resolution.resolve(['ct1']);
     await flush();
-    expect(service.getLayoutState().viewports.get('right').assignment?.source).toBe('ct1');
+    expect(service.getLayoutState().viewports.get('right').content?.source).toBe('ct1');
     expect(signals.get('seg1')?.aborted).toBe(false);
     loads.get('seg1').resolve();
     await flush();
@@ -1901,7 +1904,7 @@ describe('ViewportGridService catalog removals', () => {
         catalog.addDisplaySets(next);
         expect(service.get('left')).toBeUndefined();
         expect(service.get('right')?.source).toBe('other');
-        // A new assignment explicitly picks the new series. A cached layout
+        // A new content explicitly picks the new series. A cached layout
         // from the previous study must not inherit that choice.
         layout(service, ['ct1'], ['other']);
         expect(service.get('left')?.source).toBe('ct1');
@@ -1938,7 +1941,7 @@ describe('ViewportGridService catalog removals', () => {
     service.toggleOneUp();
     remove('pmap1');
     expect(service.getViewportState('left').displaySetInstanceUIDs).toEqual(['ct1']);
-    expect(service.getLayoutState().viewports.get('right').assignment?.layers).toBeUndefined();
+    expect(service.getLayoutState().viewports.get('right').content?.layers).toBeUndefined();
     service.toggleOneUp();
     expect(service.get('right')).toEqual({ viewportId: 'right', source: 'ct1' });
     service.restoreLayout(saved);
@@ -1946,7 +1949,7 @@ describe('ViewportGridService catalog removals', () => {
     expect(service.getViewportState('right').displaySetInstanceUIDs).toEqual(['ct1']);
   });
 
-  it('drops the entire source assignment, not just the first id, on source removal', () => {
+  it('drops the entire source content, not just the first id, on source removal', () => {
     const { service, remove } = setup();
     layout(service, ['ct1', 'pt1'], ['ct2']);
     service.toggleOneUp();

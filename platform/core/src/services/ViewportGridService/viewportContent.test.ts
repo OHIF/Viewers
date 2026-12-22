@@ -1,13 +1,13 @@
 import {
-  assignmentFromDisplaySetIds,
+  contentFromDisplaySetIds,
   explicitDisplayOf,
-  getAssignmentDisplaySetIds,
+  getContentDisplaySetIds,
   getCornerstoneDisplay,
   mergeOptions,
-  normalizeAssignment,
+  normalizeContent,
   viewFromViewportOptions,
   withSharedCollections,
-} from './paneAssignments';
+} from './viewportContent';
 
 const roles = {
   ct: 'source',
@@ -17,7 +17,7 @@ const roles = {
 } as const;
 const getRole = (id: string) => roles[id] ?? 'source';
 
-describe('paneAssignments', () => {
+describe('viewportContent', () => {
   it('mergeOptions merges plain objects and replaces arrays', () => {
     expect(
       mergeOptions(
@@ -42,9 +42,9 @@ describe('paneAssignments', () => {
     expect(viewFromViewportOptions({ initialImageOptions: { preset: 'middle' } })).toBeUndefined();
   });
 
-  it('normalizeAssignment drops a layer that is the source and duplicate layers', () => {
+  it('normalizeContent drops a layer that is the source and duplicate layers', () => {
     expect(
-      normalizeAssignment({
+      normalizeContent({
         viewportId: 'v',
         source: 'ct',
         opened: 'ct',
@@ -55,7 +55,7 @@ describe('paneAssignments', () => {
   });
 
   it('keeps an entry of the source that sets its appearance, which adds no layer', () => {
-    const assignment = normalizeAssignment({
+    const content = normalizeContent({
       viewportId: 'v',
       source: 'ct',
       layers: [
@@ -63,8 +63,8 @@ describe('paneAssignments', () => {
         { displaySetId: 'pt', appearance: { colormap: { name: 'hsv' } } },
       ],
     });
-    expect(assignment.layers).toHaveLength(2);
-    expect(getAssignmentDisplaySetIds(assignment)).toEqual(['ct', 'pt']);
+    expect(content.layers).toHaveLength(2);
+    expect(getContentDisplaySetIds(content)).toEqual(['ct', 'pt']);
   });
 
   describe('withSharedCollections', () => {
@@ -144,10 +144,10 @@ describe('paneAssignments', () => {
     expect(getCornerstoneDisplay(undefined)).toEqual({});
   });
 
-  describe('assignmentFromDisplaySetIds', () => {
+  describe('contentFromDisplaySetIds', () => {
     it('makes the first source the source, layers of the others, and collections of a SEG', () => {
       expect(
-        assignmentFromDisplaySetIds({
+        contentFromDisplaySetIds({
           viewportId: 'v',
           displaySetIds: ['ct', 'pt', 'seg', 'pmap'],
           getRole,
@@ -164,7 +164,7 @@ describe('paneAssignments', () => {
 
     it('returns nothing for a list without a source', () => {
       expect(
-        assignmentFromDisplaySetIds({ viewportId: 'v', displaySetIds: ['seg'], getRole })
+        contentFromDisplaySetIds({ viewportId: 'v', displaySetIds: ['seg'], getRole })
       ).toBeUndefined();
     });
 
@@ -177,7 +177,7 @@ describe('paneAssignments', () => {
         display: { collections: { seg: 'view' as const }, editing: false },
       };
       expect(
-        assignmentFromDisplaySetIds({
+        contentFromDisplaySetIds({
           viewportId: 'v',
           displaySetIds: ['ct', 'pt'],
           getRole,
@@ -189,7 +189,7 @@ describe('paneAssignments', () => {
 
     it('starts again when the source changes', () => {
       expect(
-        assignmentFromDisplaySetIds({
+        contentFromDisplaySetIds({
           viewportId: 'v',
           displaySetIds: ['pt'],
           getRole,

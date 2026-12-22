@@ -357,7 +357,7 @@ describe('protocol navigation and grid history', () => {
     );
     expect(grid.getState()).toBe(previous);
     grid.resizeLayout({ numRows: 1, numCols: 2 });
-    expect([...grid.getState().viewports.values()].map(p => p.assignment.source)).toEqual([
+    expect([...grid.getState().viewports.values()].map(p => p.content.source)).toEqual([
       'displaySet1',
       'displaySet3',
     ]);
@@ -378,8 +378,8 @@ describe('protocol navigation and grid history', () => {
       hps.setProtocol('second');
       grid.resizeLayout({ numRows: 1, numCols: 2, isHangingProtocolLayout });
       const [kept, added] = [...grid.getState().viewports.values()];
-      expect(kept.assignment.source).toBe('displaySet1');
-      expect(added.assignment.source).toBe('displaySet3');
+      expect(kept.content.source).toBe('displaySet1');
+      expect(added.content.source).toBe('displaySet3');
       expect(added.viewportOptions.toolGroupId).toBe(
         isHangingProtocolLayout ? 'second' : 'default'
       );
@@ -392,7 +392,7 @@ describe('protocol navigation and grid history', () => {
     hps.setProtocol('second');
     hps.protocols.delete('default');
     grid.resizeLayout({ numRows: 1, numCols: 2 });
-    expect([...grid.getState().viewports.values()].map(p => p.assignment?.source)).toEqual([
+    expect([...grid.getState().viewports.values()].map(p => p.content?.source)).toEqual([
       'displaySet1',
       undefined,
     ]);

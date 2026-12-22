@@ -40,7 +40,7 @@ function pdf(id: string) {
   };
 }
 
-test('a late request cannot occupy a reused pane or mark the new assignment ready', async () => {
+test('a late request cannot occupy a reused pane or mark the new content ready', async () => {
   const old = request('a');
   const next = request('b');
   const ready = jest.fn();

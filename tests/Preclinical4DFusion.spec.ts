@@ -158,7 +158,7 @@ test.describe('the fusion of the 4D PET of 40 dimension groups over its CT', () 
             (window as any).services.viewportGridService
               .getState()
               .viewports.get('fusionAxial')
-              ?.assignment?.layers?.map(layer => layer.displaySetId) as string[]
+              ?.content?.layers?.map(layer => layer.displaySetId) as string[]
         )
       )
       .toEqual([pt4d]);

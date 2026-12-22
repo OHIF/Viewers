@@ -122,7 +122,11 @@ it('limits Save and Delete to the listed rows when a custom panel supplies no fi
 
 describe('the CSV of a study in the measurement panel', () => {
   it.each([
-    ['a loaded report, including its hidden finding', 'loaded-report', [['edited length', 'hidden arrow']]],
+    [
+      'a loaded report, including its hidden finding',
+      'loaded-report',
+      [['edited length', 'hidden arrow']],
+    ],
     ['a stored report under review', 'report', [['stored length', 'stored arrow']]],
     ['the drawings of each study', 'default', [['drawing'], ['drawing in another study']]],
   ])('has %s, and nothing else', (_name, collectionId, expected) => {

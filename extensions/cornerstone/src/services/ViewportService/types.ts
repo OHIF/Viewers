@@ -8,21 +8,21 @@ import type { Types as OhifTypes } from '@ohif/core';
  */
 export type ViewportFamily = 'planar' | 'volume3d' | 'video' | 'wholeSlide' | 'ecg';
 
-// Use the grid's assignment directly. Only the live engine and the request
+// Use the grid's content directly. Only the live engine and the request
 // lifecycle belong to the Cornerstone extension.
 export type CollectionPolicy = AppTypes.ViewportGrid.CollectionAccess;
-export type ViewportDisplayPolicy = AppTypes.ViewportGrid.PaneDisplay;
-export type ViewportLayer = AppTypes.ViewportGrid.PaneLayer;
-export type ViewportView = AppTypes.ViewportGrid.PaneView;
-export type ViewportAssignment = AppTypes.ViewportGrid.PaneAssignment;
+export type ViewportDisplayPolicy = AppTypes.ViewportGrid.ViewportDisplay;
+export type ViewportLayer = AppTypes.ViewportGrid.ViewportLayer;
+export type ViewportView = AppTypes.ViewportGrid.ViewportView;
+export type ViewportContent = AppTypes.ViewportGrid.ViewportContent;
 export type ViewportOrientation =
   | string
   | { viewPlaneNormal: csTypes.Point3; viewUp?: csTypes.Point3 };
 
 /** What the host passes to `mount`. */
-export type ViewportAssignmentInput = {
+export type ViewportMountInput = {
   /** The grid owns source selection, layers and finding collections. */
-  assignment: ViewportAssignment;
+  content: ViewportContent;
   /** The source and scalar layer display sets of the pane. */
   displaySets?: OhifTypes.DisplaySet[];
   viewportOptions?: AppTypes.ViewportGrid.GridViewportOptions;
@@ -53,14 +53,14 @@ export type ViewportCommittedContent = Readonly<{
   sourceDisplaySetId?: string;
 }>;
 
-export type ViewportLifecycleState = Readonly<{
+export type ViewportRenderState = Readonly<{
   viewportId: string;
   status: ViewportStatus;
   /** The request the status describes. */
   requestId: number;
   family?: ViewportFamily;
-  /** The newest assignment asked for. */
-  requested?: ViewportAssignment;
+  /** The newest content asked for. */
+  requested?: ViewportContent;
   /** What the Cornerstone viewport shows, from its last DISPLAY_SETS_CHANGED. */
   committed?: ViewportCommittedContent;
   error?: unknown;
@@ -82,12 +82,12 @@ export type ViewportRequestResult = Readonly<{
   error?: unknown;
 }>;
 
-export type ViewportStateChangedEvent = Readonly<{
+export type RenderStateChangedEvent = Readonly<{
   viewportId: string;
   requestId: number;
   status: ViewportStatus;
   previousStatus: ViewportStatus;
-  state: ViewportLifecycleState;
+  state: ViewportRenderState;
 }>;
 
 export type ViewportDataChangedEvent = Readonly<{

@@ -116,15 +116,15 @@ describe('the load of a 4D volume', () => {
 
 describe('the pane to open a display set in, in place of another', () => {
   const panes = new Map([
-    ['ctAxial', { viewportId: 'ctAxial', assignment: { viewportId: 'ctAxial', source: 'ct' } }],
+    ['ctAxial', { viewportId: 'ctAxial', content: { viewportId: 'ctAxial', source: 'ct' } }],
     [
       'fusionAxial',
       {
         viewportId: 'fusionAxial',
-        assignment: { viewportId: 'fusionAxial', source: 'ct', layers: [{ displaySetId: 'pt4d' }] },
+        content: { viewportId: 'fusionAxial', source: 'ct', layers: [{ displaySetId: 'pt4d' }] },
       },
     ],
-    ['ptAxial', { viewportId: 'ptAxial', assignment: { viewportId: 'ptAxial', source: 'pt4d' } }],
+    ['ptAxial', { viewportId: 'ptAxial', content: { viewportId: 'ptAxial', source: 'pt4d' } }],
     ['seriesChart', { viewportId: 'seriesChart' }],
   ]) as never;
 

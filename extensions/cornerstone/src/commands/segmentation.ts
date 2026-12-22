@@ -45,7 +45,7 @@ function hasPoints(record: { data?: { handles?: { points?: number[][] } } }, poi
  * The segmentation commands. Every command that acts on a viewport takes an
  * optional `viewportId` and defaults to the active one. What a pane shows is
  * the pane's own: its edit target, what it leaves out and what it edits are
- * kept in its grid assignment, and never change another pane.
+ * kept in its grid content, and never change another pane.
  */
 export default function segmentationCommands({
   servicesManager,
@@ -283,7 +283,7 @@ export default function segmentationCommands({
         segmentationType: csToolsEnums.SegmentationRepresentations.Contour,
       }),
 
-    /** The segmentation a pane edits. Kept in the pane's assignment. */
+    /** The segmentation a pane edits. Kept in the pane's content. */
     setActiveSegmentation: ({
       segmentationId,
       viewportId,

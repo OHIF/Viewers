@@ -70,14 +70,14 @@ export async function playDynamicVolumeWhenLoaded({
     return false;
   }
   const activeViewportId = viewportGridService.getActiveViewportId();
-  const assignment = activeViewportId
-    ? viewportGridService.getState().viewports.get(activeViewportId)?.assignment
+  const content = activeViewportId
+    ? viewportGridService.getState().viewports.get(activeViewportId)?.content
     : undefined;
   if (
     isPlaying() ||
     getDynamicVolume(displaySet) !== volume ||
     getMissingDimensionGroups(volume).length ||
-    !paneShows(assignment, displaySet.displaySetInstanceUID)
+    !paneShows(content, displaySet.displaySetInstanceUID)
   ) {
     return false;
   }

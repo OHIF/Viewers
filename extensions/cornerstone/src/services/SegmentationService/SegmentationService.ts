@@ -930,9 +930,9 @@ class SegmentationService extends PubSubService {
       return false;
     }
     const { viewportGridService } = this.servicesManager.services;
-    const assignment = viewportGridService?.get(viewportId);
+    const content = viewportGridService?.get(viewportId);
     // Only a new choice is written, so that a grid update cannot come back here for ever.
-    const kept = !!assignment && assignment.display?.activeSegmentationId !== segmentationId;
+    const kept = !!content && content.display?.activeSegmentationId !== segmentationId;
     if (kept) {
       viewportGridService.update(viewportId, { display: { activeSegmentationId: segmentationId } });
     }

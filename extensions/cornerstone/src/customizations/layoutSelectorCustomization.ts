@@ -14,7 +14,7 @@ export default {
     }
 
     // Offer registered presets even when the mode limits automatic matching.
-    // Review panes already name their source in the grid assignment.
+    // Review panes already name their source in the grid content.
     return Array.from(hangingProtocolService.protocols.values())
       .filter(
         (protocol): protocol is AppTypes.HangingProtocol.Protocol =>
