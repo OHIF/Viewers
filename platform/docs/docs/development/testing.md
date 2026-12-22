@@ -86,6 +86,9 @@ For running the OHIF e2e test you need to run the following steps:
   All data MUST be fully anonymized and allowed to be used for open access.
   Any attributions should be included in the DCM directory.
 
+  To download a study of the demo DICOMweb server as DICOM Part 10 files, see
+  [Download the Test Studies](./test-data.md).
+
 ## Testing Philosophy
 
 > Testing is an opinionated topic. Here is a rough overview of our testing
