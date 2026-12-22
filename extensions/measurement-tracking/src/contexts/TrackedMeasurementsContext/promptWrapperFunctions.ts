@@ -1,4 +1,16 @@
-import { trackedEditableFilter } from './structuredReports';
+import { hasUnsavedDrawings, trackedEditableFilter } from './structuredReports';
+
+/**
+ * A prompt that can drop the tracked drawings reads `isDirty` to offer a save
+ * first. The drawings answer when the prompt asks: a flag kept by the machine
+ * would miss an undo, which restores the tracked series before their drawings.
+ */
+const withUnsavedDrawings = ({ measurementService }, ctx) => ({
+  ...ctx,
+  get isDirty() {
+    return hasUnsavedDrawings(measurementService, ctx);
+  },
+});
 
 const promptBeginTrackingWrapper = ({ servicesManager, extensionManager }, ctx, evt) => {
   const { customizationService } = servicesManager.services;
@@ -13,7 +25,11 @@ const promptTrackNewSeriesWrapper = ({ servicesManager, extensionManager }, ctx,
   const promptTrackNewSeries = customizationService.getCustomization(
     'measurement.promptTrackNewSeries'
   );
-  return promptTrackNewSeries({ servicesManager, extensionManager }, ctx, evt);
+  return promptTrackNewSeries(
+    { servicesManager, extensionManager },
+    withUnsavedDrawings(servicesManager.services, ctx),
+    evt
+  );
 };
 
 const promptTrackNewStudyWrapper = ({ servicesManager, extensionManager }, ctx, evt) => {
@@ -21,7 +37,11 @@ const promptTrackNewStudyWrapper = ({ servicesManager, extensionManager }, ctx, 
   const promptTrackNewStudy = customizationService.getCustomization(
     'measurement.promptTrackNewStudy'
   );
-  return promptTrackNewStudy({ servicesManager, extensionManager }, ctx, evt);
+  return promptTrackNewStudy(
+    { servicesManager, extensionManager },
+    withUnsavedDrawings(servicesManager.services, ctx),
+    evt
+  );
 };
 
 const promptLabelAnnotationWrapper = ({ servicesManager }, ctx, evt) => {

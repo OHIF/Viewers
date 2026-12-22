@@ -99,15 +99,34 @@ export function getDisplayedReportFilter(services: AppTypes.Services, assignment
   return measurement => reports.has(measurement.collectionId);
 }
 
-export function trackedEditableFilter({
-  trackedStudy,
-  trackedSeries,
-}: {
+export type DrawingSelection = {
   trackedStudy?: string;
   trackedSeries?: string[];
-}) {
+};
+
+export function trackedEditableFilter({ trackedStudy, trackedSeries }: DrawingSelection) {
   return measurement =>
     isDrawing(measurement) &&
     (!trackedStudy || measurement.referenceStudyUID === trackedStudy) &&
     (trackedSeries ?? []).includes(measurement.referenceSeriesUID);
+}
+
+// Calibration and the ultrasound panel's JSON annotations have no report to save.
+const NOT_FOR_REPORTS = new Set(['CalibrationLine', 'UltrasoundPleuraBLineTool']);
+
+/** Exit and study changes protect the same set of unsaved drawings. */
+export function hasUnsavedDrawings(
+  measurementService: AppTypes.Services['measurementService'],
+  selection: DrawingSelection
+): boolean {
+  if (!selection.trackedSeries?.length) {
+    return false;
+  }
+  const isTracked = trackedEditableFilter(selection);
+  return (
+    measurementService.getMeasurements(
+      measurement =>
+        measurement.isDirty && isTracked(measurement) && !NOT_FOR_REPORTS.has(measurement.toolName)
+    ).length > 0
+  );
 }

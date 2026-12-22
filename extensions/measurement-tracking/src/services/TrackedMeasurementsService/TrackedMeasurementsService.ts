@@ -1,5 +1,8 @@
 import { PubSubService } from '@ohif/core';
-import { trackedEditableFilter } from '../../contexts/TrackedMeasurementsContext/structuredReports';
+import {
+  type DrawingSelection,
+  hasUnsavedDrawings,
+} from '../../contexts/TrackedMeasurementsContext/structuredReports';
 import { id } from '../../id';
 
 const EVENTS = {
@@ -9,12 +12,6 @@ const EVENTS = {
   TRACKING_ENABLED: 'event::trackedmeasurements:trackingenabled',
   TRACKING_DISABLED: 'event::trackedmeasurements:trackingdisabled',
 };
-
-/**
- * Drawings that no report stores: a calibration line becomes a calibration, and
- * the ultrasound panel exports its lines as JSON.
- */
-const NOT_FOR_REPORTS = new Set(['CalibrationLine', 'UltrasoundPleuraBLineTool']);
 
 /**
  * Service class for accessing tracked measurements data.
@@ -31,7 +28,7 @@ export class TrackedMeasurementsService extends PubSubService {
   };
 
   private _trackedSeries: string[] = [];
-  private _trackedDrawings: Parameters<typeof trackedEditableFilter>[0] = {};
+  private _trackedDrawings: DrawingSelection = {};
 
   constructor(private readonly _servicesManager: AppTypes.ServicesManager) {
     super(EVENTS);
@@ -41,7 +38,7 @@ export class TrackedMeasurementsService extends PubSubService {
    * Updates the study and the series whose drawings the user tracks. The tracked
    * series can come from a loaded report instead; these never do.
    */
-  public updateTrackedDrawings(drawings: Parameters<typeof trackedEditableFilter>[0]): void {
+  public updateTrackedDrawings(drawings: DrawingSelection): void {
     this._trackedDrawings = drawings;
   }
 
@@ -50,25 +47,13 @@ export class TrackedMeasurementsService extends PubSubService {
    * a loaded report answers for its own findings.
    */
   public hasUnsavedChanges(): boolean {
-    if (!this._trackedDrawings.trackedSeries?.length) {
-      return false;
-    }
     const { measurementService, panelService } = this._servicesManager.services;
     // The tracking context runs in every mode once this extension has loaded. Only
     // a mode that shows its panels lets users see and save what they track.
     const isTrackingMode = Object.values(panelService.PanelPosition).some(position =>
       panelService.getPanels(position).some(panel => panel.id.startsWith(`${id}.`))
     );
-    const isTracked = trackedEditableFilter(this._trackedDrawings);
-    return (
-      isTrackingMode &&
-      measurementService.getMeasurements(
-        measurement =>
-          measurement.isDirty &&
-          isTracked(measurement) &&
-          !NOT_FOR_REPORTS.has(measurement.toolName)
-      ).length > 0
-    );
+    return isTrackingMode && hasUnsavedDrawings(measurementService, this._trackedDrawings);
   }
 
   public onModeExit(): void {

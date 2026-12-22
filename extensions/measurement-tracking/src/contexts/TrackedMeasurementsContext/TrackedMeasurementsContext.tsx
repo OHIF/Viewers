@@ -191,7 +191,6 @@ function TrackedMeasurementsContextProvider(
           toolName,
         } = measurement;
         const viewportId = viewportGridService.getActiveViewportId();
-        sendTrackedMeasurementsEvent('SET_DIRTY', { SeriesInstanceUID });
         sendTrackedMeasurementsEvent('TRACK_SERIES', {
           viewportId,
           StudyInstanceUID,

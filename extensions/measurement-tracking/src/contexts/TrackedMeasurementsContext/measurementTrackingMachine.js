@@ -21,8 +21,6 @@ const machineConfiguration = {
     prevTrackedStudy: '',
     prevTrackedSeries: [],
     prevIgnoredSeries: [],
-    //
-    isDirty: false,
   },
   states: {
     off: {
@@ -58,7 +56,7 @@ const machineConfiguration = {
         SET_TRACKED_SERIES: [
           {
             target: 'tracking',
-            actions: ['setTrackedStudyAndMultipleSeries', 'setIsDirtyToClean'],
+            actions: ['setTrackedStudyAndMultipleSeries'],
           },
         ],
         UPDATE_ACTIVE_VIEWPORT_ID: {
@@ -74,7 +72,7 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: ['setTrackedStudyAndSeries', 'setIsDirty'],
+            actions: ['setTrackedStudyAndSeries'],
             cond: 'shouldSetStudyAndSeries',
           },
           {
@@ -114,7 +112,7 @@ const machineConfiguration = {
         UNTRACK_SERIES: [
           {
             target: 'tracking',
-            actions: ['removeTrackedSeries', 'setIsDirty'],
+            actions: ['removeTrackedSeries'],
             cond: 'hasRemainingTrackedSeries',
           },
           {
@@ -124,7 +122,7 @@ const machineConfiguration = {
         UNTRACK_ALL: [
           {
             target: 'tracking',
-            actions: ['clearContext', 'setIsDirtyToClean', 'clearAllMeasurements'],
+            actions: ['clearContext', 'clearAllMeasurements'],
           },
         ],
         // Redo of measurement clear: annotations are already deleted via Cornerstone memo;
@@ -132,7 +130,7 @@ const machineConfiguration = {
         CLEAR_TRACKING_CONTEXT: [
           {
             target: 'tracking',
-            actions: ['clearContext', 'setIsDirtyToClean'],
+            actions: ['clearContext'],
           },
         ],
         SET_TRACKED_SERIES: [
@@ -142,16 +140,6 @@ const machineConfiguration = {
           },
         ],
         SAVE_REPORT: 'promptSaveReport',
-        SET_DIRTY: [
-          {
-            target: 'tracking',
-            actions: ['setIsDirty'],
-            cond: 'shouldSetDirty',
-          },
-          {
-            target: 'tracking',
-          },
-        ],
       },
     },
     promptTrackNewSeries: {
@@ -160,16 +148,12 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: ['addTrackedSeries', 'setIsDirty'],
+            actions: ['addTrackedSeries'],
             cond: 'shouldAddSeries',
           },
           {
             target: 'tracking',
-            actions: [
-              'discardPreviouslyTrackedMeasurements',
-              'setTrackedStudyAndSeries',
-              'setIsDirty',
-            ],
+            actions: ['discardPreviouslyTrackedMeasurements', 'setTrackedStudyAndSeries'],
             cond: 'shouldSetStudyAndSeries',
           },
           {
@@ -191,11 +175,7 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: [
-              'discardPreviouslyTrackedMeasurements',
-              'setTrackedStudyAndSeries',
-              'setIsDirty',
-            ],
+            actions: ['discardPreviouslyTrackedMeasurements', 'setTrackedStudyAndSeries'],
             cond: 'shouldSetStudyAndSeries',
           },
           {
@@ -222,7 +202,7 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: ['clearSavedMeasurements', 'setIsDirty', 'updatedViewports'],
+            actions: ['clearSavedMeasurements', 'updatedViewports'],
             cond: 'simplifiedAndLoadSR',
           },
           // "clicked the save button", and the report is stored
@@ -230,11 +210,7 @@ const machineConfiguration = {
           // - show DICOM SR
           {
             target: 'idle',
-            actions: [
-              'clearSavedMeasurements',
-              'setIsDirtyToClean',
-              'showStructuredReportDisplaySetInActiveViewport',
-            ],
+            actions: ['clearSavedMeasurements', 'showStructuredReportDisplaySetInActiveViewport'],
             cond: 'shouldSaveAndContinueWithSameReport',
           },
           // "starting a new report"
@@ -334,12 +310,6 @@ const defaultOptions = {
         ignoredSeries: [],
       };
     }),
-    setIsDirtyToClean: assign((ctx, evt) => ({
-      isDirty: false,
-    })),
-    setIsDirty: assign((ctx, evt) => ({
-      isDirty: true,
-    })),
     ignoreSeries: assign((ctx, evt) => ({
       prevIgnoredSeries: [...ctx.ignoredSeries],
       ignoredSeries: [...ctx.ignoredSeries, evt.data.SeriesInstanceUID],
@@ -359,12 +329,6 @@ const defaultOptions = {
     }),
   },
   guards: {
-    shouldSetDirty: (ctx, evt) => {
-      return (
-        // When would this happen?
-        evt.SeriesInstanceUID === undefined || ctx.trackedSeries.includes(evt.SeriesInstanceUID)
-      );
-    },
     wasLabellingOnly: (ctx, evt, condMeta) => {
       return ctx.prevState === 'labellingOnly';
     },

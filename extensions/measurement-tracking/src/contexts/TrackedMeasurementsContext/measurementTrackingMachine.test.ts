@@ -30,7 +30,6 @@ describe('measurement tracking machine', () => {
       actions: { clearSavedMeasurements, showStructuredReportDisplaySetInActiveViewport },
     });
     service.send('SET_TRACKED_SERIES', { StudyInstanceUID: 'study-1', SeriesInstanceUIDs: ['ct'] });
-    service.send('SET_DIRTY', { SeriesInstanceUID: 'ct' });
     return { service, clearSavedMeasurements, showStructuredReportDisplaySetInActiveViewport };
   }
 
@@ -43,13 +42,11 @@ describe('measurement tracking machine', () => {
         isBackupSave: true,
         viewportId: 'vp',
       }));
-    expect(service.state.context.isDirty).toBe(true);
 
     service.send('SAVE_REPORT', { viewportId: 'vp', isBackupSave: true });
     await settle();
 
     expect(service.state.value).toBe('idle');
-    expect(service.state.context.isDirty).toBe(false);
     expect(clearSavedMeasurements).toHaveBeenCalledTimes(1);
     expect(showStructuredReportDisplaySetInActiveViewport).toHaveBeenCalledTimes(1);
   });
@@ -86,7 +83,6 @@ describe('measurement tracking machine', () => {
 
     expect(service.state.value).toBe(state);
     expect(clearSavedMeasurements).not.toHaveBeenCalled();
-    expect(service.state.context.isDirty).toBe(true);
     service.stop();
   });
 });
