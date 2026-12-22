@@ -387,7 +387,7 @@ describe('observeViewportLayer', () => {
     expect(layer.bounds()).toEqual({ min: 0, max: 5 });
     cornerstoneViewportService.viewports.delete('pane');
     cornerstoneViewportService._broadcastEvent(
-      CORNERSTONE_VIEWPORT_SERVICE_EVENTS.VIEWPORT_STATE_CHANGED,
+      CORNERSTONE_VIEWPORT_SERVICE_EVENTS.RENDER_STATE_CHANGED,
       { viewportId: 'pane', status: 'empty' }
     );
     expect(layer.store.getSnapshot().viewport).toBeUndefined();

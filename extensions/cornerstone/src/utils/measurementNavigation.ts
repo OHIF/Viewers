@@ -209,10 +209,10 @@ export function waitForCommit(
     const check = () => {
       // The grid holds the intent of the pane: only another assignment there
       // means that something else won.
-      if (viewportGridService.getAssignment(viewportId)?.source !== displaySetId) {
+      if (viewportGridService.get(viewportId)?.source !== displaySetId) {
         return finish(undefined);
       }
-      const state = cornerstoneViewportService.getViewportState(viewportId);
+      const state = cornerstoneViewportService.getRenderState(viewportId);
       if (state?.requested?.source !== displaySetId) {
         // The host of the pane has not asked for the new assignment yet: the
         // viewport can still report its previous request.
@@ -241,7 +241,7 @@ export function waitForCommit(
     };
     subscriptions.push(
       cornerstoneViewportService.subscribe(
-        cornerstoneViewportService.EVENTS.VIEWPORT_STATE_CHANGED,
+        cornerstoneViewportService.EVENTS.RENDER_STATE_CHANGED,
         onPane
       ),
       cornerstoneViewportService.subscribe(

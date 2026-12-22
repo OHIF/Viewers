@@ -12,8 +12,8 @@ export default function ViewportMountStatus({
 }) {
   const { t } = useTranslation('ViewportGrid');
   const status = useSyncExternalStore(
-    notify => service.subscribe(service.EVENTS.VIEWPORT_STATE_CHANGED, notify).unsubscribe,
-    () => service.getViewportState(viewportId)?.status
+    notify => service.subscribe(service.EVENTS.RENDER_STATE_CHANGED, notify).unsubscribe,
+    () => service.getRenderState(viewportId)?.status
   );
 
   if (status === 'requested') {
@@ -38,7 +38,7 @@ export default function ViewportMountStatus({
       {t('Could not display the requested images', 'Could not display the requested images.')}
       <Button
         size="sm"
-        onClick={() => service.retryViewportAssignment(viewportId)}
+        onClick={() => service.retryMount(viewportId)}
       >
         {t('Retry')}
       </Button>

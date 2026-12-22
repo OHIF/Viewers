@@ -13,12 +13,12 @@ export function useViewportDisplaySets(viewportId?: string) {
   const id = viewportId ?? activeViewportId;
   const committed = useSyncExternalStore(
     notify =>
-      service.subscribe(service.EVENTS.VIEWPORT_STATE_CHANGED, (event: { viewportId: string }) => {
+      service.subscribe(service.EVENTS.RENDER_STATE_CHANGED, (event: { viewportId: string }) => {
         if (event.viewportId === id) {
           notify();
         }
       }).unsubscribe,
-    () => service.getViewportState(id)?.committed
+    () => service.getRenderState(id)?.committed
   );
   return readScene(service, displaySetService, id, committed);
 }
@@ -29,7 +29,7 @@ function readScene(
   service: AppTypes.CornerstoneViewportService,
   catalog: AppTypes.DisplaySetService,
   viewportId: string,
-  committed: ReturnType<AppTypes.CornerstoneViewportService['getViewportState']>['committed']
+  committed: ReturnType<AppTypes.CornerstoneViewportService['getRenderState']>['committed']
 ) {
   const viewport = committed ? service.getCornerstoneViewport(viewportId) : null;
   const viewportDisplaySets = (committed?.displaySetIds ?? [])

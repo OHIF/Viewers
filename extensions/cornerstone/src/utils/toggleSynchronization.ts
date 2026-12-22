@@ -1,15 +1,11 @@
 import { resolveViewportFamily } from '../services/ViewportService/resolveViewportRequest';
+import { syncGroupId } from './syncGroups';
 
-type Sync = AppTypes.ViewportGrid.SyncGroup | string;
 type Options = {
   type: 'imageSlice' | 'voi';
   syncId?: string;
   viewportIds?: string[];
 };
-
-export function syncGroupId(group: Sync) {
-  return typeof group === 'string' ? group : (group.id ?? group.type);
-}
 
 /**
  * A toggle changes the layout. No live viewport is required. Cornerstone
@@ -50,14 +46,11 @@ export function toggleSynchronization(
       .map(member => member.id)
   );
 
-  if (members.length) {
-    grid.setSyncGroups(
-      members.map(({ viewportId, groups, id }) => ({
-        viewportId,
-        syncGroups: enabled.has(id)
-          ? groups.filter(group => syncGroupId(group) !== id)
-          : [...groups, type === 'voi' ? { type, id, groupBy: 'modality' as const } : { type, id }],
-      }))
-    );
+  for (const { viewportId, groups, id } of members) {
+    grid.update(viewportId, {
+      syncGroups: enabled.has(id)
+        ? groups.filter(group => syncGroupId(group) !== id)
+        : [...groups, type === 'voi' ? { type, id, groupBy: 'modality' } : { type, id }],
+    });
   }
 }

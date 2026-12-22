@@ -366,7 +366,7 @@ function createLayerStore(
           }
         ),
         cornerstoneViewportService.subscribe(
-          cornerstoneViewportService.EVENTS.VIEWPORT_STATE_CHANGED,
+          cornerstoneViewportService.EVENTS.RENDER_STATE_CHANGED,
           (event: { viewportId: string; status: string }) => {
             if (event.viewportId === viewportId && event.status === 'empty') {
               bind();

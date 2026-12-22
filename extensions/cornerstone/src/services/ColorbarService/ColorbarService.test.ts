@@ -3,7 +3,7 @@
  * DISPLAY_SETS_CHANGED drops the bar of a layer that left and gives a joining
  * layer a bar, DISPLAY_SET_APPEARANCE_CHANGED keeps the colormap of a bar on
  * the colormap of its layer, and the teardown of the pane (the
- * `VIEWPORT_STATE_CHANGED` of status `empty` of CornerstoneViewportService)
+ * `RENDER_STATE_CHANGED` of status `empty` of CornerstoneViewportService)
  * and the exit of the mode end it. It never writes the window of a layer.
  *
  * The events are Cornerstone's, fired on the element of a stand-in planar
@@ -121,7 +121,7 @@ function setup() {
       cornerstoneViewportService as unknown as {
         listeners: Record<string, unknown[] | undefined>;
       }
-    ).listeners[cornerstoneViewportService.EVENTS.VIEWPORT_STATE_CHANGED]?.length ?? 0;
+    ).listeners[cornerstoneViewportService.EVENTS.RENDER_STATE_CHANGED]?.length ?? 0;
 
   return {
     colorbarService,

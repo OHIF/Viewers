@@ -12,7 +12,7 @@ import type { PlanarViewport, PlanarViewState, Types } from '@cornerstonejs/core
 import { utilities as csToolsUtilities } from '@cornerstonejs/tools';
 
 import { RENDERING_ENGINE_ID } from './constants';
-import { syncGroupId } from '../../utils/toggleSynchronization';
+import { syncGroupId } from '../../utils/syncGroups';
 import { applyActiveSegmentation, applyDisplayPolicy } from './displayPolicy';
 import {
   capturePresentation,
@@ -47,7 +47,7 @@ const EVENTS = {
   /** The display sets a pane shows changed: a request committed, or another caller changed them. */
   VIEWPORT_DATA_CHANGED: 'event::cornerstoneViewportService:viewportDataChanged',
   /** A pane moved in its lifecycle: requested, committed, rendered, failed, cancelled. */
-  VIEWPORT_STATE_CHANGED: 'event::cornerstoneViewportService:viewportStateChanged',
+  RENDER_STATE_CHANGED: 'event::cornerstoneViewportService:renderStateChanged',
 };
 
 export const WITH_NAVIGATION = { withNavigation: true, withOrientation: false };
@@ -139,7 +139,7 @@ type Pane = {
  * source opens fitted, neither rotated nor flipped, unless the pane kept a
  * view of it or the request names one: it never takes the framing the reader
  * gave the source the pane showed before. A failed or
- * stopped mount is mounted again only by `retryViewportAssignment` or by a
+ * stopped mount is mounted again only by `retryMount` or by a
  * request for something else, never by the same request again.
  */
 class CornerstoneViewportService extends PubSubService {
@@ -270,7 +270,7 @@ class CornerstoneViewportService extends PubSubService {
     if (pane.requested) {
       const { input } = pane.requested;
       pane.requested = undefined;
-      void this.setViewportAssignment(viewportId, input);
+      void this.mount(viewportId, input);
     }
   }
 
@@ -296,7 +296,7 @@ class CornerstoneViewportService extends PubSubService {
 
     const previousStatus = pane.status;
     pane.status = 'empty';
-    this._broadcastEvent(EVENTS.VIEWPORT_STATE_CHANGED, {
+    this._broadcastEvent(EVENTS.RENDER_STATE_CHANGED, {
       viewportId,
       requestId: pane.seq,
       status: 'empty',
@@ -322,7 +322,7 @@ class CornerstoneViewportService extends PubSubService {
   }
 
   /** Where a pane is in its lifecycle, as a plain snapshot. */
-  public getViewportState(viewportId: string): ViewportLifecycleState | undefined {
+  public getRenderState(viewportId: string): ViewportLifecycleState | undefined {
     const pane = this.panes.get(viewportId);
     return pane ? this.snapshot(pane) : undefined;
   }
@@ -342,7 +342,7 @@ class CornerstoneViewportService extends PubSubService {
    * This and a request for something else are the only ways such a mount is
    * tried again. A new drop always takes precedence.
    */
-  public retryViewportAssignment(viewportId: string): Promise<ViewportRequestResult> | undefined {
+  public retryMount(viewportId: string): Promise<ViewportRequestResult> | undefined {
     const pane = this.panes.get(viewportId);
     if (pane?.element && pane.requested && isStalled(pane.status)) {
       return this.assign(pane, pane.requested.input, true);
@@ -356,10 +356,7 @@ class CornerstoneViewportService extends PubSubService {
    * view, and new image layers keep the slice, the framing and the windows.
    * Resolves when the request committed or lost; it never rejects.
    */
-  public setViewportAssignment(
-    viewportId: string,
-    input: ViewportAssignmentInput
-  ): Promise<ViewportRequestResult> {
+  public mount(viewportId: string, input: ViewportAssignmentInput): Promise<ViewportRequestResult> {
     const pane = this.panes.get(viewportId);
 
     if (!pane?.element) {
@@ -482,7 +479,7 @@ class CornerstoneViewportService extends PubSubService {
       } else if (shown && shown.request.contentKey !== request.contentKey) {
         this.keepPresentation(pane, shown.request);
       }
-      return this.mount(pane, request);
+      return this.startMount(pane, request);
     }
 
     if (!mount.settled && mount.promise) {
@@ -511,6 +508,8 @@ class CornerstoneViewportService extends PubSubService {
    * pane's slice, framing and appearance: what a pane needs after the
    * metadata of the display set changed. With `evictCache` the images and the
    * volumes of the display set leave the cache first, so they load again.
+   *
+   * @internal `displaySetService.notifyDisplaySetUpdated(id, 'reload')` asks for it.
    */
   public async reloadDisplaySet(
     displaySetId: string,
@@ -557,7 +556,7 @@ class CornerstoneViewportService extends PubSubService {
         const { input } = pane.requested;
         pane.requested = undefined;
         replaceMount(pane);
-        return this.setViewportAssignment(pane.viewportId, input);
+        return this.mount(pane.viewportId, input);
       })
     );
   }
@@ -599,6 +598,8 @@ class CornerstoneViewportService extends PubSubService {
    * Where the reader is in a display set that a pane shows as its source, as
    * the view of an assignment: a view reference to start on. Undefined while
    * the pane shows something else, and for a view without slices.
+   *
+   * @internal The grid reads it, to come back to this view when it closes findings.
    */
   public getPaneView(
     viewportId: string,
@@ -774,7 +775,7 @@ class CornerstoneViewportService extends PubSubService {
     pane.removeListeners = this.listen(pane, viewport);
   }
 
-  private mount(pane: Pane, request: PaneRequest): Promise<ViewportRequestResult> {
+  private startMount(pane: Pane, request: PaneRequest): Promise<ViewportRequestResult> {
     const carried = pane.carry;
     pane.carry = undefined;
     const stored = carried ?? readPresentation(request.presentationIds);
@@ -1181,16 +1182,12 @@ class CornerstoneViewportService extends PubSubService {
       );
     for (const group of before) {
       if (!equivalent(group, after)) {
-        syncGroupService?.removeViewportFromSyncGroup(
-          pane.viewportId,
-          engineId,
-          syncGroupId(group)
-        );
+        syncGroupService?.disconnectViewport(pane.viewportId, engineId, syncGroupId(group));
       }
     }
     const added = after.filter(group => !equivalent(group, before));
     if (added.length) {
-      syncGroupService?.addViewportToSyncGroup(pane.viewportId, engineId, added);
+      syncGroupService?.connectViewport(pane.viewportId, engineId, added);
     }
 
     pane.appliedGroups = {
@@ -1316,7 +1313,7 @@ class CornerstoneViewportService extends PubSubService {
 
     const { toolGroupService, syncGroupService } = this.servicesManager.services;
     attempt(() => toolGroupService?.removeViewportFromToolGroup(pane.viewportId, engine.id));
-    attempt(() => syncGroupService?.removeViewportFromSyncGroup(pane.viewportId, engine.id));
+    attempt(() => syncGroupService?.disconnectViewport(pane.viewportId, engine.id));
 
     if (pane.prefetching && pane.element) {
       attempt(() => csToolsUtilities.stackContextPrefetch.disable(pane.element));
@@ -1490,7 +1487,7 @@ class CornerstoneViewportService extends PubSubService {
   }
 
   private broadcastStateChanged(pane: Pane, previousStatus = pane.status): void {
-    this._broadcastEvent(EVENTS.VIEWPORT_STATE_CHANGED, {
+    this._broadcastEvent(EVENTS.RENDER_STATE_CHANGED, {
       viewportId: pane.viewportId,
       requestId: pane.statusRequestId,
       status: pane.status,

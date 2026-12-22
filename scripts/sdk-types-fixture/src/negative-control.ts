@@ -15,7 +15,7 @@ export function negativeControl(servicesManager: AppTypes.ServicesManager, viewp
   const rules = customizationService.getCustomization('useMetadataDisplaySet');
   const order: number[] = rules.displaySetRuleOrder; // error TS2322
   cornerstoneViewportService.notAMethod(viewportId); // error TS2339
-  const state = cornerstoneViewportService.getViewportState(viewportId);
+  const state = cornerstoneViewportService.getRenderState(viewportId);
   const status: number = state.status; // error TS2322
   const host: AppTypes.ViewportGrid.HostProps['viewportId'] = 42; // error TS2322
   const wrongPlane: AppTypes.ViewportGrid.PaneView = { orientation: 123 }; // error TS2322

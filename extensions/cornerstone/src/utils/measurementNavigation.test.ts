@@ -67,11 +67,11 @@ function createViewer({
   };
 
   const cornerstoneViewportService = {
-    EVENTS: { VIEWPORT_STATE_CHANGED: 'state', VIEWPORT_DATA_CHANGED: 'data' },
+    EVENTS: { RENDER_STATE_CHANGED: 'state', VIEWPORT_DATA_CHANGED: 'data' },
     subscribe,
     findNavigationCompatibleViewportId: jest.fn(() => null),
     getCornerstoneViewport: (viewportId: string) => viewports.get(viewportId) ?? null,
-    getViewportState: (viewportId: string) => states.get(viewportId),
+    getRenderState: (viewportId: string) => states.get(viewportId),
   };
 
   /** The pane's host asked for its assignment, and Cornerstone did as `status` says. */

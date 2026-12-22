@@ -19,58 +19,56 @@ function makeGrid() {
   add('d', 'ct', { viewportType: 'volume3d' });
   add('video', 'video');
   add('empty', undefined);
-  const setSyncGroups = jest.fn(changes => {
-    for (const { viewportId, syncGroups } of changes) {
-      panes.get(viewportId).viewportOptions.syncGroups = syncGroups;
-    }
+  const update = jest.fn((viewportId, { syncGroups }) => {
+    panes.get(viewportId).viewportOptions.syncGroups = syncGroups;
   });
   const services = {
-    viewportGridService: { getState: () => ({ viewports: panes }), setSyncGroups },
+    viewportGridService: { getState: () => ({ viewports: panes }), update },
     displaySetService: { getDisplaySetByUID: id => sets[id] },
   } as unknown as AppTypes.Services;
-  return { services, setSyncGroups, panes };
+  return { services, update, panes };
 }
 
 describe('layout synchronization', () => {
   it('joins unmounted planar panes by source modality and preserves other group types', () => {
-    const { services, setSyncGroups } = makeGrid();
+    const { services, update } = makeGrid();
     toggleSynchronization(services, { type: 'voi' });
-    const ct = { type: 'voi', id: 'VOI_SYNC', groupBy: 'modality' };
-    expect(setSyncGroups).toHaveBeenCalledWith([
-      { viewportId: 'a', syncGroups: ['zoomPan', ct] },
-      { viewportId: 'b', syncGroups: [{ type: 'voi', id: 'VOI_SYNC', groupBy: 'modality' }] },
-      { viewportId: 'c', syncGroups: [ct] },
+    const voi = { type: 'voi', id: 'VOI_SYNC', groupBy: 'modality' };
+    expect(update.mock.calls).toEqual([
+      ['a', { syncGroups: ['zoomPan', voi] }],
+      ['b', { syncGroups: [voi] }],
+      ['c', { syncGroups: [voi] }],
     ]);
+    update.mockClear();
     toggleSynchronization(services, { type: 'voi' });
-    expect(setSyncGroups).toHaveBeenLastCalledWith([
-      { viewportId: 'a', syncGroups: ['zoomPan'] },
-      { viewportId: 'b', syncGroups: [] },
-      { viewportId: 'c', syncGroups: [] },
+    expect(update.mock.calls).toEqual([
+      ['a', { syncGroups: ['zoomPan'] }],
+      ['b', { syncGroups: [] }],
+      ['c', { syncGroups: [] }],
     ]);
   });
 
   it('handles a partial membership and leaves unrelated groups intact', () => {
-    const { services, setSyncGroups } = makeGrid();
+    const { services, update } = makeGrid();
     const type = 'imageSlice';
     toggleSynchronization(services, { type, viewportIds: ['b'], syncId: 'compare' });
-    expect(setSyncGroups).toHaveBeenCalledWith([
-      { viewportId: 'b', syncGroups: [{ type, id: 'compare' }] },
-    ]);
+    expect(update.mock.calls).toEqual([['b', { syncGroups: [{ type, id: 'compare' }] }]]);
+    update.mockClear();
     toggleSynchronization(services, { type, syncId: 'compare', viewportIds: ['a', 'b'] });
-    expect(setSyncGroups).toHaveBeenLastCalledWith([
-      { viewportId: 'a', syncGroups: ['zoomPan'] },
-      { viewportId: 'b', syncGroups: [] },
+    expect(update.mock.calls).toEqual([
+      ['a', { syncGroups: ['zoomPan'] }],
+      ['b', { syncGroups: [] }],
     ]);
   });
 
   it('ignores empty grids, absent sources and specialized panes', () => {
-    const { services, setSyncGroups, panes } = makeGrid();
+    const { services, update, panes } = makeGrid();
     toggleSynchronization(services, {
       type: 'imageSlice',
       viewportIds: ['missing', 'd', 'video', 'empty'],
     });
     panes.clear();
     toggleSynchronization(services, { type: 'voi' });
-    expect(setSyncGroups).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 });

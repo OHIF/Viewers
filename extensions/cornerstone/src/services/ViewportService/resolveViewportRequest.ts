@@ -6,6 +6,7 @@ import type { Types as OhifTypes } from '@ohif/core';
 import type { LutPresentation } from '../../types/Presentation';
 import modalityColorMapCustomization from '../../customizations/modalityColorMapCustomization';
 import getCornerstoneBlendMode from '../../utils/getCornerstoneBlendMode';
+import { groupForSource } from '../../utils/syncGroups';
 import type {
   ViewportAssignment,
   ViewportAssignmentInput,
@@ -142,21 +143,10 @@ export function resolveViewportRequest(
       : undefined;
   const initialViewState = pick(view, INITIAL_VIEW_STATE_KEYS);
 
-  // A manual VOI group follows the pane. Partition it at mount time so
-  // replacing CT with PET cannot feed PET values into the CT windows.
-  const syncGroups: ViewportRequest['syncGroups'] = [];
-  for (const group of viewportOptions.syncGroups ?? []) {
-    if (typeof group !== 'string' && group.groupBy === 'modality') {
-      if (family === 'planar' && sourceDisplaySet?.Modality) {
-        syncGroups.push({
-          ...group,
-          id: (group.id ?? group.type) + '_' + sourceDisplaySet.Modality,
-        });
-      }
-    } else {
-      syncGroups.push(group);
-    }
-  }
+  const modality = family === 'planar' ? sourceDisplaySet?.Modality : undefined;
+  const syncGroups = (viewportOptions.syncGroups ?? [])
+    .map(group => groupForSource(group, modality))
+    .filter(Boolean);
   const request: ViewportRequest = {
     viewportId,
     family,

@@ -69,7 +69,7 @@ function initContextMenu({
 
   function elementEnabledHandler(evt) {
     const { viewportId, element } = evt.detail;
-    if (!cornerstoneViewportService.getViewportState(viewportId)) {
+    if (!cornerstoneViewportService.getRenderState(viewportId)) {
       return;
     }
 

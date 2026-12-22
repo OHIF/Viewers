@@ -10,7 +10,7 @@
 //
 // 1. The fixture compiles with the template's settings. It imports the public
 //    API from the package roots, values and types, and asserts types that must
-//    not be `any`: the HostProps of a viewport, getViewportState, the services
+//    not be `any`: the HostProps of a viewport, getRenderState, the services
 //    an extension adds to AppTypes.
 //
 // 2. The negative control fails where it must, and only there. Each line of

@@ -19,7 +19,7 @@ export type ViewportOrientation =
   | string
   | { viewPlaneNormal: csTypes.Point3; viewUp?: csTypes.Point3 };
 
-/** What the host passes to `setViewportAssignment`. */
+/** What the host passes to `mount`. */
 export type ViewportAssignmentInput = {
   /** The grid owns source selection, layers and finding collections. */
   assignment: ViewportAssignment;
@@ -74,7 +74,7 @@ export type ViewportRequestStatus =
   | 'failed'
   | 'detached';
 
-/** What `setViewportAssignment` resolves with. It never rejects. */
+/** What `mount` resolves with. It never rejects. */
 export type ViewportRequestResult = Readonly<{
   viewportId: string;
   requestId: number;

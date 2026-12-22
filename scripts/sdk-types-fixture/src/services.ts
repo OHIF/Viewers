@@ -22,8 +22,8 @@ export async function showInPane(servicesManager: AppTypes.ServicesManager, view
     viewportOptions: pane?.viewportOptions,
     displaySetOptions: [],
   };
-  const result = await cornerstoneViewportService.setViewportAssignment(viewportId, input);
-  const state = cornerstoneViewportService.getViewportState(viewportId);
+  const result = await cornerstoneViewportService.mount(viewportId, input);
+  const state = cornerstoneViewportService.getRenderState(viewportId);
   return { result, state };
 }
 
@@ -37,7 +37,7 @@ export type CheckServices = [
   Expect<Equal<Shown['result'], ViewportRequestResult>>,
   Expect<
     Equal<
-      ReturnType<AppTypes.CornerstoneViewportService['getViewportState']>,
+      ReturnType<AppTypes.CornerstoneViewportService['getRenderState']>,
       ViewportLifecycleState | undefined
     >
   >,

@@ -13,6 +13,8 @@
  */
 import { ViewportGridService } from '@ohif/core';
 import CornerstoneViewportService from './CornerstoneViewportService';
+import SyncGroupService from '../SyncGroupService';
+import { toggleSynchronization } from '../../utils/toggleSynchronization';
 import { usePositionPresentationStore } from '../../stores/usePositionPresentationStore';
 import { useLutPresentationStore } from '../../stores/useLutPresentationStore';
 
@@ -356,8 +358,8 @@ function setup() {
       removeViewportFromToolGroup: jest.fn(),
     },
     syncGroupService: {
-      addViewportToSyncGroup: jest.fn(),
-      removeViewportFromSyncGroup: jest.fn(),
+      connectViewport: jest.fn(),
+      disconnectViewport: jest.fn(),
       getSynchronizersForViewport: jest.fn(() => []),
       getSynchronizer: jest.fn(),
     },
@@ -379,7 +381,7 @@ function setup() {
   const dataChanged = jest.fn();
   const stateChanged = jest.fn();
   service.subscribe(service.EVENTS.VIEWPORT_DATA_CHANGED, dataChanged);
-  service.subscribe(service.EVENTS.VIEWPORT_STATE_CHANGED, stateChanged);
+  service.subscribe(service.EVENTS.RENDER_STATE_CHANGED, stateChanged);
   service.attachElement('vp', element);
 
   for (const id of ['ct', 'pt', 'mr']) {
@@ -389,7 +391,7 @@ function setup() {
   const viewport = () => core.__fakes.FakeEngine.current.getViewport('vp');
   const lastCall = (): Call => viewport().calls[viewport().calls.length - 1];
   const assign = (assignment: Record<string, unknown>, viewportOptions = {}) =>
-    service.setViewportAssignment('vp', {
+    service.mount('vp', {
       assignment: { viewportId: 'vp', ...assignment } as never,
       viewportOptions: viewportOptions as never,
     });
@@ -411,7 +413,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     const pending = assign({ source: 'ct', layers: [{ displaySetId: 'pt' }] });
     lastCall().commit();
     await pending;
-    const before = service.getViewportState('vp');
+    const before = service.getRenderState('vp');
     const { displaySetService } = services;
     const invalidate = displaySetService.subscribe.mock.calls[0][1];
     const beforeCalls = viewport().calls.length;
@@ -419,13 +421,13 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     dataChanged.mockClear();
 
     invalidate({ displaySetInstanceUID: 'another-series', change: 'metadata' });
-    expect(service.getViewportState('vp').committed).toBe(before.committed);
+    expect(service.getRenderState('vp').committed).toBe(before.committed);
     expect(stateChanged).not.toHaveBeenCalled();
 
     for (const displaySetInstanceUID of ['pt', 'ct']) {
-      const previous = service.getViewportState('vp').committed;
+      const previous = service.getRenderState('vp').committed;
       invalidate({ displaySetInstanceUID, change: 'metadata' });
-      const next = service.getViewportState('vp');
+      const next = service.getRenderState('vp');
       expect(next).toEqual(before);
       expect(next.committed).not.toBe(previous);
     }
@@ -472,7 +474,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     const { service, assign, lastCall, viewport, dataChanged } = setup();
 
     const pending = assign({ source: 'ct' });
-    expect(service.getViewportState('vp').status).toBe('requested');
+    expect(service.getRenderState('vp').status).toBe('requested');
     expect(lastCall().entries).toEqual([
       {
         displaySetId: 'ct',
@@ -483,7 +485,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     lastCall().commit();
     await expect(pending).resolves.toMatchObject({ status: 'committed', requestId: 1 });
 
-    const state = service.getViewportState('vp');
+    const state = service.getRenderState('vp');
     expect(state.status).toBe('committed');
     expect(state.committed.displaySetIds).toEqual(['ct']);
     expect(dataChanged).toHaveBeenCalledTimes(1);
@@ -495,7 +497,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     });
 
     viewport().element.dispatchEvent(new CustomEvent(Enums.Events.IMAGE_RENDERED));
-    expect(service.getViewportState('vp').status).toBe('rendered');
+    expect(service.getRenderState('vp').status).toBe('rendered');
   });
 
   it('treats a resolve without a commit as cancelled, not committed', async () => {
@@ -505,8 +507,8 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     lastCall().stop();
 
     await expect(pending).resolves.toMatchObject({ status: 'cancelled' });
-    expect(service.getViewportState('vp').status).toBe('cancelled');
-    expect(service.getViewportState('vp').committed).toBeUndefined();
+    expect(service.getRenderState('vp').status).toBe('cancelled');
+    expect(service.getRenderState('vp').committed).toBeUndefined();
     expect(dataChanged).not.toHaveBeenCalled();
   });
 
@@ -615,7 +617,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     const first = assign({ source: 'ct' });
     expect(viewport().calls).toHaveLength(0);
     await expect(first).resolves.toMatchObject({ status: 'failed', error });
-    const retry = service.retryViewportAssignment('vp');
+    const retry = service.retryMount('vp');
     await flush();
     lastCall().commit();
     await expect(retry).resolves.toMatchObject({ status: 'committed' });
@@ -632,12 +634,12 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     // The older call had loaded, so Cornerstone finishes its commit first.
     firstCall.commit();
     await expect(first).resolves.toMatchObject({ status: 'superseded', requestId: 1 });
-    expect(service.getViewportState('vp').status).toBe('requested');
+    expect(service.getRenderState('vp').status).toBe('requested');
     expect(dataChanged).not.toHaveBeenCalled();
 
     secondCall.commit();
     await expect(second).resolves.toMatchObject({ status: 'committed', requestId: 2 });
-    expect(service.getViewportState('vp').committed.displaySetIds).toEqual(['mr']);
+    expect(service.getRenderState('vp').committed.displaySetIds).toEqual(['mr']);
     expect(dataChanged).toHaveBeenCalledTimes(1);
     expect(dataChanged.mock.calls[0][0].requestId).toBe(2);
   });
@@ -657,7 +659,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
 
     await expect(first).resolves.toMatchObject({ status: 'superseded' });
     await expect(second).resolves.toMatchObject({ status: 'cancelled' });
-    expect(service.getViewportState('vp').status).toBe('cancelled');
+    expect(service.getRenderState('vp').status).toBe('cancelled');
   });
 
   it.each(['source', 'layer'])(
@@ -680,7 +682,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
       expect(viewport().calls).toHaveLength(count);
       expect(viewport().adds).toHaveLength(0);
       await expect(pending).resolves.toMatchObject({ status: 'failed' });
-      expect(service.getViewportState('vp').committed.displaySetIds).toEqual(['ct']);
+      expect(service.getRenderState('vp').committed.displaySetIds).toEqual(['ct']);
     }
   );
 
@@ -767,7 +769,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     lastCall().fail(new Error('no imageIds'));
 
     await expect(second).resolves.toMatchObject({ status: 'failed' });
-    const state = service.getViewportState('vp');
+    const state = service.getRenderState('vp');
     expect(state.status).toBe('failed');
     expect(state.error).toBeInstanceOf(Error);
     expect(state.committed.displaySetIds).toEqual(['ct']);
@@ -817,10 +819,10 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     expect(viewport().calls).toHaveLength(1);
     expect(log).toContain('orientation:vp:sagittal');
     expect(viewport().defaultOptions.orientation).toBe(Enums.OrientationAxis.SAGITTAL);
-    expect(service.getViewportState('vp').status).toBe('committed');
+    expect(service.getRenderState('vp').status).toBe('committed');
   });
 
-  it('leaves a refused review uneditable and reports an error before mounting', async () => {
+  it('leaves refused findings uneditable and reports an error before mounting', async () => {
     const { service, assign, viewport, lastCall } = setup();
     const { batch } = jest.requireMock('@cornerstonejs/tools');
     batch.mockReturnValueOnce({ ok: false, reason: 'invalid target' });
@@ -831,7 +833,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     // The host renders the same request again: the failure stays until a retry.
     await expect(assign(request)).resolves.toMatchObject({ status: 'failed' });
     expect(viewport().calls).toHaveLength(0);
-    const retry = service.retryViewportAssignment('vp');
+    const retry = service.retryMount('vp');
     lastCall().commit();
     await expect(retry).resolves.toMatchObject({ status: 'committed' });
     expect(log).toContain(
@@ -848,32 +850,24 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     await initial;
     const target = { ...group, source: false };
     await assign({ source: 'ct' }, { syncGroups: [target] });
-    expect(sync.removeViewportFromSyncGroup).toHaveBeenCalledWith(
-      'vp',
-      expect.any(String),
-      'windows'
-    );
-    expect(sync.addViewportToSyncGroup).toHaveBeenLastCalledWith('vp', expect.any(String), [
-      target,
-    ]);
+    expect(sync.disconnectViewport).toHaveBeenCalledWith('vp', expect.any(String), 'windows');
+    expect(sync.connectViewport).toHaveBeenLastCalledWith('vp', expect.any(String), [target]);
   });
 
   it('applies a findings policy before the first mount and updates it without a remount', async () => {
     const { assign, lastCall, viewport } = setup();
-    const review = {
-      collections: { segReading: 'view', original: 'hide' },
+    const readOnly = {
+      collections: { seg: 'view', other: 'hide' },
       scope: { segmentation: { displaySet: 'same' } },
     };
 
-    const first = assign({ source: 'ct', opened: 'seg', display: review });
+    const first = assign({ source: 'ct', opened: 'seg', display: readOnly });
     const configureIndex = log.findIndex(entry => entry.startsWith('configure:vp:'));
     const mountIndex = log.findIndex(entry => entry.startsWith('mount:vp:'));
     expect(configureIndex).toBeGreaterThanOrEqual(0);
     expect(configureIndex).toBeLessThan(mountIndex);
-    expect(log[configureIndex]).toBe(
-      'configure:vp:{"collections":{"segReading":"view"},"editing":false}'
-    );
-    expect(log).not.toContain('eye:vp:original:false');
+    expect(log[configureIndex]).toBe('configure:vp:{"collections":{"seg":"view"},"editing":false}');
+    expect(log).not.toContain('eye:vp:other:false');
     expect(log).toContain('scope.reset:vp');
     expect(log).toContain(
       'scope.configure:vp:{"annotation":{"ohifEligible":"shared","dimensionGroup":"same"},"segmentation":{"displaySet":"same"}}'
@@ -884,22 +878,25 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     log.length = 0;
 
     // The same assignment again changes nothing.
-    await expect(assign({ source: 'ct', opened: 'seg', display: review })).resolves.toMatchObject({
-      status: 'unchanged',
-    });
+    await expect(assign({ source: 'ct', opened: 'seg', display: readOnly })).resolves.toMatchObject(
+      { status: 'unchanged' }
+    );
     expect(log).toEqual([]);
 
-    // A policy update: the working copy becomes editable in this pane.
-    const editable = {
-      collections: { segReading: 'view', original: 'view', working: 'edit' },
-      drawTo: 'working',
-      scope: review.scope,
+    // Load: the same collection becomes editable, and nothing is mounted again.
+    tools.__fakes.segmentations.add('seg');
+    const loaded = {
+      collections: { seg: 'edit', other: 'view' },
+      drawTo: 'seg',
+      activeSegmentationId: 'seg',
+      scope: readOnly.scope,
     };
-    await expect(assign({ source: 'ct', opened: 'seg', display: editable })).resolves.toMatchObject(
-      { status: 'committed' }
-    );
+    await expect(assign({ source: 'ct', display: loaded })).resolves.toMatchObject({
+      status: 'committed',
+    });
     expect(log).toEqual([
-      'configure:vp:{"collections":{"segReading":"view","original":"view","working":"edit"},"editing":true,"drawTo":"working"}',
+      'configure:vp:{"collections":{"seg":"edit","other":"view"},"editing":true,"drawTo":"seg"}',
+      'configure:vp:{"activeSegmentationId":"seg"}',
     ]);
     expect(viewport().calls).toHaveLength(1);
   });
@@ -973,7 +970,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
       expect.any(String),
       'mpr'
     );
-    expect(services.syncGroupService.addViewportToSyncGroup).toHaveBeenCalledWith(
+    expect(services.syncGroupService.connectViewport).toHaveBeenCalledWith(
       'vp',
       expect.any(String),
       [voi]
@@ -987,7 +984,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
       expect.any(String),
       'default'
     );
-    expect(services.syncGroupService.removeViewportFromSyncGroup).toHaveBeenCalledWith(
+    expect(services.syncGroupService.disconnectViewport).toHaveBeenCalledWith(
       'vp',
       expect.any(String),
       'ctWLSync'
@@ -1009,11 +1006,11 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     await expect(pending).resolves.toMatchObject({ status: 'detached' });
     expect(log).toContain('disable:vp');
     expect(services.toolGroupService.removeViewportFromToolGroup).toHaveBeenCalled();
-    expect(services.syncGroupService.removeViewportFromSyncGroup).toHaveBeenCalledWith(
+    expect(services.syncGroupService.disconnectViewport).toHaveBeenCalledWith(
       'vp',
       expect.any(String)
     );
-    expect(service.getViewportState('vp')).toBeUndefined();
+    expect(service.getRenderState('vp')).toBeUndefined();
     expect(stateChanged.mock.calls.at(-1)[0]).toMatchObject({ viewportId: 'vp', status: 'empty' });
   });
 
@@ -1094,7 +1091,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
       })
     );
 
-    expect(service.getViewportState('vp').committed).toEqual({
+    expect(service.getRenderState('vp').committed).toEqual({
       displaySetIds: ['ct', 'pt'],
       sourceDisplaySetId: 'ct',
     });
@@ -1121,15 +1118,15 @@ describe('CornerstoneViewportService pane lifecycle', () => {
       status: 'failed',
     });
     expect(viewport().calls).toHaveLength(1);
-    expect(service.getViewportState('vp')).toMatchObject({ status: 'failed', requestId: 3 });
+    expect(service.getRenderState('vp')).toMatchObject({ status: 'failed', requestId: 3 });
 
     // The Retry of the pane mounts its last request again.
-    const retry = service.retryViewportAssignment('vp');
+    const retry = service.retryMount('vp');
     expect(viewport().calls).toHaveLength(2);
     lastCall().commit();
     await expect(retry).resolves.toMatchObject({ status: 'committed', requestId: 4 });
     expect(stateChanged.mock.calls.at(-1)[0]).toMatchObject({ status: 'committed', requestId: 4 });
-    expect(service.retryViewportAssignment('vp')).toBeUndefined();
+    expect(service.retryMount('vp')).toBeUndefined();
 
     // Another source is a new request: it mounts at once.
     const failed = assign({ source: 'mr' });
@@ -1150,14 +1147,14 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     lastCall().commit();
     await expect(first).resolves.toMatchObject({ status: 'committed', requestId: 1 });
     await expect(second).resolves.toMatchObject({ status: 'committed', requestId: 2 });
-    expect(service.getViewportState('vp')).toMatchObject({ status: 'committed', requestId: 2 });
+    expect(service.getRenderState('vp')).toMatchObject({ status: 'committed', requestId: 2 });
   });
 
   it('answers a request for a pane without an element as detached', async () => {
     const { service } = setup();
 
     await expect(
-      service.setViewportAssignment('elsewhere', {
+      service.mount('elsewhere', {
         assignment: { viewportId: 'elsewhere', source: 'ct' },
       })
     ).resolves.toMatchObject({ status: 'detached' });
@@ -1215,7 +1212,7 @@ describe('CornerstoneViewportService layer changes', () => {
     const { service, assign, cs, dataChanged } = await readingCT();
 
     const added = assign({ source: 'ct', layers: [PT] }, ids('ct', 'pt'));
-    expect(service.getViewportState('vp').status).toBe('requested');
+    expect(service.getRenderState('vp').status).toBe('requested');
     expect(cs.adds.map(({ displaySetId, options }) => ({ displaySetId, options }))).toEqual([
       { displaySetId: 'pt', options: { role: 'overlay', appearance: PT.appearance } },
     ]);
@@ -1229,7 +1226,7 @@ describe('CornerstoneViewportService layer changes', () => {
     expect(cs.getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 61 });
     expect(cs.getViewFraming()).toEqual({ zoom: 2.5 });
     expect(cs.getDisplaySetAppearance('ct')).toEqual({ voiRange: { lower: 0, upper: 80 } });
-    expect(service.getViewportState('vp')).toMatchObject({
+    expect(service.getRenderState('vp')).toMatchObject({
       status: 'committed',
       committed: { displaySetIds: ['ct', 'pt'], sourceDisplaySetId: 'ct' },
     });
@@ -1254,7 +1251,7 @@ describe('CornerstoneViewportService layer changes', () => {
     expect(mounts()).toEqual([]);
     expect(cs.getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 80 });
     expect(cs.getViewFraming()).toEqual({ zoom: 2.5 });
-    expect(service.getViewportState('vp').committed.displaySetIds).toEqual(['ct']);
+    expect(service.getRenderState('vp').committed.displaySetIds).toEqual(['ct']);
   });
 
   it('leaves the pane as it was when a layer fails, and adds it again on its retry only', async () => {
@@ -1264,7 +1261,7 @@ describe('CornerstoneViewportService layer changes', () => {
     cs.adds[0].fail(new Error('no volume'));
     await expect(failed).resolves.toMatchObject({ status: 'failed' });
     expect(cs.getDisplaySets().map(entry => entry.displaySetId)).toEqual(['ct']);
-    expect(service.getViewportState('vp')).toMatchObject({
+    expect(service.getRenderState('vp')).toMatchObject({
       status: 'failed',
       committed: { displaySetIds: ['ct'] },
     });
@@ -1275,7 +1272,7 @@ describe('CornerstoneViewportService layer changes', () => {
     });
     expect(log.filter(entry => entry.startsWith('add:'))).toHaveLength(1);
 
-    const retry = service.retryViewportAssignment('vp');
+    const retry = service.retryMount('vp');
     expect(cs.adds.map(add => add.displaySetId)).toEqual(['pt']);
     cs.adds[0].commit();
     await expect(retry).resolves.toMatchObject({ status: 'committed' });
@@ -1295,7 +1292,7 @@ describe('CornerstoneViewportService layer changes', () => {
 
     await expect(failed).resolves.toMatchObject({ status: 'failed' });
     expect(cs.getDisplaySets().map(entry => entry.displaySetId)).toEqual(['ct']);
-    expect(service.getViewportState('vp').committed.displaySetIds).toEqual(['ct']);
+    expect(service.getRenderState('vp').committed.displaySetIds).toEqual(['ct']);
     // Nothing of the change was shown as committed.
     expect(dataChanged.mock.calls.length).toBe(changes);
   });
@@ -1311,7 +1308,7 @@ describe('CornerstoneViewportService layer changes', () => {
     });
     await expect(first).resolves.toMatchObject({ status: 'superseded' });
     expect(cs.adds).toHaveLength(0);
-    expect(service.getViewportState('vp').status).toBe('committed');
+    expect(service.getRenderState('vp').status).toBe('committed');
 
     // Another layer replaces one that loads: only the newest is added.
     const pt = assign({ source: 'ct', layers: [PT] }, ids('ct', 'pt'));
@@ -1656,7 +1653,7 @@ describe('CornerstoneViewportService another series in a pane', () => {
         await done;
       };
       try {
-        await commit(service.setViewportAssignment('vp', input));
+        await commit(service.mount('vp', input));
         expect(ptAppearance()).not.toHaveProperty('voiRange');
         const readerWindow = { lower: 1, upper: 13 };
         viewport().setDisplaySetAppearance('pt', { voiRange: readerWindow, opacity: 0.36 });
@@ -1679,7 +1676,7 @@ describe('CornerstoneViewportService another series in a pane', () => {
         service.detachElement('vp');
         scale = 0.002;
         service.attachElement('vp', element);
-        await commit(service.setViewportAssignment('vp', input));
+        await commit(service.mount('vp', input));
         expect(ptAppearance()).not.toHaveProperty('voiRange');
         expect(ptAppearance()).toMatchObject({ invert: true, opacity: 0.36 });
       } finally {
@@ -1749,7 +1746,7 @@ describe('CornerstoneViewportService another series in a pane', () => {
     await expect(failed).resolves.toMatchObject({ status: 'failed' });
     expect(cs.viewState).toMatchObject(READER_VIEW);
 
-    const retry = service.retryViewportAssignment('vp');
+    const retry = service.retryMount('vp');
     lastCall().commit();
     await expect(retry).resolves.toMatchObject({ status: 'committed' });
     expectFreshFraming(cs);
@@ -1877,8 +1874,8 @@ describe('grid, host and service', () => {
         removeViewportFromToolGroup: jest.fn(),
       },
       syncGroupService: {
-        addViewportToSyncGroup: jest.fn(),
-        removeViewportFromSyncGroup: jest.fn(),
+        connectViewport: jest.fn(),
+        disconnectViewport: jest.fn(),
       },
     };
     const grid = new ViewportGridService({ servicesManager: { services } as never });
@@ -1897,7 +1894,7 @@ describe('grid, host and service', () => {
     /** What the host of a pane asks for on a render of the grid. */
     const render = (viewportId = 'vp') => {
       const pane = grid.getViewportState(viewportId);
-      return service.setViewportAssignment(viewportId, {
+      return service.mount(viewportId, {
         assignment: pane.assignment,
         displaySets: pane.displaySetInstanceUIDs.map(id => displaySets.get(id)) as never,
         viewportOptions: pane.viewportOptions,
@@ -1915,7 +1912,7 @@ describe('grid, host and service', () => {
     });
     service.attachElement('vp', document.createElement('div'));
     const cs = () => core.__fakes.FakeEngine.current.getViewport('vp');
-    return { grid, service, render, loads, cs };
+    return { grid, service, services, render, loads, cs };
   }
 
   async function readingCTInGrid() {
@@ -1936,13 +1933,9 @@ describe('grid, host and service', () => {
     const before = position();
 
     // What layerCommands.addDisplaySetAsLayer does for an image display set.
-    const pane = grid.getAssignment('vp');
-    await grid.setAssignments([
-      {
-        ...pane,
-        layers: [{ displaySetId: 'pt', appearance: { colormap: { name: 'hsv' }, opacity: 0.5 } }],
-      },
-    ]);
+    grid.update('vp', {
+      layers: [{ displaySetId: 'pt', appearance: { colormap: { name: 'hsv' }, opacity: 0.5 } }],
+    });
     const added = render();
     cs().adds[0].commit();
     await expect(added).resolves.toMatchObject({ status: 'committed' });
@@ -1956,7 +1949,7 @@ describe('grid, host and service', () => {
 
     // Fused, the reader moves on; then removeDisplaySetLayer.
     cs().setViewReference({ displaySetId: 'ct', sliceIndex: 80 });
-    await grid.setAssignments([{ ...grid.getAssignment('vp'), layers: [] }]);
+    grid.update('vp', { layers: [] });
     await expect(render()).resolves.toMatchObject({ status: 'committed' });
     expect(
       cs()
@@ -1970,7 +1963,7 @@ describe('grid, host and service', () => {
 
   it('adds a parametric map at the slice the reader is on when its load ends', async () => {
     const { grid, render, loads, cs } = await readingCTInGrid();
-    const pane = grid.getAssignment('vp');
+    const pane = grid.get('vp');
     const opened = grid.open('vp', 'pmap', {
       share: 'compatible',
       source: pane.source,
@@ -2027,7 +2020,7 @@ describe('grid, host and service', () => {
     expect(cs().getViewFraming()).toEqual({ ...left, flipVertical: false });
   });
 
-  it('closes a review of the same images at the slice the reader left, without a mount', async () => {
+  it('closes findings on the same images at the slice the reader left, without a mount', async () => {
     const { grid, render, cs } = await readingCTInGrid();
     await grid.open('vp', 'seg');
     await expect(render()).resolves.toMatchObject({ status: 'committed' });
@@ -2035,7 +2028,7 @@ describe('grid, host and service', () => {
     expect(cs().getViewReference()).toEqual({ referencedImageId: 'ct:14' });
     cs().setViewReference({ displaySetId: 'ct', sliceIndex: 22 });
 
-    grid.closeReview('vp');
+    grid.close('vp');
     await expect(render()).resolves.toMatchObject({ status: 'committed' });
     expect(cs().getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 60 });
     expect(cs().getViewFraming()).toEqual({ zoom: 2 });
@@ -2045,13 +2038,13 @@ describe('grid, host and service', () => {
     await grid.open('vp', 'seg', { add: true, source: 'ct', view: {} });
     await render();
     cs().setViewReference({ displaySetId: 'ct', sliceIndex: 33 });
-    grid.closeReview('vp');
+    grid.close('vp');
     await render();
     expect(cs().getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 33 });
     expect(mounts()).toEqual([]);
   });
 
-  it('closes a review of other images at the slice, framing and window the reader left', async () => {
+  it('closes findings on other images at the slice, framing and window the reader left', async () => {
     const { grid, render, cs } = await readingCTInGrid();
     await grid.open('vp', 'pt');
     const opened = render();
@@ -2062,18 +2055,94 @@ describe('grid, host and service', () => {
     cs().setDisplaySetAppearance('pt', { voiRange: { lower: 0, upper: 9 } });
 
     await grid.open('vp', 'seg');
-    const review = render();
+    const findings = render();
     cs().calls.at(-1).commit();
-    await review;
+    await findings;
     expect(cs().getDisplaySets()[0].displaySetId).toBe('ct');
 
-    grid.closeReview('vp');
+    grid.close('vp');
     const back = render();
     cs().calls.at(-1).commit();
     await expect(back).resolves.toMatchObject({ status: 'committed' });
     expect(cs().getViewReference()).toEqual({ displaySetId: 'pt', sliceIndex: 7 });
     expect(cs().getViewFraming()).toMatchObject({ zoom: 3 });
     expect(cs().getDisplaySetAppearance('pt')).toEqual({ voiRange: { lower: 0, upper: 9 } });
+  });
+
+  it('edits what was open in place once it is loaded, also after a layout change', async () => {
+    const { grid, service, render, cs } = await readingCTInGrid();
+    await grid.open('vp', 'seg');
+    await render();
+    expect(grid.get('vp').opened).toBe('seg');
+    cs().setViewReference({ displaySetId: 'ct', sliceIndex: 22 });
+    log.length = 0;
+
+    // What the loadOpened command asks once Cornerstone unlocked the segmentation.
+    tools.__fakes.segmentations.add('seg');
+    grid.keepReview('vp', 'seg', { access: 'edit', activeSegmentationId: 'seg' });
+    expect(grid.get('vp').opened).toBeUndefined();
+    await expect(render()).resolves.toMatchObject({ status: 'committed' });
+
+    const settings = () =>
+      Object.assign(
+        {},
+        ...log
+          .filter(entry => entry.startsWith('configure:vp:'))
+          .map(entry => JSON.parse(entry.slice('configure:vp:'.length)))
+      );
+    const editable = {
+      collections: { default: 'edit', seg: 'edit' },
+      editing: true,
+      activeSegmentationId: 'seg',
+    };
+    expect(settings()).toEqual(editable);
+    // The same images at the slice the reader is on.
+    expect(cs().getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 22 });
+    expect(mounts()).toEqual([]);
+
+    service.detachElement('vp');
+    log.length = 0;
+    service.attachElement('vp', document.createElement('div'));
+    const mounted = render();
+    cs().calls.at(-1).commit();
+    await mounted;
+    expect(settings()).toEqual(editable);
+  });
+
+  it('keeps the groups that a plugin joined or left through a layout change', async () => {
+    const { grid, service, services, render, cs } = viewer();
+    const sync = new SyncGroupService({ services } as never);
+    Object.assign(services, { syncGroupService: sync, cornerstoneViewportService: service });
+    const joined = () => sync.getSynchronizersForViewport('vp').map(({ id }) => id);
+    const layout = async (numCols: number) => {
+      service.detachElement('vp');
+      expect(joined()).toEqual([]);
+      grid.resizeLayout({ numRows: 1, numCols, createViewport: () => ({}) });
+      service.attachElement('vp', document.createElement('div'));
+      const mounted = render();
+      cs().calls.at(-1).commit();
+      await mounted;
+    };
+    await layout(1);
+    toggleSynchronization(services as never, { type: 'voi' });
+    await render();
+    expect(joined()).toEqual(['VOI_SYNC_CT']);
+
+    const engineId = service.getRenderingEngine().id;
+    const group = { type: 'zoomPan', id: 'mine' };
+    sync.addViewportToSyncGroup('vp', engineId, group);
+    expect(joined()).toEqual(['VOI_SYNC_CT', 'mine']);
+    await layout(2);
+    expect(joined()).toEqual(['VOI_SYNC_CT', 'mine']);
+
+    // As the VOI toggle of 3.14 does it, by the id of the synchronizer.
+    sync.removeViewportFromSyncGroup('vp', engineId, 'VOI_SYNC_CT');
+    expect(joined()).toEqual(['mine']);
+    await render();
+    await layout(1);
+    expect(joined()).toEqual(['mine']);
+    expect(grid.getViewportState('vp').viewportOptions.syncGroups).toEqual([group]);
+    sync.destroy();
   });
 
   it('reads the view of a pane only for the series that it shows', async () => {
@@ -2094,11 +2163,11 @@ describe('grid, host and service', () => {
 
     grid.setActiveViewportId('vp');
     await render();
-    grid.setDisplays([{ viewportId: 'vp', display: { editing: false } }]);
+    grid.update('vp', { display: { editing: false } });
     await expect(render()).resolves.toMatchObject({ status: 'failed' });
     expect(cs().calls).toHaveLength(1);
 
-    const retried = service.retryViewportAssignment('vp');
+    const retried = service.retryMount('vp');
     cs().calls[1].commit();
     await expect(retried).resolves.toMatchObject({ status: 'committed' });
   });

@@ -266,7 +266,7 @@ export default class ColorbarService extends PubSubService {
       // A pane that is torn down (a layout without it, an unmount) ends its colorbar.
       const { cornerstoneViewportService } = this.servicesManager.services;
       this.teardownSubscription = cornerstoneViewportService.subscribe(
-        cornerstoneViewportService.EVENTS.VIEWPORT_STATE_CHANGED,
+        cornerstoneViewportService.EVENTS.RENDER_STATE_CHANGED,
         ({ viewportId: changedViewportId, status }: { viewportId: string; status: string }) => {
           if (status === 'empty') {
             this.removeColorbar(changedViewportId);

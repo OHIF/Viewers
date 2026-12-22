@@ -118,7 +118,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
       return;
     }
     const { unsubscribe } = cornerstoneViewportService.subscribe(
-      cornerstoneViewportService.EVENTS.VIEWPORT_STATE_CHANGED,
+      cornerstoneViewportService.EVENTS.RENDER_STATE_CHANGED,
       ({ viewportId: changedViewportId, status, state }) => {
         if (
           changedViewportId !== viewportId ||
@@ -145,7 +145,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
     let current = true;
     const { onViewportReady } = latest.current;
     void cornerstoneViewportService
-      .setViewportAssignment(viewportId, {
+      .mount(viewportId, {
         assignment,
         displaySets,
         viewportOptions,
