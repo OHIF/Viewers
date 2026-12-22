@@ -37,11 +37,11 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/core": "6.0.0-beta.27",
+    "@cornerstonejs/core": "6.0.0-beta.29",
     "classnames": "2.5.1"
   },
   "devDependencies": {
-    "@cornerstonejs/metadata": "6.0.0-beta.27",
+    "@cornerstonejs/metadata": "6.0.0-beta.29",
     "cross-env": "7.0.3"
   }
 }

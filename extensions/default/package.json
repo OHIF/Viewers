@@ -38,10 +38,10 @@
     "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
   },
   "peerDependencies": {
-    "@cornerstonejs/core": "6.0.0-beta.27",
-    "@cornerstonejs/dicom-image-loader": "6.0.0-beta.27",
-    "@cornerstonejs/metadata": "6.0.0-beta.27",
-    "@cornerstonejs/tools": "6.0.0-beta.27",
+    "@cornerstonejs/core": "6.0.0-beta.29",
+    "@cornerstonejs/dicom-image-loader": "6.0.0-beta.29",
+    "@cornerstonejs/metadata": "6.0.0-beta.29",
+    "@cornerstonejs/tools": "6.0.0-beta.29",
     "@ohif/core": "workspace:*",
     "@ohif/i18n": "workspace:*",
     "@ohif/ui-next": "workspace:*",
@@ -57,7 +57,7 @@
   "dependencies": {
     "@babel/runtime": "7.29.7",
     "@cornerstonejs/calculate-suv": "1.1.0",
-    "@cornerstonejs/utils": "6.0.0-beta.27",
+    "@cornerstonejs/utils": "6.0.0-beta.29",
     "@tanstack/table-core": "9.1.2",
     "lodash.get": "4.4.2",
     "lodash.uniqby": "4.7.0",
