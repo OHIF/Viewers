@@ -32,21 +32,23 @@ function runCommand(page: Page, command: string, options: Record<string, unknown
   );
 }
 
-/** The CT and the PT of the PET/CT study, and the active pane. */
+// The phantom also has a 47-slice CTAC and a second PET. Use the 76-slice CT
+// for the jump to slice 60, independent of the order the series arrive in.
+const CT_DESCRIPTION = 'CT Std';
 function getPetCt(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate(ctDescription => {
     const { services } = window as unknown as W;
     const displaySets = services.displaySetService.getActiveDisplaySets();
-    const uidOf = (modality: string) =>
+    const uidOf = (description: string) =>
       displaySets.find(
-        displaySet => displaySet.Modality === modality && displaySet.isReconstructable
+        displaySet => displaySet.SeriesDescription === description && displaySet.isReconstructable
       )?.displaySetInstanceUID as string;
     return {
       viewportId: services.viewportGridService.getActiveViewportId() as string,
-      ctId: uidOf('CT'),
-      ptId: uidOf('PT'),
+      ctId: uidOf(ctDescription),
+      ptId: uidOf('AC192'),
     };
-  });
+  }, CT_DESCRIPTION);
 }
 
 /** What the viewport of a pane mounted, the state of its last request, and its readiness. */
@@ -136,7 +138,7 @@ test('a layer added and taken off through the overlay menu keeps the slice, the 
   await visitStudy(page, PET_CT, 'viewer', 2000);
   const { viewportId, ctId, ptId } = await getPetCt(page);
   expect(ctId && ptId).toBeTruthy();
-  await leftPanelPageObject.loadSeriesByModality('CT');
+  await leftPanelPageObject.loadSeriesByDescription(CT_DESCRIPTION);
   await waitForPaneToShow(page, viewportId, [ctId]);
 
   const pane = await viewportPageObject.getById(viewportId);
@@ -221,7 +223,7 @@ test('a measurement jump that turns a pane leaves the grid and the menu in that 
 }) => {
   await visitStudy(page, PET_CT, 'viewer', 2000);
   const { viewportId, ctId } = await getPetCt(page);
-  await leftPanelPageObject.loadSeriesByModality('CT');
+  await leftPanelPageObject.loadSeriesByDescription(CT_DESCRIPTION);
   await waitForPaneToShow(page, viewportId, [ctId]);
   const menu = orientationMenu(page, await viewportPageObject.getById(viewportId));
 
@@ -446,7 +448,7 @@ test('refuses a foreign descriptor and restores a missing registration on retry'
 }) => {
   await visitStudy(page, PET_CT, 'viewer', 2000);
   const { viewportId, ctId, ptId } = await getPetCt(page);
-  await leftPanelPageObject.loadSeriesByModality('CT');
+  await leftPanelPageObject.loadSeriesByDescription(CT_DESCRIPTION);
   await waitForPaneToShow(page, viewportId, [ctId]);
   const pane = await viewportPageObject.getById(viewportId);
   const error = pane.pane.getByTestId('viewport-mount-error');
@@ -498,7 +500,7 @@ test('a new series with a reused ID cannot inherit the old pane or its cached vo
 }) => {
   await visitStudy(page, PET_CT, 'viewer', 2000);
   const { viewportId, ctId, ptId } = await getPetCt(page);
-  await leftPanelPageObject.loadSeriesByModality('CT');
+  await leftPanelPageObject.loadSeriesByDescription(CT_DESCRIPTION);
   await waitForPaneToShow(page, viewportId, [ctId]);
   const menu = orientationMenu(page, await viewportPageObject.getById(viewportId));
   await menu.choose('sagittal');
