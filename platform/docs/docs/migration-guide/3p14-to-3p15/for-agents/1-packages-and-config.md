@@ -100,11 +100,11 @@ fallback, set it to `false` and test a series that needs it.
 
 If a file has both `useCPURendering` and `genericViewports.viewportRendering`, carry
 over the second one, because it won in 3.14. It could also name a different backend
-for each viewport type. `renderBackend` is one value for all planar panes, so ask
+for each viewport type. `renderBackend` is one value for all planar viewports, so ask
 the owner which one matters.
 
 `stackRetrieveOptions` and `volumeRetrieveOptions` are still valid settings of a
-data source. They control how pixels are fetched and not how a pane draws them.
+data source. They control how pixels are fetched and not how a viewport draws them.
 
 ```js title="app-config.js"
 window.config = {

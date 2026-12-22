@@ -132,7 +132,7 @@ async function loadMap(
 
   const volumeId = await createMapVolume(displaySet, bytes);
   try {
-    // The reader may have left, or the row may have been replaced.
+    // The user may have left, or the row may have been replaced.
     derivedDisplaySets.requireCurrentDisplaySet(displaySetService, displaySet, signal);
   } catch (error) {
     removeMapVolume(volumeId);
@@ -154,7 +154,7 @@ function releaseMap(this: AppTypes.DisplaySet) {
 `createMapVolume` and `removeMapVolume` stand for your own code. Two fields matter
 to OHIF. `volumeId` makes the display set mountable, and OHIF registers it with
 Cornerstone after `load` resolves. `isLoaded` tells the grid that the data is there.
-Without it the pane reports
+Without it the viewport reports
 `The loader for … finished without providing its data`.
 
 ### Private objects
@@ -211,8 +211,8 @@ another extension has set.
 The `ReferencedSeriesSequence` of the object is enough to find its images. Add
 `resolveReferences` when only the decoded data names them.
 
-Do not set `isOverlayDisplaySet` on a layer. That flag marks findings, such as a
-SEG, that have no pixels of their own, and OHIF then never registers the volume.
+Do not set `isOverlayDisplaySet` on a layer. That flag marks objects such as a
+SEG, which have no pixels of their own, and OHIF then never registers the volume.
 
 The `create-ohif` extension template contains a tested handler, rule and
 customization module. See also
@@ -261,10 +261,23 @@ Search for code that stores or compares display set IDs, and choose the right on
 | Value | Use it for |
 | --- | --- |
 | `displaySetInstanceUID` | Everything within a session, including grid sources, layers and the Cornerstone registry |
-| `getDisplaySetByIdentity({ dataSourceName, StudyInstanceUID, SeriesInstanceUID, splitKey, SOPInstanceUID })` | Finding the same group again from a saved layout. Include the SOP instance for a SEG, RTSTRUCT, parametric map or SR. |
+| `dataSourceName`, `StudyInstanceUID`, `SeriesInstanceUID` and `splitKey` together | Finding the same group again from a layout that you stored. Add `SOPInstanceUID` for a SEG, RTSTRUCT, parametric map or SR. |
 | `SOPInstanceUID` | One stored object. Several revisions can share a series, so never pick a report by its position. |
-| `collectionId` | A set of findings with its own access. For an import it is normally the display set ID. |
-| Working copy ID | An editable revision, which outlives the row it came from |
+| `collectionId` | A set of segmentations or measurements with its own access in each viewport. For a saved SEG, RTSTRUCT or SR it is normally the display set ID. |
+| `segmentationId` | One segmentation. A saved SEG or RTSTRUCT uses its display set ID, and keeps it after **Load**, edits and saves. |
+
+Look a stored group up with a filter. The result can be empty, because the series
+may not have arrived yet.
+
+```ts
+const [displaySet] = displaySetService.getDisplaySetsBy(
+  row =>
+    row.dataSourceName === saved.dataSourceName &&
+    row.StudyInstanceUID === saved.StudyInstanceUID &&
+    row.SeriesInstanceUID === saved.SeriesInstanceUID &&
+    row.splitKey === saved.splitKey
+);
+```
 
 `getDisplaySetForSOPInstanceUID` returns `undefined` when more than one display set
 holds the instance. Handle that case.
@@ -277,10 +290,10 @@ holds the instance. Handle that case.
   is removed or replaced and when the mode exits, even if the row never loaded.
   Free only what you created. A row can come back later and load again.
 - Use `addDisplaySets` for content you generate. Adding a different object under an
-  existing ID replaces the row and clears the panes that showed it.
-- A custom Cornerstone host can call
-  `displaySetService.requireRegisteredDisplaySet(id)` just before it mounts. It
-  restores a lost registration and refuses a foreign object under the same ID.
+  existing ID replaces the row and clears the viewports that showed it.
+- `cornerstoneViewportService.mount` checks the registration of each display set, so
+  a custom Cornerstone host has nothing to register. It restores a lost registration
+  and refuses a foreign object under the same ID.
 
 ### Load and resolve through the service
 
@@ -303,7 +316,7 @@ stops when the last caller has left. A failed load can be tried again.
 ### Read the catalog in React
 
 `useDisplaySets()` of `@ohif/core` returns the live list, and
-`useActiveViewportDisplaySets()` returns what the active pane has mounted. Both
+`useActiveViewportDisplaySets()` returns what the active viewport has mounted. Both
 follow removals and late arrivals. Treat the list as read-only.
 
 A custom study browser passes its rows to `utils.createStudyBrowserTabs`. Studies
@@ -347,8 +360,7 @@ fail in practice.
 
 OHIF 3.14 ignored the result of `store.dicom`. A source that resolved without a
 value looked fine there and fails now. Do not return the identifier unless the
-server confirmed the instance, because the reader's unsaved-changes warning
-depends on it.
+server confirmed the instance, because the unsaved-changes warning depends on it.
 
 ```ts title="The two new requirements in a custom source"
 import { IWebApiDataSource } from '@ohif/core';
@@ -398,7 +410,7 @@ has the full contract.
 Each display set keeps the `dataSourceName` of its owner. Retrieve through
 `getDisplaySetDataSource(displaySet, extensionManager)` and not through the active
 source. If a named source has been removed, the read fails on purpose.
-`mergedDataSourceName` marks the series of one merge, so that a finding from one
+`mergedDataSourceName` marks the series of one merge, so that a report from one
 member can refer to images from another in the same study. Never use it to retrieve.
 
 ### Thumbnails

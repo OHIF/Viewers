@@ -1,31 +1,38 @@
 ---
 id: panes-and-findings
 sidebar_position: 5
-title: Panes and findings
-summary: Replace the OHIF 3.14 calls that filled viewports, hydrated imported segmentations and reports, and copied measurements into a service. Covers open, setAssignments, share, working copies, saving, access checks, measurement mappings and segment navigation.
+title: Viewports, segmentations and reports
+summary: Replace the OHIF 3.14 calls that filled viewports, hydrated imported segmentations and reports, and kept a second list of measurements. Covers open, update, get, close, share, the loadOpened command, saving, unsaved changes, access checks, measurement mappings and segment navigation.
 ---
 
-# Panes and findings
+# Viewports, segmentations and reports
 
-The viewport grid now owns what every pane shows, and Cornerstone owns the
+The viewport grid now owns what every viewport shows, and Cornerstone owns the
 annotations and segmentations. Most of the work on this page is replacing a
 sequence of calls with one request and handling its answer.
 
 In the examples, `grid` is `servicesManager.services.viewportGridService`.
 
-## Open and assign panes
+## Open and change viewports {#open-and-assign-panes}
 
 3.14 had one path for every case, a list of display set IDs with separate option
-arrays. Decide which of two cases you have.
+arrays. 3.15 has four calls.
 
-- A reader picked something. Use `open`, which finds the right images and reports
-  problems.
-- Your code knows the whole layout. Use `setAssignments`.
+| Call | What it does |
+| --- | --- |
+| `await grid.open(viewportId, displaySetId, options)` | Chooses what the viewport shows |
+| `grid.update(viewportId, { view, layers, display, syncGroups })` | Changes how the viewport shows it |
+| `grid.get(viewportId)` | Returns what the viewport shows now |
+| `grid.close(viewportId)` | Closes a SEG, RTSTRUCT or SR that is open and not loaded |
 
-### When a reader picks something
+Use `open` to choose a series and `update` when the series stays the same. A
+second `open` in a viewport replaces the one that is still running there. An
+`update` lets it finish.
+
+### When a user picks something {#when-a-reader-picks-something}
 
 This is a customized thumbnail double click. The old version asked the hanging
-protocol which viewports to update and then ran a command.
+protocol which viewports to update and then ran a command. `open` does both.
 
 ```diff title="studyBrowser.thumbnailDoubleClickCallback"
  callbacks: [
@@ -39,91 +46,109 @@ protocol which viewports to update and then ran a command.
 -        isHangingProtocolLayout
 -      );
 -      commandsManager.run('setDisplaySetsForViewports', { viewportsToUpdate: updatedViewports });
-+      const { viewportGridService, uiNotificationService } = servicesManager.services;
-+      const result = await viewportGridService.open(activeViewportId, displaySetInstanceUID, {
-+        share: 'pane',
-+      });
-+      if (result.status === 'rejected') {
-+        uiNotificationService.show({ title: 'Open', message: result.reason, type: 'error' });
-+      }
++      const { viewportGridService } = servicesManager.services;
++      await viewportGridService.open(activeViewportId, displaySetInstanceUID);
      },
  ],
 ```
 
-`open` never throws for an ordinary failure, so check the status.
+`open` never throws for an ordinary failure, and the viewer already tells the user
+what went wrong. Remove your own notification, or the user sees two. Check the
+status only when your code has to do something next.
 
-| `status` | Meaning | What to do |
+| `status` | Meaning | What the user sees |
 | --- | --- | --- |
-| `opened` | The pane has its new assignment, and a collection or layer has loaded. The image itself may still be mounting. | Continue |
-| `ambiguous` | The object fits several series, listed in `candidates` | The pane already offers the choice. From code, call `grid.chooseSource(viewportId, id)`. |
-| `rejected` | The request makes no sense here, with a `reason` and a `code` | Show the `reason` |
-| `failed` | Loading failed, with an `error` | Offer `grid.retry(viewportId)` |
+| `opened` | The viewport has its new content, and a SEG, RTSTRUCT, SR or layer has loaded. The image itself may still be mounting. `viewports` holds the content of each viewport that the call changed. | The content |
+| `ambiguous` | The object fits several series, listed in `candidates` | A question in the viewport. Your code can answer it with `grid.chooseSource(viewportId, id)`. |
+| `rejected` | The request makes no sense here, with a `reason` and a `code` | A notification with the reason |
+| `failed` | Loading failed, with an `error` | The error in the viewport, with a **Retry** button that calls `grid.retry(viewportId)` |
 | `aborted` | A newer request replaced this one | Nothing |
 
-The `share` option controls where a SEG, RTSTRUCT or measurement SR appears.
-An ordinary open defaults to `'pane'`.
+The `share` option controls where a SEG, RTSTRUCT or measurement SR shows before
+the user loads it.
 
-| `share` | The findings show |
+| `share` | It shows |
 | --- | --- |
-| `'pane'` | In the requested pane, and in the MPR planes that you create from it |
-| `'compatible'` | In every pane whose images match, including panes that open later |
+| `'viewport'`, the default | In the requested viewport, and in the MPR planes that you create from it |
+| `'compatible'` | In every viewport whose images match, including viewports that open later |
 
-Two panes can show the same CT while only one of them shows the SEG. That is the
-expected result of `'pane'`. Use `'compatible'` to replace a `hydrateseg` sync
-group.
+Two viewports can show the same CT while only one of them shows the SEG. That is
+the expected result until the user loads it. Use `'compatible'` to replace a
+`hydrateseg` sync group.
 
 ### When you know the layout
 
-One assignment describes one pane. Here the left pane reviews a SEG on its CT, and
-the right pane shows a coronal PET/CT fusion.
+One call describes one viewport. Here the left viewport shows a SEG on its CT, and
+the right viewport shows a coronal PET/CT fusion.
 
 ```ts
-await grid.setAssignments([
-  {
-    viewportId: 'left',
-    opened: segId,
-    source: ctId,
-    view: { orientation: 'axial' },
-    display: { collections: { [segId]: 'view' }, editing: false },
-  },
-  {
-    viewportId: 'right',
-    source: ctId,
-    layers: [{ displaySetId: petId, appearance: { opacity: 0.4 } }],
-    view: { orientation: 'coronal' },
-    display: { scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } } },
-  },
-]);
+await grid.open('left', segId, { view: { orientation: 'axial' } });
+
+await grid.open('right', ctId, {
+  layers: [{ displaySetId: petId, appearance: { opacity: 0.4 } }],
+  view: { orientation: 'coronal' },
+});
+grid.update('right', {
+  display: { scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } } },
+});
 ```
 
-- `source` is the image. `layers` are pixels drawn over it, such as a PET or a
-  parametric map.
-- `opened` names the object that the reader opened, when the pane draws other
-  images for it.
-- `display` holds the findings and what the pane may do with them.
+`open` needs a viewport that is in the grid. Use a hanging protocol or
+`grid.setLayout` to make a new set of viewports. In a hanging protocol layout,
+`open` also changes the other viewports that show the same display set selector,
+such as the three planes of an MPR.
+
+`grid.get(viewportId)` returns the content of a viewport. A custom host receives
+the same object as its `content` prop.
+
+- `source` is the series that the viewport draws. `layers` are pixels drawn over
+  it, such as a PET or a parametric map.
+- `opened` is the SEG, RTSTRUCT or SR that was opened there and is not loaded or
+  closed yet. A parametric map is never `opened`.
+- `display` says which segmentations and measurements show there, and which of
+  them can be edited there.
 - `view` holds starting positions, such as `orientation`, `initialImageIdIndex` and
   `initialViewReference`. Later navigation belongs to the live viewport.
 
-To change only the findings of a pane, use
-`grid.setDisplays([{ viewportId, display }])`. To change the number of panes, use
-`grid.resizeLayout({ numRows, numCols, createViewport: hangingProtocolService.createViewportMatcher() })`.
-It replaces `useViewportsByPositionStore` and `getMissingViewport`.
+### Change how a viewport shows it
 
-### Read what a pane shows
+`update` changes only the fields that you name, and never the series.
+
+```ts
+grid.update(viewportId, { view: { orientation: 'sagittal' } });
+```
+
+- `view` and `display` merge by key. Set a key to `undefined` to clear it. Deleting
+  the key from the object that `get` returned clears nothing.
+- `layers` and `syncGroups` replace the whole list. To add a layer, start from
+  `grid.get(viewportId)?.layers ?? []`.
+- `display.collections` is one key, so it replaces the whole map. Use
+  `grid.setCollectionAccess` to show or hide one segmentation or report.
+- An empty viewport takes only `syncGroups`.
+
+To change the number of viewports, call `grid.resizeLayout({ numRows, numCols })`.
+It keeps the viewports that still fit and puts the next series into the new ones.
+Pass `createViewport` to fill them yourself. It replaces
+`useViewportsByPositionStore` and `getMissingViewport`.
+
+### Read what a viewport shows {#read-what-a-pane-shows}
 
 A request and the picture on the screen can differ for a moment, and a failed
 request leaves the earlier image in place. Pick the call by the question.
 
 | Question | Call |
 | --- | --- |
-| What was the pane asked to show? | `grid.getAssignment(viewportId)` |
+| What was the viewport asked to show? | `grid.get(viewportId)` |
 | What is on the screen now? | `cornerstoneViewportService.getViewportDisplaySets(viewportId)`, with the source first |
-| Did the last request arrive? | `cornerstoneViewportService.getViewportState(viewportId)`, which has `requested` and `committed` |
-| Is something loading, or did it fail? | `grid.getPaneLoadState(viewportId)` |
+| Did the last request arrive? | `cornerstoneViewportService.getRenderState(viewportId)`, which has `requested` and `committed` |
+| Is something loading, or did it fail? | `grid.getLoadState(viewportId)` |
 | Which slice and orientation? | `getViewReference()` of the live viewport, from `cornerstoneViewportService.getCornerstoneViewport(viewportId)` |
 
-A control that changes a window, a colormap or an opacity has to target a
-committed display set. On a fusion, name the layer, or the command changes the
+Two events follow the same split. The grid sends `LOAD_STATE_CHANGED`, and
+`cornerstoneViewportService` sends `RENDER_STATE_CHANGED`.
+
+A control that changes a window, a colormap or an opacity has to target a display
+set that is on the screen. On a fusion, name the layer, or the command changes the
 CT.
 
 ```ts
@@ -136,169 +161,185 @@ commandsManager.runCommand('setViewportWindowLevel', {
 ```
 
 Use `grid.captureLayout()` to save a layout within the mode. Pass that snapshot
-to `grid.restoreLayout(snapshot)` to bring back the layout, including panes
-temporarily hidden by a resize. Cornerstone viewport objects belong to the
-current session and cannot be used to restore a layout in a new session.
+to `grid.restoreLayout(snapshot)` to bring back the layout, including viewports
+that a resize hid. Cornerstone viewport objects belong to the current session and
+cannot be used to restore a layout in a new session.
 
 React components can use `useViewportDisplaySets`, `useViewportSegmentations` and
 `useViewportHover` from `@ohif/extension-cornerstone`.
 
-## Edit and save an import
+## Open, load and save {#edit-and-save-an-import}
 
-An import opens for review. The stored object stays unchanged. The reader
-then has two buttons.
+A SEG, an RTSTRUCT and a measurement SR open read-only. While one is open, nothing
+in that viewport can be edited. The user then has two buttons.
 
-- **Close** ends the review. The pane shows what it showed before, at the slice where
-  the reader left it.
-- **Load** ends the review and keeps the findings in the session. They then show in
-  every pane with matching images. The Basic Viewer turns segmentation
-  editing off, so a loaded SEG stays locked there. Segmentation mode allows
-  editing.
+- **Close** calls `grid.close(viewportId)`. The viewport shows what it showed
+  before, at the slice where the user left it.
+- **Load** runs the `loadOpened` command. It unlocks the same object and keeps its
+  ID. The object then shows in every viewport with matching images, and it behaves
+  like a segmentation or measurement that was made in the viewer.
+
+The stored DICOM instance never changes. Replace each hydration call with the step
+it was meant to perform.
+
+```diff
+-await commandsManager.runCommand('hydrateSecondaryDisplaySet', { displaySet, viewportId });
++// When the user opens it
++await grid.open(viewportId, displaySet.displaySetInstanceUID);
++// When the user chooses Load
++await commandsManager.runCommand('loadOpened', { viewportId });
+```
+
+Do not run `loadOpened` just because 3.14 hydrated on its own. That is one of the
+[questions for the owner](./index.md#5-stop-and-ask).
+
+| `loadOpened` resolves with | Meaning |
+| --- | --- |
+| `{ status: 'loaded', editable: true }` | The user can edit it |
+| `{ status: 'loaded', editable: false }` | It stays in the session and stays locked. The mode turns editing off, the viewport is read-only, or the tools cannot edit anything in the report. |
+| `{ status: 'rejected', reason }` | Nothing changed. The command has shown the reason to the user. |
+| `{ status: 'aborted' }` | The viewport no longer showed it |
+
+The Basic Viewer turns segmentation editing off, so a loaded SEG stays locked
+there. Segmentation mode allows editing.
+
+`grid.get(viewportId)?.opened` tells you whether something is open. It is empty
+after **Load** and after **Close**. It is also empty when the user opens a row that
+is loaded already. Check it before your own code runs `loadOpened`, because the
+command warns the user when there is nothing to load.
+
+### Open a row again
+
+The row of a loaded object shows the loaded one, with its edits. OHIF does not read
+the file again. A row that a save added in the same session does the same.
+
+To get the stored version back, delete the loaded object and open the row again.
+Run `deleteSegmentation` with `{ segmentationId }`, or `deleteStructuredReport`
+with `{ displaySetInstanceUID }`. Both ask first when there are unsaved changes,
+and both resolve with `false` when nothing was deleted.
+
+### Check the scope and MPR
 
 For a measurement SR, the grid checks the frame of each referenced image
-series when sharing a collection. The report itself can lack a frame UID.
+series when it shares the report. The report itself can lack a frame UID.
 The default annotation scope uses `ohifEligible: 'shared'` with
 `dimensionGroup: 'same'`. Local drawings stay on their source. A loaded
 measurement can appear on the corresponding slice of another reconstructable
 series. Use `ohifEligible: true` to include local drawings across series too.
-Seeing a report in a second pane leaves that pane's `drawTo` unchanged.
+Loading a report sends new drawings to it only in the viewport that loaded it and
+in the MPR planes that had it open with that viewport.
 
-Test both orders when the layout is MPR. Opening a SEG in an existing MPR
-layout starts a review in the selected plane. Switching an existing review
-to MPR gives the new planes the same review. Closing it ends all its
-projections without closing a review that another pane opened independently.
-
-Use `grid.getReview(viewportId)` to get the display set ID under review.
-`grid.closeReview(viewportId)` closes it. To keep the findings read-only,
-call `grid.keepReview(viewportId)`. To perform the viewer's **Load** action,
-run `loadFindings`. It handles SEG, RTSTRUCT and measurement SR and respects
-the mode's editing settings. A pane that was already view-only also stays
-view-only. Use `grid.isLocked(viewportId)` to detect that restriction.
-Checking `display.editing === false` alone also matches a temporary review.
-For a persistent restriction, set `viewportOptions.display.editing` to
-`false` in the layout. The restriction survives a series change, **Load**
-and **Close**, including when a protocol reuses an existing viewport ID.
-Writing the current assignment's temporary value back with `setDisplays`
-does not set a layout restriction.
-
-```ts
-const result = await commandsManager.runCommand('loadFindings', { viewportId });
-if (result.status === 'loaded') {
-  // Use result.editable to decide whether to offer editing tools.
-}
-```
-
-If the command returns `rejected`, the reader can still close the review or
-try again. An `aborted` result means the request did not finish.
-
-Replace each hydration call with the step it was meant to perform.
-
-```diff
--await commandsManager.runCommand('hydrateSecondaryDisplaySet', { displaySet, viewportId });
-+// To look at it
-+await grid.open(viewportId, displaySet.displaySetInstanceUID, { share: 'pane' });
-+// When the reader chooses Load
-+await commandsManager.runCommand('loadFindings', { viewportId });
-```
-
-Do not call the edit command just because 3.14 hydrated on its own. That is one of
-the [questions for the owner](./index.md#5-stop-and-ask).
+Test both orders when the layout is MPR. A SEG that opens in an existing MPR
+layout shows in the selected plane alone. A SEG that was open before the switch to
+MPR shows in all the planes, and **Close** closes it in all of them. Another
+viewport that opened the same SEG on its own keeps it.
 
 ### A segmentation or an RTSTRUCT
 
-`editCopy` opens the original if the pane does not show it yet. It returns a new
-working copy, or the one the reader had already started. In a mode that turns
-segmentation editing off it returns `rejected`, so test this in the Segmentation mode
-and not in the Basic Viewer.
+A loaded SEG or RTSTRUCT has the ID of its display set. The ID stays the same after
+edits and saves. Test this in Segmentation mode and not in the Basic Viewer.
 
 ```ts
-const copy = await commandsManager.runCommand('editCopy', {
-  displaySetInstanceUID: segId,
-  viewportId,
-});
+await grid.open(viewportId, segId);
+const result = await commandsManager.runCommand('loadOpened', { viewportId });
 
-if (copy.status !== 'created' && copy.status !== 'resumed') {
-  // 'ambiguous', 'aborted', or 'rejected' with a reason
-  return;
+if (result.status === 'loaded' && result.editable) {
+  segmentationService.setSegmentLabel(segId, 1, 'Liver', viewportId);
+
+  // Resolves with the display set IDs of the stored objects, when there are any.
+  const storedIds = await commandsManager.runCommand('saveSegmentation', {
+    segmentationId: segId,
+  });
 }
-
-// Resolves with the display set IDs of the stored objects, when there are any.
-const storedIds = await commandsManager.runCommand('saveSegmentation', {
-  segmentationId: copy.id,
-});
 ```
+
+Add `modality: 'RTSTRUCT'` to `saveSegmentation` to store contours. Every save makes
+a new DICOM instance that names the one before it.
 
 ### A measurement report
 
-The report commands return IDs that you need for the save, so keep them. They
-throw when the report cannot be edited.
+`editStructuredReport` opens a report if needed and loads it for editing. It throws
+when the report or the viewport cannot be edited. Keep the `collectionId` that it
+returns. It names the loaded report, also when the row that you passed is a later
+version of it.
 
 ```ts
-const { workingCopyId, collectionId } = await commandsManager.runCommand('editStructuredReport', {
+const { collectionId } = await commandsManager.runCommand('editStructuredReport', {
   displaySetInstanceUID: reportId,
   viewportId,
 });
 
 const { receipt, displaySetInstanceUID } = await commandsManager.runCommand(
-  'saveStructuredReportCopy',
+  'saveStructuredReport',
   {
-    workingCopyId,
+    displaySetInstanceUID: collectionId,
     dataSource: 'dicomweb',
     options: { SeriesDescription: 'Follow-up measurements' },
   }
 );
 
 if (receipt.kind === 'stored') {
-  await grid.open(viewportId, displaySetInstanceUID, { share: 'pane' });
+  console.log('New row in the study browser', displaySetInstanceUID);
 }
 ```
 
-When you reopen the saved SOP instance in the same session, **Load** resumes
-the existing working copy. Verify that the panel lists each finding once.
+`saveStructuredReport` writes the whole report, including measurements that are
+hidden. Pass `measurementData` to store other measurements in the same report. The
+new instance joins the series of the version before it. Pass
+`options: { predecessorImageId: null }` to start a new series.
+
 In a tracking panel, keep drawings from the default collection separate from
 the report. Use the rows of the selected group for CSV export, including
 hidden rows. A study UID alone also matches the stored originals.
 
-### Follow a copy
+### Find out what is unsaved
 
-`segmentationService.getWorkingCopy(id)` returns the origin of a copy in
-`provenance`, whether it is `dirty`, and the stored instance in `saved`. The planes of
-an MPR that was made from one review belong together. An edit in one of them edits the
-same copy, and `grid.getReviewViewportIds(viewportId)` lists them.
+The viewer asks before the user leaves with unsaved changes. This covers every
+segmentation, also one that was drawn from scratch, and loaded reports and tracked
+measurements. A new segmentation with nothing in it does not count.
+
+| Question | Call |
+| --- | --- |
+| Is anything unsaved? | `servicesManager.hasUnsavedChanges()` |
+| Does this segmentation have unsaved changes, and where was it last stored? | `segmentationService.getSaveState(segmentationId)`, which returns `{ dirty, saved }` |
+| When does that change? | `SAVE_STATE_CHANGED` of `segmentationService`, with `{ segmentationId, saveState }` |
+| Does this measurement have unsaved changes? | `measurement.isDirty` |
 
 ### Rules for your own storage code
 
 - Navigate with the returned receipt or display set IDs. Another instance can
   arrive during the save, so `getMostRecentDisplaySet()` can give you the wrong
   one.
-- A download, a cancelled dialog and a failed store all leave the copy unsaved.
+- A download, a cancelled dialog and a failed store all leave the changes unsaved.
 - Changes made while a save is running stay unsaved after it finishes.
-- Keep the original report in the study until its copy is saved. The writer reads
-  its context.
-- Removing the imported row does not remove the copy. Run `discardCopy` with
-  `{ id, viewportId }` for that.
+- Removing the row from the study keeps edits that are not saved. Delete the loaded
+  object to discard them.
 
-If your extension writes the object itself, take a version before you export and
-confirm exactly that version.
+If your extension stores the segmentation itself, call `beginSave` before you make
+the file and `confirm` after the server has accepted it.
 
 ```ts
-const confirm = segmentationService.beginWorkingCopySave(copy.id);
-const stored = await exportAndStore(copy.id);
+const save = segmentationService.beginSave(segmentationId);
+const stored = await exportAndStore(segmentationId);
 
-confirm({
+save.confirm({
   StudyInstanceUID: stored.StudyInstanceUID,
   SeriesInstanceUID: stored.SeriesInstanceUID,
   SOPInstanceUID: stored.SOPInstanceUID,
+  dataSourceName: stored.dataSourceName,
+  imageId: stored.imageId,
 });
 ```
 
 `exportAndStore` stands for your own code. It has to throw when the server did not
-accept the instance.
+accept the instance. With `dataSourceName`, the new row opens the segmentation that
+is already loaded. With `imageId`, the image ID of the stored instance, the next
+save names that instance as the one before it.
 
-## Ask the pane before an edit
+## Ask the viewport before an edit {#ask-the-pane-before-an-edit}
 
-One segmentation can be editable in one pane and read-only in the next. Code that
-checked a global lock now has to name the pane.
+One segmentation can be editable in one viewport and read-only in the next. Code
+that checked a global lock now has to name the viewport.
 
 ```ts
 const target = { segmentationId, segmentIndex };
@@ -322,27 +363,39 @@ if (viewport) {
 }
 ```
 
+A saved segmentation or report is a **collection**, and its `collectionId` is
+normally the display set ID.
+
 | Intent | Call |
 | --- | --- |
-| Hide a set of findings in one pane | `grid.setCollectionAccess(viewportId, collectionId, 'hide')` |
+| Hide a segmentation or report in one viewport | `grid.setCollectionAccess(viewportId, collectionId, 'hide')` |
 | Show it again under the normal rules | `grid.setCollectionAccess(viewportId, collectionId, undefined)` |
-| Show it wherever the images match | `grid.shareCollection({ collectionId, displaySetId, access: 'view' })` |
+| Show it wherever the images match | Load it, or open it with `share: 'compatible'` |
+| Choose what the brush paints | `segmentationService.setActiveSegmentation(viewportId, segmentationId)`. The grid remembers it after a layout change. |
 | Send new annotations to a collection | `display.drawTo`, with `'edit'` access to that collection |
-| Choose what the brush paints | `display.activeSegmentationId` |
-| Make a pane read-only | `display.editing: false` |
+| Make a viewport read-only | `display.editing: false` |
 
-For a mode where nobody may edit, set `editing: false` on its panes and set
+Set `editing: false` in the `viewportOptions.display` of the layout if it has to
+last. That restriction survives a change of series, **Load** and **Close**,
+including when a protocol reuses an existing viewport ID. The same value set
+with `grid.update` lasts until another series opens in the viewport.
+
+Use `grid.isLocked(viewportId)` to find out whether a viewport is read-only.
+`display.editing` is also `false` for a short time in an ordinary viewport, while
+something is open there.
+
+For a mode where nobody may edit, set `editing: false` on its viewports and set
 `panelSegmentation.disableEditing` or `panelMeasurement.disableEditing`. A hidden
 button alone does not stop a command.
 
-A pane can also narrow what it shows with `display.scope`, by display set, by
-dimension group or by excluding single findings. The
+A viewport can also narrow what it shows with `display.scope`, by display set, by
+dimension group or by excluding single items. The
 [grid reference](../../../platform/services/ui/viewport-grid-service.md#eligibility-and-scope)
 describes the rules.
 
 ## Read measurements from their source
 
-`MeasurementService` keeps no copy of a measurement. It reads the Cornerstone
+`MeasurementService` keeps no list of its own. It reads the Cornerstone
 annotation each time you ask, so replace a stored measurement object with its ID.
 
 Use `measurement.isDirty` to check an individual drawing. Remove any
@@ -352,28 +405,41 @@ a save. It reflects the tracked drawings at that moment, including drawings
 restored by undo. A source that supports undo should restore the same
 annotation object. A fresh import with the same UID starts clean.
 
+`getIsMeasurementDeletedIndividually` and its setter are gone. Use
+`servicesManager.hasUnsavedChanges()`, which also counts a measurement that was
+deleted from a loaded report.
+
 | Need | Call |
 | --- | --- |
 | Every measurement, hidden ones included | `measurementService.getMeasurements(filter)` |
-| What one pane lists | `measurementService.getViewportMeasurements(viewportId, filter)` |
+| What one viewport lists | `measurementService.getViewportMeasurements(viewportId, filter)` |
 | Change a label or a finding | `measurementService.update(uid, { label })`, which returns `false` when refused |
 | The native record | `annotation.get(uid)` of `@cornerstonejs/tools` |
 
-For an export, choose the collection yourself. A finding that is hidden in one pane
-should not disappear from a report. The `storeMeasurements` command takes a
+For an export, choose the collection yourself. A measurement that is hidden in one
+viewport should not disappear from a report. The `storeMeasurements` command takes a
 `collectionId` and writes all of it.
 
 ### Add measurements from your server
 
-`addRawMeasurement` is gone. Put native annotations into a read-only collection and
-show that collection.
+`addRawMeasurement` is gone. Add native annotations to Cornerstone as read-only
+records. They show in every viewport that draws the series they were made on.
+
+```ts
+import { annotation } from '@cornerstonejs/tools';
+
+annotation.state.addAnnotations(records, { readOnly: true });
+```
+
+Give them a collection of their own if a viewport should show or hide them as a
+group. Name each viewport that shows the collection.
 
 ```ts
 import { annotation } from '@cornerstonejs/tools';
 
 const collectionId = `server:${displaySetId}`;
 annotation.state.addAnnotations(records, { collectionId, readOnly: true });
-grid.shareCollection({ collectionId, displaySetId, access: 'view' });
+grid.setCollectionAccess(viewportId, collectionId, 'view');
 ```
 
 ### Map a custom tool
@@ -401,10 +467,24 @@ const Length = createMeasurementMapping({
 ```
 
 Import `createMeasurementMapping` from `@ohif/extension-cornerstone`, and `roiSpec`
-for a region with intensity statistics. Register the mapping with `addMapping` on
-the Cornerstone source, as in the
-[measurement reference](../../../platform/services/data/MeasurementService.md#source--mappers).
-A mapping runs on every read, so it must not change anything.
+for a region with intensity statistics. Then register the mapping on the
+Cornerstone source. `addMapping` lost two of its five arguments, the matching
+criteria and the function that made an annotation. The old call throws. In the
+example, `mapping` is the result of `createMeasurementMapping`.
+
+```diff
++import type { Types } from '@cornerstonejs/tools';
++
+-measurementService.addMapping(source, 'MyTool', matchingCriteria, toAnnotation, toMeasurement);
++measurementService.addMapping(source, 'MyTool', ({ annotation }) =>
++  mapping.toMeasurement({ annotation: annotation as Types.Annotation }, displaySetService)
++);
+```
+
+The function receives `{ annotation }` and runs on every read, so it must not
+change anything. The
+[measurement reference](../../../platform/services/data/MeasurementService.md#source--mappers)
+shows how to get the source.
 
 If your measurements live in a store other than Cornerstone, make a source with
 `createSource`, add the mappings, and connect the store with
@@ -418,6 +498,10 @@ checked again when display sets arrive or leave. Do not place it yourself on the
 first match.
 
 ## Create and navigate segmentations
+
+A new segmentation shows in every matching viewport by itself. Call
+`segmentationService.setActiveSegmentation(viewportId, segmentationId)` to say which
+viewport edits it.
 
 | Before | After |
 | --- | --- |
@@ -471,17 +555,20 @@ Start with the PET window presets. In 3.14 a range from zero was written as
 
 ## Checkpoint
 
-Use a study with a SEG, an RTSTRUCT and a measurement SR, on a copy of the data.
+Work on a copy of a study that has a SEG, an RTSTRUCT and a measurement SR.
 
-- Each one opens read-only in the pane you chose. A second pane with the same CT
-  stays clean unless you asked for `'compatible'`.
-- **Close** brings the earlier series back.
-- **Load** keeps the findings and shows them in every pane with matching images. They
-  can be edited only where the mode allows it.
-- An edit, a save and a reopen of the stored instance give the same geometry, labels
-  and colors.
-- A failed save leaves the copy unsaved, and leaving the study asks before the edits
-  are lost.
+- Each one opens read-only in the viewport you chose. A second viewport with the
+  same CT stays clean unless you asked for `'compatible'`.
+- **Close** brings the earlier series back, at the same slice.
+- **Load** shows the object in every viewport with matching images. It can be edited
+  only where the mode allows it.
+- Opening the row of a loaded object shows it with its edits.
+- An edit, a save and a reopen of the stored instance in a new session give the same
+  geometry, labels and colors.
+- A failed save leaves the changes unsaved, and leaving the viewer asks before they
+  are lost. It also asks for a segmentation that was drawn from scratch.
+- A user who opens something that cannot be shown sees one message and not two.
 - On a PET with an SUV scale every preset changes the picture. The SUV presets leave a
   PET without a scale alone.
-- The inventory search for hydration and measurement names returns nothing.
+- The inventory search for hydration and measurement names returns only `addMapping`
+  calls with three arguments.

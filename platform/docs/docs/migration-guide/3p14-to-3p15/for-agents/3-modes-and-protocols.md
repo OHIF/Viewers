@@ -11,7 +11,7 @@ A 3.14 mode named a viewport for every kind of object. In 3.15 the mode names on
 Cornerstone host for images and keeps a handler for each object that can be drawn
 on them. Most of this page is deletion.
 
-## Point image panes at the Cornerstone host
+## Point image viewports at the Cornerstone host {#point-image-panes-at-the-cornerstone-host}
 
 Change the image handler first, then the `viewports` of the layout. This is the
 ultrasound mode of OHIF, which started as a copy of the longitudinal mode. Many
@@ -71,7 +71,7 @@ custom modes have the same shape.
 
 Four rules explain the result.
 
-- The source of a pane chooses its host. A SEG, RTSTRUCT, parametric map or
+- The source of a viewport chooses its host. A SEG, RTSTRUCT, parametric map or
   measurement SR draws on another display set, so it needs no entry in
   `viewports`.
 - The `sopClassHandlers` list of the mode still names every handler, including
@@ -150,7 +150,7 @@ An exception in one step is logged and the next step still runs.
 
 `route.init` still runs before the default loading. Three things changed around it.
 
-- It receives a `signal` that aborts when the reader leaves. Pass it to your own
+- It receives a `signal` that aborts when the user leaves. Pass it to your own
   requests.
 - The functions it returns run on exit. OHIF 3.14 ignored them, so check that
   they are safe to call.
@@ -184,7 +184,7 @@ user out and keeps the sign-in requirement. It does not release the
 
 ## Update tool groups and the toolbar
 
-Reported findings use the normal tools of the pane, so the SR tool group is gone.
+Reported findings use the normal tools of the viewport, so the SR tool group is gone.
 
 ```diff title="modes/basic/src/initToolGroups.ts"
  function initToolGroups({ extensionManager, toolGroupService, commandsManager }) {
@@ -214,7 +214,7 @@ function.
  },
 ```
 
-On a PET/CT fusion the CT is the source of the pane, so an ellipse would measure
+On a PET/CT fusion the CT is the source of the viewport, so an ellipse would measure
 the CT. The TMTV mode sends it to the PET by modality. Delete
 `setFusionActiveVolume` if you copied it from the 3.14 mode, because it built a
 volume ID that no longer exists.
@@ -232,13 +232,14 @@ toolGroupService.createToolGroupAndAddTools(toolGroupIds.Fusion, {
 });
 ```
 
-In the toolbar, rename the badge that shows opened findings. It has a new button
-ID, a new `uiType` and a new evaluator.
+In the toolbar, rename the badge that shows an open SEG, RTSTRUCT or SR with its
+**Load** and **Close** buttons. It has a new button ID, a new `uiType` and a new
+evaluator.
 
 ```diff
  toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, [
 -  'modalityLoadBadge',
-+  'findingsBadge',
++  'openedBadge',
    'trackingStatus',
    'navigationComponent',
  ]);
@@ -261,23 +262,24 @@ Most protocols need two edits per viewport.
  },
 ```
 
-`planar` is the default. A pane without an `orientation` shows the acquired
-images. A pane with one shows that plane of the volume, and Cornerstone uses the
+`planar` is the default. A viewport without an `orientation` shows the acquired
+images. A viewport with one shows that plane of the volume, and Cornerstone uses the
 acquired images when the series was already scanned in it. The old values
-`'stack'` and `'volume'` still draw a planar pane, so nothing on the screen tells
+`'stack'` and `'volume'` still draw a planar viewport, so nothing on the screen tells
 you that you missed one. Keep `'volume3d'`.
 
-Check panes that set `orientation` and omit `viewportType`. In 3.14 the default
+Check viewports that set `orientation` and omit `viewportType`. In 3.14 the default
 stack ignored that orientation. In 3.15 the planar viewport applies it. Remove
-`orientation` if the reader should always see the acquired images.
+`orientation` if the user should always see the acquired images.
 
-Before you delete a `hydrateseg` group, note which panes it connected. It made
-an opened segmentation appear in all of them. If the owner wants to keep that,
-open the finding with [`share: 'compatible'`](./5-panes-and-findings.md#open-and-assign-panes).
+Before you delete a `hydrateseg` group, note which viewports it connected. It made
+an opened segmentation appear in all of them. In 3.15 a segmentation does that once
+the user loads it. If the owner wants it as soon as it opens, open it with
+[`share: 'compatible'`](./5-panes-and-findings.md#open-and-assign-panes).
 
-### PET and fusion panes
+### PET and fusion viewports {#pet-and-fusion-panes}
 
-Three things change in a PET/CT protocol. The example is the fusion pane of the
+Three things change in a PET/CT protocol. The example is the fusion viewport of the
 TMTV layout.
 
 ```diff title="extensions/tmtv/src/utils/hpViewports.ts"
@@ -317,7 +319,7 @@ TMTV layout.
 
 - **Window.** Omit `voi` and Cornerstone picks the initial window from the decoded
   PET units. For SUV-scaled PET, expect `{ lower: 0, upper: 5 }` in the PET,
-  fusion and MIP panes. TMTV's old preset gave 0–4 SUV with the default
+  fusion and MIP viewports. TMTV's old preset gave 0–4 SUV with the default
   `LINEAR` mapping. Check the effective range before updating screenshots.
   The TMTV mode used to register `getPTVOIRange` when it started. If your
   mode copied that call, remove it too. A protocol that still names the attribute
@@ -328,12 +330,12 @@ TMTV layout.
   own array first and compare the fusion with your baseline screenshot before you
   tune it.
 - **Measurements across series.** An annotation belongs to its display set. The
-  `scope` above also shows it in the other panes that share its frame of
+  `scope` above also shows it in the other viewports that share its frame of
   reference. Without it, a Length drawn on the CT does not appear on the PET.
 
-The CT, PET and fusion panes of one plane share a camera sync group, and the PET
-covers a smaller field of view. Set `displayArea: { type: 'FIT' }` on the CT panes,
-as TMTV does. Otherwise a PET that finishes loading first sets the zoom and crops
+The CT, PET and fusion viewports of one plane share a camera sync group, and the PET
+covers a smaller field of view. Set `displayArea: { type: 'FIT' }` on the CT
+viewports, as TMTV does. Otherwise a PET that finishes loading first sets the zoom and crops
 the CT.
 
 ### Matching and navigation
@@ -341,17 +343,20 @@ the CT.
 - A protocol that calls `hangingProtocolService.setProtocol` can pass
   `{ stageId, stageIndex, activeStudyUID, reset, restoreCachedLayout }`. To go
   back and forth between two protocols, use `toggleProtocol(id, stageIndex)`. It
-  restores the earlier stage and the series the reader had chosen.
+  restores the earlier stage and the series the user had chosen.
 - `changeStage(1)` and `changeStage(-1)` move to the next and previous stage that
   can be shown.
-- The `activeDisplaySet` selector matches the source of the active pane and keeps
-  its opened findings. It does not match the layers. Add a selector for each
+- The `activeDisplaySet` selector matches the source of the active viewport and keeps
+  what is open there. It does not match the layers. Add a selector for each
   extra layer that the protocol needs.
 - A display set that your extension generates, such as a chart, can set
   `excludeFromHangingProtocol: true` to stay out of the matching.
 - A VOI sync group with `groupBy: 'modality'` keeps its members when the source of
-  a pane changes and never shares a window between a CT and a PET.
-- `callbacks.onViewportDataInitialized` runs when every pane has reported that it
+  a viewport changes and never shares a window between a CT and a PET.
+- `syncGroupService.addViewportToSyncGroup` and `removeViewportFromSyncGroup` keep
+  their arguments, and the change now lasts when the layout changes. Remove code
+  that added the viewport again after each change.
+- `callbacks.onViewportDataInitialized` runs when every viewport has reported that it
   is ready. Use it in place of a listener that counts loaded volumes.
 
 The [protocol reference](../../../platform/extensions/modules/hpModule.md#viewports)
@@ -368,9 +373,9 @@ toolbar button or a
 Keep a viewport that draws something Cornerstone does not, such as a chart or a
 document. It has two obligations.
 
-1. Register its element, so that code outside the pane can find it.
-2. Call `onViewportReady()` when the pane shows the current assignment. Until
-   every pane has done so, the protocol callbacks do not run and prefetching does
+1. Register its element, so that code outside the viewport can find it.
+2. Call `onViewportReady()` when the viewport shows its current content. Until
+   every viewport has done so, the protocol callbacks do not run and prefetching does
    not start.
 
 ```tsx title="A viewport that loads its content"
@@ -436,12 +441,18 @@ The PDF viewport in `extensions/dicom-pdf/src/viewports/EncapsulatedDocumentView
 is a complete version with error states and object URLs.
 
 A component that still wraps the Cornerstone host should pass every prop through,
-including `assignment` and `onViewportReady`. The host no longer reads
-`onElementEnabled`, `onElementDisabled`, `initialImageIndex` or
-`viewportOptions.needsRerendering`. Listen for `VIEWPORT_STATE_CHANGED` on
-`cornerstoneViewportService` when you need to know that images are on the screen,
-and put a starting image into the `view` of the
-[pane assignment](./5-panes-and-findings.md#open-and-assign-panes).
+including `content` and `onViewportReady`. `content` is what `grid.get(viewportId)`
+returns. The host no longer reads `onElementEnabled`, `onElementDisabled`,
+`initialImageIndex` or `viewportOptions.needsRerendering`. Listen for
+`RENDER_STATE_CHANGED` on `cornerstoneViewportService` when you need to know that
+images are on the screen. Put a starting image into the `view` option of
+[`open`](./5-panes-and-findings.md#open-and-assign-panes).
+
+A component that mounts Cornerstone itself calls `attachElement`, `mount` and
+`detachElement` of `cornerstoneViewportService`, and passes its `content` prop to
+`mount`. The
+[service page](../../../platform/services/data/CornerstoneViewportService.md)
+describes the calls.
 
 The [viewport module reference](../../../platform/extensions/modules/viewport.md#host-props)
 describes the host props.
@@ -450,9 +461,9 @@ describes the host props.
 
 Start the viewer with the migrated mode and check these points before you go on.
 
-- A CT opens, and its MPR opens and closes without an empty pane.
+- A CT opens, and its MPR opens and closes without an empty viewport.
 - The console has no `Missing viewport module`, `Unknown synchronizer type`,
   `Unknown orientation` or `Unknown tool group` message.
-- Crosshairs, window level and the badge in the corner of the pane work.
+- Crosshairs, window level and the badge in the corner of the viewport work.
 - Leaving the mode and entering it again shows a clean viewer, without a leftover
   dialog, measurement or segmentation.

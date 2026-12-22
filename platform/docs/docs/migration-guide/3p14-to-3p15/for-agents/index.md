@@ -36,7 +36,8 @@ Find out what the project contains. One repository can match several rows.
 | `getViewportModule` | A custom viewport | [Modes and protocols](./3-modes-and-protocols.md#update-a-custom-viewport) |
 | `getSopClassHandlerModule` | A SOP class handler | [Display sets and data sources](./4-display-sets-and-sources.md) |
 | `getDataSourcesModule` or `IWebApiDataSource.create` | A data source | [Display sets and data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
-| `viewportGridService`, `segmentationService` or `measurementService` | Code that opens panes or edits findings | [Panes and findings](./5-panes-and-findings.md) |
+| `viewportGridService`, `segmentationService` or `measurementService` | Code that fills viewports, or that edits segmentations or measurements | [Viewports, segmentations and reports](./5-panes-and-findings.md) |
+| `cornerstoneCacheService` | Code that prepares data for a viewport | [Cornerstone cache service](./2-api-map.md#cornerstone-cache-service) |
 | `platform/app/pluginConfig.json` | A checkout or a fork | [Packages and configuration](./1-packages-and-config.md#build-and-check-a-host) |
 
 Search for 3.14 names in the source and configuration you ship. Run the five
@@ -50,9 +51,9 @@ git grep -nE 'sopClassHandlerModule\.stack|viewportModule\.(dicom-(seg|rt|pmap)|
 
 git grep -nE 'getDisplaySetsFromSeries|ImageSet|getDisplaySetCache|setDisplaySetMetadataInvalidated|SERIES_METADATA_INVALIDATED|cornerstoneCacheService|dicomLoaderService|utilityModule\.volumeLoader|enableNewSplit|isHydrated'
 
-git grep -nE 'setDisplaySetsForViewport|getNumViewportPanes|setViewportIsReady|publishViewportsReady|onElementEnabled|needsRerendering|getViewportInfo|getViewportOptions|setViewportData|VIEWPORT_VOLUMES_CHANGED|NEW_LAYOUT|getMissingViewport|isNextViewport|getViewportAdapter'
+git grep -nE 'setDisplaySetsForViewport|getNumViewportPanes|setViewportIsReady|publishViewportsReady|onElementEnabled|needsRerendering|getViewportInfo|getViewportOptions|setViewportData|VIEWPORT_VOLUMES_CHANGED|NEW_LAYOUT|getMissingViewport|getActiveViewportOptionByKey|isNextViewport|getViewportAdapter'
 
-git grep -nE 'hydrate(Structured|Secondary|RTS)|promptHydrate|addRawMeasurement|annotationToMeasurement|addOrUpdateSegmentation|getRepresentationsForSegmentation|clearSegmentationRepresentations|jumpToSegment(Center|Next)|highlightSegment|SegmentationGroupStats|timePointScope'
+git grep -nE 'hydrate(Structured|Secondary|RTS)|promptHydrate|addRawMeasurement|annotationToMeasurement|addMapping\(|matchingCriteria|MeasurementDeletedIndividually|addOrUpdateSegmentation|getRepresentationsForSegmentation|clearSegmentationRepresentations|jumpToSegment(Center|Next)|highlightSegment|SegmentationGroupStats|timePointScope'
 
 git grep -nE 'useCPURendering|strictZSpacing|genericViewports|useGenericViewport|useNorm16Texture|preferSizeOverAccuracy|disableConfirmationPrompts|useNextViewports|viewportRendering|window.?: *.0.,'
 ```
@@ -60,6 +61,9 @@ git grep -nE 'useCPURendering|strictZSpacing|genericViewports|useGenericViewport
 The searches read literal names one line at a time. A module ID assembled at
 runtime, an aliased service or a command name kept in a database will not show
 up. Look for those by hand and add them to the list.
+
+`addMapping` keeps its name and is in the list because its arguments changed. A call
+with three arguments is finished.
 
 ## 2. Record a 3.14 baseline
 
@@ -79,7 +83,7 @@ old problem.
 
 If you work in the OHIF repository, the
 [Playwright guide](../../../development/playwright-testing.md#loading-a-study)
-lists public studies for measurements, MPR, SEG, RTSTRUCT, TMTV and SR review.
+lists public studies for measurements, MPR, SEG, RTSTRUCT, SR and TMTV.
 
 ## 3. Run the tools
 
@@ -114,9 +118,9 @@ This is part of the report for the SEG extension of 3.14.
 
 ```text
 [rewrite] src/getHangingProtocolModule.ts:20 viewportType: 'stack' -> 'planar'
-[rewrite] src/getHangingProtocolModule.ts:24 remove the 'hydrateseg' sync group (the type is gone). Check: a finding that every matching pane should show opens with share: 'compatible'
+[rewrite] src/getHangingProtocolModule.ts:24 remove the 'hydrateseg' sync group (the type is gone). Check: a loaded SEG, RTSTRUCT or SR shows in every matching viewport, and one that is only open does with share: 'compatible'
 [flag]    src/getHangingProtocolModule.ts:4 '@ohif/seg' is a removed hanging protocol. Use an image protocol, and open the derived display set with viewportGridService.open
-[flag]    src/viewports/OHIFCornerstoneSEGViewport.tsx:188 setDisplaySetsForViewport is gone. Use viewportGridService.open(viewportId, displaySetInstanceUID) for an item that the user opens, or setAssignments([...]) for a known layout
+[flag]    src/viewports/OHIFCornerstoneSEGViewport.tsx:124 'hydrateSecondaryDisplaySet' belongs to the removed hydration step. viewportGridService.open(viewportId, displaySetInstanceUID) shows a SEG, RTSTRUCT or SR read-only. The loadOpened command then loads it, for editing where the mode allows that
 ```
 
 Apply the rewrites, read the diff and commit it on its own, so that your manual
@@ -156,7 +160,7 @@ handler from the outside.
 | 1 | [Packages and configuration](./1-packages-and-config.md) | The project installs, and the viewer starts without a configuration error |
 | 2 | [Modes and protocols](./3-modes-and-protocols.md) | A CT opens, its MPR works, and the console reports no missing module and no unknown synchronizer |
 | 3 | [Display sets and data sources](./4-display-sets-and-sources.md) | Every series gives the expected rows, and a SEG loads |
-| 4 | [Panes and findings](./5-panes-and-findings.md) | A finding can be reviewed, closed and loaded, and in a mode that allows it, edited, saved and reopened |
+| 4 | [Viewports, segmentations and reports](./5-panes-and-findings.md) | A SEG and an SR can be opened, closed and loaded, and in a mode that allows it, edited, saved and opened again |
 | 5 | Everything left in the [API map](./2-api-map.md) | The inventory searches return only names you can explain |
 
 Review each remaining match. A startup error that names an obsolete setting
@@ -165,13 +169,13 @@ or a configuration that still uses the setting needs an update.
 
 ## 5. Stop and ask
 
-These findings need an answer from the owner. Use the safe default while you
+These cases need an answer from the owner. Use the safe default while you
 wait, and list every open question in the report.
 
 | You find | Ask | Until then |
 | --- | --- | --- |
-| Code that shows a SEG, RTSTRUCT or SR in several panes, or a `hydrateseg` sync group | Should an opened finding stay in its pane, or follow every pane with matching images? | Open it with `share: 'pane'` and remove the sync group |
-| `autoHydrateViewportTypes`, `disableConfirmationPrompts` or a `hydrate` command that runs by itself | Did the site want editing to start at once, or only fewer prompts? | Open the finding for review |
+| Code that shows a SEG, RTSTRUCT or SR in several viewports, or a `hydrateseg` sync group | Should it show everywhere as soon as it opens, or only after **Load**? | Open it without a `share` option and remove the sync group |
+| `autoHydrateViewportTypes`, `disableConfirmationPrompts` or a `hydrate` command that runs by itself | Did the site want editing to start at once, or only fewer prompts? | Open it read-only and let the user choose **Load** |
 | A fusion or comparison layout that relied on measurements crossing series | Should a CT measurement appear on the PET? | Keep the default scope |
 | A handler that groups instances differently from the [default rules](../../../platform/services/customization-service/displaySetSplitting.md#the-default-rules) | Which grouping do the protocols and saved layouts depend on? | Write a rule that reproduces the 3.14 groups |
 | A fixed PET window | Is the window a clinical preference or a workaround? | Omit it and let Cornerstone choose |
@@ -192,9 +196,9 @@ feature and the structure of the final report.
 
 | You maintain | What to expect | Start with |
 | --- | --- | --- |
-| A deployment of the built-in modes | A few renamed settings, plus a new read-only review workflow to introduce to your users | [Site configuration](./1-packages-and-config.md#site-configuration), then [Review, load and save](../for-humans/3-review-and-save.md) |
+| A deployment of the built-in modes | A few renamed settings, and a new way to open saved segmentations and reports that your users have to know | [Site configuration](./1-packages-and-config.md#site-configuration), then [Open, load and save](../for-humans/3-review-and-save.md) |
 | A custom mode or hanging protocol | Updated module IDs, one viewport type for images, and much less cleanup boilerplate | [Modes and protocols](./3-modes-and-protocols.md) |
-| An extension or runtime plugin | A rebuild against Cornerstone 6, plus updates to handlers, viewports, and findings | [Which services changed and why](../for-humans/5-services.md), then [Take an inventory](#1-take-an-inventory) |
+| An extension or runtime plugin | A rebuild against Cornerstone 6, plus updates to handlers, viewports, segmentations and measurements | [Which services changed and why](../for-humans/5-services.md), then [Take an inventory](#1-take-an-inventory) |
 | A custom data source | Whole-instance DICOM retrieval, confirmed stores, and an updated merge contract | [Data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
 | A fork of the viewer | All of the above, plus pinned packages and SDK verification checks | [Packages and configuration](./1-packages-and-config.md) |
 
@@ -209,19 +213,21 @@ with the old OHIF CLI also need the [packaging updates](../../3p13-to-3p14/cli-e
 | Rebuild extensions and modes | [Packages and configuration](./1-packages-and-config.md#update-the-packages) |
 | Build and verify a host | [Packages and configuration](./1-packages-and-config.md#build-and-check-a-host) |
 | Site configuration | [Packages and configuration](./1-packages-and-config.md#site-configuration) |
-| Move image panes to the shared host | [Modes and protocols](./3-modes-and-protocols.md#point-image-panes-at-the-cornerstone-host) |
+| Move image viewports to the shared host | [Modes and protocols](./3-modes-and-protocols.md#point-image-panes-at-the-cornerstone-host) |
 | Read and order image instances | [Display sets and data sources](./4-display-sets-and-sources.md#read-and-order-the-instances) |
 | Extend display sets made by the splitter | [Display sets and data sources](./4-display-sets-and-sources.md#replace-getdisplaysetsfromseries) |
 | Identity and lifetime | [Display sets and data sources](./4-display-sets-and-sources.md#identity-and-lifetime) |
 | Merge series from several sources | [Display sets and data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
 | Retrieve a complete DICOM instance | [Display sets and data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
 | Describe what changed in a display set | [Display sets and data sources](./4-display-sets-and-sources.md#say-what-changed) |
-| Assign panes and observe the result | [Panes and findings](./5-panes-and-findings.md#open-and-assign-panes) |
+| Fill viewports and observe the result | [Viewports, segmentations and reports](./5-panes-and-findings.md#open-and-assign-panes) |
+| Replace `cornerstoneCacheService` | [3.14 API map](./2-api-map.md#cornerstone-cache-service) |
 | Mode and provider cleanup | [Modes and protocols](./3-modes-and-protocols.md#drop-the-cleanup-that-services-now-do) |
-| Review, edit and save | [Review, load and save](../for-humans/3-review-and-save.md) and [Panes and findings](./5-panes-and-findings.md#edit-and-save-an-import) |
-| Scope and native records | [Panes and findings](./5-panes-and-findings.md#ask-the-pane-before-an-edit) |
-| Measurements and segmentations | [Panes and findings](./5-panes-and-findings.md#read-measurements-from-their-source) |
-| Test a writing workflow | [Review, load and save](../for-humans/3-review-and-save.md#test-on-copies-of-real-studies) |
+| Open, load, edit and save | [Open, load and save](../for-humans/3-review-and-save.md) and [Viewports, segmentations and reports](./5-panes-and-findings.md#edit-and-save-an-import) |
+| Unsaved changes | [Viewports, segmentations and reports](./5-panes-and-findings.md#find-out-what-is-unsaved) |
+| Access, scope and native records | [Viewports, segmentations and reports](./5-panes-and-findings.md#ask-the-pane-before-an-edit) |
+| Measurements and segmentations | [Viewports, segmentations and reports](./5-panes-and-findings.md#read-measurements-from-their-source) |
+| Test a writing workflow | [Open, load and save](../for-humans/3-review-and-save.md#test-on-copies-of-real-studies) |
 | Tools, playback and quantitative workflows | [PET, 4D and playback](../for-humans/4-pet-4d-and-playback.md) |
 | Upgrade checks | [Check and report](./6-check-and-report.md) |
 | Any 3.14 name | [3.14 API map](./2-api-map.md) |
