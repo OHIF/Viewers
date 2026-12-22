@@ -89,20 +89,6 @@ const mappings = {
   patientId: 'PatientID',
 };
 
-let _store = {
-  urls: [],
-  studyInstanceUIDMap: new Map(), // map of urls to array of study instance UIDs
-  // {
-  //   url: url1
-  //   studies: [Study1, Study2], // if multiple studies
-  // }
-  // {
-  //   url: url2
-  //   studies: [Study1],
-  // }
-  // }
-};
-
 function wrapSequences(obj) {
   return Object.keys(obj).reduce(
     (acc, key) => {
@@ -120,24 +106,14 @@ function wrapSequences(obj) {
     Array.isArray(obj) ? [] : {}
   );
 }
-const getMetaDataByURL = url => {
-  return _store.urls.find(metaData => metaData.url === url);
-};
-
-const findStudies = (key, value) => {
-  let studies = [];
-  _store.urls.map(metaData => {
-    metaData.studies.map(aStudy => {
-      if (aStudy[key] === value) {
-        studies.push(aStudy);
-      }
-    });
-  });
-  return studies;
-};
-
 function createDicomJSONApi(dicomJsonConfig, servicesManager) {
   const { userAuthenticationService } = servicesManager.services;
+  // A study UID can occur in more than one manifest. Select the manifest
+  // before fetching it so that a slower, older response cannot select it again.
+  const manifests = new Map();
+  let selectedUrl;
+  const findStudies = (key, value) =>
+    (manifests.get(selectedUrl) ?? []).filter(study => study[key] === value);
   const implementation = {
     initialize: async ({ query, url }) => {
       if (!url) {
@@ -147,15 +123,10 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
         allowedOrigins: dicomJsonConfig.dangerouslyAllowedOriginsForAuthenticatedEnvironments,
         userAuthenticationService,
       });
-      let metaData = getMetaDataByURL(evaluatedUrl.normalizedUrl);
-
-      // if we have already cached the data from this specific url
-      // We are only handling one StudyInstanceUID to run; however,
-      // all studies for patientID will be put in the correct tab
-      if (metaData) {
-        return metaData.studies.map(aStudy => {
-          return aStudy.StudyInstanceUID;
-        });
+      selectedUrl = evaluatedUrl.normalizedUrl;
+      const cached = manifests.get(selectedUrl);
+      if (cached) {
+        return cached.map(study => study.StudyInstanceUID);
       }
 
       const data = await fetchConfigJson(evaluatedUrl);
@@ -185,14 +156,7 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
         });
       });
 
-      _store.urls.push({
-        url: evaluatedUrl.normalizedUrl,
-        studies: [...data.studies],
-      });
-      _store.studyInstanceUIDMap.set(
-        evaluatedUrl.normalizedUrl,
-        data.studies.map(study => study.StudyInstanceUID)
-      );
+      manifests.set(evaluatedUrl.normalizedUrl, data.studies);
     },
     query: {
       studies: {
@@ -441,7 +405,7 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
           allowedOrigins: dicomJsonConfig.dangerouslyAllowedOriginsForAuthenticatedEnvironments,
           userAuthenticationService,
         });
-        return _store.studyInstanceUIDMap.get(evaluatedUrl.normalizedUrl);
+        return manifests.get(evaluatedUrl.normalizedUrl)?.map(study => study.StudyInstanceUID);
       } catch {
         return;
       }

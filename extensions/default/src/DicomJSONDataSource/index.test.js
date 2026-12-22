@@ -188,9 +188,9 @@ describe('retrieve.series.metadata of the DICOM JSON data source', () => {
   let uid = 0;
 
   /** A data source with the manifest of a study of two series. */
-  async function sourceWithManifest() {
+  async function sourceWithManifest({ source = createJSONSource(), studyUID = undefined } = {}) {
     uid += 1;
-    const StudyInstanceUID = `1.2.826.0.1.3680043.12.${uid}`;
+    const StudyInstanceUID = studyUID ?? `1.2.826.0.1.3680043.12.${uid}`;
     const series = [1, 2].map(number => `${StudyInstanceUID}.${number}`);
     const manifestUrl = `${ORIGIN}/manifests/${uid}.json`;
     answers[manifestUrl] = {
@@ -198,6 +198,7 @@ describe('retrieve.series.metadata of the DICOM JSON data source', () => {
         studies: [
           {
             StudyInstanceUID,
+            StudyDescription: manifestUrl,
             series: series.map((SeriesInstanceUID, index) => ({
               SeriesInstanceUID,
               Modality: 'CT',
@@ -218,10 +219,21 @@ describe('retrieve.series.metadata of the DICOM JSON data source', () => {
         ],
       },
     };
-    const source = createJSONSource();
     await source.initialize({ url: manifestUrl });
-    return { source, StudyInstanceUID, series };
+    return { source, StudyInstanceUID, series, manifestUrl };
   }
+
+  it('looks up a repeated study UID in the selected manifest, including on a cache hit', async () => {
+    const { source, StudyInstanceUID, manifestUrl } = await sourceWithManifest();
+    const lookup = async () =>
+      (await source.query.studies.search({ studyInstanceUid: StudyInstanceUID })).map(
+        result => result.description
+      );
+    const second = await sourceWithManifest({ source, studyUID: StudyInstanceUID });
+    expect(await lookup()).toEqual([second.manifestUrl]);
+    await source.initialize({ url: manifestUrl });
+    expect(await lookup()).toEqual([manifestUrl]);
+  });
 
   /** Records the store events of the study. */
   function recordEvents(StudyInstanceUID) {

@@ -747,7 +747,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
               return Promise.reject(new DOMException('The viewer session ended.', 'AbortError'));
             }
             if (!deliveredPromise) {
-              deliveredPromise = promise.start().then(async instances => {
+              deliveredPromise = promise.start(dicomWebClient).then(async instances => {
                 await storeInstances(instances);
 
                 completedSeriesCount++;

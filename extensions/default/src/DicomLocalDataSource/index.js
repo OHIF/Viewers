@@ -42,6 +42,9 @@ const isLocalFileSeries = aSeries =>
   aSeries.instances.length > 0 &&
   aSeries.instances.every(instance => getLocalFileImageId(instance) !== undefined);
 
+const openedSeries = studyUID =>
+  DicomMetadataStore.getOpenedFileSeries(studyUID).filter(isLocalFileSeries);
+
 /** @param {{ SeriesInstanceUID: string, instances: Record<string, unknown>[] }} aSeries */
 function getSeriesSummary(aSeries) {
   const [instance] = aSeries.instances;
@@ -189,36 +192,26 @@ function createDicomLocalApi(dicomLocalConfig) {
         search: params => {
           const studyUIDs = DicomMetadataStore.getStudyInstanceUIDs();
 
-          return studyUIDs.map(StudyInstanceUID => {
-            let numInstances = 0;
-            const modalities = new Set();
-
-            // Calculating the number of instances in the study and modalities
-            // present in the study
-            const study = DicomMetadataStore.getStudy(StudyInstanceUID);
-            study.series.forEach(aSeries => {
-              numInstances += aSeries.instances.length;
-              modalities.add(aSeries.instances[0].Modality);
-            });
-
-            // first instance in the first series
-            const firstInstance = study?.series[0]?.instances[0];
-
-            if (firstInstance) {
-              return {
-                accession: firstInstance.AccessionNumber,
-                date: firstInstance.StudyDate,
-                description: firstInstance.StudyDescription,
-                mrn: firstInstance.PatientID,
-                patientName: utils.formatPN(firstInstance.PatientName),
-                studyInstanceUid: firstInstance.StudyInstanceUID,
-                time: firstInstance.StudyTime,
-                //
-                instances: numInstances,
-                modalities: Array.from(modalities).join('/'),
-                NumInstances: numInstances,
-              };
+          return studyUIDs.flatMap(StudyInstanceUID => {
+            const series = openedSeries(StudyInstanceUID);
+            if (!series.length) {
+              return [];
             }
+            const numInstances = series.reduce((sum, row) => sum + row.instances.length, 0);
+            const modalities = new Set(series.map(row => row.instances[0].Modality));
+            const firstInstance = series[0].instances[0];
+            return {
+              accession: firstInstance.AccessionNumber,
+              date: firstInstance.StudyDate,
+              description: firstInstance.StudyDescription,
+              mrn: firstInstance.PatientID,
+              patientName: utils.formatPN(firstInstance.PatientName),
+              studyInstanceUid: firstInstance.StudyInstanceUID,
+              time: firstInstance.StudyTime,
+              instances: numInstances,
+              modalities: Array.from(modalities).join('/'),
+              NumInstances: numInstances,
+            };
           });
         },
         processResults: () => {
@@ -227,8 +220,7 @@ function createDicomLocalApi(dicomLocalConfig) {
       },
       series: {
         search: studyInstanceUID => {
-          const study = DicomMetadataStore.getStudy(studyInstanceUID);
-          return study.series.map(aSeries => {
+          return openedSeries(studyInstanceUID).map(aSeries => {
             const firstInstance = aSeries?.instances[0];
             return {
               studyInstanceUid: studyInstanceUID,
@@ -280,11 +272,11 @@ function createDicomLocalApi(dicomLocalConfig) {
             throw new Error('Unable to query for SeriesMetadata without StudyInstanceUID');
           }
 
-          // Instances metadata already added via local upload
-          const study = DicomMetadataStore.getStudy(StudyInstanceUID);
-          if (!study) {
+          const series = openedSeries(StudyInstanceUID);
+          if (!series.length) {
             return [];
           }
+          DicomMetadataStore.openFileStudy(StudyInstanceUID);
           if (!returnPromises || !deferSeriesMetadata) {
             DicomMetadataStore._broadcastEvent(EVENTS.SERIES_ADDED, {
               StudyInstanceUID,
@@ -292,8 +284,8 @@ function createDicomLocalApi(dicomLocalConfig) {
             });
           }
 
-          const requests = study.series
-            .filter(isLocalFileSeries)
+          const requests = series
+            .sort(customSort)
             .map(aSeries => createSeriesRequest(aSeries, madeInClient));
           if (returnPromises) {
             return requests;
@@ -369,26 +361,9 @@ function createDicomLocalApi(dicomLocalConfig) {
       console.log('deleteStudyMetadataPromise not implemented');
     },
     getStudyInstanceUIDs: ({ params, query }) => {
-      const { StudyInstanceUIDs: paramsStudyInstanceUIDs } = params;
-      const queryStudyInstanceUIDs = query.getAll('StudyInstanceUIDs');
-
-      const StudyInstanceUIDs = queryStudyInstanceUIDs || paramsStudyInstanceUIDs;
-      const StudyInstanceUIDsAsArray =
-        StudyInstanceUIDs && Array.isArray(StudyInstanceUIDs)
-          ? StudyInstanceUIDs
-          : [StudyInstanceUIDs];
-
-      // Put SRs at the end of series list to make sure images are loaded first
-      let isStudyInCache = false;
-      StudyInstanceUIDsAsArray.forEach(StudyInstanceUID => {
-        const study = DicomMetadataStore.getStudy(StudyInstanceUID);
-        if (study) {
-          study.series = study.series.sort(customSort);
-          isStudyInCache = true;
-        }
-      });
-
-      return isStudyInCache ? StudyInstanceUIDsAsArray : [];
+      const requested = query.getAll('StudyInstanceUIDs');
+      const ids = requested.length ? requested : [params.StudyInstanceUIDs].flat();
+      return ids.filter(uid => uid && openedSeries(uid).length);
     },
   };
   return IWebApiDataSource.create(implementation);

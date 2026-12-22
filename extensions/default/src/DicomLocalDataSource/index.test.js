@@ -160,6 +160,52 @@ describe('retrieve.part10 of the local data source', () => {
 describe('retrieve.series.metadata of the local data source', () => {
   const local = createDicomLocalApi({ name: 'dicomlocal' });
 
+  it('keeps a local file available without replacing an archive copy with identical UIDs', async () => {
+    const file = openFile(new Uint8Array([1]));
+    const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = file;
+    const current = () =>
+      DicomMetadataStore.getInstance(StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID);
+    DicomMetadataStore.endSession();
+    const remote = {
+      StudyInstanceUID,
+      SeriesInstanceUID,
+      SOPInstanceUID,
+      Modality: 'CT',
+      imageId: 'wadors:https://a.example/frames/1',
+    };
+    DicomMetadataStore.addInstances([remote]);
+    expect(current()).toBe(remote);
+    DicomMetadataStore.endSession();
+    expect(await local.query.studies.search({})).toContainEqual(
+      expect.objectContaining({ studyInstanceUid: StudyInstanceUID, modalities: 'RTSTRUCT' })
+    );
+    await local.retrieve.series.metadata({ StudyInstanceUID });
+    expect(current()).toBe(file);
+  });
+
+  it('lists only opened files, even if the store also holds remote studies and series', async () => {
+    const { StudyInstanceUID } = studyWithAnotherSource();
+    const remoteStudy = newStudyUID();
+    DicomMetadataStore.addInstances([
+      {
+        StudyInstanceUID: remoteStudy,
+        SeriesInstanceUID: 'remote',
+        SOPInstanceUID: 'remote.1',
+        Modality: 'CT',
+      },
+    ]);
+    const studies = await local.query.studies.search({});
+    expect(studies.find(row => row.studyInstanceUid === remoteStudy)).toBeUndefined();
+    expect(studies.find(row => row.studyInstanceUid === StudyInstanceUID)?.instances).toBe(2);
+    expect(await local.query.series.search(StudyInstanceUID)).toHaveLength(2);
+    expect(
+      local.getStudyInstanceUIDs({
+        params: { StudyInstanceUIDs: [StudyInstanceUID, remoteStudy] },
+        query: new URLSearchParams(),
+      })
+    ).toEqual([StudyInstanceUID]);
+  });
+
   /** A study with two series of opened files and a series of another data source. */
   function studyWithAnotherSource() {
     const StudyInstanceUID = newStudyUID();

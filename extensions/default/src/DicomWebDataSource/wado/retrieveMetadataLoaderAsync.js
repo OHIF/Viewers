@@ -24,11 +24,21 @@ export class DeferredPromise {
   getPromise() {
     return this.start();
   }
-  start() {
+  /**
+   * @param {object} [client] The DICOMweb client of the session that starts the
+   *   request. This object can come from the cache of an earlier session, whose
+   *   client has the authorization of that time.
+   */
+  start(client) {
     if (this.internalPromise) {
       return this.internalPromise;
     }
-    this.internalPromise = this.processFunction();
+    const request = this.processFunction(client);
+    this.internalPromise = request;
+    // A failure is not an answer: the next start asks the archive again.
+    request.catch(() => {
+      this.internalPromise = undefined;
+    });
     // in case then and reject functions called before start
     if (this.thenFunction) {
       this.then(this.thenFunction);
@@ -73,8 +83,8 @@ function makeSeriesAsyncLoader(client, studyInstanceUID, seriesInstanceUIDList) 
       const { seriesInstanceUID, metadata } = seriesInstanceUIDList.shift();
       const promise = new DeferredPromise();
       promise.setMetadata(metadata);
-      promise.setProcessFunction(() => {
-        return client.retrieveSeriesMetadata({
+      promise.setProcessFunction((currentClient = client) => {
+        return currentClient.retrieveSeriesMetadata({
           studyInstanceUID,
           seriesInstanceUID,
         });

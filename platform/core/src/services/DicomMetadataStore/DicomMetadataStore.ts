@@ -2,6 +2,7 @@ import dcmjs from 'dcmjs';
 
 import pubSubServiceInterface from '../_shared/pubSubServiceInterface';
 import createStudyMetadata from './createStudyMetadata';
+import type createSeriesMetadata from './createSeriesMetadata';
 import addProxyFields from '../../utils/addProxyFields';
 
 const EVENTS = {
@@ -50,6 +51,16 @@ const _model = {
   studies: [],
 };
 
+/** The studies as an ended viewer session left them, until a new one adds to them. */
+const _endedStudies = new WeakSet<object>();
+/** Opened files stay available when a remote series has the same UIDs. */
+const _openedFiles = new WeakMap<object, Map<string, ReturnType<typeof createSeriesMetadata>>>();
+// Only reader edits can carry across a reload. The archive supplies fresh
+// metadata and bulk data loaders, even for an image we have seen before.
+type Corrections = Map<string, Record<string, unknown>>;
+const _corrections = new WeakMap<object, Corrections>();
+const _previousCorrections = new Map<string, Corrections>();
+
 let metaDataProvider;
 
 function _setMetaDataProvider(metaData) {
@@ -67,6 +78,71 @@ function _getStudyInstanceUIDs() {
  */
 function _getStudy(StudyInstanceUID) {
   return _model.studies.find(aStudy => aStudy.StudyInstanceUID === StudyInstanceUID);
+}
+
+/**
+ * Drops what ended viewer sessions delivered of a study, before a new session
+ * adds to it: that copy can be of another archive, with other patient data.
+ */
+function _replaceEndedStudy(StudyInstanceUID) {
+  const study = _getStudy(StudyInstanceUID);
+  if (!_endedStudies.delete(study)) {
+    return;
+  }
+  const edits = _corrections.get(study);
+  if (edits) {
+    _previousCorrections.set(StudyInstanceUID, edits);
+    _corrections.delete(study);
+  }
+  study.series = _getOpenedFileSeries(StudyInstanceUID);
+  if (!study.series.length) {
+    _model.studies.splice(_model.studies.indexOf(study), 1);
+  }
+}
+
+/** Read the list of opened files without changing which archive is active. */
+function _getOpenedFileSeries(StudyInstanceUID: string) {
+  return Array.from(_openedFiles.get(_getStudy(StudyInstanceUID))?.values() ?? []);
+}
+
+/** The UIDs alone can identify copies in different archives. */
+function correctionKey({ SeriesInstanceUID, SOPInstanceUID, imageId }) {
+  return imageId && JSON.stringify([SeriesInstanceUID, SOPInstanceUID, imageId]);
+}
+
+function mergeMetadata(target, changes) {
+  for (const [key, value] of Object.entries(changes)) {
+    target[key] =
+      value !== null && typeof value === 'object' ? { ...target[key], ...value } : value;
+  }
+}
+
+function applyCorrection(study, instance, changes) {
+  mergeMetadata(instance, changes);
+  const id = correctionKey(instance);
+  if (!id) {
+    return;
+  }
+  const edits = _corrections.get(study) ?? new Map();
+  const fields = edits.get(id) ?? {};
+  mergeMetadata(fields, changes);
+  edits.set(id, fields);
+  _corrections.set(study, edits);
+}
+
+/**
+ * Ends the viewer session. What its data sources delivered stays readable, for
+ * example for an image that still loads, until a new session adds to the study.
+ */
+function _endSession() {
+  _previousCorrections.clear();
+  _model.studies.forEach(study => {
+    _endedStudies.add(study);
+    // The next session chooses the data source of each series again.
+    study.series.forEach(aSeries => {
+      delete aSeries.dataSourceName;
+    });
+  });
 }
 
 /**
@@ -148,20 +224,7 @@ function _updateMetadataForSeries(StudyInstanceUID, SeriesInstanceUID, metadata)
 
   const series = study.series.find(aSeries => aSeries.SeriesInstanceUID === SeriesInstanceUID);
 
-  const { instances } = series;
-  // update all instances metadata for this series with the new metadata
-  instances.forEach(instance => {
-    Object.keys(metadata).forEach(key => {
-      // merge an object; null is not an object here (see the doc comment)
-      if (metadata[key] !== null && typeof metadata[key] === 'object') {
-        instance[key] = { ...instance[key], ...metadata[key] };
-      }
-      // otherwise, we just replace the existing metadata with the new one
-      else {
-        instance[key] = metadata[key];
-      }
-    });
-  });
+  series.instances.forEach(instance => applyCorrection(study, instance, metadata));
 
   // broadcast the series updated event
   this._broadcastEvent(EVENTS.SERIES_UPDATED, {
@@ -194,8 +257,13 @@ const BaseImplementation = {
       naturalizedDataset = dicomJSONDataset;
     }
 
-    const { StudyInstanceUID, NumberOfFrames: numberOfFrames } = naturalizedDataset;
+    const {
+      StudyInstanceUID,
+      SeriesInstanceUID,
+      NumberOfFrames: numberOfFrames,
+    } = naturalizedDataset;
 
+    _replaceEndedStudy(StudyInstanceUID);
     let study = _model.studies.find(study => study.StudyInstanceUID === StudyInstanceUID);
 
     if (!study) {
@@ -206,7 +274,16 @@ const BaseImplementation = {
     naturalizedDataset =
       numberOfFrames > 1 ? addProxyFields(naturalizedDataset) : naturalizedDataset;
 
+    const files = _openedFiles.get(study) ?? new Map();
+    const fileSeries = files.get(SeriesInstanceUID);
+    if (fileSeries) {
+      fileSeries.addInstance(naturalizedDataset);
+      return;
+    }
+    study.series = study.series.filter(series => series.SeriesInstanceUID !== SeriesInstanceUID);
     study.addInstanceToSeries(naturalizedDataset);
+    files.set(SeriesInstanceUID, _getSeries(StudyInstanceUID, SeriesInstanceUID));
+    _openedFiles.set(study, files);
   },
   addInstances(instances, madeInClient = false) {
     const { StudyInstanceUID, SeriesInstanceUID, NumberOfFrames } = instances[0];
@@ -218,6 +295,7 @@ const BaseImplementation = {
       instances = instances.map(instance => addProxyFields(instance));
     }
 
+    _replaceEndedStudy(StudyInstanceUID);
     let study = _model.studies.find(study => study.StudyInstanceUID === StudyInstanceUID);
 
     if (!study) {
@@ -226,6 +304,21 @@ const BaseImplementation = {
       study = _model.studies[_model.studies.length - 1];
     }
 
+    // An archive can have the same SOP as an opened file. Keep the file for
+    // the local data source, but index this delivery against its own series.
+    const local = _openedFiles.get(study)?.get(SeriesInstanceUID);
+    if (local) {
+      study.series = study.series.filter(series => series !== local);
+    }
+    const previous = _previousCorrections.get(StudyInstanceUID);
+    if (previous) {
+      for (const instance of instances) {
+        const changes = previous.get(correctionKey(instance));
+        if (changes) {
+          applyCorrection(study, instance, changes);
+        }
+      }
+    }
     study.addInstancesToSeries(instances);
 
     // Broadcast an event even if we used cached data.
@@ -256,6 +349,7 @@ const BaseImplementation = {
     }
 
     const { StudyInstanceUID } = seriesSummaryMetadata[0];
+    _replaceEndedStudy(StudyInstanceUID);
     let study = _getStudy(StudyInstanceUID);
     if (!study) {
       study = createStudyMetadata(StudyInstanceUID);
@@ -285,6 +379,7 @@ const BaseImplementation = {
   addStudy(study) {
     const { StudyInstanceUID } = study;
 
+    _replaceEndedStudy(StudyInstanceUID);
     const existingStudy = _model.studies.find(study => study.StudyInstanceUID === StudyInstanceUID);
 
     if (!existingStudy) {
@@ -307,6 +402,12 @@ const BaseImplementation = {
   getInstance: _getInstance,
   getInstanceByImageId: _getInstanceByImageId,
   updateMetadataForSeries: _updateMetadataForSeries,
+  endSession: _endSession,
+  getOpenedFileSeries: _getOpenedFileSeries,
+  openFileStudy(StudyInstanceUID: string) {
+    _replaceEndedStudy(StudyInstanceUID);
+    return _getStudy(StudyInstanceUID);
+  },
   setMetaDataProvider: _setMetaDataProvider,
 };
 const DicomMetadataStore = Object.assign(

@@ -32,10 +32,12 @@ import {
 import DisplaySetService from '@ohif/core/src/services/DisplaySetService/DisplaySetService';
 import { defaultRouteInit } from '../../../../platform/app/src/routes/Mode/defaultRouteInit';
 import filesToStudies from '../../../../platform/app/src/routes/Local/filesToStudies';
+import { endDataSourceSession } from '../dataSourceSession';
 import getDataSourcesModule from '../getDataSourcesModule';
 import getSopClassHandlerModule from '../getSopClassHandlerModule';
 import getMetadataDisplaySetCustomization from '../customizations/metadataDisplaySetCustomization';
 import requestDisplaySetCreationForStudy from '../Panels/requestDisplaySetCreationForStudy';
+import { deleteStudyMetadataPromise } from '../DicomWebDataSource/retrieveStudyMetadata';
 import { datasetToDicomBlob } from '../utils/dicomWriter';
 
 // The package entry imports the codecs, which jest cannot load. The file
@@ -546,6 +548,35 @@ describe('a merge whose default is a DICOMweb server, with local files and a DIC
       }
     }
   );
+
+  it('a new session takes a series from the member that has it when its former owner is gone', async () => {
+    const study = newStudy();
+    const { StudyInstanceUID } = study;
+    const shared = ct(StudyInstanceUID, study.shared, 1, 4);
+    const manifestUrl = publishManifest(`shared-${uid}`, [shared]);
+    const app = await startApp('dicomweb');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // The server has nothing yet, so the manifest gives the series.
+    await openViewer(
+      app,
+      new URLSearchParams({ StudyInstanceUIDs: StudyInstanceUID, url: manifestUrl })
+    );
+    expect(rowOf(app, study.shared).dataSourceName).toBe('dicomjson');
+    endDataSourceSession();
+    sessions.splice(0).forEach(end => end());
+    webFiles = {};
+    const members = app.extensionManager.getDataSources('dicomjson')[0].retrieve.series;
+    jest.spyOn(members, 'metadata').mockRejectedValue(new Error('offline'));
+    deleteStudyMetadataPromise(StudyInstanceUID);
+    pacs[StudyInstanceUID] = [shared];
+
+    await openViewer(app, new URLSearchParams({ StudyInstanceUIDs: StudyInstanceUID }));
+
+    const row = rowOf(app, study.shared);
+    expect(row.dataSourceName).toBe('dicomweb');
+    expect(row.imageIds).toEqual([expect.stringContaining(`wadors:${WADO_ROOT}`)]);
+    warn.mockRestore();
+  });
 
   it('keeps already opened files if a higher priority server also lists the series', async () => {
     const study = newStudy();
