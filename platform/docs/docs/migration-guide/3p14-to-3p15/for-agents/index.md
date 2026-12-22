@@ -187,3 +187,41 @@ a direct write to the Cornerstone state.
 Follow [Check and report](./6-check-and-report.md). It has the static checks, the
 messages that point to an incomplete migration, the viewer checks for each
 feature and the structure of the final report.
+
+## Find your starting point
+
+| You maintain | What to expect | Start with |
+| --- | --- | --- |
+| A deployment of the built-in modes | A few renamed settings, plus a new read-only review workflow to introduce to your users | [Site configuration](./1-packages-and-config.md#site-configuration), then [Review, load and save](../for-humans/3-review-and-save.md) |
+| A custom mode or hanging protocol | Updated module IDs, one viewport type for images, and much less cleanup boilerplate | [Modes and protocols](./3-modes-and-protocols.md) |
+| An extension or runtime plugin | A rebuild against Cornerstone 6, plus updates to handlers, viewports, and findings | [Which services changed and why](../for-humans/5-services.md), then [Take an inventory](#1-take-an-inventory) |
+| A custom data source | Whole-instance DICOM retrieval, confirmed stores, and an updated merge contract | [Data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
+| A fork of the viewer | All of the above, plus pinned packages and SDK verification checks | [Packages and configuration](./1-packages-and-config.md) |
+
+Upgrading from a release earlier than 3.14? Work through the
+[earlier migration guides](../../index.md) first. Plugins originally scaffolded
+with the old OHIF CLI also need the [packaging updates](../../cli-era-extensions.md).
+
+## Find a topic
+
+| Topic | Page |
+| --- | --- |
+| Rebuild extensions and modes | [Packages and configuration](./1-packages-and-config.md#update-the-packages) |
+| Build and verify a host | [Packages and configuration](./1-packages-and-config.md#build-and-check-a-host) |
+| Site configuration | [Packages and configuration](./1-packages-and-config.md#site-configuration) |
+| Move image panes to the shared host | [Modes and protocols](./3-modes-and-protocols.md#point-image-panes-at-the-cornerstone-host) |
+| Read and order image instances | [Display sets and data sources](./4-display-sets-and-sources.md#read-and-order-the-instances) |
+| Extend display sets made by the splitter | [Display sets and data sources](./4-display-sets-and-sources.md#replace-getdisplaysetsfromseries) |
+| Identity and lifetime | [Display sets and data sources](./4-display-sets-and-sources.md#identity-and-lifetime) |
+| Merge series from several sources | [Display sets and data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
+| Retrieve a complete DICOM instance | [Display sets and data sources](./4-display-sets-and-sources.md#update-a-custom-data-source) |
+| Describe what changed in a display set | [Display sets and data sources](./4-display-sets-and-sources.md#say-what-changed) |
+| Assign panes and observe the result | [Panes and findings](./5-panes-and-findings.md#open-and-assign-panes) |
+| Mode and provider cleanup | [Modes and protocols](./3-modes-and-protocols.md#drop-the-cleanup-that-services-now-do) |
+| Review, edit and save | [Review, load and save](../for-humans/3-review-and-save.md) and [Panes and findings](./5-panes-and-findings.md#edit-and-save-an-import) |
+| Scope and native records | [Panes and findings](./5-panes-and-findings.md#ask-the-pane-before-an-edit) |
+| Measurements and segmentations | [Panes and findings](./5-panes-and-findings.md#read-measurements-from-their-source) |
+| Test a writing workflow | [Review, load and save](../for-humans/3-review-and-save.md#test-on-copies-of-real-studies) |
+| Tools, playback and quantitative workflows | [PET, 4D and playback](../for-humans/4-pet-4d-and-playback.md) |
+| Upgrade checks | [Check and report](./6-check-and-report.md) |
+| Any 3.14 name | [3.14 API map](./2-api-map.md) |
