@@ -378,4 +378,281 @@ describe('initializeWebWorkerProgressHandler', () => {
       })
     );
   });
+
+  it('should only show one notification for sequential task cycles within the deduplication interval', () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' } });
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' },
+    });
+
+    now += 1000;
+
+    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' } });
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' },
+    });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+    expect(console.debug).toHaveBeenCalledWith(
+      'Skipping duplicate notification for "CONVERT_LABELMAP_TO_SURFACE" task within deduplication interval'
+    );
+  });
+
+  it('should show a new notification after the deduplication interval elapses', () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' } });
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' },
+    });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    now += 60000;
+
+    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' } });
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' },
+    });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('should keep the notification active until all concurrent tasks of the same type complete', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-1' } });
+    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-2' } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    let settled = false;
+    promises[0].then(() => {
+      settled = true;
+    });
+
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-1' },
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+    expect(console.debug).not.toHaveBeenCalledWith(
+      'Worker task "CONVERT_LABELMAP_TO_SURFACE" completed successfully'
+    );
+
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-2' },
+    });
+
+    await expect(promises[0]).resolves.toEqual({
+      progress: 100,
+      type: 'CONVERT_LABELMAP_TO_SURFACE',
+    });
+    expect(console.debug).toHaveBeenCalledWith(
+      'Worker task "CONVERT_LABELMAP_TO_SURFACE" completed successfully'
+    );
+  });
+
+  it('should reject the notification promise when a notified task reports an error', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const workerError = new Error('Worker failed');
+
+    eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
+    eventHandler({
+      detail: { progress: 100, type: 'TEST_WORKER', id: 'task-1', error: workerError },
+    });
+
+    await expect(promises[0]).rejects.toBe(workerError);
+    expect(console.debug).toHaveBeenCalledWith('Worker task "TEST_WORKER" failed', workerError);
+    expect(console.debug).not.toHaveBeenCalledWith(
+      'Worker task "TEST_WORKER" completed successfully'
+    );
+  });
+
+  it('should not create an orphan rejected promise for an error within the deduplication interval', async () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
+
+    const unhandledRejection = jest.fn();
+    process.on('unhandledRejection', unhandledRejection);
+
+    try {
+      initializeWebWorkerProgressHandler(mockUINotificationService);
+
+      const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
+      eventHandler({ detail: { progress: 100, type: 'TEST_WORKER', id: 'task-1' } });
+
+      now += 1000;
+
+      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-2' } });
+      const workerError = new Error('Worker failed');
+      eventHandler({
+        detail: { progress: 100, type: 'TEST_WORKER', id: 'task-2', error: workerError },
+      });
+
+      expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+      expect(promises).toHaveLength(1);
+      expect(console.debug).toHaveBeenCalledWith('Worker task "TEST_WORKER" failed', workerError);
+
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(unhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandledRejection);
+    }
+  });
+
+  it('should keep the notification pending for concurrent id-less tasks until all complete', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+    eventHandler({
+      detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
+    });
+    eventHandler({
+      detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
+    });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    let settled = false;
+    promises[0].then(() => {
+      settled = true;
+    });
+
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+
+    eventHandler({
+      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
+    });
+
+    await expect(promises[0]).resolves.toEqual({
+      progress: 100,
+      type: 'CONVERT_LABELMAP_TO_SURFACE',
+    });
+  });
+
+  it('should refresh the timeout window when a concurrent task starts', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const promises: Promise<unknown>[] = [];
+      mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+        promises.push(promise);
+      });
+
+      initializeWebWorkerProgressHandler(mockUINotificationService);
+
+      const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
+
+      let settled = false;
+      promises[0].then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
+
+      jest.advanceTimersByTime(90000);
+      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-2' } });
+
+      jest.advanceTimersByTime(60000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(settled).toBe(false);
+
+      jest.advanceTimersByTime(60000);
+
+      const error = await promises[0].catch(err => err);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe('Worker task "TEST_WORKER" timed out');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('should clean up and reject a task that times out without progress 100', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const promises: Promise<unknown>[] = [];
+      mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+        promises.push(promise);
+      });
+
+      initializeWebWorkerProgressHandler(mockUINotificationService);
+
+      const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+
+      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
+
+      const rejection = promises[0].catch(error => error);
+
+      jest.advanceTimersByTime(120000);
+
+      const error = await rejection;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe('Worker task "TEST_WORKER" timed out');
+
+      eventHandler({ detail: { progress: 100, type: 'TEST_WORKER', id: 'task-1' } });
+      expect(console.debug).not.toHaveBeenCalledWith(
+        'Worker task "TEST_WORKER" completed successfully'
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
