@@ -41,10 +41,10 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/adapters": "6.0.0-beta.26",
-    "@cornerstonejs/core": "6.0.0-beta.26",
-    "@cornerstonejs/tools": "6.0.0-beta.26",
-    "@cornerstonejs/utils": "6.0.0-beta.26",
+    "@cornerstonejs/adapters": "6.0.0-beta.27",
+    "@cornerstonejs/core": "6.0.0-beta.27",
+    "@cornerstonejs/tools": "6.0.0-beta.27",
+    "@cornerstonejs/utils": "6.0.0-beta.27",
     "classnames": "2.5.1"
   },
   "devDependencies": {

@@ -632,7 +632,7 @@ packages, and get the host's copies when they load:
 | `react-router`, `react-router-dom` | 7 |
 | `i18next` | 19 |
 | `react-i18next` | 12 |
-| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 6 (6.0.0-beta.26) |
+| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 6 (6.0.0-beta.27) |
 | `dcmjs` | 1 |
 | `loglevel` | 1 |
 | `gl-matrix` | 3 |
