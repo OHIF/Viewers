@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test, visitStudy } from './utils';
+import { expect, test, visitStudyOptions } from './utils';
 import { getDisplaySetUID } from './utils/findings';
 import { Preclinical4DPageObject } from './pages/Preclinical4DPageObject';
 
@@ -104,7 +104,17 @@ test.describe('the fusion of the 4D PET of 40 dimension groups over its CT', () 
   test.setTimeout(10 * 60_000);
 
   test.beforeEach(async ({ page }) => {
-    await visitStudy(page, STUDY_UID, 'dynamic-volume', 2000);
+    await visitStudyOptions(page, STUDY_UID, { mode: 'dynamic-volume', waitForNetworkIdle: false });
+    // The panel mounts before it has a PET source. Wait only for that source,
+    // so the test can select a group while the 9,400 frames are still streaming.
+    await page.waitForFunction(
+      () =>
+        (window as any).cornerstone?.cache
+          .getVolumes()
+          .some(volume => volume.isDynamicVolume?.() && volume.numDimensionGroups === 40),
+      undefined,
+      { timeout: 60_000, polling: 100 }
+    );
   });
 
   /**
