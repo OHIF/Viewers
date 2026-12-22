@@ -141,6 +141,19 @@ clear when the user discards them, saves and closes them, or leaves the viewer.
 If an individual finding is locked or the active viewport is view-only, OHIF
 blocks the edit and surfaces the reason to the user.
 
+### Tracking measurements alongside a report
+
+If you draw a Length and start tracking it before you load an SR, the
+Measurements panel lists it under **Measurements not in this report** after
+**Load**. The report's **Save**, **Delete** and **CSV** actions apply to its
+own findings. The CSV includes findings you hid with the eye control.
+
+Saving the report leaves your separate drawing unsaved. If you delete the
+drawing and choose **Undo**, OHIF restores its previous save status. The
+viewer warns before you leave with unsaved tracked drawings. Reopening a
+saved SR in the same session resumes the existing revision without duplicating
+the findings.
+
 :::note RTSTRUCT specifics
 When opening an RTSTRUCT, OHIF warns if it contains `POINT` or `OPEN_NONPLANAR`
 contours, which aren't rendered on screen. They are still preserved verbatim

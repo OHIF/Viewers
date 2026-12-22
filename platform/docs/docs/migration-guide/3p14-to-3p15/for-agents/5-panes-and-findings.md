@@ -253,6 +253,12 @@ if (receipt.kind === 'stored') {
 }
 ```
 
+When you reopen the saved SOP instance in the same session, **Load** resumes
+the existing working copy. Verify that the panel lists each finding once.
+In a tracking panel, keep drawings from the default collection separate from
+the report. Use the rows of the selected group for CSV export, including
+hidden rows. A study UID alone also matches the stored originals.
+
 ### Follow a copy
 
 `segmentationService.getWorkingCopy(id)` returns the origin of a copy in
@@ -338,6 +344,13 @@ describes the rules.
 
 `MeasurementService` keeps no copy of a measurement. It reads the Cornerstone
 annotation each time you ask, so replace a stored measurement object with its ID.
+
+Use `measurement.isDirty` to check an individual drawing. Remove any
+`SET_DIRTY` events sent to the tracking machine. Custom new-study and
+new-series prompts can read `ctx.isDirty` when deciding whether to offer
+a save. It reflects the tracked drawings at that moment, including drawings
+restored by undo. A source that supports undo should restore the same
+annotation object. A fresh import with the same UID starts clean.
 
 | Need | Call |
 | --- | --- |
