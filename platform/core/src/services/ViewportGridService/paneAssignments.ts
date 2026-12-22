@@ -154,11 +154,14 @@ function dropUndefined<T extends object>(value: T | undefined): T | undefined {
  * may differ from display set ids, as with editable copies. Never move a layer
  * into the source slot, and keep independent tools and collections intact. The
  * end of a review makes its pane editable again, unless the pane is `locked`.
+ *
+ * @param replacedByCopy - by discarded copy, whether it took the place of a
+ *   stored collection
  */
 export function withoutPaneContent(
   assignment: PaneAssignment,
   removed: Pick<ReadonlySet<string>, 'has'>,
-  replacedByCopy: ReadonlyMap<string, string> = new Map(),
+  replacedByCopy: ReadonlyMap<string, (collectionId: string) => boolean> = new Map(),
   locked = false
 ): PaneAssignment | undefined {
   if (removed.has(assignment.source)) {
@@ -169,20 +172,23 @@ export function withoutPaneContent(
   if (display.collections) {
     const collections = { ...display.collections };
     for (const id of Object.keys(collections)) {
-      const original = replacedByCopy.get(id);
-      if (!original || !removed.has(id)) {
+      const isReplaced = removed.has(id) && replacedByCopy.get(id);
+      if (!isReplaced) {
         continue;
       }
-      if (
-        assignment.opened === original &&
-        (display.drawTo === id || display.activeSegmentationId === id)
-      ) {
-        // Return the editor to the stored finding. A sibling is governed
-        // by sharing again, so remove the override installed by the copy.
-        collections[original] = 'view';
+      // A sibling is governed by sharing again, so remove the overrides
+      // installed by the copy.
+      for (const original of Object.keys(collections)) {
+        if (collections[original] === 'hide' && isReplaced(original)) {
+          delete collections[original];
+        }
+      }
+      const { opened } = assignment;
+      const edits = display.drawTo === id || display.activeSegmentationId === id;
+      if (edits && opened && isReplaced(opened)) {
+        // Return the editor to the stored finding.
+        collections[opened] = 'view';
         display.editing = false;
-      } else if (collections[original] === 'hide') {
-        delete collections[original];
       }
     }
     display.collections = collections;

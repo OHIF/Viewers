@@ -4,7 +4,7 @@ import { addLengthMeasurement, addOHIFConfiguration, expect, test, visitStudy } 
 
 const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.7310.5101.860473186348887719777907797922';
 
-test('reopens the original report and resumes its existing copy without duplicating findings', async ({
+test('reopening an SR or its saved revision resumes one copy without duplicate findings', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
@@ -26,7 +26,44 @@ test('reopens the original report and resumes its existing copy without duplicat
   await expect(panel.rows).toHaveCount(2);
   expect(await getStoredAnnotations(page, report.reportId)).toEqual(report.originals);
   expect(await report.load()).toEqual(copy);
-  expect(await getWorkingCopies(page)).toHaveLength(1);
+  const working = await getWorkingCopies(page);
+  expect(working).toHaveLength(1);
+  await panel.nthMeasurement(0).actions.rename('Revised finding');
+  await expect.poll(() => getWorkingCopies(page)).toMatchObject([{ dirty: true }]);
+
+  // Simulate only the archive receipt. OHIF still writes and reads the DICOM report.
+  const savedId = await page.evaluate(async workingCopyId => {
+    const { commandsManager, extensionManager, services } = window as any;
+    const [archive] = extensionManager.getDataSources('ohif');
+    const { dicom } = archive.store;
+    archive.store.dicom = async ({ SOPInstanceUID }) => ({ SOPInstanceUID });
+    try {
+      const { displaySetInstanceUID } = await commandsManager.runCommand(
+        'saveStructuredReportCopy',
+        { workingCopyId, dataSource: 'ohif' }
+      );
+      await services.viewportGridService.open('default', displaySetInstanceUID);
+      return displaySetInstanceUID;
+    } finally {
+      archive.store.dicom = dicom;
+    }
+  }, working[0].id);
+  expect(savedId).toBeTruthy();
+  expect(savedId).not.toBe(report.reportId);
+
+  // The read-only report and the editable copy each draw once, in turn.
+  const drawn = async () => {
+    const { annotations } = await getPaneFindings(page, 'default');
+    return [...new Set(annotations.filter(row => row.wouldDraw).map(row => row.collectionId))];
+  };
+  await expect(report.badge.locator).toContainText('SR · Read only');
+  await expect.poll(drawn).toEqual([savedId]);
+  await expect(panel.rows.filter({ hasText: 'Revised finding' })).toHaveCount(1);
+  await report.badge.load.click();
+  await expect(report.badge.locator).toHaveCount(0);
+  await expect.poll(drawn).toEqual([working[0].collectionId]);
+  await expect(panel.rows.filter({ hasText: 'Revised finding' })).toHaveCount(1);
+  expect(await getWorkingCopies(page)).toEqual(working);
 });
 
 test('simplified tracking keeps unsaved measurements while opening a report for review', async ({

@@ -2,13 +2,15 @@
  * The findings of a report row over the life of the row, in the real display
  * set service: the split rules and the SR handler make the rows, the real
  * Cornerstone 6 annotation store keeps the findings, and the working copies
- * are those of the real segmentation service. No viewport is mounted.
+ * and the panes are those of the real segmentation and grid services. No
+ * viewport is mounted.
  */
 import { eventTarget, metaData } from '@cornerstonejs/core';
 import { annotation, collections, Enums as ToolsEnums } from '@cornerstonejs/tools';
-import { DisplaySetService } from '@ohif/core';
+import { DisplaySetService, ViewportGridService } from '@ohif/core';
 
 import SegmentationService from '../../../cornerstone/src/services/SegmentationService/SegmentationService';
+import { discardCopy } from '../../../cornerstone/src/utils/segmentationWorkingCopies';
 import commandsModule from '../commandsModule';
 import getSopClassHandlerModule from '../getSopClassHandlerModule';
 import { getStructuredReportSession } from './sessions';
@@ -73,7 +75,6 @@ function setup() {
     services: {
       customizationService: { getCustomization: (): unknown => undefined },
       measurementService: { getSourceMappings: () => [{ annotationType: 'Length' }] },
-      viewportGridService: { getCollectionShares: () => [], shareCollection: jest.fn() },
     },
   };
   const displaySetService = new DisplaySetService({ servicesManager } as never);
@@ -81,6 +82,9 @@ function setup() {
   const segmentationService = new SegmentationService({ servicesManager } as never);
   segmentationService.onModeEnter();
   servicesManager.services.segmentationService = segmentationService;
+  const viewportGridService = new ViewportGridService({ servicesManager } as never);
+  viewportGridService.onModeEnter();
+  servicesManager.services.viewportGridService = viewportGridService;
 
   const [srHandler] = getSopClassHandlerModule({ servicesManager, extensionManager } as never);
   handlers[SR_HANDLER_ID] = srHandler;
@@ -115,6 +119,7 @@ function setup() {
     handlerRow,
     segmentationService,
     session,
+    viewportGridService,
   };
 }
 
@@ -128,6 +133,7 @@ describe('the findings of a report row', () => {
 
   afterEach(() => {
     context.session.end();
+    context.viewportGridService.onModeExit();
     context.displaySetService.onModeExit();
     context.segmentationService.destroy();
     annotation.state.removeAllAnnotations();
@@ -412,5 +418,157 @@ describe('the findings of a report row', () => {
     // Every finding has one annotation, and the replaced row placed nothing.
     expect(findingsIn(id).sort()).toEqual(copy.measurements.map(f => f.annotationUID).sort());
     expect(sr.measurements).toEqual([]);
+  });
+
+  describe('saved revisions of a working copy', () => {
+    let original: Row;
+    let copy: { workingCopyId: string; collectionId: string };
+    let store: jest.SpyInstance;
+
+    /** Two panes with the series that the report measures. The left one edits its copy. */
+    beforeEach(async () => {
+      const { actions, arrive, displaySetService, viewportGridService } = context;
+      arrive([ctImage('sop-3', 'ct-late')]);
+      viewportGridService.setLayout({
+        numRows: 1,
+        numCols: 2,
+        findOrCreateViewport: position => ({
+          viewportOptions: { viewportId: ['left', 'right'][position], viewportType: 'planar' },
+          displaySetInstanceUIDs: [
+            displaySetService.getDisplaySetForSOPInstanceUID(['sop-1', 'sop-3'][position])
+              .displaySetInstanceUID,
+          ],
+        }),
+      });
+      original = await loadedReport([
+        lengthGroup({ tuid: 'a', sop: 'sop-1' }),
+        lengthGroup({ tuid: 'c', sop: 'sop-3' }),
+      ]);
+      store = jest.spyOn(actions, 'storeMeasurements');
+      copy = await openAndLoad(original);
+    });
+
+    /** Opens a report in the left pane, then loads it, as the badge of the pane does. */
+    async function openAndLoad({ displaySetInstanceUID }: Row) {
+      await context.viewportGridService.open('left', displaySetInstanceUID);
+      return context.actions.editStructuredReport({ displaySetInstanceUID, viewportId: 'left' });
+    }
+
+    /** Saves the copy to an archive that confirms the instance and delivers it. */
+    async function save(name: string, whileStoring?: () => void): Promise<Row> {
+      const instance = measurementReport([lengthGroup({ tuid: 'a', sop: 'sop-1' })], {
+        imageId: `dicomweb:${name}`,
+      });
+      store.mockImplementationOnce(async () => {
+        whileStoring?.();
+        context.arrive([instance]);
+        return { kind: 'stored', instance };
+      });
+      const { displaySetInstanceUID } = await context.actions.saveStructuredReportCopy({
+        workingCopyId: copy.workingCopyId,
+        dataSource: 'dicomweb',
+      });
+      return context.displaySetService.getDisplaySetByUID(displaySetInstanceUID);
+    }
+
+    /** The reports and the copies that a pane draws. */
+    function drawnIn(viewportId: string) {
+      const { display } = context.viewportGridService.getAssignment(viewportId);
+      return Object.entries(display?.collections ?? {})
+        .filter(([id, access]) => id !== 'default' && access !== 'hide')
+        .map(([id]) => id);
+    }
+
+    it('reviews the saved revision alone and resumes edits made during the save', async () => {
+      const { findingsIn, segmentationService, viewportGridService } = context;
+      const { collectionId, workingCopyId } = copy;
+      const [edited] = findingsIn(collectionId);
+      const label = 'Edited during the save';
+      const saved = await save('first', () =>
+        annotation.state.updateAnnotationData(edited, { label })
+      );
+
+      await viewportGridService.open('left', saved.displaySetInstanceUID);
+      expect(drawnIn('left')).toEqual([saved.displaySetInstanceUID]);
+      expect(drawnIn('right')).toEqual([collectionId]);
+
+      viewportGridService.closeReview('left');
+      expect(drawnIn('left')).toEqual([collectionId]);
+      expect(viewportGridService.getAssignment('left').display).toMatchObject({
+        editing: true,
+        drawTo: collectionId,
+      });
+
+      expect(await openAndLoad(saved)).toMatchObject({ workingCopyId });
+      expect(segmentationService.getWorkingCopies()).toEqual([
+        expect.objectContaining({ id: workingCopyId, dirty: true }),
+      ]);
+      expect(annotation.state.getAnnotation(edited).data.label).toBe(label);
+      expect(['left', 'right'].map(drawnIn)).toEqual([[collectionId], [collectionId]]);
+    });
+
+    it('reuses one copy for all revisions and saves against its latest predecessor', async () => {
+      const { viewportGridService } = context;
+      const first = await save('first');
+      const second = await save('second');
+      expect(store.mock.calls.map(([{ options }]) => options.predecessorImageId)).toEqual([
+        'dicomweb:sr-predecessor',
+        'dicomweb:first',
+      ]);
+      for (const report of [first, original, second]) {
+        await viewportGridService.open('left', report.displaySetInstanceUID);
+        expect(drawnIn('left')).toEqual([report.displaySetInstanceUID]);
+        expect((await openAndLoad(report)).workingCopyId).toBe(copy.workingCopyId);
+        expect(['left', 'right'].map(drawnIn)).toEqual([[copy.collectionId], [copy.collectionId]]);
+      }
+    });
+
+    it.each(['another report under its id', 'the same instance in another archive'])(
+      'keeps a separate copy for %s',
+      async other => {
+        const { displaySetService, handlerRow, segmentationService, viewportGridService } = context;
+        const saved = await save('first');
+        const id = saved.displaySetInstanceUID;
+        let report: Row;
+        if (other === 'another report under its id') {
+          report = handlerRow(id, measurementReport([lengthGroup({ tuid: 'z', sop: 'sop-1' })]));
+          displaySetService.addDisplaySets(report as never);
+          await viewportGridService.open('left', id);
+          expect(drawnIn('left')).toEqual([copy.collectionId, id]);
+        } else {
+          const from = { dataSourceName: 'archive-2' };
+          displaySetService.makeDisplaySets([ctImage('sop-1')], from);
+          [report] = displaySetService.makeDisplaySets([{ ...saved.instance }], from) as Row[];
+        }
+
+        const { workingCopyId } = await openAndLoad(report);
+        expect(workingCopyId).not.toBe(copy.workingCopyId);
+        expect(segmentationService.getWorkingCopy(workingCopyId).provenance).toMatchObject({
+          displaySetInstanceUID: report.displaySetInstanceUID,
+          SOPInstanceUID: report.SOPInstanceUID,
+        });
+      }
+    );
+
+    it('returns to the saved revision on discard, including in restored layouts', async () => {
+      const { segmentationService, viewportGridService } = context;
+      const saved = await save('first');
+      const id = saved.displaySetInstanceUID;
+      await openAndLoad(saved);
+      const editing = viewportGridService.captureLayout();
+
+      discardCopy({ segmentationService, viewportGridService } as never, copy.workingCopyId);
+      for (const restore of [() => undefined, () => viewportGridService.restoreLayout(editing)]) {
+        restore();
+        const { opened, display } = viewportGridService.getAssignment('left');
+        expect(opened).toBe(id);
+        expect(display).toEqual({
+          collections: { default: 'edit', [id]: 'view' },
+          editing: false,
+        });
+        expect(drawnIn('right')).toEqual([]);
+      }
+      expect((await openAndLoad(saved)).workingCopyId).not.toBe(copy.workingCopyId);
+    });
   });
 });

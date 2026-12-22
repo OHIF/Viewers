@@ -1935,6 +1935,88 @@ describe('navigating between image series of a report copy', () => {
   });
 });
 
+describe('a working copy of stored findings', () => {
+  const reportCopy = {
+    replaces: 'srMeasurements',
+    displaySetId: 'srMeasurements',
+    // The report that the copy was saved as.
+    isCopyOf: ({ displaySetInstanceUID }) => displaySetInstanceUID === 'srSaved',
+  };
+
+  function setupCopy(copy: Partial<Parameters<ViewportGridService['shareCollection']>[0]>) {
+    const references = ['ct1', 'ct2'];
+    const { service, displaySets } = setup({
+      references: { seg1: ['ct1'], srMeasurements: references, srSaved: references },
+    });
+    const saved = { ...displaySets.get('srMeasurements'), displaySetInstanceUID: 'srSaved' };
+    displaySets.set('srSaved', saved);
+    ['seg1', 'srMeasurements', 'srSaved'].forEach(id => (displaySets.get(id).isLoaded = true));
+    layout(service);
+    service.shareCollection({
+      collectionId: 'copy',
+      displaySetId: copy.replaces,
+      sourceDisplaySetIds: references,
+      access: 'edit',
+      ...copy,
+    });
+    return service;
+  }
+
+  it('keeps the edit target across navigation and layout changes until hidden', async () => {
+    const service = setupCopy(reportCopy);
+    await service.open('left', 'srSaved', { source: 'ct1' });
+    const reviewing = service.captureLayout();
+    const display = {
+      collections: { srSaved: 'hide', copy: 'edit' },
+      drawTo: 'copy',
+      editing: true,
+    } as const;
+    service.setDisplays([{ viewportId: 'left', display }]);
+
+    const view = { initialViewReference: { referencedImageId: 'ct:2' } };
+    await service.open('left', 'ct2', { view, collectionId: 'copy' });
+    expect(service.getAssignment('left')).toMatchObject({
+      source: 'ct2',
+      opened: 'srSaved',
+      display,
+    });
+
+    service.restoreLayout(reviewing);
+    expect(service.getAssignment('left')).toMatchObject({
+      source: 'ct1',
+      opened: 'srSaved',
+      display,
+    });
+
+    service.setCollectionAccess('left', 'copy', 'hide');
+    expect(service.getAssignment('left').opened).toBeUndefined();
+    expect(service.getAssignment('left').display.drawTo).toBeUndefined();
+  });
+
+  it.each([
+    ['its original', 'seg1', { replaces: 'seg1' }],
+    ['a report that it was saved as', 'srSaved', reportCopy],
+  ])('is not drawn beside %s that a view-only pane keeps', async (_, kept, copy) => {
+    const service = setupCopy(copy);
+    service.setDisplays([{ viewportId: 'right', display: { editing: false } }]);
+    await service.open('right', kept, { source: 'ct1' });
+    expect(service.getAssignment('right').display.collections).toEqual({
+      default: 'edit',
+      [kept]: 'view',
+    });
+
+    expect(service.keepReview('right')).toBe(true);
+    expect(service.isCollectionShared(kept)).toBe(true);
+    for (const id of ['left', 'right']) {
+      expect(service.getAssignment(id).display.collections).toEqual({
+        default: 'edit',
+        copy: 'edit',
+      });
+    }
+    expect(service.isLocked('right')).toBe(true);
+  });
+});
+
 it('keeps reference access within the selected merged study', () => {
   const sourceDisplaySet = {
     displaySetInstanceUID: 'mr',

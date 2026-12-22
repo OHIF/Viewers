@@ -379,8 +379,8 @@ const commandsModule = (props: withAppTypes) => {
      * Makes an editable copy of a report's findings, under new UIDs, and lets
      * a pane edit it: the copy is drawn and edited there (`editing: true`),
      * the report stays available for read-only review. A pane that did not open the
-     * report opens it first. A copy of the same report that still holds
-     * findings, saved or not, is used again.
+     * report opens it first. The copy that was made from the report, or saved
+     * as it, is used again with its later edits.
      *
      * @returns the working copy, and the study and series of the findings.
      */
@@ -422,8 +422,8 @@ const commandsModule = (props: withAppTypes) => {
       // this id before stays that report's.
       const copy =
         segmentationService
-          .getWorkingCopies({ kind: 'annotation', sourceId: collectionId })
-          .filter(candidate => candidate.provenance.SOPInstanceUID === displaySet.SOPInstanceUID)
+          .getWorkingCopies({ kind: 'annotation' })
+          .filter(({ id }) => session.isCopyOf(id, displaySet))
           .at(-1) ??
         segmentationService.createAnnotationWorkingCopy({
           sourceCollectionId: collectionId,
@@ -434,16 +434,22 @@ const commandsModule = (props: withAppTypes) => {
             SOPInstanceUID: displaySet.SOPInstanceUID,
           },
         });
+      session.linkCopy(copy.id, displaySet);
 
       const { references, StudyInstanceUID, SeriesInstanceUIDs } = referencedSeriesOf(displaySet);
-      const share = viewportGridService
-        .getCollectionShares()
-        .find(candidate => candidate.collectionId === collectionId);
+      const shares = viewportGridService.getCollectionShares();
+      const sourcesOf = (id: string) =>
+        shares.find(share => share.collectionId === id)?.sourceDisplaySetIds;
       viewportGridService.shareCollection({
         collectionId: copy.collectionId,
         replaces: collectionId,
+        isCopyOf: stored => session.isCopyOf(copy.id, stored),
         displaySetId: displaySetInstanceUID,
-        sourceDisplaySetIds: share?.sourceDisplaySetIds ?? references,
+        // A resumed copy can have findings that this version was saved without.
+        sourceDisplaySetIds: [
+          ...(sourcesOf(collectionId) ?? references),
+          ...(sourcesOf(copy.collectionId) ?? []),
+        ],
         access: 'edit',
       });
 
@@ -534,6 +540,8 @@ const commandsModule = (props: withAppTypes) => {
         StudyInstanceUID,
         predecessorImageId: stored.predecessorImageId,
       });
+      // The copy and this report are the same findings: a pane shows one of them.
+      session.linkCopy(copy.id, stored);
       return { receipt, displaySetInstanceUID: stored.displaySetInstanceUID };
     },
   };

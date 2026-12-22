@@ -124,6 +124,14 @@ type EligibilityContext = {
   isEligibleByMetadata: () => boolean;
 };
 
+/** A shared collection, with what only the grid needs to know of it. */
+type GridShare = CollectionShare & {
+  /** An open made the share, not a caller of `shareCollection`. */
+  fromOpen?: boolean;
+  /** Whether a working copy takes the place of these stored findings as well. */
+  isCopyOf?: (displaySet: AppTypes.DisplaySet) => boolean;
+};
+
 class OpenRejection extends Error {
   constructor(
     public code: string,
@@ -351,8 +359,10 @@ class ViewportGridService extends PubSubService {
   private state: ViewportGridState = createDefaultState();
   private stateListeners = new Set<() => void>();
 
-  private shares = new Map<string, CollectionShare & { fromOpen?: boolean }>();
-  private readonly reviews = new PaneReviews(this.shares);
+  private shares = new Map<string, GridShare>();
+  private readonly reviews = new PaneReviews(this.shares, (copy, displaySetId) =>
+    this._originalOf(copy, displaySetId)
+  );
   private unsubscribeFromCatalog?: () => void;
   // Remember when an assignment or pending open was created. An ID may
   // return after removal, but an old layout must never display its new owner.
@@ -360,7 +370,8 @@ class ViewportGridService extends PubSubService {
   private contentVersion = 0;
   private savedAt = new WeakMap<object, number>();
   private removedAt = new Map<string, number>();
-  private discardedCopies = new Map<string, string>();
+  /** By discarded copy, the stored findings that it took the place of. */
+  private discardedCopies = new Map<string, (displaySetId: string) => boolean>();
   private readonly loads = new PaneLoads(
     () => this.servicesManager?.services?.displaySetService,
     () => this._refreshPaneLoadStates(),
@@ -1057,10 +1068,13 @@ class ViewportGridService extends PubSubService {
     }
     const input = this._inputForPane(pane);
     const opened = pane.assignment.opened;
+    const share = this.shares.get(collectionId);
     const removesReview =
       access === 'hide' &&
       opened &&
-      (opened === collectionId || this.shares.get(collectionId)?.displaySetId === opened);
+      (opened === collectionId ||
+        share?.displaySetId === opened ||
+        !!this._originalOf(share, opened));
     // Findings that were added over others leave those open.
     const below = removesReview ? this.reviews.below(pane.assignment, pane.reviewId) : undefined;
     if (removesReview) {
@@ -1315,9 +1329,16 @@ class ViewportGridService extends PubSubService {
    * eligible for shows it with the given access, the panes of the grid now and
    * the panes made later, until `unshareCollection`. A pane that sets the
    * collection itself keeps its own access.
+   *
+   * @param share.replaces - for a working copy, the stored collection that it
+   *   takes the place of
+   * @param share.isCopyOf - whether it takes the place of other stored findings
+   *   as well: a version that the copy was saved as. The grid asks this of the
+   *   display set that has the id now, so an id that is used again never counts
    */
   public shareCollection(share: {
     replaces?: string;
+    isCopyOf?: GridShare['isCopyOf'];
     collectionId: string;
     displaySetId: string;
     sourceDisplaySetIds?: string[];
@@ -1330,6 +1351,7 @@ class ViewportGridService extends PubSubService {
     }
     this.shares.set(share.collectionId, {
       ...(share.replaces && { replaces: share.replaces }),
+      ...(share.isCopyOf && { isCopyOf: share.isCopyOf }),
       collectionId: share.collectionId,
       displaySetId: share.displaySetId,
       sourceDisplaySetIds: unique(share.sourceDisplaySetIds || []),
@@ -1350,9 +1372,13 @@ class ViewportGridService extends PubSubService {
    * and layout snapshots restored later. Unsharing alone keeps explicit edits.
    */
   public forgetCollection(collectionId: string, originalId?: string): void {
-    const original = originalId ?? this.shares.get(collectionId)?.replaces;
+    const share = this.shares.get(collectionId);
+    const original = originalId ?? share?.replaces;
     if (original && original !== 'default') {
-      this.discardedCopies.set(collectionId, original);
+      this.discardedCopies.set(
+        collectionId,
+        id => id === original || this._originalOf(share, id) === id
+      );
     }
     this._removeContent([collectionId]);
   }
@@ -1362,7 +1388,7 @@ class ViewportGridService extends PubSubService {
   }
 
   public getCollectionShares(): CollectionShare[] {
-    return Array.from(this.shares.values()).map(({ fromOpen, ...share }) => ({
+    return Array.from(this.shares.values()).map(({ fromOpen, isCopyOf, ...share }) => ({
       ...share,
       sourceDisplaySetIds: [...share.sourceDisplaySetIds],
     }));
@@ -2601,6 +2627,22 @@ class ViewportGridService extends PubSubService {
     this._refreshPaneLoadStates();
   }
 
+  /**
+   * The stored collection that a working copy takes the place of where a pane
+   * opened `displaySetId`: the one that it was made from, or a version that it
+   * was saved as. Undefined for every other display set.
+   */
+  private _originalOf(copy: GridShare | undefined, displaySetId: string): string | undefined {
+    if (!copy?.replaces || !displaySetId) {
+      return undefined;
+    }
+    if (copy.displaySetId === displaySetId) {
+      return copy.replaces;
+    }
+    const displaySet = copy.isCopyOf && this._getDisplaySet(displaySetId);
+    return displaySet && copy.isCopyOf(displaySet) ? displaySetId : undefined;
+  }
+
   /** The shared collections that apply to an assignment, and their access. */
   private _sharedCollectionsFor(
     assignment: PaneAssignment
@@ -2610,14 +2652,15 @@ class ViewportGridService extends PubSubService {
       return shared;
     }
     const candidates = getAssignmentDisplaySetIds(assignment);
-    const replaced = new Set<string>();
+    const copies: GridShare[] = [];
+    const stored: GridShare[] = [];
     for (const share of this.shares.values()) {
       // A pane that explicitly reviews the imported findings stays independent
       // of readers editing a copy in other panes.
+      const original = this._originalOf(share, assignment.opened);
       if (
-        share.replaces &&
-        assignment.opened === share.displaySetId &&
-        assignment.display?.collections?.[share.replaces] !== 'hide' &&
+        original &&
+        assignment.display?.collections?.[original] !== 'hide' &&
         assignment.display?.collections?.[share.collectionId] !== 'edit'
       ) {
         continue;
@@ -2629,14 +2672,25 @@ class ViewportGridService extends PubSubService {
       );
       if (applies) {
         shared[share.collectionId] = share.access;
-        if (share.replaces && assignment.display?.collections?.[share.collectionId] !== 'hide') {
-          replaced.add(share.replaces);
+        if (!share.replaces) {
+          stored.push(share);
+        } else if (assignment.display?.collections?.[share.collectionId] !== 'hide') {
+          copies.push(share);
         }
       }
     }
     // Explicit collection choices still win in withSharedCollections.
-    for (const original of replaced) {
-      delete shared[original];
+    for (const copy of copies) {
+      delete shared[copy.replaces];
+      if (!copy.isCopyOf) {
+        continue;
+      }
+      // A view-only pane can have kept another version that the copy was saved as.
+      for (const { collectionId, displaySetId } of stored) {
+        if (this._originalOf(copy, displaySetId) === collectionId) {
+          delete shared[collectionId];
+        }
+      }
     }
     return shared;
   }

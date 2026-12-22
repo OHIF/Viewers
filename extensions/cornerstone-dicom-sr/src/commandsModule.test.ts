@@ -205,6 +205,7 @@ describe('report commands', () => {
     expect(viewportGridService.shareCollection).toHaveBeenCalledWith({
       collectionId: copy.collectionId,
       replaces: 'sr-1',
+      isCopyOf: expect.any(Function),
       displaySetId: 'sr-1',
       sourceDisplaySetIds: ['ct'],
       access: 'edit',

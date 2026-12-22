@@ -35,7 +35,17 @@ export function getReviewedFindings(pane: GridViewport | undefined): string | un
 export default class PaneReviews {
   private choices = new WeakMap<PaneReview, Edit | Outcome>();
 
-  constructor(private shares: ReadonlyMap<string, CollectionShare>) {}
+  /**
+   * @param originalOf - the stored collection that a working copy takes the
+   *   place of where a pane opened a display set, if any
+   */
+  constructor(
+    private shares: ReadonlyMap<string, CollectionShare>,
+    private originalOf: (
+      copy: CollectionShare | undefined,
+      displaySetId: string
+    ) => string | undefined
+  ) {}
 
   reset() {
     this.choices = new WeakMap();
@@ -169,10 +179,8 @@ export default class PaneReviews {
     }
     const { drawTo, activeSegmentationId, collections } = assignment.display;
     const collectionId = drawTo ?? activeSegmentationId;
-    const copy = this.shares.get(collectionId);
     if (
-      copy?.replaces &&
-      copy.displaySetId === assignment.opened &&
+      this.originalOf(this.shares.get(collectionId), assignment.opened) &&
       collections?.[collectionId] === 'edit'
     ) {
       this.choices.set(review, {
@@ -266,7 +274,10 @@ export default class PaneReviews {
       delete display.activeSegmentationId;
       delete display.drawTo;
       for (const share of this.shares.values()) {
-        if (share.replaces === collectionId) {
+        if (
+          share.replaces === collectionId ||
+          this.originalOf(share, displaySetId) === collectionId
+        ) {
           delete collections[share.collectionId];
         }
       }
@@ -315,7 +326,7 @@ export default class PaneReviews {
     const findings = share ?? (readOnly ? this.find(from, id) : undefined);
     if (
       !findings ||
-      findings.displaySetId !== opened ||
+      (findings.displaySetId !== opened && !this.originalOf(share, opened)) ||
       !findings.sourceDisplaySetIds.includes(to.source) ||
       !isEligible(findings)
     ) {
@@ -340,18 +351,14 @@ export default class PaneReviews {
 
   private withEdit(assignment: PaneAssignment, edit: Edit): PaneAssignment {
     const { collectionId, drawTo, activeSegmentationId } = edit;
-    const copy = this.shares.get(collectionId);
+    const original = this.originalOf(this.shares.get(collectionId), assignment.opened);
     const { display } = assignment;
-    if (
-      !copy?.replaces ||
-      copy.displaySetId !== assignment.opened ||
-      display?.collections?.[collectionId] === 'hide'
-    ) {
+    if (!original || display?.collections?.[collectionId] === 'hide') {
       return assignment;
     }
     const next: PaneDisplay = {
       ...display,
-      collections: { ...display?.collections, [copy.replaces]: 'hide', [collectionId]: 'edit' },
+      collections: { ...display?.collections, [original]: 'hide', [collectionId]: 'edit' },
       editing: true,
       ...(drawTo && { drawTo }),
       ...(activeSegmentationId && { activeSegmentationId }),
