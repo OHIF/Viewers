@@ -204,9 +204,17 @@ customization replaces the rule: a function of
 `{ displaySet, sourceDisplaySet, references, servicesManager, isEligibleByMetadata }`
 that returns a boolean, or undefined to keep the default rule.
 
-The Cornerstone extension registers the same rule as the `ohifEligible` scope
-key of Cornerstone, so the opening and the drawing of findings agree. A pane
-asks Cornerstone to show findings on other eligible sources with
+For shared reports the grid passes `{ shared: true }` as the fourth argument.
+It checks each referenced series because an SR may have no frame of its own.
+Opening a review still chooses a source referenced by the report.
+
+The Cornerstone extension uses `ohifEligible: 'shared'` for annotations by
+default. It checks `grid.isCollectionShared(collectionId)` before allowing a
+finding on another eligible series. Cornerstone checks each finding's frame,
+dimension group and position on the displayed plane. A local drawing stays
+on its own source even if it references the same image as a shared finding.
+
+Set `ohifEligible: true` to extend the rule to local drawings through
 `display.scope`. The PET/CT protocol of TMTV shows a standalone annotation in
 every pane whose source is eligible and that shows the same dimension group:
 

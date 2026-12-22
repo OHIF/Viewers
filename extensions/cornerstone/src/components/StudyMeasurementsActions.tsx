@@ -7,7 +7,9 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
   const { commandsManager } = useSystem();
   const { t } = useTranslation('MeasurementTable');
   const disabled = !items?.length;
-  const readOnly = items?.every(item => item.isReadOnly);
+  const readOnly = items?.every(
+    item => item.isReadOnly || (actions?.editableFilter && !actions.editableFilter(item))
+  );
 
   if (disabled) {
     return null;

@@ -1,4 +1,5 @@
 import { PlanarViewport, type Types as CoreTypes } from '@cornerstonejs/core';
+import { context } from '@cornerstonejs/tools';
 
 import { getCenterExtent } from './getCenterExtent';
 import {
@@ -267,6 +268,28 @@ function planeOf(viewport: CoreTypes.IViewport): string | undefined {
     : undefined;
 }
 
+/** A loaded finding can be drawn on another series without its source
+ * image being present there. Use the physical plane for that jump. Image
+ * IDs, slice indices and volume IDs are meaningful only on the source. */
+function sharedFindingPlane(
+  viewport: CoreTypes.IViewport,
+  reference: CoreTypes.ViewReference,
+  annotationUID: string
+): CoreTypes.ViewReference | undefined {
+  const { FrameOfReferenceUID, planeRestriction, viewPlaneNormal } = reference;
+  const cameraFocalPoint = planeRestriction?.point ?? reference.cameraFocalPoint;
+  if (!FrameOfReferenceUID || !cameraFocalPoint) {
+    return;
+  }
+  // Scope, collection access, the eye and the current dimension group must
+  // already admit this annotation. It can be off the current slice.
+  if (!context.forViewport(viewport).inspect({ annotationUID })?.visible) {
+    return;
+  }
+  const plane = { FrameOfReferenceUID, planeRestriction, viewPlaneNormal, cameraFocalPoint };
+  return viewport.isReferenceViewable(plane, WITH_NAVIGATION) ? plane : undefined;
+}
+
 /**
  * Turns a pane to a reference. A jump that turns the plane of the pane leaves
  * the pane in that plane, and the grid holds what a pane shows: its assignment
@@ -326,9 +349,11 @@ export function createMeasurementNavigator(
     reference,
     displaySetId,
     activeViewportId,
+    annotationUID,
     collectionId,
     points,
   }: {
+    annotationUID?: string;
     collectionId?: string;
     points?: unknown;
     reference: CoreTypes.ViewReference | undefined;
@@ -352,6 +377,21 @@ export function createMeasurementNavigator(
       activeId,
       reference
     );
+    if (
+      activeId &&
+      compatibleId !== activeId &&
+      annotationUID &&
+      collectionId &&
+      viewportGridService.isCollectionShared(collectionId) &&
+      isPlanar(viewportGridService, activeId)
+    ) {
+      const active = cornerstoneViewportService.getCornerstoneViewport(activeId);
+      const plane = active && attempt(() => sharedFindingPlane(active, reference, annotationUID));
+      if (plane) {
+        showReference(viewportGridService, activeId, active, plane, points);
+        return { status: 'navigated', viewportId: activeId };
+      }
+    }
     const compatible =
       compatibleId && cornerstoneViewportService.getCornerstoneViewport(compatibleId);
     if (

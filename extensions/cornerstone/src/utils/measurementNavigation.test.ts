@@ -1,9 +1,12 @@
 import { PlanarViewport, type Types as CoreTypes } from '@cornerstonejs/core';
+import { context } from '@cornerstonejs/tools';
 import {
   createMeasurementNavigator,
   frameMeasurement,
   viewReferenceOf,
 } from './measurementNavigation';
+
+jest.mock('@cornerstonejs/tools', () => ({ context: { forViewport: jest.fn() } }));
 
 type Listener = (event: { viewportId: string }) => void;
 
@@ -44,6 +47,7 @@ function createViewer({
     EVENTS: { GRID_STATE_CHANGED: 'grid' },
     subscribe,
     getActiveViewportId: () => activeViewportId,
+    isCollectionShared: (id: string) => id === 'loaded',
     getState: () => ({
       viewports: new Map(Object.keys(panes).map(id => [id, { viewportId: id }])),
     }),
@@ -153,6 +157,39 @@ describe('viewReferenceOf', () => {
 });
 
 describe('createMeasurementNavigator', () => {
+  it('jumps through a shared finding by world position without transferring the CT index to PET', async () => {
+    const viewer = createViewer({ sources: { left: 'pet', right: 'ct' } });
+    const pet = viewer.makeViewport('left', () => true);
+    const ct = viewer.makeViewport('right', () => true);
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
+    const inspect = jest.fn(() => ({ visible: true, wouldDraw: false }));
+    jest.mocked(context.forViewport).mockReturnValue({ inspect } as never);
+    const navigator = createMeasurementNavigator(viewer.services);
+    const target = {
+      ...reference,
+      displaySetId: 'ct',
+      sliceIndex: 47,
+      planeRestriction: { FrameOfReferenceUID: 'FOR-1', point: [1, 2, 3] as CoreTypes.Point3 },
+    };
+    const jump = () =>
+      navigator.navigate({ reference: target, collectionId: 'loaded', annotationUID: 'length' });
+    await expect(jump()).resolves.toEqual({ status: 'navigated', viewportId: 'left' });
+    expect(inspect).toHaveBeenCalledWith({ annotationUID: 'length' });
+    expect(pet.setViewReference).toHaveBeenCalledWith({
+      FrameOfReferenceUID: 'FOR-1',
+      cameraFocalPoint: [1, 2, 3],
+      planeRestriction: target.planeRestriction,
+      viewPlaneNormal: target.viewPlaneNormal,
+    });
+    expect(ct.setViewReference).not.toHaveBeenCalled();
+    // When the peer pane excludes the finding, prefer the original CT.
+    inspect.mockReturnValue({ visible: false, wouldDraw: false });
+    await expect(jump()).resolves.toEqual({ status: 'navigated', viewportId: 'right' });
+    expect(ct.setViewReference).toHaveBeenCalledWith(target);
+    expect(pet.setViewReference).toHaveBeenCalledTimes(1);
+    expect(viewer.opens).toEqual([]);
+  });
+
   it('turns a pane that can navigate to the measurement, opening nothing', async () => {
     const viewer = createViewer();
     const right = viewer.makeViewport('right', () => true);

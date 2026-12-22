@@ -257,10 +257,12 @@ export function isEligibleByMetadata({
   displaySet,
   sourceDisplaySet,
   references = [],
+  sharedReportSources = [],
 }: {
   displaySet?: AppTypes.DisplaySet;
   sourceDisplaySet?: AppTypes.DisplaySet;
   references?: string[];
+  sharedReportSources?: AppTypes.DisplaySet[];
 }): boolean {
   if (!displaySet || !sourceDisplaySet) {
     return false;
@@ -279,6 +281,16 @@ export function isEligibleByMetadata({
   }
   if (references.includes(sourceId) || displaySet.referencedDisplaySetInstanceUID === sourceId) {
     return true;
+  }
+  // An SR can reference several series and have no frame of its own. Check
+  // each image source independently. Cornerstone still checks each finding.
+  if (displaySet.isImagingMeasurementReport) {
+    return sharedReportSources.some(
+      source =>
+        source &&
+        canReferenceDisplaySet(displaySet, source) &&
+        isEligibleByMetadata({ displaySet: source, sourceDisplaySet })
+    );
   }
   // Past the display sets that it references, a frame of reference says where
   // the data is only when both sides are volumes: two series can share a frame
@@ -640,11 +652,14 @@ class ViewportGridService extends PubSubService {
    * can ask it as well.
    *
    * @param references - the display sets that the display set references, when known
+   * @param options.shared - use the frame of each report source for a shared collection.
+   * Opening a review still chooses the images named by the report.
    */
   public isEligible(
     displaySetId: string,
     sourceDisplaySetId: string,
-    references: string[] = []
+    references: string[] = [],
+    { shared = false } = {}
   ): boolean {
     const displaySet = this._getDisplaySet(displaySetId);
     const sourceDisplaySet = this._getDisplaySet(sourceDisplaySetId);
@@ -657,7 +672,15 @@ class ViewportGridService extends PubSubService {
       references,
       servicesManager: this.servicesManager,
       isEligibleByMetadata: () =>
-        isEligibleByMetadata({ displaySet, sourceDisplaySet, references }),
+        isEligibleByMetadata({
+          displaySet,
+          sourceDisplaySet,
+          references,
+          sharedReportSources:
+            shared && displaySet.isImagingMeasurementReport
+              ? references.map(id => this._getDisplaySet(id))
+              : undefined,
+        }),
     };
     const custom = this._getCustomization('viewportGrid.isEligible');
     if (typeof custom === 'function') {
@@ -1332,6 +1355,10 @@ class ViewportGridService extends PubSubService {
       this.discardedCopies.set(collectionId, original);
     }
     this._removeContent([collectionId]);
+  }
+
+  public isCollectionShared(collectionId: string): boolean {
+    return this.shares.has(collectionId);
   }
 
   public getCollectionShares(): CollectionShare[] {
@@ -2598,7 +2625,7 @@ class ViewportGridService extends PubSubService {
       const applies = candidates.some(
         id =>
           share.displaySetId === id ||
-          this.isEligible(share.displaySetId, id, share.sourceDisplaySetIds)
+          this.isEligible(share.displaySetId, id, share.sourceDisplaySetIds, { shared: true })
       );
       if (applies) {
         shared[share.collectionId] = share.access;

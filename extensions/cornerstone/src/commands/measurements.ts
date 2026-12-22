@@ -107,6 +107,7 @@ export default function measurementsCommands({
       );
       return navigator.navigate({
         activeViewportId: viewportId,
+        annotationUID: uid,
         collectionId:
           measurement?.collectionId ??
           (uid && measurementService.getMeasurement(uid)?.collectionId),

@@ -2,7 +2,7 @@ import React from 'react';
 import { useSystem } from '@ohif/core';
 import {
   getReportTarget,
-  getStoredReportFilter,
+  getDisplayedReportFilter,
   trackedEditableFilter,
   isDrawing,
 } from '../contexts/TrackedMeasurementsContext/structuredReports';
@@ -60,10 +60,10 @@ function PanelMeasurementTableTracking(props) {
   const editableFilter =
     report?.filter ??
     (trackedStudy ? trackedEditableFilter({ trackedStudy, trackedSeries }) : isDrawing);
-  const isStored = getStoredReportFilter(servicesManager.services, pane);
+  const isDisplayedReport = getDisplayedReportFilter(servicesManager.services, pane);
   const measurementFilter = review
     ? measurement => measurement.collectionId === pane.opened
-    : measurement => editableFilter(measurement) || isStored(measurement);
+    : measurement => editableFilter(measurement) || isDisplayedReport(measurement);
 
   const onDelete = () => {
     if (report) {
@@ -90,6 +90,8 @@ function PanelMeasurementTableTracking(props) {
   };
 
   const actions = {
+    // Other panes can list the loaded report without owning its bulk actions.
+    editableFilter,
     createSR: ({ StudyInstanceUID }) => {
       if (report) {
         return commandsManager.runCommand('promptSaveReport', {

@@ -10,6 +10,7 @@ import {
 } from './utils';
 import {
   checkPaint,
+  getColoredPixelRatio,
   getPaneFindings,
   getPaneIds,
   getPaneView,
@@ -144,6 +145,122 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
     });
   }
 }
+
+test('Load draws the liver SEG on both reconstructions at slice 41', async ({
+  page,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+  mainToolbarPageObject,
+  viewportPageObject,
+}) => {
+  await visitStudy(
+    page,
+    '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785',
+    'viewer',
+    2000
+  );
+  await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
+  await expect.poll(() => getPaneIds(page)).toHaveLength(2);
+  const source = await seriesUID(page, 'Recon 3: LIVER 3 PHASE (AP)');
+  const peer = await seriesUID(page, 'Recon 2: LIVER 3 PHASE (AP)');
+  const [left, right] = await showSideBySide(page, source, peer);
+  await leftPanelPageObject.loadSeriesByDescription('Segmentation');
+  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+  await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
+  for (const id of [left, right]) {
+    await (await viewportPageObject.getById(id)).sliceNavigation.toSlice(40);
+  }
+  await expect.poll(() => getColoredPixelRatio(page, left)).toBeGreaterThan(0.01);
+  expect(await drawn(page, right)).toEqual([]);
+  expect(await getColoredPixelRatio(page, right)).toBe(0);
+
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  // Membership alone used to pass even while the second canvas was grayscale.
+  for (const id of [left, right]) {
+    await expect.poll(() => getColoredPixelRatio(page, id)).toBeGreaterThan(0.01);
+    expect((await getPaneView(page, id)).sliceIndex).toBe(40);
+  }
+  expect((await getPaneFindings(page, right)).sourceDisplaySetUID).toBe(peer);
+});
+
+test('Load tracks the same SR finding on CT and PET immediately and across focus changes', async ({
+  page,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+  mainToolbarPageObject,
+  rightPanelPageObject,
+  viewportPageObject,
+}) => {
+  await visitStudy(
+    page,
+    '1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463',
+    'viewer',
+    2000
+  );
+  await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
+  await expect.poll(() => getPaneIds(page)).toHaveLength(2);
+  const ct = await seriesUID(page, 'CT IMAGES');
+  const pet = await seriesUID(page, 'PET AC');
+  const [left, right] = await showSideBySide(page, ct, pet);
+  const ctPane = await viewportPageObject.getById(left);
+  const petPane = await viewportPageObject.getById(right);
+  await petPane.sliceNavigation.toSlice(66);
+  await rightPanelPageObject.toggle();
+  await rightPanelPageObject.measurementsPanel.select();
+  await leftPanelPageObject.loadSeriesByDescription('CT SR');
+  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+  await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
+  await expect(ctPane.bidirectionalAxes).toHaveCount(2);
+  await expect(petPane.bidirectionalAxes).toHaveCount(0);
+  expect(await drawn(page, right)).toEqual([]);
+
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  const [copy] = await getWorkingCopies(page);
+  const rows = rightPanelPageObject.measurementsPanel.panel.rows;
+  const tracked = async () => {
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Label');
+    for (const pane of [ctPane, petPane]) {
+      await expect(pane.bidirectionalAxes).toHaveCount(2);
+      await expect(pane.bidirectionalAxes.first()).not.toHaveAttribute('stroke-dasharray', '4,4');
+    }
+  };
+  await tracked();
+  await expect(page.getByTestId('save-measurements')).toBeVisible();
+  const [finding] = (await getPaneFindings(page, left)).annotations;
+  expect(finding).toMatchObject({
+    collectionId: copy.collectionId,
+    wouldDraw: true,
+    readOnly: false,
+  });
+  const inPet = await getPaneFindings(page, right);
+  expect(inPet.sourceDisplaySetUID).toBe(pet);
+  expect(inPet.annotations).toEqual([
+    expect.objectContaining({
+      annotationUID: finding.annotationUID,
+      wouldDraw: true,
+    }),
+  ]);
+  await page.evaluate(
+    id => (window as unknown as W).services.viewportGridService.setActiveViewportId(id),
+    right
+  );
+  await expect(page.getByTestId('save-measurements')).toHaveCount(0);
+  await expect(petPane.navigationArrows.next.button).toBeVisible();
+  await tracked();
+  await petPane.sliceNavigation.scrollBy(1);
+  await expect(petPane.bidirectionalAxes).toHaveCount(0);
+  await expect(ctPane.bidirectionalAxes).toHaveCount(2);
+  await expect(rows).toHaveCount(1);
+  // Clicking a shared finding should navigate the active series by position.
+  // The stored image ID belongs to CT and cannot select a PET slice.
+  await rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0).click();
+  await tracked();
+  expect((await getPaneFindings(page, right)).sourceDisplaySetUID).toBe(pet);
+  expect((await getPaneView(page, right)).sliceIndex).toBe(66);
+});
 
 test('RTSTRUCT review controls leave the top orientation marker clear in narrow panes', async ({
   page,

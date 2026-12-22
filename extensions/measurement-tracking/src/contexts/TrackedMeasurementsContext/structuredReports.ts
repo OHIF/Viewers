@@ -8,6 +8,17 @@ export function isDrawing(measurement): boolean {
   );
 }
 
+function reportCopy(services: AppTypes.Services, id: string) {
+  if (id === 'default') {
+    return;
+  }
+  const copy = services.segmentationService?.getWorkingCopy(id);
+  const report = copy?.kind === 'annotation' ? copy.provenance : undefined;
+  if (report?.StudyInstanceUID && report.SeriesInstanceUID && report.SOPInstanceUID) {
+    return copy;
+  }
+}
+
 /** A pane explicitly editing a report tracks only the findings of that copy.
  * Merely reviewing a report never starts or clears a tracking session. The
  * copy keeps the study, series and SOP instance of its report: it stays
@@ -18,10 +29,9 @@ export function getReportTarget(servicesManager: AppTypes.ServicesManager, assig
   if (!drawTo || assignment.display.editing === false) {
     return;
   }
-  const { segmentationService, displaySetService, viewportGridService } = servicesManager.services;
-  const copy = segmentationService?.getWorkingCopy(drawTo);
-  const report = copy?.kind === 'annotation' ? copy.provenance : undefined;
-  if (!report?.StudyInstanceUID || !report.SeriesInstanceUID || !report.SOPInstanceUID) {
+  const { displaySetService, viewportGridService } = servicesManager.services;
+  const copy = reportCopy(servicesManager.services, drawTo);
+  if (!copy) {
     return;
   }
   const share = viewportGridService
@@ -33,20 +43,56 @@ export function getReportTarget(servicesManager: AppTypes.ServicesManager, assig
     .filter(Boolean);
   return {
     copy,
-    study: report.StudyInstanceUID,
+    study: copy.provenance.StudyInstanceUID,
     series: [...new Set(series)],
     filter: measurement => measurement.collectionId === copy.collectionId,
   };
 }
 
-/** The findings of the stored reports that a pane shows read-only, without
- * a review: loaded where the mode turns editing off, or added over its images. */
-export function getStoredReportFilter({ displaySetService }: AppTypes.Services, assignment) {
+/** Focus can move to a peer pane while the report stays loaded. Keep its
+ * tracking style and navigation in every pane that shows the editable copy. */
+export function withLoadedReportSeries(
+  services: AppTypes.Services,
+  viewports: ReadonlyMap<string, Pick<AppTypes.ViewportGrid.Viewport, 'assignment'>>,
+  trackedSeries: string[] = []
+) {
+  const series = new Set<string>();
+  for (const { assignment } of viewports.values()) {
+    const display = assignment?.display;
+    if (!display?.collections || display.editing === false) {
+      continue;
+    }
+    if (
+      Object.entries(display.collections).some(
+        ([id, access]) => access === 'edit' && reportCopy(services, id)
+      )
+    ) {
+      const uid = services.displaySetService.getDisplaySetByUID(
+        assignment.source
+      )?.SeriesInstanceUID;
+      if (uid) {
+        series.add(uid);
+      }
+    }
+  }
+  if (!series.size) {
+    return trackedSeries;
+  }
+  trackedSeries.forEach(uid => series.add(uid));
+  return [...series];
+}
+
+/** Reports listed alongside the pane's own measurements. Their presence
+ * here grants no rights to save or discard them. */
+export function getDisplayedReportFilter(services: AppTypes.Services, assignment) {
+  const drawTo = assignment?.display?.drawTo;
   const reports = new Set(
     Object.entries(assignment?.display?.collections ?? {})
       .filter(
         ([id, access]) =>
-          access === 'view' && displaySetService.getDisplaySetByUID(id)?.isImagingMeasurementReport
+          (access === 'view' &&
+            services.displaySetService.getDisplaySetByUID(id)?.isImagingMeasurementReport) ||
+          (access !== 'hide' && (!drawTo || drawTo === 'default') && reportCopy(services, id))
       )
       .map(([id]) => id)
   );

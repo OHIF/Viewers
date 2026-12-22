@@ -21,8 +21,8 @@ function sameState(a: TrackingState, b: TrackingState) {
 
 /**
  * Whether the series a pane shows is tracked, and the tracked measurements
- * of the pane: the measurements of that series that the pane lists, hidden
- * ones included, in the order of the store.
+ * of the pane, including findings shared from another series by a loaded
+ * report. The viewport has already applied collection access and scope.
  *
  * A reformat that shows no acquired image is not tracked.
  *
@@ -30,8 +30,12 @@ function sameState(a: TrackingState, b: TrackingState) {
  */
 export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
   const { servicesManager } = useSystem();
-  const { cornerstoneViewportService, trackedMeasurementsService, measurementService } =
-    servicesManager.services;
+  const {
+    cornerstoneViewportService,
+    trackedMeasurementsService,
+    measurementService,
+    segmentationService,
+  } = servicesManager.services;
 
   const { backgroundDisplaySet } = useViewportDisplaySets(viewportId);
   const seriesInstanceUID = backgroundDisplaySet?.SeriesInstanceUID;
@@ -53,7 +57,10 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
       const trackedMeasurementUIDs = measurementService
         .getViewportMeasurements(
           viewportId,
-          measurement => measurement.referenceSeriesUID === seriesInstanceUID
+          measurement =>
+            measurement.referenceSeriesUID === seriesInstanceUID ||
+            (!!measurement.collectionId &&
+              segmentationService?.getWorkingCopy(measurement.collectionId)?.kind === 'annotation')
         )
         .map(measurement => measurement.uid);
       return { isTracked: true, isLocked, trackedMeasurementUIDs };
@@ -107,6 +114,7 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
     seriesInstanceUID,
     cornerstoneViewportService,
     trackedMeasurementsService,
+    segmentationService,
     measurementService,
   ]);
 

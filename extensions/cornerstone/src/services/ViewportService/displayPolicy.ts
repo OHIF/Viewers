@@ -142,7 +142,7 @@ export function toSettings(policy: ViewportDisplayPolicy | undefined): DisplaySe
 }
 
 /** Reset exceptions only for a new policy. A caller can override either
- * source category independently. Annotations default to the same display set.
+ * source category independently. Only shared annotations cross series by default.
  */
 function applyScope(
   view: ReturnType<typeof context.forViewport>,
@@ -151,6 +151,7 @@ function applyScope(
   const { exclude, ...rules } = scope ?? {};
   view.scope.reset();
   view.scope.configure({
+    annotation: rules.default ?? { ohifEligible: 'shared', dimensionGroup: 'same' },
     segmentation: { ohifEligible: true, dimensionGroup: 'same' },
     ...rules,
   });

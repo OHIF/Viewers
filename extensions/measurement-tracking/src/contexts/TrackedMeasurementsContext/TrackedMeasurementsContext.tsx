@@ -12,7 +12,12 @@ import {
   promptLabelAnnotationWrapper,
   promptSaveReportWrapper,
 } from './promptWrapperFunctions';
-import { isDrawing, getReportTarget, trackedEditableFilter } from './structuredReports';
+import {
+  isDrawing,
+  getReportTarget,
+  trackedEditableFilter,
+  withLoadedReportSeries,
+} from './structuredReports';
 import { applyTrackingStyle, applyTrackingStyles, isPaneTracked } from './trackingStyles';
 
 function useTrackingMachine(machineOptions: typeof defaultOptions) {
@@ -143,7 +148,11 @@ function TrackedMeasurementsContextProvider(
   const [trackedMeasurements, sendTrackedMeasurementsEvent] = useTrackingMachine(machineOptions);
   const assignment = viewports.get(activeViewportId)?.assignment;
   const report = getReportTarget(servicesManager, assignment);
-  const trackedSeries = report?.series ?? trackedMeasurements?.context?.trackedSeries;
+  const trackedSeries = withLoadedReportSeries(
+    servicesManager.services,
+    viewports,
+    report?.series ?? trackedMeasurements?.context?.trackedSeries
+  );
 
   // Update TrackedMeasurementsService when trackedSeries changes in context
   useEffect(() => {

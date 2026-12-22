@@ -70,9 +70,9 @@ weight is a fraction from 0 to 1 of the highest value in the selected
 rectangles. The tool also refuses to write to a segment that the active pane
 cannot edit.
 
-## A measurement belongs to its series
+## Local drawings and loaded measurements
 
-Cornerstone 6 shows an annotation on the series it was drawn on. In 3.14 a
+OHIF keeps a new drawing on its source series by default. In 3.14 a
 volume pane showed every annotation in the same frame of reference, so a Length
 on the CT also appeared on the PET. The PET/CT protocol of TMTV asks for that
 behavior explicitly.
@@ -85,7 +85,14 @@ export const petCtPaneDisplay: AppTypes.ViewportGrid.PaneDisplay = {
 
 Each CT, PET and fusion pane of the protocol sets `display: petCtPaneDisplay`.
 If your own fusion protocol should share measurements, add the same setting.
-If it should keep them apart, you have nothing to do.
+If it should keep new drawings separate, leave the default in place.
+
+When you open a structured report, only the selected pane shows the review.
+After **Load**, the same measurement can appear on both CT and PET when the
+series share a frame of reference. Move each pane to the slice through the
+finding. Switching between those panes keeps the measurement in the
+Measurements panel. Loading leaves each pane at its current slice. Select
+the measurement row to move the active pane to the finding’s physical position.
 
 An ellipse on a fusion pane measures the PET and not the CT underneath, through
 the `fusionPETMeasurementTargets` configuration that `@ohif/extension-tmtv`

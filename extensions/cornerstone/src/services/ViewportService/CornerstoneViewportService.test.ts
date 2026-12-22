@@ -835,7 +835,7 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     lastCall().commit();
     await expect(retry).resolves.toMatchObject({ status: 'committed' });
     expect(log).toContain(
-      'scope.configure:vp:{"segmentation":{"ohifEligible":true,"dimensionGroup":"same"}}'
+      'scope.configure:vp:{"annotation":{"ohifEligible":"shared","dimensionGroup":"same"},"segmentation":{"ohifEligible":true,"dimensionGroup":"same"}}'
     );
   });
 
@@ -875,7 +875,9 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     );
     expect(log).not.toContain('eye:vp:original:false');
     expect(log).toContain('scope.reset:vp');
-    expect(log).toContain('scope.configure:vp:{"segmentation":{"displaySet":"same"}}');
+    expect(log).toContain(
+      'scope.configure:vp:{"annotation":{"ohifEligible":"shared","dimensionGroup":"same"},"segmentation":{"displaySet":"same"}}'
+    );
 
     lastCall().commit();
     await first;

@@ -64,7 +64,7 @@ export type CollectionAccess = 'view' | 'edit' | 'hide';
 type PaneSourceRules = {
   displaySet?: 'same';
   dimensionGroup?: 'same';
-  ohifEligible?: true;
+  ohifEligible?: true | 'shared';
   [key: string]: unknown;
 };
 

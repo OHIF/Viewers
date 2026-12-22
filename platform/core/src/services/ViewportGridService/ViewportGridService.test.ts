@@ -1238,6 +1238,56 @@ describe('ViewportGridService', () => {
       );
     });
 
+    it('shares loaded SR findings by the frames of their source series without changing review', async () => {
+      const { service } = setup({ references: { srMeasurements: ['ct1'] } });
+      await layout(service, ['ct1'], ['pt1']);
+      expect(service.isEligible('srMeasurements', 'pt1', ['ct1'])).toBe(false);
+      service.shareCollection({
+        collectionId: 'copy',
+        displaySetId: 'srMeasurements',
+        sourceDisplaySetIds: ['ct1'],
+        access: 'edit',
+      });
+      expect(service.isCollectionShared('copy')).toBe(true);
+      expect(service.getAssignment('left').display.collections.copy).toBe('edit');
+      expect(service.getAssignment('right').display.collections.copy).toBe('edit');
+      expect(service.getAssignment('right').display.drawTo).toBeUndefined();
+      await service.setAssignments([{ viewportId: 'right', source: 'ct2' }]);
+      expect(service.getAssignment('right').display?.collections?.copy).toBeUndefined();
+      await service.setAssignments([{ viewportId: 'right', source: 'pt1' }]);
+      expect(service.getAssignment('right').display.collections.copy).toBe('edit');
+      service.unshareCollection('copy');
+      expect(service.isCollectionShared('copy')).toBe(false);
+      expect(service.getAssignment('right').display?.collections?.copy).toBeUndefined();
+    });
+
+    it.each(['localizer', 'different archive', 'custom rule'])(
+      'keeps shared SR findings out of an ineligible pane (%s)',
+      async reason => {
+        const { service, displaySets } = setup({
+          customizations: {
+            'viewportGrid.isEligible': ({ sourceDisplaySet }) =>
+              reason === 'custom rule' && sourceDisplaySet.Modality === 'PT' ? false : undefined,
+          },
+        });
+        if (reason === 'localizer') {
+          displaySets.get('pt1').isReconstructable = false;
+        }
+        if (reason === 'different archive') {
+          displaySets.get('ct1').dataSourceName = 'a';
+          displaySets.get('pt1').dataSourceName = 'b';
+        }
+        await layout(service, ['ct1'], ['pt1']);
+        service.shareCollection({
+          collectionId: 'srMeasurements',
+          displaySetId: 'srMeasurements',
+          sourceDisplaySetIds: ['ct1'],
+        });
+        expect(service.getAssignment('left').display.collections.srMeasurements).toBe('view');
+        expect(service.getAssignment('right').display?.collections?.srMeasurements).toBeUndefined();
+      }
+    );
+
     it('takes back a share from the panes, and not the entries of a caller', async () => {
       const { service } = setup();
       await layout(service);

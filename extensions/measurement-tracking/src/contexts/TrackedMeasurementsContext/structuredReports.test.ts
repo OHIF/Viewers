@@ -1,6 +1,7 @@
 import {
   getReportTarget,
-  getStoredReportFilter,
+  getDisplayedReportFilter,
+  withLoadedReportSeries,
   isDrawing,
   trackedEditableFilter,
 } from './structuredReports';
@@ -54,13 +55,30 @@ describe('structured reports in tracking', () => {
   it('lists the findings of the stored reports that the pane shows, and of no other', () => {
     const { services: all } = services as { services: AppTypes.Services };
     const filterOf = (collections?: Record<string, string>) =>
-      getStoredReportFilter(all, collections && { source: 'a', display: { collections } });
+      getDisplayedReportFilter(all, collections && { source: 'a', display: { collections } });
     const isShown = filterOf({ default: 'edit', sr: 'view', a: 'view' });
     expect(isShown({ collectionId: 'sr' })).toBe(true);
     expect(isShown({ collectionId: 'a' })).toBe(false);
     expect(isShown({ collectionId: 'default' })).toBe(false);
     expect(filterOf({ sr: 'hide' })({ collectionId: 'sr' })).toBe(false);
     expect(filterOf()({ collectionId: 'sr' })).toBe(false);
+  });
+
+  it('lists and tracks a loaded copy on a peer series without changing its edit target', () => {
+    const { services: all } = services as { services: AppTypes.Services };
+    const peer: AppTypes.ViewportGrid.PaneAssignment = {
+      viewportId: 'peer',
+      source: 'b',
+      display: { collections: { default: 'edit', copy: 'edit' } },
+    };
+    const panes = new Map([['peer', { assignment: peer }]]);
+    expect(withLoadedReportSeries(all, panes, ['ct'])).toEqual(['pt', 'ct']);
+    expect(getDisplayedReportFilter(all, peer)({ collectionId: 'copy' })).toBe(true);
+    expect(getDisplayedReportFilter(all, peer)({ collectionId: 'sr' })).toBe(false);
+    expect(getReportTarget(services, peer)).toBeUndefined();
+    peer.display.collections.copy = 'hide';
+    expect(withLoadedReportSeries(all, panes, ['ct'])).toEqual(['ct']);
+    expect(getDisplayedReportFilter(all, peer)({ collectionId: 'copy' })).toBe(false);
   });
 
   it('tracks the editable copy across the series referenced by its findings', () => {

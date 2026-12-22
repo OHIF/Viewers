@@ -155,6 +155,14 @@ then has two buttons.
   editing off, so a loaded SEG stays locked there. Segmentation mode allows
   editing.
 
+For a measurement SR, the grid checks the frame of each referenced image
+series when sharing a collection. The report itself can lack a frame UID.
+The default annotation scope uses `ohifEligible: 'shared'` with
+`dimensionGroup: 'same'`. Local drawings stay on their source. A loaded
+measurement can appear on the corresponding slice of another reconstructable
+series. Use `ohifEligible: true` to include local drawings across series too.
+Seeing a report in a second pane leaves that pane's `drawTo` unchanged.
+
 Test both orders when the layout is MPR. Opening a SEG in an existing MPR
 layout starts a review in the selected plane. Switching an existing review
 to MPR gives the new planes the same review. Closing it ends all its
