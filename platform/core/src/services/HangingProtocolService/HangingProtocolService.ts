@@ -1557,6 +1557,13 @@ export default class HangingProtocolService extends PubSubService {
     const { displaySetSelectorMap } = options;
     if (displaySetSelectorMap) {
       Object.entries(displaySetSelectorMap).forEach(([key, displaySetInstanceUIDs]) => {
+        /**
+         * The setHangingProtocol command clears a selector by setting it to null, and
+         * _setProtocol ignores such entries, so there is nothing to validate.
+         */
+        if (!Array.isArray(displaySetInstanceUIDs)) {
+          return;
+        }
         displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
           const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
 

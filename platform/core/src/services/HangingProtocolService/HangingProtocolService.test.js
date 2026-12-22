@@ -194,6 +194,39 @@ describe('HangingProtocolService', () => {
     });
   });
 
+  describe('setProtocol with a display set selector map', () => {
+    const displaySetService = {
+      getDisplaySetByUID: uid => studyMatchDisplaySets.find(ds => ds.displaySetInstanceUID === uid),
+    };
+    const service = new HangingProtocolService(commandsManager, {
+      services: { ...servicesManager.services, displaySetService },
+    });
+
+    beforeAll(() => {
+      service.addProtocol(testProtocol.id, testProtocol);
+      service.run({ studies: [studyMatch], displaySets: studyMatchDisplaySets });
+    });
+
+    it('applies the protocol when a selector was cleared to null', () => {
+      expect(() =>
+        service.setProtocol(testProtocol.id, {
+          displaySetSelectorMap: {
+            'studyMatch:activeDisplaySet:0': null,
+            'studyMatch:displaySetSelector:0': ['displaySet1'],
+          },
+        })
+      ).not.toThrow();
+    });
+
+    it('still rejects a display set that does not exist', () => {
+      expect(() =>
+        service.setProtocol(testProtocol.id, {
+          displaySetSelectorMap: { 'studyMatch:displaySetSelector:0': ['missing'] },
+        })
+      ).toThrow('missing');
+    });
+  });
+
   describe('areRequiredSelectorsValid', () => {
     it('gives the required series rules the same options as the series matching', () => {
       hangingProtocolService.addProtocol(testProtocol.id, testProtocol);
