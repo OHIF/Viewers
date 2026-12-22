@@ -3,22 +3,22 @@ id: index
 sidebar_position: 1
 sidebar_label: 3.14 -> 3.15
 title: Migrating to OHIF 3.15 and Cornerstone 6
-summary: Entry point for upgrading from OHIF 3.14 to 3.15. The human guide explains what changed and what to decide; the coding-agent guide runs the migration and verifies the result.
+summary: Start here to upgrade from OHIF 3.14 to 3.15. The guide for humans explains what changed and what to decide. The guide for agents runs the migration and checks the result.
 ---
 
 import GuideCards, { GuideCard } from '@site/src/components/GuideCards';
 
 # Migrating to OHIF 3.15 and Cornerstone 6
 
-Start with the guide for humans, then hand the guide for agents to your coding agent.
+Read the guide for humans first. Then give the guide for agents to your coding agent.
 
 <GuideCards>
 <GuideCard icon="humans">
 
 **For humans**
 
-Understand what changes for users and developers, compare the 3.14 and 3.15
-service APIs, and settle workflow decisions before touching code.
+See what changes for users and developers, compare the service APIs, and make
+the decisions that only you can make.
 
 [Read the guide →](./for-humans/index.md)
 
@@ -27,8 +27,8 @@ service APIs, and settle workflow decisions before touching code.
 
 **For agents**
 
-Capture a 3.14 baseline, preview and run the codemods, resolve the remaining
-API changes, and verify the upgraded viewer.
+Record how 3.14 behaves, run the codemods, change the rest by hand, and check
+the upgraded viewer.
 
 [Run the migration →](./for-agents/index.md)
 

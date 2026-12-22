@@ -1,94 +1,88 @@
 ---
 id: display-sets
 sidebar_position: 2
-title: Display sets and their owners
-summary: Why declarative split rules build every display set in OHIF 3.15, how extensions extend them, which identifiers stay stable across sessions, and why every data source now owns its own requests.
+title: Display sets
+summary: In OHIF 3.15 split rules make every display set, each stored SEG, RTSTRUCT, SR and parametric map has its own row, and each data source answers its own requests. This page explains why and what to check.
 ---
 
-# Display sets and their owners
+# Display sets
 
-A display set is a group of DICOM instances that shows up as a single item in
-the study browser. In OHIF 3.14, every SOP class handler grouped instances into
-display sets on its own. That meant two extensions could split the same series
-differently depending on registration order, and a backend server had no reliable
-way to reproduce the viewer's grouping.
+A display set is one row of the study browser, such as a CT series or a saved
+segmentation.
 
-In OHIF 3.15, `@cornerstonejs/metadata` split rules build every display set up
-front. Each rule matches instances, groups them, and assigns a handler name such
-as `image`, `segmentation`, or `structuredReport`. The extension registered for
-that handler name then enriches the display set with modality-specific fields.
-Because split rules are plain data, you can override them in a customization
-file—and share that exact same configuration with a backend service.
+In OHIF 3.14, each SOP class handler grouped the instances of a series itself. Two
+extensions could split the same series in different ways, and a backend could not repeat
+the result.
 
-## What SOP class handlers still do
+In OHIF 3.15, split rules make every display set. A rule picks instances, groups them and
+names a handler, such as `image`, `segmentation` or `structuredReport`. The rules are plain
+data. You can change them in a customization file, and a backend can use the same rules.
 
-Take the SEG extension as an example. It no longer decides which instances
-belong together. Instead, it receives an already-grouped display set and adds
-just four things:
+## What a SOP class handler still does
 
-- The label, date, and modality shown in the study browser.
-- The reference to the underlying image display set.
-- A `load` function that decodes the segmentation on demand when someone opens it.
-- A `release` function that cleans up what `load` allocated.
+Take the SEG extension. It no longer decides which instances belong together. It gets a
+finished display set and adds four things.
 
-`DisplaySetService` now owns the lifecycle around those hooks: it deduplicates
-concurrent `load` calls when multiple viewports need the same SEG, and it calls
-`release` automatically when the display set leaves the study. If your custom
-extension maintained its own in-memory cache or tracking map of open objects,
-you can delete that boilerplate.
+- The label, date and modality for the study browser.
+- The images that the segmentation belongs to.
+- A `load` function, which reads the segmentation when someone opens it.
+- A `release` function, which frees what `load` made.
 
-## One study-browser row per stored object
+`displaySetService` calls both functions. It loads a SEG once when two viewports need it,
+and it calls `release` when the row leaves the study. If your extension kept its own list
+of open objects, you can delete that code.
 
-Each stored SEG, RTSTRUCT, parametric map, or SR now becomes its own display
-set—one per SOP instance. If a series contains three revisions of a
-segmentation, the study browser shows three separate rows. Users can open the
-exact revision they want, and saved layouts can target that specific instance
-instead of hoping the right one comes back first.
+## One row for each stored object
 
-:::note Don't rely on row order to pick a report or segmentation
-Because study-browser ordering is a presentation detail—and shifts as new
-instances arrive in a series—code that previously grabbed the "first" or "last"
-report in a series should switch to referencing the specific instance.
+Every stored SEG, RTSTRUCT, SR and parametric map has a row of its own. A series with three
+versions of a segmentation gives three rows, and the user opens the one they want.
+
+:::note Do not pick a report by its position
+The order of the rows can change when new instances arrive. Code that took the first or
+the last report of a series should name the instance that it wants.
 :::
 
-Use the identifier that matches the lifetime you need:
+Pick an identifier that lives as long as you need it.
 
-| What you want to reference | Identifier to use |
+| What you want to find again | What to keep |
 | --- | --- |
-| An item in the currently open study | `displaySetInstanceUID` (generated fresh for each session) |
-| A split group of images in a saved layout | The data source, study UID, series UID, and `splitKey` |
-| A specific stored derived object (SEG, RTSTRUCT, SR, PMAP) | Its `SOPInstanceUID` along with its study and series UIDs |
-| A set of findings displayed in a viewport | Its `collectionId` |
+| A row, while the study is open | Its `displaySetInstanceUID`, which is new in every session |
+| A SEG, RTSTRUCT or SR that the user loaded | The `displaySetInstanceUID` of its row, which stays the same after edits and saves |
+| A group of images, in a saved layout | The data source, `StudyInstanceUID`, `SeriesInstanceUID` and `splitKey` |
+| One stored SEG, RTSTRUCT, SR or parametric map | Its `SOPInstanceUID`, with its study and series |
+
+`getDisplaySetsBy` finds the row again from what you kept.
+
+```ts
+const [row] = displaySetService.getDisplaySetsBy(
+  displaySet =>
+    displaySet.dataSourceName === saved.dataSourceName &&
+    displaySet.StudyInstanceUID === saved.StudyInstanceUID &&
+    displaySet.SeriesInstanceUID === saved.SeriesInstanceUID &&
+    displaySet.splitKey === saved.splitKey
+);
+```
 
 ## Data sources own their data
 
-In 3.14, some loaders bypassed the data source altogether—fetching full DICOM
-Part 10 files through a shared helper using whatever auth headers happened to
-be active. When a study merged series from two different DICOM servers, those
-requests could easily go to the wrong server.
+In 3.14, some loaders fetched whole DICOM files without asking the data source. When a
+study came from two servers, such a request could go to the wrong one.
 
-In 3.15, every display set remembers which data source created it, and every
-request for its pixels, thumbnails, or full DICOM files goes straight back to
-that source. If that source is no longer available, the request fails cleanly
-instead of falling back to another server.
+In 3.15, a display set remembers the data source that it came from. Its pixels, thumbnails
+and files always come from there. If that source is gone, the request fails. It never goes
+to another server.
 
-If you maintain a custom data source, you have two new methods to support:
-returning a complete DICOM instance on request, and confirming when a store
-operation succeeds. See
-[Update a custom data source](../for-agents/4-display-sets-and-sources.md#update-a-custom-data-source)
-for the exact contract.
+A custom data source has two new duties. It returns a whole DICOM file on request, and it
+confirms a store. See
+[Update a custom data source](../for-agents/4-display-sets-and-sources.md#update-a-custom-data-source).
 
-## What to verify on your own studies
+## Check your own studies
 
-Before rolling out 3.15, spot-check your real studies against these cases:
-
-- **Split behavior:** Open a series with a localizer/scout image, a diffusion
-  MR series, and a mammography series. Confirm the rows in the study browser
-  match what your hanging protocols expect.
-- **Multiple revisions:** Open a study with several revisions of the same SEG
-  or SR, and confirm each row loads its own distinct object.
-- **Merged data sources:** If your deployment combines multiple servers, open a
-  parametric map stored on one server over images hosted on the other.
-- **Remove the old opt-in flag:** If your 3.14 site loaded the
-  `split/enableNewSplit` customization, delete it—split rules are always active
-  in 3.15.
+- **Groups.** Open a series with a scout image, a diffusion MR and a mammogram. Compare the
+  rows with what your hanging protocols expect.
+- **Versions.** Open a study with several versions of a SEG or an SR. Each row must open its
+  own version.
+- **Two servers.** If you merge servers, open a parametric map from one server on images
+  from the other.
+- **The old option.** Delete the `split/enableNewSplit` customization if you used it. The
+  split rules are always on.

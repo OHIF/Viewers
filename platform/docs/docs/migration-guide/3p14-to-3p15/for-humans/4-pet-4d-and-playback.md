@@ -2,30 +2,24 @@
 id: pet-4d-and-playback
 sidebar_position: 4
 title: PET, 4D and playback
-summary: Quantitative and playback differences between OHIF 3.14 and 3.15, covering PET windowing, SUV scaling, TMTV thresholds and MIPs, cross-series measurements, 4D dimension groups, CSV exports, calibration, and cine.
+summary: The changes in OHIF 3.15 that can alter a picture, an SUV or an exported file without an error. Covers PET windows, SUV scaling, TMTV thresholds and MIPs, measurements across series, 4D dimension groups, CSV files, calibration and cine.
 ---
 
 import Screenshots, { BeforeAfter } from '@site/src/components/Screenshots';
 
 # PET, 4D and playback
 
-Unlike a renamed API, the changes on this page won't throw a build error or log
-a crash—they can quietly change a rendered image, a calculated SUV, or an
-exported CSV column. Walk through these items with the clinicians and
-researchers who depend on quantitative workflows, and compare 3.15 against 3.14
-on the same test studies.
+Nothing on this page gives an error. It can still change a picture, an SUV or a CSV file.
+Go through it with the people who rely on these numbers, and compare 3.14 with 3.15 on the
+same studies.
 
-## PET windows follow the decoded data
+## The PET window
 
-In 3.14, TMTV's `getPTVOIRange` callback set a width of 5 and a center of 2.5
-for SUV-scaled PET. With the default `LINEAR` mapping, that gave a display range
-of **0–4 SUV**. In 3.15, Cornerstone 6 opens SUV-scaled PET at **0–5 SUV**.
-The same uptake can look different at the new window. Changing the display
-range leaves the measured values unchanged.
+In 3.14, TMTV set the window of an SUV PET to a width of 5 and a center of 2.5, which
+showed **0 to 4 SUV**. In 3.15, Cornerstone picks the window from the units of the data and
+shows **0 to 5 SUV**. The same uptake can look different. The measured values do not change.
 
-Remove the callback and its reference in the hanging protocol. Cornerstone
-chooses the initial window from the decoded units, including when a series
-has no valid SUV scaling.
+Remove the old callback from your hanging protocol.
 
 ```diff title="extensions/tmtv/src/utils/hpViewports.ts"
    displaySets: [
@@ -43,180 +37,144 @@ has no valid SUV scaling.
 
 <BeforeAfter>
 
-[![TMTV in OHIF 3.14; the PET viewports read W 5, L 3](../../../assets/img/migration-3p15/tmtv-before.webp)](../../../assets/img/migration-3p15/tmtv-before.webp)
+[![TMTV in OHIF 3.14, where the PET viewports read W 5, L 3](../../../assets/img/migration-3p15/tmtv-before.webp)](../../../assets/img/migration-3p15/tmtv-before.webp)
 The PET row reads `W: 5 L: 3`.
 
-[![TMTV in OHIF 3.15; the PET viewports read W 6, L 3](../../../assets/img/migration-3p15/tmtv-after.webp)](../../../assets/img/migration-3p15/tmtv-after.webp)
+[![TMTV in OHIF 3.15, where the PET viewports read W 6, L 3](../../../assets/img/migration-3p15/tmtv-after.webp)](../../../assets/img/migration-3p15/tmtv-after.webp)
 The PET row reads `W: 6 L: 3`.
 
 </BeforeAfter>
 
-If a user edits patient weight or injected dose and that changes the series'
-effective units, OHIF resets the PET layer's window/level automatically while
-leaving the underlying CT and viewport position untouched.
+A user can correct the patient weight or the injected dose. If that changes the units of
+the series, OHIF sets the PET window again. The CT and the position stay as they are.
 
-## Projections and MIP rotation in TMTV
+## Slabs and the rotating MIP
 
-- **Crosshair slabs.** Dragging a crosshair slab handle now defaults to
-  maximum intensity projection (MIP). If your hanging protocol explicitly picked
-  a different blend mode (such as average intensity), dragging preserves that
-  choice. In a TMTV fusion viewport, adjusting the slab updates the CT layer and
-  keeps the PET overlay on its selected slice. Each MPR plane keeps its own
-  thickness and projection mode when you leave MPR and return.
-- **Tall PET MIP rotation.** Each mouse-wheel step rotates the PET MIP by 5°.
-  During continuous scrolling, the GPU renders oblique views with fewer ray
-  samples to keep interaction responsive, then automatically redraws the final
-  angle at full quality as soon as you pause (no extra click or scroll needed).
-  Test both the scrolling smoothness and the resting image quality on your
-  clinical monitors.
-- **CPU rendering.** Empty margins around the PET no longer count toward the
-  sampling limit. At high magnification the projection itself can still exceed
-  that limit. The warning then says that detail is reduced. Waiting longer
-  won't improve this view. Zoom out or make the pane smaller to bring the
-  projection back within the limit.
+- **Crosshair slabs.** Dragging a slab handle now shows the maximum intensity. If your
+  protocol chose another blend mode, such as the average, that one stays. In a TMTV fusion
+  the slab applies to the CT, and the PET stays on its slice. Each MPR plane keeps its own
+  slab when the user leaves MPR and comes back.
+- **The tall PET MIP.** Each step of the mouse wheel turns it by 5°. While it turns, it is
+  drawn with less detail, and it is drawn again in full as soon as the user stops. Check
+  both on your clinical monitors.
+- **On the CPU.** A MIP at a high zoom can need more samples than the CPU allows. The
+  viewer then says that it shows less detail, and waiting does not help. Zoom out or make
+  the viewport smaller.
 
-## Stricter SUV calculation
+## Stricter SUV
 
-PET SUV scaling is now applied cleanly to the entire series—or not at all:
+A PET series is scaled to SUV as a whole or not at all.
 
-- If a required DICOM attribute for SUV calculation is missing or zero, OHIF
-  drops SUV scaling and displays the stored pixel units rather than showing an
-  incorrect SUV number.
-- SUV calculation supports `START` decay correction. Series marked with `ADMIN`
-  or `NONE` remain in their original units. Because 3.14 scaled those series as
-  if they used `START`, **numerical readouts for `ADMIN` and `NONE` PET studies
-  will change in 3.15**.
-- Stored SUV data normalized by something other than body weight is no longer
-  mislabeled as body-weight SUV.
+- If a value that the calculation needs is missing or zero, OHIF shows the stored units. It
+  does not show a wrong SUV.
+- Only `START` decay correction is supported. Series with `ADMIN` or `NONE` keep their own
+  units. OHIF 3.14 scaled them as if they were `START`, so **their numbers change in
+  3.15**.
+- SUV data that is not based on body weight is no longer labeled as body-weight SUV.
 
-These rules follow [DICOM PS3.3 C.8.9](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.9.html)
+The rules follow
+[DICOM PS3.3 C.8.9](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.9.html)
 and the
 [QIBA SUV calculation](https://qibawiki.rsna.org/images/8/86/SUV_vendorneutral_pseudocode_20180626_DAC.pdf).
 
-## Explicit units for TMTV thresholds
+## TMTV thresholds have units
 
-The rectangle threshold tool now ties every threshold limit to an explicit unit:
+- With the `range` strategy, a limit is in `'SUV'` or in `'native'` units. Changing the unit
+  clears the limits, so an SUV limit is never used on raw counts.
+- With the `roi_stat` strategy, the weight goes from `0` to `1`. It is a fraction of the
+  highest value in the selected rectangles.
+- The tool does not write into a segment that the active viewport may not edit.
 
-- With the `range` strategy, limits carry either `'SUV'` or `'native'` units.
-  Switching units clears the current limits so an SUV cutoff can never be
-  applied accidentally to raw activity counts.
-- With the `roi_stat` strategy, the weight is a fraction from `0` to `1` of the
-  maximum voxel value inside the selected rectangles.
-- The tool will not write into a segment if the active viewport isn't allowed
-  to edit it.
-
-The limits in the panel now show their unit. The old label was the modality:
+The panel now names the unit. It used to name the modality.
 
 <BeforeAfter>
 
-[![OHIF 3.14 threshold panel with limits labelled CT and PT](../../../assets/img/migration-3p15/threshold-before.webp)](../../../assets/img/migration-3p15/threshold-before.webp)
+[![OHIF 3.14 threshold panel with limits labeled CT and PT](../../../assets/img/migration-3p15/threshold-before.webp)](../../../assets/img/migration-3p15/threshold-before.webp)
 
-[![OHIF 3.15 threshold panel with limits labelled CT and SUV](../../../assets/img/migration-3p15/threshold-after.webp)](../../../assets/img/migration-3p15/threshold-after.webp)
+[![OHIF 3.15 threshold panel with limits labeled CT and SUV](../../../assets/img/migration-3p15/threshold-after.webp)](../../../assets/img/migration-3p15/threshold-after.webp)
 
 </BeforeAfter>
 
-## Cross-series drawings and loaded measurements
+## Measurements across series
 
-By default in 3.15, a measurement drawn on one series stays on that series. In
-3.14, volume viewports displayed every annotation sharing the same Frame of
-Reference, so a Length drawn on a CT automatically showed up on the PET too.
+In 3.14, a Length drawn on a CT volume also showed on a PET with the same frame of
+reference. In 3.15, a new measurement stays on the series where it was drawn.
 
-If you want that cross-series behavior in a fusion layout, opt in explicitly.
-Here is how TMTV configures its CT, PET, and fusion viewports:
+TMTV asks for the old behavior in each of its CT, PET and fusion viewports. Do the same in
+your own fusion protocol if you want it.
 
-```ts title="extensions/tmtv/src/utils/hpViewports.ts"
-export const petCtPaneDisplay: AppTypes.ViewportGrid.PaneDisplay = {
-  scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
+```ts title="In your hanging protocol"
+const viewportOptions = {
+  viewportType: 'planar',
+  display: {
+    scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
+  },
 };
 ```
 
-Each CT, PET, and fusion viewport in the TMTV protocol passes
-`display: petCtPaneDisplay`. Copy this setting into your own fusion protocols
-if new drawings should appear across modalities, or omit it to keep drawings
-scoped to the series where they were drawn.
-
 [![A length drawn on the axial CT in TMTV also shows on the axial PET and fusion viewports](../../../assets/img/migration-3p15/tmtv-length.webp)](../../../assets/img/migration-3p15/tmtv-length.webp)
-A Length drawn on the CT in TMTV mode also shows on the PET and the fusion.
+In TMTV, a Length drawn on the CT also shows on the PET and the fusion.
 
-Loaded measurement SRs behave slightly differently from brand-new drawings:
+Saved reports do not need this setting. After **Load**, the measurements of an SR show on
+the CT and on the PET when both share a frame of reference and the viewport is on the right
+slice. Loading does not move any viewport. A click on a row of the Measurements panel moves
+the active one.
 
-- During initial **review**, the SR appears only in the viewport where you
-  opened it.
-- After **Load**, a measurement can appear on both CT and PET when the two
-  series share a Frame of Reference (once each viewport is scrolled to the
-  finding's slice). Switching between those viewports keeps the measurement
-  visible in the Measurements panel.
-- Loading doesn't jump viewports to a new slice on its own—click a row in the
-  Measurements panel to move the active viewport directly to that finding's
-  physical position.
-
-Finally, drawing an ellipse on a fusion viewport measures the **PET** layer
-rather than the underlying CT, driven by `fusionPETMeasurementTargets` exported
-from `@ohif/extension-tmtv`. If you maintain a custom fusion tool group, check
-its target configuration against that helper.
+An ellipse on a fusion viewport measures the **PET** and not the CT. If you have your own
+fusion tools, compare them with `fusionPETMeasurementTargets` from `@ohif/extension-tmtv`.
 
 ## Dimension groups replace time points
 
-Because a 4D series can split across time, b-value, or other DICOM dimensions,
-OHIF 3.15 standardizes on **dimension groups** (numbered starting at `1`)
-instead of zero-based time points. Stepping to another dimension group can also
-keep the current anatomical slice in place.
+A 4D series can change over time, b-value or something else. OHIF 3.15 calls each step a
+**dimension group** and counts from `1`.
 
-The 4D panel now counts the dimension groups as they load, and **Generate** waits
-for the ones it needs:
+The 4D panel shows how many groups have loaded. **Generate** waits for the ones it needs.
 
 <BeforeAfter>
 
 [![OHIF 3.14 4D controls with no loading state](../../../assets/img/migration-3p15/4d-controls-before.webp)](../../../assets/img/migration-3p15/4d-controls-before.webp)
 
-[![OHIF 3.15 4D controls: 5 of 40 dimension groups loaded, and Generate waits for 35 more](../../../assets/img/migration-3p15/4d-controls-after.webp)](../../../assets/img/migration-3p15/4d-controls-after.webp)
+[![OHIF 3.15 4D controls with 5 of 40 dimension groups loaded, and Generate waits for 35 more](../../../assets/img/migration-3p15/4d-controls-after.webp)](../../../assets/img/migration-3p15/4d-controls-after.webp)
 
 </BeforeAfter>
 
-| 4D CSV export detail | Before | After |
+| 4D CSV file | Before | After |
 | --- | --- | --- |
-| Column headers | `Time Point 0` … `Time Point N-1` | `Dimension Group 1` … `Dimension Group N` |
-| Timing metadata | Not included | Adds a `Frame Reference Time (ms)` row when present in the series |
-| Multi-segment output | All segments merged together | Separate block per segment |
-| Mask on a different voxel grid | Not checked | Flagged in the report and excluded from values |
+| Columns | `Time Point 0` to `Time Point N-1` | `Dimension Group 1` to `Dimension Group N` |
+| Times | Not in the file | A `Frame Reference Time (ms)` row, when the series has it |
+| Several segments | Merged into one | One block for each segment |
+| A mask on another voxel grid | Not checked | Named in the report and left out of the values |
 
-For 4D segmentations, `dimensionGroupScope` (`'all'` or `'each'`) replaces
-`timePointScope`. Both the kinetic chart and the 4D CSV export require a mask
-scoped to `'all'` dimension groups.
+`dimensionGroupScope` replaces `timePointScope`, with `'all'` or `'each'`. The chart and the
+4D CSV file need a mask for `'all'` groups.
 
-## Properly escaped CSV exports
+## CSV files
 
-Measurement, segmentation, TMTV, and 4D exports now go through a single CSV
-writer. It properly quotes fields containing commas, quotes, or line breaks,
-leaves missing values empty, and prefixes values that spreadsheets could
-interpret as formulas with a leading apostrophe (`'`).
+All exports now use one CSV writer. It quotes a cell that has a comma, a quote or a line
+break. A missing value is an empty cell. A value that a spreadsheet could run as a formula
+starts with an apostrophe (`'`).
 
-:::warning Check downstream CSV scripts
-Make sure any script or analysis pipeline reading OHIF exports uses a real CSV
-parser. Naive parsers that do `line.split(',')` will break on quoted labels.
+:::warning Check the scripts that read these files
+A script that splits each line at the commas breaks on a quoted label. Use a real CSV
+parser.
 :::
 
 ## Calibration and playback
 
-- **Calibration is acquired-plane only.** Pixel calibration works only when an
-  image is displayed in its acquisition plane. Reformatted planes inherit the
-  spacing of their volume (even if aligned close to the acquisition plane), and
-  the toolbar button explains why calibration is disabled there.
+- **Calibration** works only on an image that is shown as it was acquired. A reformatted
+  plane has the spacing of its volume. The button now says why it is off.
 
 <BeforeAfter>
 
-[![OHIF 3.14 tooltip: Not available on the current viewport](../../../assets/img/migration-3p15/calibration-before.webp)](../../../assets/img/migration-3p15/calibration-before.webp)
+[![OHIF 3.14 tooltip, Not available on the current viewport](../../../assets/img/migration-3p15/calibration-before.webp)](../../../assets/img/migration-3p15/calibration-before.webp)
 
-[![OHIF 3.15 tooltip: Calibration requires an image shown as it was acquired](../../../assets/img/migration-3p15/calibration-after.webp)](../../../assets/img/migration-3p15/calibration-after.webp)
+[![OHIF 3.15 tooltip, Calibration requires an image shown as it was acquired](../../../assets/img/migration-3p15/calibration-after.webp)](../../../assets/img/migration-3p15/calibration-after.webp)
 
 </BeforeAfter>
 
-- **FrameTime vs. FPS.** The image handler stores `FrameTime` in milliseconds,
-  while cine playback works in frames per second. If custom code previously
-  passed one straight into the other, convert between them explicitly.
-- **Synchronized 4D playback.** Multiple viewports following the same 4D series
-  now play in sync. Preclinical 4D mode waits until every dimension group has
-  loaded before starting playback so frames don't flash blank mid-loop.
-- **Default cache size is 3 GB.** The dynamic volume extension no longer bumps
-  Cornerstone's cache ceiling to 5 GB automatically. If your 4D workflows need
-  more memory, set `maxCacheSize` (in bytes) explicitly in your site config.
+- **`FrameTime`** is in milliseconds, and cine works in frames per second. Convert the value
+  if your code passes one to the other.
+- **4D playback** keeps all viewports of a series in step. Preclinical 4D mode starts when
+  every group has loaded, so no frame is blank.
+- **The cache** is 3 GB by default. The 4D extension no longer raises it to 5 GB. If your 4D
+  studies need more, set `maxCacheSize` in bytes in your site configuration.
