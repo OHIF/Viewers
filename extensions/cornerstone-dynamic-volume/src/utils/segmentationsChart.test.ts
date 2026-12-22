@@ -185,7 +185,7 @@ function setup({
     viewportGridService: {
       getState: () => ({ viewports: panes }),
       getActiveViewportId: () => 'fusionAxial',
-      setAssignments: jest.fn(async () => undefined),
+      open: jest.fn(async () => ({ status: 'opened' })),
     },
     uiNotificationService: { show: jest.fn() },
     hangingProtocolService,
@@ -386,9 +386,10 @@ describe('the chart of the segmentations', () => {
 
     expect(chart.excludeFromHangingProtocol).toBe(true);
     expect(services.displaySetService.addDisplaySets).toHaveBeenCalledWith(chart);
-    expect(services.viewportGridService.setAssignments).toHaveBeenCalledWith([
-      { viewportId: 'seriesChart', source: chart.displaySetInstanceUID },
-    ]);
+    expect(services.viewportGridService.open).toHaveBeenCalledWith(
+      'seriesChart',
+      chart.displaySetInstanceUID
+    );
     expect(services.hangingProtocolService.displaySets).toEqual([]);
     expect(displaySets.has(chart.displaySetInstanceUID)).toBe(true);
     // Nothing was left out.
@@ -416,13 +417,14 @@ describe('the chart of the segmentations', () => {
     expect(services.uiNotificationService.show).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'The chart shows when the 4D series has loaded' })
     );
-    expect(services.viewportGridService.setAssignments).not.toHaveBeenCalled();
+    expect(services.viewportGridService.open).not.toHaveBeenCalled();
 
     volume.finishLoading();
     const chart = await shown;
-    expect(services.viewportGridService.setAssignments).toHaveBeenCalledWith([
-      { viewportId: 'seriesChart', source: chart.displaySetInstanceUID },
-    ]);
+    expect(services.viewportGridService.open).toHaveBeenCalledWith(
+      'seriesChart',
+      chart.displaySetInstanceUID
+    );
   });
 
   it('stops waiting when the load of its 4D series is cancelled, shows nothing and tells the user', async () => {
@@ -444,7 +446,7 @@ describe('the chart of the segmentations', () => {
       expect.objectContaining({ message: 'The 4D series has not finished loading', type: 'error' })
     );
     expect(services.displaySetService.addDisplaySets).not.toHaveBeenCalled();
-    expect(services.viewportGridService.setAssignments).not.toHaveBeenCalled();
+    expect(services.viewportGridService.open).not.toHaveBeenCalled();
   });
 
   it('shows nothing when the chart pane left the grid while it waited, or the mode exited', async () => {
@@ -463,7 +465,7 @@ describe('the chart of the segmentations', () => {
     await expect(exited).resolves.toBeUndefined();
 
     expect(services.displaySetService.addDisplaySets).not.toHaveBeenCalled();
-    expect(nextServices.viewportGridService.setAssignments).not.toHaveBeenCalled();
+    expect(nextServices.viewportGridService.open).not.toHaveBeenCalled();
   });
 
   it('has no curve of a series of which the cache dropped an image, and tells the user', async () => {
@@ -476,7 +478,7 @@ describe('the chart of the segmentations', () => {
     expect(services.uiNotificationService.show).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'The 4D series has not finished loading', type: 'error' })
     );
-    expect(services.viewportGridService.setAssignments).not.toHaveBeenCalled();
+    expect(services.viewportGridService.open).not.toHaveBeenCalled();
   });
 
   it('leaves the pane empty while no segment has voxels', async () => {
@@ -484,6 +486,6 @@ describe('the chart of the segmentations', () => {
     mockReads.liver = { segments: [segment('liver', 1, 'Liver', [])] };
     const { servicesManager, services } = setup();
     await expect(showSegmentationsChart({ servicesManager })).resolves.toBeUndefined();
-    expect(services.viewportGridService.setAssignments).not.toHaveBeenCalled();
+    expect(services.viewportGridService.open).not.toHaveBeenCalled();
   });
 });

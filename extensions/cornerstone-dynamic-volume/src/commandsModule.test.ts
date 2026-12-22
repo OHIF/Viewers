@@ -211,12 +211,11 @@ describe('the 4D commands', () => {
     expect(getComputedDisplaySet).toHaveBeenCalledWith(services.displaySetService, 'pt4d');
   });
 
-  it('tell the user when the grid refuses the computed image', async () => {
+  it('does not repeat the rejection already reported by the grid', async () => {
     const { actions, services } = setup({ openStatus: 'rejected' });
     await actions.swapDynamicWithComputedDisplaySet({ displaySet: mockComputed as never });
-    expect(services.uiNotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Not a PT', type: 'error' })
-    );
+    expect(services.viewportGridService.open).toHaveBeenCalledTimes(1);
+    expect(services.uiNotificationService.show).not.toHaveBeenCalled();
   });
 
   it('show the chart of the segmentations in the pane asked for', async () => {

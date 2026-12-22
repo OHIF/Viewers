@@ -58,6 +58,33 @@ const commandsModule = ({
     }
   }
 
+  /**
+   * The row that Previous and Next went to. A parametric map and a loaded SEG,
+   * RTSTRUCT or SR show over their images, so what a viewport shows does not say
+   * at which of those rows the reader is.
+   */
+  let lastStep:
+    | { viewportId: string; displaySetInstanceUID: string; openedBefore?: string }
+    | undefined;
+
+  function getCurrentRow(viewportId: string): string | undefined {
+    const shown = viewportGridService.get(viewportId);
+    if (lastStep?.viewportId === viewportId) {
+      const { displaySetInstanceUID: id, openedBefore } = lastStep;
+      const isShown =
+        shown?.layers?.some(layer => layer.displaySetId === id) ||
+        (shown?.display?.collections?.[id] ?? 'hide') !== 'hide';
+      const hasOpenedSince = shown?.opened && shown.opened !== openedBefore;
+      if (
+        viewportGridService.getLoadState(viewportId)?.displaySetId === id ||
+        (isShown && !hasOpenedSince)
+      ) {
+        return id;
+      }
+    }
+    return shown?.opened ?? shown?.source;
+  }
+
   const actions = {
     ...layerCommands(servicesManager.services),
 
@@ -212,14 +239,7 @@ const commandsModule = ({
         return;
       }
 
-      viewportGridService.resizeLayout({
-        numRows,
-        numCols,
-        isHangingProtocolLayout,
-        createViewport: hangingProtocolService.createViewportMatcher({
-          useActiveProtocol: isHangingProtocolLayout,
-        }),
-      });
+      viewportGridService.resizeLayout({ numRows, numCols, isHangingProtocolLayout });
     },
 
     toggleOneUp() {
@@ -250,9 +270,9 @@ const commandsModule = ({
 
     openDICOMTagViewer({ displaySetInstanceUID }: { displaySetInstanceUID?: string }) {
       const activeId = viewportGridService.getActiveViewportId();
-      const assignment = activeId ? viewportGridService.getAssignment(activeId) : undefined;
+      const shown = activeId ? viewportGridService.get(activeId) : undefined;
       const displaySets = displaySetService.getDisplaySets();
-      const candidates = [displaySetInstanceUID, assignment?.opened, assignment?.source];
+      const candidates = [displaySetInstanceUID, shown?.opened, shown?.source];
       const defaultDisplaySetInstanceUID =
         candidates.find(id => id && displaySets.some(set => set.displaySetInstanceUID === id)) ??
         displaySets[0]?.displaySetInstanceUID;
@@ -281,11 +301,7 @@ const commandsModule = ({
     },
 
     scrollActiveThumbnailIntoView: () => {
-      const { activeViewportId, viewports } = viewportGridService.getState();
-
-      const activeViewport = viewports.get(activeViewportId);
-      const activeDisplaySetInstanceUID =
-        activeViewport?.assignment?.opened ?? activeViewport?.assignment?.source;
+      const activeDisplaySetInstanceUID = getCurrentRow(viewportGridService.getActiveViewportId());
 
       if (!activeDisplaySetInstanceUID) {
         return;
@@ -314,8 +330,7 @@ const commandsModule = ({
 
       const currentDisplaySets = displaySetService.getActiveDisplaySets();
       const activeViewportId = viewportGridService.getActiveViewportId();
-      const pane = viewportGridService.getAssignment(activeViewportId);
-      const current = pane?.opened ?? pane?.source;
+      const current = getCurrentRow(activeViewportId);
       const activeDisplaySetIndex = currentDisplaySets.findIndex(
         ds => ds.displaySetInstanceUID === current
       );
@@ -345,14 +360,13 @@ const commandsModule = ({
 
       const { displaySetInstanceUID } = currentDisplaySets[displaySetIndexToShow];
 
+      lastStep = {
+        viewportId: activeViewportId,
+        displaySetInstanceUID,
+        openedBefore: viewportGridService.get(activeViewportId)?.opened,
+      };
       return viewportGridService.open(activeViewportId, displaySetInstanceUID).then(result => {
-        if (result.status === 'rejected') {
-          uiNotificationService.show({
-            title: 'Navigate Viewport Display Set',
-            message: result.reason,
-            type: 'info',
-          });
-        } else if (result.status === 'opened') {
+        if (result.status === 'opened') {
           requestAnimationFrame(() => actions.scrollActiveThumbnailIntoView());
         }
       });

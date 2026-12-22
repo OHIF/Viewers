@@ -7,7 +7,7 @@ export default {
     const { hangingProtocolService, viewportGridService, displaySetService } =
       servicesManager.services;
     const viewportId = viewportGridService.getActiveViewportId();
-    const source = viewportId && viewportGridService.getAssignment(viewportId)?.source;
+    const source = viewportId && viewportGridService.get(viewportId)?.source;
     const displaySet = source && displaySetService.getDisplaySetByUID(source);
     if (!displaySet) {
       return [];

@@ -110,8 +110,8 @@ test('a document that cannot be shown does not hold back the rest of the layout'
     }),
   });
   const document = request('pdf');
-  render(document.render(() => grid.markViewportReady('pdf', grid.getAssignment('pdf'))));
-  grid.markViewportReady('ct', grid.getAssignment('ct'));
+  render(document.render(() => grid.markViewportReady('pdf', grid.get('pdf'))));
+  grid.markViewportReady('ct', grid.get('ct'));
   expect(onReady).not.toHaveBeenCalled();
   await act(async () => document.resolve({ ok: false, reason: 'retrieve-failed' }));
   expect(screen.getByText('Unable to retrieve this document')).toBeTruthy();

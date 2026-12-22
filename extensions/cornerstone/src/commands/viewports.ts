@@ -286,13 +286,13 @@ export default function viewportCommands({ servicesManager }: Types.Extensions.E
       if (!(viewport instanceof PlanarViewport) || !viewport.canRenderOrientation(orientation)) {
         return;
       }
-      const pane = viewportGridService.getAssignment(viewport.id);
+      const pane = viewportGridService.get(viewport.id);
       if (!pane || pane.source !== viewport.getSourceDisplaySetId()) {
         return;
       }
       // The host applies an orientation change in place, including after the grid
       // is restored. Keep just one owner of the requested view.
-      return viewportGridService.setAssignments([{ ...pane, view: { ...pane.view, orientation } }]);
+      return viewportGridService.update(viewport.id, { view: { orientation } });
     },
   };
 

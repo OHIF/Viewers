@@ -128,16 +128,16 @@ function isPlanar(viewportGridService: AppTypes.ViewportGridService, viewportId:
 type Pane = AppTypes.ViewportGrid.PaneAssignment;
 
 function ownsFinding(pane: Pane | undefined, collectionId: string | undefined): boolean {
-  if (!collectionId || !pane?.opened || !pane.display) {
+  if (!collectionId || !pane?.display) {
     return false;
   }
   const { editing, drawTo, collections } = pane.display;
   return editing === false
     ? pane.opened === collectionId && collections?.[collectionId] === 'view'
-    : editing === true && drawTo === collectionId && collections?.[collectionId] === 'edit';
+    : drawTo === collectionId && collections?.[collectionId] === 'edit';
 }
 
-/** A compatible image may be showing the original while the requested finding is in a copy. */
+/** A compatible image may still exclude the requested collection. */
 function allowsFinding(pane: Pane | undefined, collectionId: string | undefined): boolean {
   if (!collectionId) {
     return true;
@@ -157,12 +157,10 @@ function choosePane(
   collectionId?: string
 ): string | undefined {
   const viewportIds = [...viewportGridService.getState().viewports.keys()].filter(id =>
-    allowsFinding(viewportGridService.getAssignment(id), collectionId)
+    allowsFinding(viewportGridService.get(id), collectionId)
   );
   const planar = viewportIds.filter(id => isPlanar(viewportGridService, id));
-  const showing = planar.filter(
-    id => viewportGridService.getAssignment(id)?.source === displaySetId
-  );
+  const showing = planar.filter(id => viewportGridService.get(id)?.source === displaySetId);
   if (showing.length) {
     return showing.includes(activeViewportId) ? activeViewportId : showing[0];
   }
@@ -170,7 +168,10 @@ function choosePane(
     return activeViewportId;
   }
   return (
-    planar.find(id => !viewportGridService.getAssignment(id)?.opened) ??
+    planar.find(id => {
+      const target = viewportGridService.get(id);
+      return !target?.opened && (!target?.display?.drawTo || target.display.drawTo === 'default');
+    }) ??
     planar[0] ??
     (viewportIds.includes(activeViewportId) ? activeViewportId : viewportIds[0])
   );
@@ -314,7 +315,7 @@ function showReference(
     const orientation = attempt(() =>
       JSON.parse(JSON.stringify(viewport.getViewState().orientation))
     );
-    const pane = viewportGridService.getAssignment(viewportId);
+    const pane = viewportGridService.get(viewportId);
     if (
       orientation &&
       pane &&
@@ -323,9 +324,7 @@ function showReference(
       stableStringify(normalizeOrientation(pane.view?.orientation as never)) !==
         stableStringify(orientation)
     ) {
-      void viewportGridService
-        .setAssignments([{ ...pane, view: { ...pane.view, orientation } }])
-        .catch(error => console.warn('[measurementNavigation] The grid keeps its plane', error));
+      viewportGridService.update(viewportId, { view: { orientation } });
     }
   }
 
@@ -372,7 +371,7 @@ export function createMeasurementNavigator(
     const activeId = activeViewportId ?? viewportGridService.getActiveViewportId();
 
     // A jump within the active review belongs there even if another pane shows its source.
-    const keepReview = ownsFinding(viewportGridService.getAssignment(activeId), collectionId);
+    const keepReview = ownsFinding(viewportGridService.get(activeId), collectionId);
     const compatibleId = cornerstoneViewportService.findNavigationCompatibleViewportId(
       activeId,
       reference
@@ -397,7 +396,7 @@ export function createMeasurementNavigator(
     if (
       compatible &&
       (!keepReview || compatibleId === activeId) &&
-      allowsFinding(viewportGridService.getAssignment(compatibleId), collectionId)
+      allowsFinding(viewportGridService.get(compatibleId), collectionId)
     ) {
       showReference(viewportGridService, compatibleId, compatible, reference, points);
       return { status: 'navigated', viewportId: compatibleId };

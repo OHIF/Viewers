@@ -248,6 +248,15 @@ export default class HangingProtocolService extends PubSubService {
     return this.getProtocolById('default');
   }
 
+  /** The default protocol, for a grid that works without one too. */
+  private _findDefaultProtocol(): HangingProtocol.Protocol | undefined {
+    try {
+      return this.getDefaultProtocol();
+    } catch (error) {
+      hpLog.warn('New viewports stay empty without a default protocol', error);
+    }
+  }
+
   /** Gets the viewport match details.
    * @deprecated because this method is expected to go away as the HP service
    *    becomes more stateless.
@@ -1202,6 +1211,8 @@ export default class HangingProtocolService extends PubSubService {
    * Create a matcher for one grid resize. Rank the candidates once, on demand.
    * Using the default template must never activate a different protocol or
    * replace the active stage's selector matches.
+   *
+   * @internal `viewportGridService.resizeLayout` asks for it.
    */
   public createViewportMatcher({ useActiveProtocol = false } = {}): (
     inDisplay: string[]
@@ -1210,9 +1221,9 @@ export default class HangingProtocolService extends PubSubService {
     let template: HangingProtocol.Viewport;
     return (inDisplay: string[]) => {
       if (!template) {
-        const protocol = useActiveProtocol ? this.protocol : this.getDefaultProtocol();
-        const stage = protocol.stages[useActiveProtocol ? this.stageIndex : 0];
-        template = stage?.defaultViewport ?? protocol.defaultViewport;
+        const protocol = useActiveProtocol ? this.protocol : this._findDefaultProtocol();
+        const stage = protocol?.stages[useActiveProtocol ? this.stageIndex : 0];
+        template = stage?.defaultViewport ?? protocol?.defaultViewport;
         if (!template) {
           return {};
         }

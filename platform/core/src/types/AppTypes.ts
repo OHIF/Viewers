@@ -387,6 +387,7 @@ declare global {
       export type CollectionShare = ViewportGridTypes.CollectionShare;
       export type PaneLoadState = ViewportGridTypes.PaneLoadState;
       export type OpenOptions = ViewportGridTypes.OpenOptions;
+      export type UpdateOptions = ViewportGridTypes.UpdateOptions;
       export type OpenResult = ViewportGridTypes.OpenResult;
     }
   }

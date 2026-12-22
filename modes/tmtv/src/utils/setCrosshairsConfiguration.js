@@ -18,7 +18,7 @@ export default function setCrosshairsConfiguration({
 
   const sources = toolGroup
     .getViewportIds()
-    .map(viewportId => viewportGridService.getAssignment(viewportId)?.source)
+    .map(viewportId => viewportGridService.get(viewportId)?.source)
     .filter(Boolean);
   const slabDisplaySetIds = Array.from(new Set(sources));
 

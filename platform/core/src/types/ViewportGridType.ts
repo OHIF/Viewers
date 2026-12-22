@@ -33,7 +33,7 @@ export interface GridViewportOptions {
   allowUnmatchedView?: boolean;
   background?: [number, number, number];
   syncGroups?: Array<SyncGroup | string>;
-  /** Initial findings policy. A layout's `editing: false` applies across changes of series. */
+  /** Initial display settings. A layout's `editing: false` applies across changes of series. */
   display?: PaneDisplay;
   rotation?: number;
   initialImageOptions?: unknown;
@@ -44,7 +44,7 @@ export interface GridViewportOptions {
 }
 
 /**
- * The access that a pane gives a collection of findings.
+ * The access that a viewport gives a collection.
  *
  * - `view`: shown, and navigable, but not editable in this pane.
  * - `edit`: shown and editable in this pane, subject to the pane's `editing`
@@ -140,10 +140,10 @@ export interface PaneDisplay {
 export interface PaneAssignment {
   viewportId: string;
   /**
-   * The display set that the user or a caller opened in this pane, when the
-   * pane draws another display set for it: a SEG, an RTSTRUCT or a measurement
-   * SR opened on the images it references, or a parametric map opened as a
-   * layer. Unset, the pane opened its source.
+   * The SEG, RTSTRUCT or measurement SR that was opened in this viewport, on the
+   * images that it references, and that is neither loaded nor closed yet. It is
+   * read-only until it is loaded. Nothing else sets it: not a series, and not a
+   * parametric map, which is one of the `layers`.
    */
   opened?: string;
   /** The display set instance UID that the pane draws. */
@@ -187,49 +187,64 @@ export interface PaneLoadState {
 export interface OpenOptions {
   /** The display set to show the opened display set on. Skips the resolution. */
   source?: string;
-  /** The access of an opened collection. Defaults to `view`, a read-only review. */
+  /**
+   * The layers to draw over the images, in draw order: a PET over a CT. They
+   * replace the layers of the viewport. An entry for the images themselves sets
+   * their appearance.
+   */
+  layers?: PaneLayer[];
+  /** The access of an opened SEG, RTSTRUCT or SR. Defaults to `view`, read-only. */
   access?: Exclude<CollectionAccess, 'hide'>;
   /**
-   * Where an opened collection shows. `pane` (the default) keeps it in the
-   * opened pane; `compatible` shares it with every pane, now and later, whose
-   * source it is eligible for.
+   * Where an opened SEG, RTSTRUCT or SR shows. `viewport` (the default) keeps it
+   * in the viewport that opened it; `compatible` shows it in every viewport, now
+   * and later, whose images it fits.
    */
-  share?: 'pane' | 'compatible';
+  share?: 'viewport' | 'compatible';
   /**
-   * Adds an opened collection over the findings that the pane shows, as the
-   * overlay menu does. By default it takes the place of the review that the
-   * pane is in. Stored findings always take the place of their own working copy.
+   * Adds an opened SEG, RTSTRUCT or SR to what the viewport shows, as the overlay
+   * menu does. By default it takes the place of the one that is open there.
    */
   add?: boolean;
   /**
-   * The `editing` of the opened pane for an opened collection. Defaults to
-   * `false`, and with `add` to what the pane has.
+   * The `editing` of the viewport for an opened SEG, RTSTRUCT or SR. Defaults to
+   * `false`, and with `add` to what the viewport has.
    */
   editing?: boolean;
-  /** The collection to open, or the one a measurement jump belongs to. */
+  /** The collection of the measurement that `view` jumps to. */
   collectionId?: string;
   /** The appearance of an opened layer. */
   appearance?: LayerAppearance;
-  /** Overrides the view of the opened pane. */
+  /** Overrides the view of the viewport. */
   view?: PaneView;
+}
+
+/** What `ViewportGridService.update` changes. A field that is left out stays as it is. */
+export interface UpdateOptions {
+  /** Merges by key. A key set to `undefined` is cleared. */
+  view?: PaneView;
+  /** Merges by key. A key set to `undefined` is cleared. `collections` is one key. */
+  display?: PaneDisplay;
+  /** All the layers, in draw order. */
+  layers?: PaneLayer[];
+  /** All the synchronization groups. */
+  syncGroups?: GridViewportOptions['syncGroups'];
 }
 
 /** The result of `ViewportGridService.open`. */
 export type OpenResult =
-  | { status: 'opened'; assignments: PaneAssignment[] }
+  | { status: 'opened'; viewports: PaneAssignment[] }
   | { status: 'ambiguous'; candidates: string[] }
+  /** `reason` is a sentence for the user, who has been told. */
   | { status: 'rejected'; reason: string; code: string }
   | { status: 'failed'; error: Error }
   | { status: 'aborted' };
 
 /**
  * A collection that the grid shows in every pane whose source it is eligible
- * for: the panes of the grid now, and the panes made later.
+ * for: the panes of the grid now, and the panes made later. Internal.
  */
 export interface CollectionShare {
-  /** A working copy takes the place of this collection in shared panes.
-   * Explicitly opening the original always starts a separate review. */
-  replaces?: string;
   collectionId: string;
   /** The display set that holds the findings of the collection. */
   displaySetId: string;
@@ -237,6 +252,9 @@ export interface CollectionShare {
   sourceDisplaySetIds: string[];
   access: Exclude<CollectionAccess, 'hide'>;
 }
+
+/** Where the edits of a pane go: new drawings, and the brush. Internal. */
+export type EditTarget = Pick<PaneDisplay, 'drawTo' | 'activeSegmentationId'>;
 
 /** A pane before a review. Internal. */
 export interface PaneBeforeReview {

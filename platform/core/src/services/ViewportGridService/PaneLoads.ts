@@ -32,6 +32,11 @@ function toFraction(progress: unknown): number | undefined {
     : undefined;
 }
 
+/** Whether a row has its data. It can say so after it left the catalog. */
+export function isRowReady(row: AppTypes.DisplaySet | undefined): boolean {
+  return !!row && (typeof row.load !== 'function' || row.isLoaded === true);
+}
+
 /**
  * One consumer of DisplaySetService per pending display set in the grid.
  * Panes can join or leave in any order. Releasing the last pane cancels only
@@ -48,10 +53,7 @@ export default class PaneLoads {
   ) {}
 
   isReady(id: string): boolean {
-    const displaySet = this.catalog()?.getDisplaySetByUID(id);
-    return Boolean(
-      displaySet && (typeof displaySet.load !== 'function' || displaySet.isLoaded === true)
-    );
+    return isRowReady(this.catalog()?.getDisplaySetByUID(id));
   }
 
   errorFor(id: string): Error | undefined {

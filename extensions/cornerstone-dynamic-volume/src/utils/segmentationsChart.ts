@@ -364,7 +364,11 @@ export async function showSegmentationsChart({
     return undefined;
   }
   displaySetService.addDisplaySets(chart);
-  await viewportGridService.setAssignments([{ viewportId, source: chart.displaySetInstanceUID }]);
+  const result = await viewportGridService.open(viewportId, chart.displaySetInstanceUID);
+  if (result.status !== 'opened') {
+    removeChart(displaySetService, chart);
+    return undefined;
+  }
   // The session ended, or another owner removed the chart, while the pane took it.
   if (!holdsRow(displaySetService, chart)) {
     return undefined;

@@ -87,18 +87,12 @@ describe('layout commands', () => {
     isHangingProtocolLayout => {
       const { actions, services } = makeCommandsModule();
       actions.setViewportGridLayout({ numRows: 1, numCols: 2, isHangingProtocolLayout });
-      const { createViewportMatcher } = services.hangingProtocolService;
-      expect(createViewportMatcher).toHaveBeenCalledWith({
-        useActiveProtocol: isHangingProtocolLayout,
+      expect(services.hangingProtocolService.createViewportMatcher).not.toHaveBeenCalled();
+      expect(services.viewportGridService.resizeLayout).toHaveBeenCalledWith({
+        numRows: 1,
+        numCols: 2,
+        isHangingProtocolLayout,
       });
-      expect(services.viewportGridService.resizeLayout).toHaveBeenCalledWith(
-        expect.objectContaining({
-          numRows: 1,
-          numCols: 2,
-          isHangingProtocolLayout,
-          createViewport: createViewportMatcher.mock.results[0].value,
-        })
-      );
     }
   );
 

@@ -325,7 +325,7 @@ describe('protocol navigation and grid history', () => {
         id,
         numberOfPriorsReferenced: -1,
         defaultViewport: {
-          viewportOptions: { viewportType: 'planar' },
+          viewportOptions: { viewportType: 'planar', toolGroupId: id },
           displaySets: [{ id: 'displaySetSelector', matchedDisplaySetsIndex: -1 }],
         },
         stages: [
@@ -356,7 +356,7 @@ describe('protocol navigation and grid history', () => {
       displaySet3
     );
     expect(grid.getState()).toBe(previous);
-    grid.resizeLayout({ numRows: 1, numCols: 2, createViewport: hps.createViewportMatcher() });
+    grid.resizeLayout({ numRows: 1, numCols: 2 });
     expect([...grid.getState().viewports.values()].map(p => p.assignment.source)).toEqual([
       'displaySet1',
       'displaySet3',
@@ -367,8 +367,35 @@ describe('protocol navigation and grid history', () => {
     ]);
     catalog.shift();
     expect(hps.changeStage(1)).toBe(true);
-    expect(grid.getAssignment('ctAXIAL').source).toBe('displaySet3');
+    expect(grid.get('ctAXIAL').source).toBe('displaySet3');
     expect(hps.changeStage(1)).toBe(false);
+  });
+
+  it.each([false, true])(
+    'fills a larger grid by itself, from the active protocol only when asked (%s)',
+    isHangingProtocolLayout => {
+      const { hps, grid } = setup();
+      hps.setProtocol('second');
+      grid.resizeLayout({ numRows: 1, numCols: 2, isHangingProtocolLayout });
+      const [kept, added] = [...grid.getState().viewports.values()];
+      expect(kept.assignment.source).toBe('displaySet1');
+      expect(added.assignment.source).toBe('displaySet3');
+      expect(added.viewportOptions.toolGroupId).toBe(
+        isHangingProtocolLayout ? 'second' : 'default'
+      );
+      expect(hps.getState().protocolId).toBe('second');
+    }
+  );
+
+  it('leaves new viewports empty when no protocol can fill them', () => {
+    const { hps, grid } = setup();
+    hps.setProtocol('second');
+    hps.protocols.delete('default');
+    grid.resizeLayout({ numRows: 1, numCols: 2 });
+    expect([...grid.getState().viewports.values()].map(p => p.assignment?.source)).toEqual([
+      'displaySet1',
+      undefined,
+    ]);
   });
 
   it('rechecks stages when new instances complete the same display set in place', () => {
@@ -385,7 +412,7 @@ describe('protocol navigation and grid history', () => {
     const { hps, grid } = setup(catalog, true);
     expect(hps.changeStage(1)).toBe(false);
     catalog.push(displaySet2);
-    grid.resizeLayout({ numRows: 1, numCols: 2, createViewport: hps.createViewportMatcher() });
+    grid.resizeLayout({ numRows: 1, numCols: 2 });
     expect(hps.changeStage(1)).toBe(true);
     expect(hps.getState().stageId).toBe('later');
     catalog.pop();
@@ -422,12 +449,12 @@ describe('protocol navigation and grid history', () => {
     });
     hps.setProtocol('second');
     hps.setProtocol('default');
-    expect(grid.getAssignment('manual').source).toBe('displaySet3');
+    expect(grid.get('manual').source).toBe('displaySet3');
     hps.setProtocol('default', { reset: true });
     hps.setProtocol('second');
     hps.setProtocol('default');
-    expect(grid.getAssignment('ctAXIAL').source).toBe('displaySet1');
-    expect(grid.getAssignment('manual')).toBeUndefined();
+    expect(grid.get('ctAXIAL').source).toBe('displaySet1');
+    expect(grid.get('manual')).toBeUndefined();
   });
 
   it('isolates a layout, stage and selector choices by study and re-matches on study change', () => {
@@ -437,10 +464,10 @@ describe('protocol navigation and grid history', () => {
     hps.setProtocol('default', { activeStudyUID: 'other' });
     expect(hps.getState()).toMatchObject({ activeStudyUID: 'other', stageIndex: 0 });
     expect(grid.getState().viewports.size).toBe(1);
-    expect(grid.getAssignment('ctAXIAL').source).toBe('other-image');
+    expect(grid.get('ctAXIAL').source).toBe('other-image');
     hps.setProtocol('default', { activeStudyUID: studyMatch.StudyInstanceUID });
     expect(grid.getState().viewports.size).toBe(2);
-    expect(grid.getAssignment('ctAXIAL').source).toBe('displaySet1');
+    expect(grid.get('ctAXIAL').source).toBe('displaySet1');
     expect(hps.getState().stageIndex).toBe(1);
   });
 

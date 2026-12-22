@@ -64,16 +64,10 @@ export default {
     callbacks: [
       ({ activeViewportId, servicesManager }) =>
         async displaySetInstanceUID => {
-          const { viewportGridService, uiNotificationService } = servicesManager.services;
-          const result = await viewportGridService.open(activeViewportId, displaySetInstanceUID);
-          if (result.status === 'rejected') {
-            uiNotificationService.show({
-              title: i18n.t('StudyBrowser:Thumbnail Double Click'),
-              message: result.reason,
-              type: 'error',
-              duration: 3000,
-            });
-          }
+          await servicesManager.services.viewportGridService.open(
+            activeViewportId,
+            displaySetInstanceUID
+          );
         },
     ],
   },

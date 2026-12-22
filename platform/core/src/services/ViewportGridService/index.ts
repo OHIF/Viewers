@@ -17,6 +17,7 @@ export type {
   PaneLoadState,
   PaneLoadStatus,
   PaneView,
+  UpdateOptions,
   ViewportGridState,
 } from '../../types/ViewportGridType';
 export type { PaneRole } from './paneAssignments';

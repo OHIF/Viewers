@@ -80,9 +80,7 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
       return undefined;
     }
     const result = await viewportGridService.open(viewportId, toId);
-    if (result.status === 'rejected') {
-      notifyError(result.reason);
-    } else if (result.status === 'failed') {
+    if (result.status === 'failed') {
       notifyError(result.error.message);
     }
     return result;

@@ -35,9 +35,9 @@ function ViewportGridPaneStatus({ viewportId, servicesManager }: ViewportGridPan
 
   const loadState = useSyncExternalStore(
     onChange =>
-      viewportGridService.subscribe(viewportGridService.EVENTS.PANE_LOAD_STATE_CHANGED, onChange)
+      viewportGridService.subscribe(viewportGridService.EVENTS.LOAD_STATE_CHANGED, onChange)
         .unsubscribe,
-    () => viewportGridService.getPaneLoadState(viewportId)
+    () => viewportGridService.getLoadState(viewportId)
   );
 
   if (!loadState) {

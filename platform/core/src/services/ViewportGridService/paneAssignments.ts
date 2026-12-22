@@ -150,48 +150,19 @@ function dropUndefined<T extends object>(value: T | undefined): T | undefined {
 }
 
 /**
- * Remove an unavailable source or just its affected overlays. Collection ids
- * may differ from display set ids, as with editable copies. Never move a layer
- * into the source slot, and keep independent tools and collections intact. The
- * end of a review makes its pane editable again, unless the pane is `locked`.
- *
- * @param replacedByCopy - by discarded copy, whether it took the place of a
- *   stored collection
+ * Remove an unavailable source or just its affected overlays. Never move a layer
+ * into the source slot, and keep independent tools and collections intact. What
+ * the pane had open ends with its collection: see `PaneReviews.settle`.
  */
 export function withoutPaneContent(
   assignment: PaneAssignment,
-  removed: Pick<ReadonlySet<string>, 'has'>,
-  replacedByCopy: ReadonlyMap<string, (collectionId: string) => boolean> = new Map(),
-  locked = false
+  removed: Pick<ReadonlySet<string>, 'has'>
 ): PaneAssignment | undefined {
   if (removed.has(assignment.source)) {
     return;
   }
-  const dropsReview = removed.has(assignment.opened);
   const display = { ...assignment.display };
   if (display.collections) {
-    const collections = { ...display.collections };
-    for (const id of Object.keys(collections)) {
-      const isReplaced = removed.has(id) && replacedByCopy.get(id);
-      if (!isReplaced) {
-        continue;
-      }
-      // A sibling is governed by sharing again, so remove the overrides
-      // installed by the copy.
-      for (const original of Object.keys(collections)) {
-        if (collections[original] === 'hide' && isReplaced(original)) {
-          delete collections[original];
-        }
-      }
-      const { opened } = assignment;
-      const edits = display.drawTo === id || display.activeSegmentationId === id;
-      if (edits && opened && isReplaced(opened)) {
-        // Return the editor to the stored finding.
-        collections[opened] = 'view';
-        display.editing = false;
-      }
-    }
-    display.collections = collections;
     const remaining = Object.entries(display.collections).filter(([id]) => !removed.has(id));
     if (remaining.length) {
       display.collections = Object.fromEntries(remaining);
@@ -199,18 +170,13 @@ export function withoutPaneContent(
       delete display.collections;
     }
   }
-  if (
-    display.editing &&
-    (removed.has(display.drawTo) || removed.has(display.activeSegmentationId))
-  ) {
-    delete display.editing;
-  }
-  if (removed.has(display.drawTo)) {
-    delete display.drawTo;
-    delete display.activeSegmentationId;
-  }
-  if (removed.has(display.activeSegmentationId)) {
-    delete display.activeSegmentationId;
+  for (const target of ['drawTo', 'activeSegmentationId'] as const) {
+    if (removed.has(display[target])) {
+      delete display[target];
+      if (display.editing) {
+        delete display.editing;
+      }
+    }
   }
   if (Array.isArray(display.scope?.exclude)) {
     const exclude = display.scope.exclude.filter(item => !removed.has(item?.segmentationId));
@@ -223,15 +189,28 @@ export function withoutPaneContent(
           : undefined;
     }
   }
-  if (dropsReview && display.editing === false && !locked) {
-    delete display.editing;
-  }
   return normalizeAssignment({
     ...assignment,
-    opened: dropsReview ? undefined : assignment.opened,
     layers: assignment.layers?.filter(layer => !removed.has(layer.displaySetId)),
     display,
   });
+}
+
+/** Gives what a pane shows read-only the access that it was loaded with, if it was. */
+export function withLoadedAccess(
+  display: PaneDisplay | undefined,
+  getAccess: (collectionId: string) => CollectionAccess | undefined
+): PaneDisplay | undefined {
+  if (!display?.collections) {
+    return display;
+  }
+  const collections = Object.fromEntries(
+    Object.entries(display.collections).map(([id, access]) => [
+      id,
+      (access === 'view' && getAccess(id)) || access,
+    ])
+  );
+  return { ...display, collections };
 }
 
 /**
@@ -246,22 +225,20 @@ export function withoutPaneContent(
  * @param display - the display to take the caller's part of
  * @param effective - the display that the grid gave the pane
  * @param sharedCollectionIds - the collections of `effective` that the grid added
+ * @param opened - what the pane has open: its entry is the pane's own
  */
 export function explicitDisplayOf(
   display: PaneDisplay | undefined,
   effective: PaneDisplay | undefined,
-  sharedCollectionIds: readonly string[] | undefined
+  sharedCollectionIds: readonly string[] | undefined,
+  opened?: string
 ): PaneDisplay | undefined {
   if (!display?.collections || !sharedCollectionIds?.length) {
     return display;
   }
   const collections = { ...display.collections };
   for (const id of sharedCollectionIds) {
-    // Choosing a shared copy as the pen makes it explicit in this pane.
-    if (display.editing && (id === display.drawTo || id === display.activeSegmentationId)) {
-      continue;
-    }
-    if (id in collections && collections[id] === effective?.collections?.[id]) {
+    if (id !== opened && collections[id] === effective?.collections?.[id]) {
       delete collections[id];
     }
   }
@@ -361,8 +338,8 @@ export function getCornerstoneDisplay(display: PaneDisplay | undefined): {
  *
  * The first display set that is a source is the source; the other sources and
  * the layers are the layers, in their order; the collections show with `view`
- * access. Returns undefined when the list has no source: the source of its
- * first display set has to be resolved.
+ * access, or with the access that they were loaded with. Returns undefined when
+ * the list has no source: the source of its first display set has to be resolved.
  *
  * When the source of the pane stays, the pane keeps what the list cannot
  * say: the display set it opened, its display settings, the appearance of its
@@ -372,6 +349,7 @@ export function assignmentFromDisplaySetIds({
   viewportId,
   displaySetIds,
   getRole,
+  getAccess = () => 'view',
   view,
   policy,
   previous,
@@ -380,6 +358,7 @@ export function assignmentFromDisplaySetIds({
   viewportId: string;
   displaySetIds: string[];
   getRole: (displaySetId: string) => PaneRole;
+  getAccess?: (collectionId: string) => CollectionAccess;
   view?: PaneView;
   policy?: PaneDisplay;
   previous?: PaneAssignment;
@@ -405,7 +384,7 @@ export function assignmentFromDisplaySetIds({
       return;
     }
     if (roles[index] === 'collection') {
-      collections[id] = 'view';
+      collections[id] = getAccess(id);
       return;
     }
     layers.push(
@@ -439,13 +418,6 @@ export function assignmentFromDisplaySetIds({
     };
   }
 
-  let opened: string | undefined;
-  if (sameSource && previous.opened) {
-    const openedRole = getRole(previous.opened);
-    if (openedRole !== 'layer' || layers.some(layer => layer.displaySetId === previous.opened)) {
-      opened = previous.opened;
-    }
-  }
-
+  const opened = sameSource ? previous.opened : undefined;
   return normalizeAssignment({ viewportId, opened, source, layers, view, display });
 }

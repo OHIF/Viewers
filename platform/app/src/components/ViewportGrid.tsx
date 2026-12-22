@@ -16,7 +16,7 @@ function ViewerViewportGrid(props: AppTypes.ViewportGrid.Props) {
   const { layout, activeViewportId, viewports, isHangingProtocolLayout } = viewportGrid;
   const { numCols, numRows } = layout;
 
-  const { uiNotificationService, customizationService } = servicesManager.services;
+  const { customizationService } = servicesManager.services;
 
   /**
    * A display set dropped on a pane opens there, through the grid: a series
@@ -40,18 +40,7 @@ function ViewerViewportGrid(props: AppTypes.ViewportGrid.Props) {
         appConfig,
       });
       if (!result?.handled) {
-        const opened = await viewportGridService.open(viewportId, displaySetInstanceUID);
-        if (opened.status === 'rejected') {
-          uiNotificationService.show({
-            title: 'Drag and Drop',
-            message:
-              opened.code === 'MISMATCH'
-                ? 'The selected display sets could not be added to the viewport due to a mismatch in the Hanging Protocol rules.'
-                : opened.reason,
-            type: 'error',
-            duration: 3000,
-          });
-        }
+        await viewportGridService.open(viewportId, displaySetInstanceUID);
       }
     };
     await openDisplaySet().catch(error => {

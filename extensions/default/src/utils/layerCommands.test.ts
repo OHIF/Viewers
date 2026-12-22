@@ -1,25 +1,26 @@
 import { layerCommands } from './layerCommands';
 
 function setup() {
-  let assignment: AppTypes.ViewportGrid.PaneAssignment = {
+  let shown: AppTypes.ViewportGrid.PaneAssignment = {
     viewportId: 'a',
     source: 'ct',
     view: { orientation: 'coronal' },
     layers: [{ displaySetId: 'pt' }, { displaySetId: 'dose' }],
-    display: { collections: { default: 'edit', original: 'view', work: 'edit' }, drawTo: 'work' },
+    display: { collections: { default: 'edit', loaded: 'edit' }, drawTo: 'loaded' },
   };
   const grid = {
     getActiveViewportId: () => 'a',
-    getAssignment: () => assignment,
-    getOpenRole: id => (['original', 'seg'].includes(id) ? 'collection' : 'source'),
+    get: () => shown,
+    getOpenRole: id =>
+      ['loaded', 'seg'].includes(id) ? 'collection' : id === 'map' ? 'layer' : 'source',
     setCollectionAccess: jest.fn(),
     isEligible: id => id !== 'unrelated',
-    open: jest.fn(async (_pane, id) => {
-      assignment = { ...assignment, opened: id };
-      return { status: 'opened' };
+    open: jest.fn(async () => ({ status: 'opened' })),
+    update: jest.fn((_viewportId, changes) => {
+      shown = { ...shown, ...changes };
     }),
-    setAssignments: jest.fn(([pane]) => (assignment = pane)),
   };
+  const uiNotificationService = { show: jest.fn() };
   const actions = layerCommands({
     viewportGridService: grid,
     customizationService: {
@@ -28,51 +29,59 @@ function setup() {
     displaySetService: {
       getDisplaySetByUID: id => ({ displaySetInstanceUID: id, Modality: 'PT' }),
     },
-    uiNotificationService: { show: jest.fn() },
+    uiNotificationService,
   } as never);
-  return { actions, grid };
+  return { actions, grid, uiNotificationService };
 }
 
-it('replaces one scalar layer in a single assignment, preserving view, layer order, and the drawing destination', async () => {
+const added = { displaySetId: 'new', appearance: { colormap: { name: 'Hot' }, opacity: 0 } };
+
+it('changes only the layers of the viewport, in their order', async () => {
   const { actions, grid } = setup();
-  const before = grid.getAssignment();
   await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'new', replace: 'pt' });
-  expect(grid.setAssignments).toHaveBeenCalledTimes(1);
-  expect(grid.getAssignment()).toEqual({
-    ...before,
-    layers: [
-      { displaySetId: 'new', appearance: { colormap: { name: 'Hot' }, opacity: 0 } },
-      { displaySetId: 'dose' },
-    ],
-  });
+  await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'pt' });
+  actions.removeDisplaySetLayer({ displaySetInstanceUID: 'dose' });
+  const pt = { ...added, displaySetId: 'pt' };
+  expect(grid.update.mock.calls).toEqual([
+    ['a', { layers: [added, { displaySetId: 'dose' }] }],
+    ['a', { layers: [added, { displaySetId: 'dose' }, pt] }],
+    ['a', { layers: [added, pt] }],
+  ]);
+  expect(grid.open).not.toHaveBeenCalled();
 });
 
 it('cannot remove the source, change an unrelated source or replace a stale menu row', async () => {
   const { actions, grid } = setup();
   actions.removeDisplaySetLayer({ displaySetInstanceUID: 'ct' });
+  actions.removeDisplaySetLayer({ displaySetInstanceUID: 'obsolete' });
   await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'unrelated' });
   await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'pt' });
   await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'new', replace: 'obsolete' });
-  expect(grid.setAssignments).not.toHaveBeenCalled();
+  expect(grid.update).not.toHaveBeenCalled();
+  expect(grid.setCollectionAccess).not.toHaveBeenCalled();
 });
 
-it('adds findings to the pane alone without navigating, and hides the predecessor there after success', async () => {
-  const { actions, grid } = setup();
-  await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'seg', replace: 'original' });
-  expect(grid.open).toHaveBeenCalledWith('a', 'seg', {
-    add: true,
-    source: 'ct',
-    view: { orientation: 'coronal' },
-  });
-  expect(grid.setCollectionAccess.mock.calls).toEqual([['a', 'original', 'hide']]);
-  expect(grid.setAssignments).not.toHaveBeenCalled();
-});
+it.each(['seg', 'map'])(
+  'adds a %s to the viewport alone without navigating, and hides the predecessor there after success',
+  async id => {
+    const { actions, grid } = setup();
+    await actions.addDisplaySetAsLayer({ displaySetInstanceUID: id, replace: 'loaded' });
+    expect(grid.open).toHaveBeenCalledWith('a', id, {
+      add: true,
+      source: 'ct',
+      view: { orientation: 'coronal' },
+    });
+    expect(grid.setCollectionAccess.mock.calls).toEqual([['a', 'loaded', 'hide']]);
+    expect(grid.update).not.toHaveBeenCalled();
+  }
+);
 
-it('never removes the previous finding if the load fails or another open wins', async () => {
-  const { actions, grid } = setup();
-  for (const status of ['failed', 'aborted', 'rejected']) {
+it('never removes the previous finding if the load fails or another open wins, and leaves the message to the grid', async () => {
+  const { actions, grid, uiNotificationService } = setup();
+  for (const status of ['failed', 'aborted', 'rejected', 'ambiguous']) {
     grid.open.mockResolvedValueOnce({ status });
-    await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'seg', replace: 'original' });
+    await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'seg', replace: 'loaded' });
   }
   expect(grid.setCollectionAccess).not.toHaveBeenCalled();
+  expect(uiNotificationService.show).not.toHaveBeenCalled();
 });

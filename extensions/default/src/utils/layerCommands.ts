@@ -4,35 +4,25 @@ type LayerTarget = {
   replace?: string;
 };
 
-/** Layers and findings belong to the pane whose menu adds or removes them. */
+/** The overlay menu of a viewport adds and removes layers and segmentations in that viewport alone. */
 export function layerCommands({
   viewportGridService: grid,
   displaySetService,
   customizationService,
-  uiNotificationService,
 }: AppTypes.Services) {
   function removeDisplaySetLayer({
     viewportId = grid.getActiveViewportId(),
     displaySetInstanceUID: id,
   }: LayerTarget) {
-    const pane = grid.getAssignment(viewportId);
-    if (!pane || !id || id === pane.source) {
+    const shown = grid.get(viewportId);
+    if (!shown || !id || id === shown.source) {
       return;
     }
     if (grid.getOpenRole(id) === 'collection') {
       grid.setCollectionAccess(viewportId, id, 'hide');
-      return;
+    } else if (shown.layers?.some(layer => layer.displaySetId === id)) {
+      grid.update(viewportId, { layers: shown.layers.filter(layer => layer.displaySetId !== id) });
     }
-    if (!pane.layers?.some(layer => layer.displaySetId === id)) {
-      return;
-    }
-    return grid.setAssignments([
-      {
-        ...pane,
-        opened: pane.opened === id ? undefined : pane.opened,
-        layers: pane.layers.filter(layer => layer.displaySetId !== id),
-      },
-    ]);
   }
 
   async function addDisplaySetAsLayer({
@@ -40,40 +30,34 @@ export function layerCommands({
     displaySetInstanceUID: id,
     replace,
   }: LayerTarget) {
-    const pane = grid.getAssignment(viewportId);
+    const shown = grid.get(viewportId);
     const displaySet = displaySetService.getDisplaySetByUID(id);
-    if (!pane || !displaySet || id === pane.source || replace === id) {
+    if (!shown || !displaySet || id === shown.source || replace === id) {
       return;
     }
 
-    const role = grid.getOpenRole(id);
-    if (role !== 'source') {
+    if (grid.getOpenRole(id) !== 'source') {
       // A derived object can require reference resolution or a background
       // load. Leave its predecessor visible until this request succeeds.
       const result = await grid.open(viewportId, id, {
-        // The menu adds to what the pane shows, and keeps its view. Only a
-        // thumbnail open takes the place of other findings and navigates to
-        // the first image that contains one.
+        // The menu adds to what the viewport shows, and keeps its view. Only a
+        // thumbnail open takes the place of what is open there and navigates to
+        // the first image that contains a segment or a finding.
         add: true,
-        source: pane.source,
-        view: pane.view ?? {},
+        source: shown.source,
+        view: shown.view ?? {},
       });
-      if (result.status === 'rejected') {
-        uiNotificationService.show({
-          title: 'Unable to add layer',
-          message: result.reason,
-          type: 'error',
-        });
-      }
-      if (replace && result.status === 'opened' && grid.getAssignment(viewportId)?.opened === id) {
-        await removeDisplaySetLayer({ viewportId, displaySetInstanceUID: replace });
+      if (replace && result.status === 'opened') {
+        removeDisplaySetLayer({ viewportId, displaySetInstanceUID: replace });
       }
       return result;
     }
 
+    const layers = shown.layers ?? [];
     if (
-      !grid.isEligible(id, pane.source) ||
-      pane.layers?.some(layer => layer.displaySetId === id)
+      !grid.isEligible(id, shown.source) ||
+      layers.some(layer => layer.displaySetId === id) ||
+      (replace && !layers.some(layer => layer.displaySetId === replace))
     ) {
       return;
     }
@@ -81,26 +65,18 @@ export function layerCommands({
       'cornerstone.modalityOverlayDefaultColorMaps'
     );
     const settings = defaults?.defaultSettings?.[displaySet.Modality];
-    const newLayer = {
+    const added = {
       displaySetId: id,
       appearance: {
         colormap: { name: settings?.colormap ?? 'hsv' },
         opacity: settings?.opacity ?? 0.5,
       },
     };
-    const layers = pane.layers ?? [];
-    if (replace && !layers.some(layer => layer.displaySetId === replace)) {
-      return;
-    }
-    await grid.setAssignments([
-      {
-        ...pane,
-        opened: replace && pane.opened === replace ? undefined : pane.opened,
-        layers: replace
-          ? layers.map(layer => (layer.displaySetId === replace ? newLayer : layer))
-          : [...layers, newLayer],
-      },
-    ]);
+    grid.update(viewportId, {
+      layers: replace
+        ? layers.map(layer => (layer.displaySetId === replace ? added : layer))
+        : [...layers, added],
+    });
   }
 
   return { addDisplaySetAsLayer, removeDisplaySetLayer };

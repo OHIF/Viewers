@@ -21,7 +21,7 @@ function scene() {
     render: jest.fn(),
   });
   Object.defineProperty(viewport, 'id', { value: 'pane' });
-  const setAssignments = jest.fn();
+  const update = jest.fn();
   const services = {
     displaySetService: {
       getDisplaySetByUID: id => ({ Modality: id.toUpperCase(), imageIds: [id] }),
@@ -29,13 +29,13 @@ function scene() {
     customizationService: { getCustomization: () => defaultWindowLevelPresets },
     viewportGridService: {
       getActiveViewportId: () => 'pane',
-      getAssignment: () => ({ viewportId: 'pane', source: 'ct' }),
-      setAssignments,
+      get: () => ({ viewportId: 'pane', source: 'ct' }),
+      update,
     },
     cornerstoneViewportService: { getCornerstoneViewport: () => viewport },
   };
   const { actions } = viewportCommands({ servicesManager: { services } } as never);
-  return { viewport, actions, setAssignments };
+  return { viewport, actions, update };
 }
 
 it('sets exact window level on the requested fusion layer and preserves zero opacity', () => {
@@ -71,13 +71,11 @@ it('navigates a reconstructed plane by displayed slice, including negative indic
 });
 
 it('checks orientation capability on the planar viewport', () => {
-  const { actions, setAssignments } = scene();
+  const { actions, update } = scene();
   actions.setViewportOrientation({ viewportId: 'pane', orientation: 'coronal' });
-  expect(setAssignments).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
   actions.setViewportOrientation({ viewportId: 'pane', orientation: 'sagittal' });
-  expect(setAssignments).toHaveBeenCalledWith([
-    { viewportId: 'pane', source: 'ct', view: { orientation: 'sagittal' } },
-  ]);
+  expect(update).toHaveBeenCalledWith('pane', { view: { orientation: 'sagittal' } });
 });
 
 it('does not apply SUV thresholds to an unscaled PET layer', () => {

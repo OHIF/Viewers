@@ -62,9 +62,12 @@ function createViewer() {
   const viewportGridService = {
     getState: () => ({ viewports: new Map([['seriesChart', { viewportId: 'seriesChart' }]]) }),
     getActiveViewportId: () => 'ptAxial',
-    setAssignments: jest.fn(([{ source }]: Array<{ source: string }>) =>
-      grid.hold ? new Promise<void>(resolve => pending.set(source, resolve)) : Promise.resolve()
-    ),
+    open: jest.fn(async (_viewportId: string, source: string) => {
+      if (grid.hold) {
+        await new Promise<void>(resolve => pending.set(source, resolve));
+      }
+      return { status: 'opened' };
+    }),
   };
   const services = {
     displaySetService,
@@ -82,7 +85,7 @@ function createViewer() {
     servicesManager,
     grid,
     /** The UIDs of the charts that the grid was asked to show, in order. */
-    assigned: () => viewportGridService.setAssignments.mock.calls.map(([[{ source }]]) => source),
+    assigned: () => viewportGridService.open.mock.calls.map(([, source]) => source),
     /** Settles the pending assignment of a chart. */
     settle: (displaySetInstanceUID: string) => pending.get(displaySetInstanceUID)?.(),
     show: () => showSegmentationsChart({ servicesManager }),

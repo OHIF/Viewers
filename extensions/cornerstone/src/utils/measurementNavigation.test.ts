@@ -54,9 +54,9 @@ function createViewer({
     getViewportState: (viewportId: string) => ({
       viewportOptions: { viewportType: panes[viewportId] },
     }),
-    getAssignment: (viewportId: string) => assignments.get(viewportId),
-    setAssignments: jest.fn(async (changed: Array<{ viewportId: string; source: string }>) => {
-      changed.forEach(assignment => assignments.set(assignment.viewportId, assignment));
+    get: (viewportId: string) => assignments.get(viewportId),
+    update: jest.fn((viewportId: string, patch: object) => {
+      assignments.set(viewportId, { ...assignments.get(viewportId), ...patch });
     }),
     open: jest.fn(async (viewportId: string, displaySetId: string, options) => {
       opens.push([viewportId, displaySetId, options]);
@@ -283,16 +283,9 @@ describe('createMeasurementNavigator', () => {
     ).resolves.toEqual({ status: 'navigated', viewportId: 'left' });
 
     expect(left.setViewReference).toHaveBeenCalledWith(sagittal);
-    expect(viewer.viewportGridService.setAssignments).toHaveBeenCalledWith([
-      {
-        viewportId: 'left',
-        source: 'ct-1',
-        view: {
-          orientation: { viewPlaneNormal: [1, 0, 0], viewUp: [0, 0, 1] },
-          initialImageIdIndex: 3,
-        },
-      },
-    ]);
+    expect(viewer.viewportGridService.update).toHaveBeenCalledWith('left', {
+      view: { orientation: { viewPlaneNormal: [1, 0, 0], viewUp: [0, 0, 1] } },
+    });
   });
 
   it('leaves the grid alone for a jump within the plane of the pane', async () => {
@@ -310,7 +303,7 @@ describe('createMeasurementNavigator', () => {
 
     await createMeasurementNavigator(viewer.services).navigate({ reference });
     expect(left.setViewReference).toHaveBeenCalledWith(reference);
-    expect(viewer.viewportGridService.setAssignments).not.toHaveBeenCalled();
+    expect(viewer.viewportGridService.update).not.toHaveBeenCalled();
   });
 
   it('gives a waiting navigation up for a newer one', async () => {
@@ -428,23 +421,30 @@ it('jumps inside the report editor when an independent read-only pane also has t
   const editor: AppTypes.ViewportGrid.PaneAssignment = {
     viewportId: 'left',
     source: 'ct-2',
-    opened: 'sr',
-    display: { editing: true, drawTo: 'copy', collections: { sr: 'hide', copy: 'edit' } },
+    display: {
+      editing: true,
+      drawTo: 'loaded-report',
+      collections: { sr: 'hide', 'loaded-report': 'edit' },
+    },
   };
   viewer.assignments.set('left', editor);
   viewer.makeViewport('right', () => true);
   viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
   const navigator = createMeasurementNavigator(viewer.services);
-  const navigation = navigator.navigate({ reference, displaySetId: 'ct-1', collectionId: 'copy' });
+  const navigation = navigator.navigate({
+    reference,
+    displaySetId: 'ct-1',
+    collectionId: 'loaded-report',
+  });
   await flush();
   expect(viewer.opens).toEqual([
-    ['left', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'copy' }],
+    ['left', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'loaded-report' }],
   ]);
   viewer.commit('left', 'ct-1');
   await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'left' });
 });
 
-it('keeps a stored finding in the active review even if a copy editor already shows that series', async () => {
+it('keeps a stored finding in the active review even if another report already shows that series', async () => {
   const viewer = createViewer({ sources: { left: 'ct-2', right: 'ct-1' } });
   viewer.assignments.set('left', {
     viewportId: 'left',
@@ -455,8 +455,11 @@ it('keeps a stored finding in the active review even if a copy editor already sh
   viewer.assignments.set('right', {
     viewportId: 'right',
     source: 'ct-1',
-    opened: 'sr',
-    display: { editing: true, drawTo: 'copy', collections: { sr: 'hide', copy: 'edit' } },
+    display: {
+      editing: true,
+      drawTo: 'loaded-report',
+      collections: { sr: 'hide', 'loaded-report': 'edit' },
+    },
   });
   viewer.makeViewport('right', () => true);
   viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
@@ -470,7 +473,7 @@ it('keeps a stored finding in the active review even if a copy editor already sh
   await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'left' });
 });
 
-it('does not replace a separate read-only review with a hidden copy when a panel lists both', async () => {
+it('does not replace a separate read-only review with a hidden report when a panel lists both', async () => {
   const viewer = createViewer({
     sources: { left: 'ct-1', right: 'ct-2', free: 'ct-4' },
     panes: { left: 'planar', right: 'planar', free: 'planar' },
@@ -484,16 +487,23 @@ it('does not replace a separate read-only review with a hidden copy when a panel
   viewer.assignments.set('right', {
     viewportId: 'right',
     source: 'ct-2',
-    opened: 'sr',
-    display: { editing: true, drawTo: 'copy', collections: { sr: 'hide', copy: 'edit' } },
+    display: {
+      editing: true,
+      drawTo: 'loaded-report',
+      collections: { sr: 'hide', 'loaded-report': 'edit' },
+    },
   });
   viewer.makeViewport('left', () => true);
   viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('left');
   const navigator = createMeasurementNavigator(viewer.services);
-  const navigation = navigator.navigate({ reference, displaySetId: 'ct-1', collectionId: 'copy' });
+  const navigation = navigator.navigate({
+    reference,
+    displaySetId: 'ct-1',
+    collectionId: 'loaded-report',
+  });
   await flush();
   expect(viewer.opens).toEqual([
-    ['free', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'copy' }],
+    ['free', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'loaded-report' }],
   ]);
   viewer.commit('free', 'ct-1');
   await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'free' });
