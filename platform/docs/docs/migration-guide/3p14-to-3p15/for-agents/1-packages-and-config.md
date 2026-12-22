@@ -80,7 +80,7 @@ container and never reach the repository. The
 customizations. It renames the first three settings below, and the module IDs and
 protocol fields inside them.
 
-| In 3.14 | In 3.15 | What happens if you leave it |
+| Before | After | What happens if you leave it |
 | --- | --- | --- |
 | `useCPURendering: true` | `renderBackend: 'cpu'` | The viewer stops with a configuration error |
 | `useCPURendering: false` | Omit it, or use `renderBackend: 'auto'` | The viewer stops with a configuration error |

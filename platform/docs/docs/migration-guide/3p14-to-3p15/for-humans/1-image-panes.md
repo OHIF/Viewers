@@ -5,6 +5,8 @@ title: One viewport for images
 summary: Why OHIF 3.15 replaces the stack, volume, SEG, RTSTRUCT, parametric map, and tracking viewports with one Cornerstone host, how viewport panes are structured, and which content still uses dedicated viewports.
 ---
 
+import Screenshots, { BeforeAfter } from '@site/src/components/Screenshots';
+
 # One viewport for images
 
 In OHIF 3.14, the kind of DICOM object you opened dictated which React viewport
@@ -81,6 +83,18 @@ findings displayed over an ordinary image pane. Because access rules live on
 the pane rather than on the stored object, hiding or locking a collection in
 one viewport leaves every other viewport unaffected.
 
+The overlay menu in the corner of a viewport follows the same model. **Foreground**
+adds a layer. **Findings** adds a collection, and takes the place of the old
+**Segmentation** entry:
+
+<BeforeAfter>
+
+[![OHIF 3.14 overlay menu with Foreground and Segmentation](../../../assets/img/migration-3p15/overlay-menu-before.webp)](../../../assets/img/migration-3p15/overlay-menu-before.webp)
+
+[![OHIF 3.15 overlay menu with Foreground and Findings](../../../assets/img/migration-3p15/overlay-menu-after.webp)](../../../assets/img/migration-3p15/overlay-menu-after.webp)
+
+</BeforeAfter>
+
 ## What still has its own viewport
 
 Not everything fits in a 2D planar image viewport:
@@ -95,6 +109,22 @@ Not everything fits in a 2D planar image viewport:
 - **Custom viewports** are still supported if you render proprietary content.
   The props they receive and how they signal readiness have changed—see
   [Update a custom viewport](../for-agents/3-modes-and-protocols.md#update-a-custom-viewport).
+
+<Screenshots>
+
+[![A 3D rendering beside three planar viewports](../../../assets/img/migration-3p15/viewport-3d.webp)](../../../assets/img/migration-3p15/viewport-3d.webp)
+3D rendering, beside three planar viewports.
+
+[![An endoscopy video in the viewer](../../../assets/img/migration-3p15/viewport-video.webp)](../../../assets/img/migration-3p15/viewport-video.webp)
+Video.
+
+[![A whole-slide pathology image with an overview map](../../../assets/img/migration-3p15/viewport-wsi.webp)](../../../assets/img/migration-3p15/viewport-wsi.webp)
+Whole-slide imaging.
+
+[![A PDF document in the viewer](../../../assets/img/migration-3p15/viewport-pdf.webp)](../../../assets/img/migration-3p15/viewport-pdf.webp)
+PDF.
+
+</Screenshots>
 
 ## Rendering without a GPU
 
@@ -111,6 +141,18 @@ CPU meant warning users that MPR and segmentation overlays might disappear.
   workstation drops to CPU rendering and feels slower than expected. If you
   explicitly configure `renderBackend: 'cpu'`, OHIF suppresses that banner
   since CPU rendering was intentional.
+
+The same CT in MPR, with CPU rendering forced in both versions:
+
+<BeforeAfter>
+
+[![OHIF 3.14 on the CPU: three empty MPR viewports](../../../assets/img/migration-3p15/cpu-mpr-before.webp)](../../../assets/img/migration-3p15/cpu-mpr-before.webp)
+`useCPURendering: true` leaves the MPR viewports empty.
+
+[![OHIF 3.15 on the CPU: axial, sagittal and coronal views of the CT](../../../assets/img/migration-3p15/cpu-mpr-after.webp)](../../../assets/img/migration-3p15/cpu-mpr-after.webp)
+`renderBackend: 'cpu'` draws all three planes.
+
+</BeforeAfter>
 
 ## Expect small visual differences from 3.14
 

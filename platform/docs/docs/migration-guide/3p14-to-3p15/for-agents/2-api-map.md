@@ -7,7 +7,8 @@ summary: Look up an OHIF 3.14 module ID, protocol field, toolbar name, command, 
 
 # 3.14 API map
 
-Search this page for the 3.14 name. Each table pairs it with what to use in 3.15.
+Search this page for the 3.14 name. In each table, **Before** is the 3.14 name and
+**After** is what to use in 3.15.
 For the reasons behind the service changes and before-and-after examples,
 see [Service API changes](../for-humans/5-services.md).
 
@@ -17,7 +18,7 @@ see [Service API changes](../for-humans/5-services.md).
 
 ## Module IDs
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `@ohif/extension-default.sopClassHandlerModule.stack` | `@ohif/extension-default.sopClassHandlerModule.image`, both in `sopClassHandlers` and in `displaySetsToDisplay` |
 | `@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked` | `@ohif/extension-cornerstone.viewportModule.cornerstone`. Keep the tracking extension for its panels. |
@@ -34,7 +35,7 @@ see [Service API changes](../for-humans/5-services.md).
 
 ## Hanging protocols
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `viewportType: 'stack'` | `viewportType: 'planar'`. The old value draws a planar pane without a warning, so search for it. |
 | `viewportType: 'volume'` | `viewportType: 'planar'` with an `orientation`. The old value gives no warning either. `'volume3d'` stays. |
@@ -48,7 +49,7 @@ see [Service API changes](../for-humans/5-services.md).
 
 ## Toolbar and tool groups
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `modalityLoadBadge` button with `uiType: 'ohif.modalityLoadBadge'` | `findingsBadge` with `uiType: 'ohif.findingsBadge'` |
 | `evaluate.modalityLoadBadge` | `evaluate.findingsBadge` |
@@ -66,7 +67,7 @@ A command that no longer exists logs `Command "name" not found in current contex
 and returns `undefined`. Nothing throws, so check hotkeys, toolbar buttons and
 workflow steps by name.
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `setDisplaySetsForViewports` | `grid.open` or `grid.setAssignments` |
 | `hydrateSecondaryDisplaySet`, `hydrateRTSDisplaySet`, `loadSegmentationDisplaySetsForViewport` | `grid.open` to review, then `loadFindings` to keep the findings. Use `editCopy` for an explicit revision. |
@@ -100,7 +101,7 @@ These commands kept their name and changed their contract.
 
 ## Customizations
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `cornerstone.segmentation.autoHydrateViewportTypes` | Remove it. [Ask the owner](./index.md#5-stop-and-ask) what it was for. |
 | `measurement.promptHydrateStructuredReport`, `onBeforeSRHydration` | Remove them. `onBeforeSRAddMeasurement` still changes a finding before it shows. |
@@ -118,7 +119,7 @@ opens, and `viewportGrid.isEligible` decides which images it may show on.
 
 ## Viewport grid service
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `setDisplaySetsForViewport`, `setDisplaySetsForViewports` | `open(viewportId, id, { share })` for a choice of the user, `setAssignments([...])` for a known layout |
 | `set(state)` | `restoreLayout(state)` or `setLayout(options)` |
@@ -135,7 +136,7 @@ keeps the findings read-only. For the **Load** button's behavior, run
 
 ## Cornerstone viewport service
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `getViewportInfo(id)` | `grid.getAssignment(id)` for what was asked, `getViewportState(id)` for what is shown |
 | `getViewportOptions(id)` | `grid.getViewportState(id)?.viewportOptions` |
@@ -153,7 +154,7 @@ made, committed, rendered, failed or cancelled.
 
 ## Display set service
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `getDisplaySetCache()` | `getActiveDisplaySets()`, `getDisplaySetsBy(predicate)`, `getDisplaySetByUID(id)`. Treat the list as read-only. |
 | `_addDisplaySetsToCache(sets)` | `addDisplaySets(...sets)` |
@@ -164,7 +165,7 @@ made, committed, rendered, failed or cancelled.
 
 ## Display set fields
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `classes.ImageSet` | A plain object |
 | `imageSet.uid` | `displaySet.displaySetInstanceUID` |
@@ -176,7 +177,7 @@ made, committed, rendered, failed or cancelled.
 
 ## Segmentation service
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `addOrUpdateSegmentation` | `createLabelmapForDisplaySet`, `createContourForDisplaySet`. Edit through the service methods or Cornerstone state functions. |
 | `timePointScope` | `dimensionGroupScope`, which is `'all'` or `'each'` |
@@ -192,7 +193,7 @@ made, committed, rendered, failed or cancelled.
 
 ## Measurement service
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `addRawMeasurement`, `annotationToMeasurement` | Add the annotation to Cornerstone. The service reads it through its mapping. |
 | `addMeasurementSchemaKeys` | Remove it. A mapping can return any field. |
@@ -205,7 +206,7 @@ made, committed, rendered, failed or cancelled.
 
 ## Hanging protocol service
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `registerImageLoadStrategy`, `runImageLoadStrategy`, `hasCustomImageLoadStrategy` | Remove them. |
 | Event `CUSTOM_IMAGE_LOAD_PERFORMED` | Remove it. |
@@ -218,7 +219,7 @@ remember the stage and the series that the reader chose.
 
 ## Other services
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `destroy()` of the tool group, sync group, segmentation and Cornerstone viewport services in `onModeExit` | Remove them. The services end their own state on exit. |
 | `uiDialogService.hideAll()`, `uiModalService.hide()` in `onModeExit` | Remove them, for the same reason. |
@@ -232,7 +233,7 @@ remember the stage and the series that the reader chose.
 
 ## Stores, hooks and exports
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `useToggleOneUpViewportGridStore` | `grid.toggleOneUp()` |
 | `useViewportsByPositionStore`, `useViewportGridStore` | `grid.resizeLayout`, `grid.captureLayout`, `grid.restoreLayout` |
@@ -251,7 +252,7 @@ remember the stage and the series that the reader chose.
 
 ## Types
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `import type { Button } from '@ohif/core/types'` | `Types.Button` from `@ohif/core` |
 | `PublicViewportOptions` | `AppTypes.ViewportGrid.GridViewportOptions` |

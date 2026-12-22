@@ -406,7 +406,7 @@ first match.
 
 ## Create and navigate segmentations
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `addOrUpdateSegmentation` for a new mask | `createLabelmapForDisplaySet(displaySet, options)` |
 | The same for a contour set | `createContourForDisplaySet(displaySet, options)` |

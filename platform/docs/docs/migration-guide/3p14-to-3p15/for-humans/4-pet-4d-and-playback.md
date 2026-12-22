@@ -5,6 +5,8 @@ title: PET, 4D and playback
 summary: Quantitative and playback differences between OHIF 3.14 and 3.15, covering PET windowing, SUV scaling, TMTV thresholds and MIPs, cross-series measurements, 4D dimension groups, CSV exports, calibration, and cine.
 ---
 
+import Screenshots, { BeforeAfter } from '@site/src/components/Screenshots';
+
 # PET, 4D and playback
 
 Unlike a renamed API, the changes on this page won't throw a build error or log
@@ -38,6 +40,16 @@ has no valid SUV scaling.
      },
    ],
 ```
+
+<BeforeAfter>
+
+[![TMTV in OHIF 3.14; the PET viewports read W 5, L 3](../../../assets/img/migration-3p15/tmtv-before.webp)](../../../assets/img/migration-3p15/tmtv-before.webp)
+The PET row reads `W: 5 L: 3`.
+
+[![TMTV in OHIF 3.15; the PET viewports read W 6, L 3](../../../assets/img/migration-3p15/tmtv-after.webp)](../../../assets/img/migration-3p15/tmtv-after.webp)
+The PET row reads `W: 6 L: 3`.
+
+</BeforeAfter>
 
 If a user edits patient weight or injected dose and that changes the series'
 effective units, OHIF resets the PET layer's window/level automatically while
@@ -87,6 +99,16 @@ The rectangle threshold tool now ties every threshold limit to an explicit unit:
 - The tool will not write into a segment if the active viewport isn't allowed
   to edit it.
 
+The limits in the panel now show their unit. The old label was the modality:
+
+<BeforeAfter>
+
+[![OHIF 3.14 threshold panel with limits labelled CT and PT](../../../assets/img/migration-3p15/threshold-before.webp)](../../../assets/img/migration-3p15/threshold-before.webp)
+
+[![OHIF 3.15 threshold panel with limits labelled CT and SUV](../../../assets/img/migration-3p15/threshold-after.webp)](../../../assets/img/migration-3p15/threshold-after.webp)
+
+</BeforeAfter>
+
 ## Cross-series drawings and loaded measurements
 
 By default in 3.15, a measurement drawn on one series stays on that series. In
@@ -106,6 +128,9 @@ Each CT, PET, and fusion viewport in the TMTV protocol passes
 `display: petCtPaneDisplay`. Copy this setting into your own fusion protocols
 if new drawings should appear across modalities, or omit it to keep drawings
 scoped to the series where they were drawn.
+
+[![A length drawn on the axial CT in TMTV also shows on the axial PET and fusion viewports](../../../assets/img/migration-3p15/tmtv-length.webp)](../../../assets/img/migration-3p15/tmtv-length.webp)
+A Length drawn on the CT in TMTV mode also shows on the PET and the fusion.
 
 Loaded measurement SRs behave slightly differently from brand-new drawings:
 
@@ -131,7 +156,18 @@ OHIF 3.15 standardizes on **dimension groups** (numbered starting at `1`)
 instead of zero-based time points. Stepping to another dimension group can also
 keep the current anatomical slice in place.
 
-| 4D CSV export detail | OHIF 3.14 | OHIF 3.15 |
+The 4D panel now counts the dimension groups as they load, and **Generate** waits
+for the ones it needs:
+
+<BeforeAfter>
+
+[![OHIF 3.14 4D controls with no loading state](../../../assets/img/migration-3p15/4d-controls-before.webp)](../../../assets/img/migration-3p15/4d-controls-before.webp)
+
+[![OHIF 3.15 4D controls: 5 of 40 dimension groups loaded, and Generate waits for 35 more](../../../assets/img/migration-3p15/4d-controls-after.webp)](../../../assets/img/migration-3p15/4d-controls-after.webp)
+
+</BeforeAfter>
+
+| 4D CSV export detail | Before | After |
 | --- | --- | --- |
 | Column headers | `Time Point 0` … `Time Point N-1` | `Dimension Group 1` … `Dimension Group N` |
 | Timing metadata | Not included | Adds a `Frame Reference Time (ms)` row when present in the series |
@@ -160,6 +196,15 @@ parser. Naive parsers that do `line.split(',')` will break on quoted labels.
   image is displayed in its acquisition plane. Reformatted planes inherit the
   spacing of their volume (even if aligned close to the acquisition plane), and
   the toolbar button explains why calibration is disabled there.
+
+<BeforeAfter>
+
+[![OHIF 3.14 tooltip: Not available on the current viewport](../../../assets/img/migration-3p15/calibration-before.webp)](../../../assets/img/migration-3p15/calibration-before.webp)
+
+[![OHIF 3.15 tooltip: Calibration requires an image shown as it was acquired](../../../assets/img/migration-3p15/calibration-after.webp)](../../../assets/img/migration-3p15/calibration-after.webp)
+
+</BeforeAfter>
+
 - **FrameTime vs. FPS.** The image handler stores `FrameTime` in milliseconds,
   while cine playback works in frames per second. If custom code previously
   passed one straight into the other, convert between them explicitly.

@@ -7,6 +7,7 @@ summary: What users and developers will notice in OHIF 3.15, why the core archit
 ---
 
 import DocCardList from '@theme/DocCardList';
+import { BeforeAfter } from '@site/src/components/Screenshots';
 
 # What changes in OHIF 3.15
 
@@ -30,9 +31,36 @@ before changing code.
 ## What your users will notice
 
 Even if you ship only the built-in modes, clinicians and reviewers will see a
-few workflow changes right away:
+few workflow changes right away. In every table and screenshot in this guide,
+**Before** is OHIF 3.14 and **After** is OHIF 3.15. Click a screenshot to open it
+at full size.
 
-| When a user... | In OHIF 3.14 | In OHIF 3.15 |
+Opening a segmentation:
+
+<BeforeAfter>
+
+[![OHIF 3.14 asks "Do you want to open this Segmentation?" over the CT](../../../assets/img/migration-3p15/seg-open-before.webp)](../../../assets/img/migration-3p15/seg-open-before.webp)
+A prompt covers the top of the viewport until the user answers.
+
+[![OHIF 3.15 shows the segmentation read-only, with a lock, Load and Close in the corner of the viewport](../../../assets/img/migration-3p15/seg-open-after.webp)](../../../assets/img/migration-3p15/seg-open-after.webp)
+The SEG opens read-only, with a lock, **Load** and **Close** (×) in the corner.
+
+</BeforeAfter>
+
+Loading it with two matching series side by side:
+
+<BeforeAfter>
+
+[![In OHIF 3.14 the loaded segmentation shows only in the left viewport](../../../assets/img/migration-3p15/load-before.webp)](../../../assets/img/migration-3p15/load-before.webp)
+Only the viewport that opened the SEG shows it.
+
+[![In OHIF 3.15 the loaded segmentation shows in both viewports](../../../assets/img/migration-3p15/load-after.webp)](../../../assets/img/migration-3p15/load-after.webp)
+Both reconstructions show it.
+
+</BeforeAfter>
+
+
+| When a user... | Before | After |
 | --- | --- | --- |
 | Opens a SEG or RTSTRUCT | The viewport switched to a dedicated SEG/RT viewport and prompted whether to hydrate it. | The findings open read-only on top of their referenced images in the current viewport. Clicking **Close** restores whatever series was there before. |
 | Wants to keep working with an imported finding | Accepting the prompt hydrated the object and immediately turned it editable. | Clicking **Load** brings the findings into the session across every viewport showing matching images. Modes that allow editing let users modify a working copy while leaving the stored original untouched. |
@@ -110,6 +138,11 @@ ask for them.
    rendering (including MPR, fusion, and labelmaps), while 3D viewports still
    require WebGL. Decide whether to keep `showCPUFallbackMessage` enabled so
    users know why a workstation feels slower than usual.
+
+   Old rendering options stop the viewer at startup, with a message that names
+   each replacement:
+
+   [![OHIF 3.15 startup message: The viewer could not start, followed by the renamed rendering options](../../../assets/img/migration-3p15/old-config.webp)](../../../assets/img/migration-3p15/old-config.webp)
 
 6. **Do external scripts or pipelines parse your CSV exports?**
    4D report columns were renamed to 1-based `Dimension Group` labels, and CSV

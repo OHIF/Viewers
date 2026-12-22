@@ -6,6 +6,8 @@ title: Which services changed in OHIF 3.15?
 summary: Which OHIF 3.14 services were removed or updated in 3.15, what replaced cornerstoneCacheService, why each API changed, and side-by-side before-and-after examples.
 ---
 
+import { BeforeAfter } from '@site/src/components/Screenshots';
+
 # Which services changed in OHIF 3.15?
 
 The short version: **only one registered service was removed in OHIF 3.15 —
@@ -27,7 +29,7 @@ other fourteen keep their existing roles.
 
 ### Removed or updated services
 
-| Service in 3.14 | What to do in 3.15 | Why it changed |
+| Before | After | Why it changed |
 | --- | --- | --- |
 | `cornerstoneCacheService` | **Removed.** [Delete it](#replacing-cornerstonecacheservice) and use `viewportGridService` for panes, `displaySetService` for data, and Cornerstone's `cache` for memory stats. | One planar viewport handles both stacks and volumes, so OHIF no longer builds separate stack/volume viewport payloads. |
 | `viewportGridService` | [Replace `setDisplaySetsForViewport(s)`](#showing-something-in-a-viewport) with `open` or `setAssignments`. | Panes now explicitly separate their primary source, scalar layers, and findings collections. |
@@ -66,12 +68,13 @@ In 3.15, you simply tell `viewportGridService` which display set ID belongs in
 which viewport. Cornerstone looks up the display set in `displaySetRegistry`
 and renders whatever plane you ask for—no stack-vs.-volume branching required.
 
-Each example below shows 3.14 first and 3.15 second, assuming services are
+In the tables and examples on this page, **Before** is OHIF 3.14 and **After** is
+OHIF 3.15. The examples assume services are
 destructured from `servicesManager.services` and
 `ctId = ctDisplaySet.displaySetInstanceUID`. Both open the CT at image 41
 (zero-based index `40`):
 
-```ts title="3.14"
+```ts title="Before"
 const viewportOptions = { viewportType: 'stack' };
 const viewportData = await cornerstoneCacheService.createViewportData(
   [ctDisplaySet],
@@ -87,7 +90,7 @@ cornerstoneViewportService.setViewportData(
 );
 ```
 
-```ts title="3.15"
+```ts title="After"
 await viewportGridService.setAssignments([
   { viewportId, source: ctId, view: { initialImageIdIndex: 40 } },
 ]);
@@ -95,7 +98,7 @@ await viewportGridService.setAssignments([
 
 Here is where the rest of `cornerstoneCacheService` moved:
 
-| Old `cornerstoneCacheService` method | 3.15 replacement |
+| Before: `cornerstoneCacheService` | After |
 | --- | --- |
 | `createViewportData` | Pass the source ID to `viewportGridService` (as shown above) and delete stack/volume branching. |
 | `invalidateViewportData` | Call `displaySetService.notifyDisplaySetUpdated(id, 'reload')` when the source needs to be re-read. |
@@ -114,7 +117,7 @@ Here is where the rest of `cornerstoneCacheService` moved:
   handles progress, retries, and ambiguous-series prompts. Always check for a
   rejected result and notify the user:
 
-```ts title="3.15"
+```ts title="After"
 const result = await viewportGridService.open(viewportId, displaySetId);
 if (result.status === 'rejected') {
   uiNotificationService.show({ title: 'Open', message: result.reason, type: 'error' });
@@ -127,7 +130,7 @@ if (result.status === 'rejected') {
   explicitly the `source` and the PET is a
   [layer](./1-image-panes.md#what-a-pane-is-made-of) with its own appearance:
 
-```ts title="3.14"
+```ts title="Before"
 await viewportGridService.setDisplaySetsForViewports([
   {
     viewportId,
@@ -137,7 +140,7 @@ await viewportGridService.setDisplaySetsForViewports([
 ]);
 ```
 
-```ts title="3.15"
+```ts title="After"
 await viewportGridService.setAssignments([
   {
     viewportId,
@@ -166,7 +169,7 @@ an annotation tool needs to know what is actually *mounted*. In 3.14, callers
 tended to reach for `getViewportInfo` for both. In 3.15, ask for the specific
 state you need:
 
-```ts title="3.15"
+```ts title="After"
 const requested = viewportGridService.getAssignment(viewportId)?.source;
 const state = cornerstoneViewportService.getViewportState(viewportId);
 const mounted = state?.committed?.sourceDisplaySetId;
@@ -200,12 +203,12 @@ calculation—needs a derived object like a SEG that isn't open in any viewport.
 (For ordinary image series, `load` ensures registration; it doesn't prefetch
 pixel data.)
 
-```ts title="3.14"
+```ts title="Before"
 const headers = userAuthenticationService.getAuthorizationHeader();
 await segDisplaySet.load({ headers });
 ```
 
-```ts title="3.15"
+```ts title="After"
 await displaySetService.load(segId, { signal });
 ```
 
@@ -232,12 +235,12 @@ annotation. In 3.15, Cornerstone is the single source of truth and
 `measurementService` reads annotations on demand. Keep the annotation's `uid`
 and pass only the fields you want to update:
 
-```ts title="3.14"
+```ts title="Before"
 const measurement = measurementService.getMeasurement(uid);
 measurementService.update(uid, { ...measurement, label: 'Target lesion' }, true);
 ```
 
-```ts title="3.15"
+```ts title="After"
 const changed = measurementService.update(uid, { label: 'Target lesion' });
 ```
 
@@ -250,7 +253,7 @@ in a specific viewport.
 For lower-level annotation operations, import `{ annotation }` directly from
 `@cornerstonejs/tools`:
 
-| 3.14 `measurementService` call | 3.15 replacement |
+| Before: `measurementService` | After |
 | --- | --- |
 | `addRawMeasurement`, `annotationToMeasurement` | [Add annotations to a collection](../for-agents/5-panes-and-findings.md#add-measurements-from-your-server) with `annotation.state.addAnnotations(records, options)` |
 | `getAnnotation(source, type, uid)` | `annotation.get(uid)` |
@@ -266,7 +269,7 @@ shows up automatically in compatible viewports displaying that collection—you
 no longer need to wire a representation onto every viewport manually. Just tell
 OHIF which viewport should actively edit it:
 
-```ts title="3.14"
+```ts title="Before"
 const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
   label: 'Lesions',
   segments: { 1: { label: 'Lesion 1', active: true } },
@@ -275,7 +278,7 @@ await segmentationService.addSegmentationRepresentation(viewportId, { segmentati
 segmentationService.setActiveSegmentation(viewportId, segmentationId);
 ```
 
-```ts title="3.15"
+```ts title="After"
 const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
   label: 'Lesions',
   segments: { 1: { label: 'Lesion 1' } },
@@ -290,7 +293,7 @@ viewport. For edit calls like `setSegmentLabel`, pass `viewportId` as well. If
 an edit returns `false`, call `checkAccess('edit', target, viewportId)` to find
 out why the viewport blocked it.
 
-| 3.14 | 3.15 on `segmentationService` |
+| Before | After, on `segmentationService` |
 | --- | --- |
 | `addOrUpdateSegmentation` | Create with `createLabelmapForDisplaySet` or `createContourForDisplaySet`, then mutate with `addSegment`, `setSegmentLabel`, and related methods. |
 | `highlightSegment`, `jumpToSegmentCenter`, `jumpToSegmentNext` | `jumpToSegment(id, index, { viewportId, direction, highlight })` |
@@ -304,11 +307,11 @@ viewport while untouched in another, a single global `displaySet.isHydrated`
 boolean can no longer describe its state. Instead, `viewportGridService` tracks
 review state and collection permissions per viewport:
 
-```ts title="3.14"
+```ts title="Before"
 await commandsManager.runCommand('hydrateSecondaryDisplaySet', { displaySet, viewportId });
 ```
 
-```ts title="3.15"
+```ts title="After"
 // When the user opens the SEG, show it read-only in this viewport.
 await viewportGridService.open(viewportId, segId);
 
@@ -318,13 +321,23 @@ async function onLoad() {
 }
 ```
 
+What the user sees after opening the SEG:
+
+<BeforeAfter>
+
+[![OHIF 3.14 prompt over the CT](../../../assets/img/migration-3p15/seg-open-before.webp)](../../../assets/img/migration-3p15/seg-open-before.webp)
+
+[![OHIF 3.15 shows the SEG read-only, with a lock, Load and Close in the corner](../../../assets/img/migration-3p15/seg-open-after.webp)](../../../assets/img/migration-3p15/seg-open-after.webp)
+
+</BeforeAfter>
+
 Clicking **Close** calls `viewportGridService.closeReview(viewportId)` to
 restore the viewport's previous series. When **Load** resolves with
 `status: 'loaded'`, the review banner clears and compatible viewports share the
 findings. If `editable` is `true`, further edits go to a working copy while
 locked viewports stay locked and the stored object remains untouched.
 
-| 3.14 pattern | 3.15 replacement on `viewportGridService` |
+| Before | After, on `viewportGridService` |
 | --- | --- |
 | Read `displaySet.isHydrated` to toggle review controls | Check `getReview(viewportId)`, or read `getAssignment(viewportId)?.display` for collection access. |
 | Add a `hydrateseg` sync group | To share findings across matching viewports **during review**, call `open(viewportId, id, { share: 'compatible' })`. |
@@ -343,7 +356,7 @@ out of sync. In 3.15, `viewportGridService` owns layout state and
 `hangingProtocolService` remembers the user's stage and series choices
 directly:
 
-| 3.14 | 3.15 |
+| Before | After |
 | --- | --- |
 | `viewportGridService.set(state)` | `captureLayout()` and `restoreLayout(snapshot)` on `viewportGridService` |
 | `useToggleOneUpViewportGridStore` | `viewportGridService.toggleOneUp()` |
@@ -355,7 +368,7 @@ When resizing a grid and populating the newly added viewports, pass
 `hangingProtocolService.createViewportMatcher()` instead of calling the removed
 `getMissingViewport`:
 
-```ts title="3.15"
+```ts title="After"
 viewportGridService.resizeLayout({
   numRows: 1,
   numCols: 2,
@@ -371,14 +384,14 @@ make sync groups stick across layout changes, update them on
 `viewportGridService` instead. Because `setSyncGroups` replaces the full list
 for that viewport, spread any existing groups you want to preserve:
 
-```ts title="3.14"
+```ts title="Before"
 syncGroupService.addViewportToSyncGroup(viewportId, renderingEngineId, {
   type: 'voi',
   id: 'ctWindow',
 });
 ```
 
-```ts title="3.15"
+```ts title="After"
 const pane = viewportGridService.getViewportState(viewportId);
 if (pane) {
   const groups = pane.viewportOptions.syncGroups ?? [];
@@ -418,7 +431,7 @@ their runtime behavior changed in 3.15.
 
 ## Updated event subscriptions
 
-| 3.14 event | 3.15 replacement |
+| Before | After |
 | --- | --- |
 | `DISPLAY_SET_SERIES_METADATA_INVALIDATED` | `DISPLAY_SET_UPDATED` (carries `change` instead of `invalidateData`) |
 | `VIEWPORT_VOLUMES_CHANGED` | `VIEWPORT_DATA_CHANGED` (carries `sourceDisplaySetId`, `displaySetIds`, `displaySets`, and the live `viewport`) |
@@ -430,7 +443,7 @@ their runtime behavior changed in 3.15.
 Several helper wrappers that lived in OHIF in 3.14 are now handled directly by
 Cornerstone 6 and can be removed from your code:
 
-| Remove from your OHIF code | How 3.15 handles it |
+| Before: in your OHIF code | After |
 | --- | --- |
 | Stack-to-volume conversion and `determineTargetViewportType` | Cornerstone's planar viewport chooses how to render each plane automatically. Keep `volume3d` only for 3D rendering. |
 | `registerImageLoadStrategy` and `runImageLoadStrategy` | Cornerstone schedules image requests directly; configure `volumeRetrieveOptions` on your data source instead. |

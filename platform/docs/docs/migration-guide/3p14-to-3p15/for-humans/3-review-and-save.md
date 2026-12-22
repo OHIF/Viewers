@@ -5,6 +5,8 @@ title: Review, load and save
 summary: How OHIF 3.15 opens imported SEG, RTSTRUCT, and measurement SR objects for read-only review, what Close and Load do, how working revisions are saved, and what to test before rollout.
 ---
 
+import Screenshots, { BeforeAfter } from '@site/src/components/Screenshots';
+
 # Review, load and save
 
 In OHIF 3.14, clicking a segmentation or structured report in the study browser
@@ -24,6 +26,28 @@ locates the referenced image series, displays it in the viewport where the user
 opened the derived object, and overlays the findings in read-only mode (editing
 tools are disabled during review).
 
+**RTSTRUCT**
+
+<BeforeAfter>
+
+[![OHIF 3.14 asks "Do you want to open this Segmentation?" for an RTSTRUCT](../../../assets/img/migration-3p15/rt-open-before.webp)](../../../assets/img/migration-3p15/rt-open-before.webp)
+
+[![OHIF 3.15 shows the RTSTRUCT read-only, with a lock, Load and Close in the corner](../../../assets/img/migration-3p15/rt-open-after.webp)](../../../assets/img/migration-3p15/rt-open-after.webp)
+
+</BeforeAfter>
+
+**Measurement SR**
+
+<BeforeAfter>
+
+[![OHIF 3.14 asks whether to continue tracking measurements; the Measurements panel is empty](../../../assets/img/migration-3p15/sr-open-before.webp)](../../../assets/img/migration-3p15/sr-open-before.webp)
+The Measurements panel stays empty until the user accepts.
+
+[![OHIF 3.15 shows the SR read-only, with a lock, Load and Close in the corner; the Measurements panel lists both measurements](../../../assets/img/migration-3p15/sr-open-after.webp)](../../../assets/img/migration-3p15/sr-open-after.webp)
+The panel lists the stored measurements during the review.
+
+</BeforeAfter>
+
 - **Close** exits the review and restores whatever the viewport was showing
   before, right back to the slice the user left off on.
 - **Load** exits the review and keeps the findings in the session, displaying
@@ -31,16 +55,53 @@ tools are disabled during review).
   already locked before review, it stays locked—even in modes that normally
   permit editing.
 
+**Close** in practice, starting from slice 31 of another series:
+
+<Screenshots>
+
+[![Reconstruction 2 at slice 31](../../../assets/img/migration-3p15/close-1.webp)](../../../assets/img/migration-3p15/close-1.webp)
+**Start:** the user is on slice 31 of Recon 2.
+
+[![The segmentation under review on Reconstruction 3](../../../assets/img/migration-3p15/close-2.webp)](../../../assets/img/migration-3p15/close-2.webp)
+**Review:** opening the SEG switches to Recon 3, the series it references.
+
+[![Reconstruction 2 at slice 31 again](../../../assets/img/migration-3p15/close-3.webp)](../../../assets/img/migration-3p15/close-3.webp)
+**Close:** the viewport returns to slice 31 of Recon 2.
+
+</Screenshots>
+
+**Load**, with a second reconstruction of the same scan alongside:
+
+<Screenshots>
+
+[![During review only the left viewport shows the segmentation](../../../assets/img/migration-3p15/review-one-pane.webp)](../../../assets/img/migration-3p15/review-one-pane.webp)
+During review, only the viewport that opened the SEG shows it.
+
+[![After Load both viewports show the segmentation](../../../assets/img/migration-3p15/load-after.webp)](../../../assets/img/migration-3p15/load-after.webp)
+After **Load**, both reconstructions show it.
+
+</Screenshots>
+
 A few helpful guardrails are built in:
 
 - If a derived object could match more than one series in the study, OHIF asks
   the user which series to use instead of silently picking the first one.
-- If the referenced images aren't present in the study, the viewport shows a
-  clear message explaining why the findings can't be overlaid.
+- If the referenced images aren't in the study, OHIF shows a notification and
+  leaves the viewport on the series it already had.
 - Opening findings inside an existing MPR layout shows the review only in the
   selected plane. By contrast, if you open findings in a single viewport and
   then switch that viewport to MPR, all of the new planes inherit the review
   and **Close** dismisses them together.
+
+<Screenshots>
+
+[![A notification says no compatible source is available for the requested findings](../../../assets/img/migration-3p15/missing-images.webp)](../../../assets/img/migration-3p15/missing-images.webp)
+The series that the SEG references is missing from this study.
+
+[![A segmentation under review in axial, sagittal and coronal views](../../../assets/img/migration-3p15/mpr-review.webp)](../../../assets/img/migration-3p15/mpr-review.webp)
+A SEG under review, then switched to MPR.
+
+</Screenshots>
 
 By default, reviews stay scoped to the viewport where they were opened. If a
 custom workflow wants findings to appear across every compatible viewport right
@@ -66,6 +127,11 @@ disappear. What happens next depends on the mode:
 - In **Segmentation** mode (or any mode that enables editing), modifying a
   loaded object creates a **working revision** with its own identity.
 
+The segmentation panel names the object the revision came from and says whether
+it has unsaved changes. Here, a brush stroke has just been added to the liver:
+
+[![Segmentation mode with an edited liver segment; the panel reads Loaded from Segmentation, Unsaved changes](../../../assets/img/migration-3p15/working-copy.webp)](../../../assets/img/migration-3p15/working-copy.webp)
+
 That working revision is completely separate from the original stored DICOM
 object. The original stays in the study browser and can even be opened alongside
 your revision for comparison. Revisions belong to the reading session: they
@@ -84,6 +150,13 @@ semiautomatic, since the original metadata no longer describes the edited
 shape.
 :::
 
+:::note RTSTRUCT colors can change
+3.15 gives each structure the color stored for it in the RTSTRUCT. When a file
+listed a structure without contours, 3.14 skipped it and shifted the colors of
+the structures after it. In the RTSTRUCT screenshots above, the file stores
+Skin as magenta, which is what 3.15 draws.
+:::
+
 ## Saving revisions
 
 A revision is only considered saved once the server confirms that the new DICOM
@@ -96,6 +169,17 @@ Keep these details in mind when testing or building save workflows:
   without adding a new row to the study browser (a deliberate change from 3.14)
   and leaves the revision marked unsaved. The same holds for studies loaded from
   local files, since there is no server to confirm storage.
+
+<BeforeAfter>
+
+[![OHIF 3.14 after a download: a second SEG row, and the viewport has switched to it](../../../assets/img/migration-3p15/download-before.webp)](../../../assets/img/migration-3p15/download-before.webp)
+Downloading a SEG adds a second row and opens it, with its prompt.
+
+[![OHIF 3.15 after a download: one SEG row, and the viewport is unchanged](../../../assets/img/migration-3p15/download-after.webp)](../../../assets/img/migration-3p15/download-after.webp)
+The study browser and the viewport stay as they were.
+
+</BeforeAfter>
+
 - **Edits during an in-flight save stay dirty.** If a user keeps editing while a
   store request is still running, those newer edits remain unsaved even after
   the earlier store succeeds.
