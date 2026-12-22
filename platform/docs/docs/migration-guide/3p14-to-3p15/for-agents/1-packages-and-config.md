@@ -20,14 +20,14 @@ The viewer supplies one instance each of `@cornerstonejs/core`,
 Leave them external in a runtime plugin. A bundled second copy has its own
 registries, tool groups and annotations, and none of them reach the viewer.
 
-While the viewer uses `6.0.0-beta.29`, develop against that exact release and
+While the viewer uses `6.0.0-beta.30`, develop against that exact release and
 include it in the peer range.
 
 ```json title="package.json"
 {
   "peerDependencies": {
-    "@cornerstonejs/core": "^6.0.0-beta.29",
-    "@cornerstonejs/tools": "^6.0.0-beta.29"
+    "@cornerstonejs/core": "^6.0.0-beta.30",
+    "@cornerstonejs/tools": "^6.0.0-beta.30"
   }
 }
 ```
@@ -137,7 +137,7 @@ for GPU and retrieval options.
 ## Build and check a host
 
 This section is for a fork or a standalone build of the viewer. Pin all
-Cornerstone packages to one release. The viewer uses `6.0.0-beta.29`, which
+Cornerstone packages to one release. The viewer uses `6.0.0-beta.30`, which
 includes fixes for dynamic volumes, progressive loading, cache ID reuse, slice
 prefetch after eviction and video seeking.
 
