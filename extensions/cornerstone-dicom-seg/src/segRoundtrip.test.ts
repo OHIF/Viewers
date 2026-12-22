@@ -165,6 +165,7 @@ let service: SegmentationService;
 const grid = {
   pane: undefined as Record<string, unknown> | undefined,
   getActiveViewportId: () => 'vp',
+  isLocked: () => false,
   getReviewViewportIds: () => ['vp'],
   getAssignment: () => grid.pane,
   getState: () => ({ viewports: new Map([['vp', { viewportId: 'vp', assignment: grid.pane }]]) }),

@@ -33,10 +33,11 @@ export async function openReport(
   }
   expect(await getWorkingCopies(page)).toEqual([]);
 
-  async function editCopy() {
+  /** Load makes the findings editable measurements of the viewer, and the badge goes. */
+  async function load() {
     const before = await getPaneView(page, 'default');
-    await badge.editCopy.click();
-    await expect(badge.locator).toContainText('Editing copy');
+    await badge.load.click();
+    await expect(badge.locator).toHaveCount(0);
     await expect(right.measurementsPanel.panel.rows).toHaveCount(count);
     await waitForViewportsRendered(page);
     expect(await getPaneView(page, 'default')).toEqual(before);
@@ -60,5 +61,5 @@ export async function openReport(
     return annotations;
   }
 
-  return { reportId, badge, originals, editCopy };
+  return { reportId, badge, originals, load };
 }

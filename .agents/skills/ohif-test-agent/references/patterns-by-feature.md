@@ -57,8 +57,8 @@ Two ways to open: `activeViewport.normalizedClickAt([{...}], 'right')` on an emp
 `tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts`.
 
 Open the SEG thumbnail. Verify the read-only original and its overlay.
-Use the findings badge to edit a copy, then check that edits leave the
-original's voxel count unchanged.
+Use Load on the findings badge, then check that edits leave the original's
+voxel count unchanged.
 
 ## 7. Contour segmentation (RTSTRUCT) + interactions
 
@@ -118,7 +118,8 @@ These are the rare specs that use `page.goto(...)` directly instead of `visitStu
 
 Use `tests/SRNavigation.spec.ts` for navigation and `tests/SRReopen.spec.ts`
 for editing and reopening. `openReport` in `tests/utils/structuredReport.ts`
-checks the original collection and returns an `editCopy` action.
+checks the original collection and returns a `load` action. The badge that it
+returns also has `close`, which returns the pane to what it showed before.
 
 ## Feature area not listed above? (no existing seed)
 

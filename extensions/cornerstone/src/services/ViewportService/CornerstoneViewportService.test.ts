@@ -1796,6 +1796,16 @@ describe('grid, host and service', () => {
           load: () => Promise.resolve(),
         },
       ],
+      [
+        'seg',
+        {
+          displaySetInstanceUID: 'seg',
+          Modality: 'SEG',
+          isLoaded: true,
+          load: () => Promise.resolve(),
+          getInitialView: () => ({ initialImageIdIndex: 14 }),
+        },
+      ],
     ]);
     const loads = new Map<string, () => void>();
     const services: Record<string, unknown> = {
@@ -1803,7 +1813,7 @@ describe('grid, host and service', () => {
         extensionManager: { getModuleEntry: id => HANDLERS[id] },
         getDisplaySetByUID: id => displaySets.get(id),
         requireRegisteredDisplaySet: id => displaySets.get(id),
-        resolveReferences: jest.fn(async id => (id === 'pmap' ? ['ct'] : [])),
+        resolveReferences: jest.fn(async id => (['pmap', 'seg'].includes(id) ? ['ct'] : [])),
         load: jest.fn(
           (id: string) =>
             new Promise<void>(resolve =>
@@ -1842,6 +1852,7 @@ describe('grid, host and service', () => {
       useLutPresentationStore.getState().getPresentationId
     );
     const service = new CornerstoneViewportService({ services } as never);
+    grid.setViewReader((viewportId, id) => service.getPaneView(viewportId, id));
 
     /** What the host of a pane asks for on a render of the grid. */
     const render = (viewportId = 'vp') => {
@@ -1974,6 +1985,65 @@ describe('grid, host and service', () => {
     await expect(back).resolves.toMatchObject({ status: 'committed' });
     expect(cs().getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 60 });
     expect(cs().getViewFraming()).toEqual({ ...left, flipVertical: false });
+  });
+
+  it('closes a review of the same images at the slice the reader left, without a mount', async () => {
+    const { grid, render, cs } = await readingCTInGrid();
+    await grid.open('vp', 'seg');
+    await expect(render()).resolves.toMatchObject({ status: 'committed' });
+    // The first image that contains a finding.
+    expect(cs().getViewReference()).toEqual({ referencedImageId: 'ct:14' });
+    cs().setViewReference({ displaySetId: 'ct', sliceIndex: 22 });
+
+    grid.closeReview('vp');
+    await expect(render()).resolves.toMatchObject({ status: 'committed' });
+    expect(cs().getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 60 });
+    expect(cs().getViewFraming()).toEqual({ zoom: 2 });
+    expect(mounts()).toEqual([]);
+
+    // Findings from the overlay menu do not move the reader, nor does closing them.
+    await grid.open('vp', 'seg', { add: true, source: 'ct', view: {} });
+    await render();
+    cs().setViewReference({ displaySetId: 'ct', sliceIndex: 33 });
+    grid.closeReview('vp');
+    await render();
+    expect(cs().getViewReference()).toEqual({ displaySetId: 'ct', sliceIndex: 33 });
+    expect(mounts()).toEqual([]);
+  });
+
+  it('closes a review of other images at the slice, framing and window the reader left', async () => {
+    const { grid, render, cs } = await readingCTInGrid();
+    await grid.open('vp', 'pt');
+    const opened = render();
+    cs().calls.at(-1).commit();
+    await opened;
+    cs().setViewReference({ displaySetId: 'pt', sliceIndex: 7 });
+    cs().setViewFraming({ zoom: 3 });
+    cs().setDisplaySetAppearance('pt', { voiRange: { lower: 0, upper: 9 } });
+
+    await grid.open('vp', 'seg');
+    const review = render();
+    cs().calls.at(-1).commit();
+    await review;
+    expect(cs().getDisplaySets()[0].displaySetId).toBe('ct');
+
+    grid.closeReview('vp');
+    const back = render();
+    cs().calls.at(-1).commit();
+    await expect(back).resolves.toMatchObject({ status: 'committed' });
+    expect(cs().getViewReference()).toEqual({ displaySetId: 'pt', sliceIndex: 7 });
+    expect(cs().getViewFraming()).toMatchObject({ zoom: 3 });
+    expect(cs().getDisplaySetAppearance('pt')).toEqual({ voiRange: { lower: 0, upper: 9 } });
+  });
+
+  it('reads the view of a pane only for the series that it shows', async () => {
+    const { service, cs } = await readingCTInGrid();
+    expect(service.getPaneView('vp', 'pt')).toBeUndefined();
+    expect(service.getPaneView('missing', 'ct')).toBeUndefined();
+    const view = service.getPaneView('vp', 'ct');
+    expect(view).toEqual({ initialViewReference: { displaySetId: 'ct', sliceIndex: 60 } });
+    // A copy, which the live view does not change.
+    expect(view.initialViewReference).not.toBe(cs().getViewReference());
   });
 
   it('does not mount a failed pane again on the renders of the grid', async () => {

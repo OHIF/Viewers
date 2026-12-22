@@ -1,4 +1,7 @@
 {
+  "Load": "تحميل",
+  "Read only": "للقراءة فقط",
+  "Loaded from {{label}}": "تم التحميل من {{label}}",
   "Back to": "العودة إلى {{location}}",
   "Close": "غلق",
   "Image": "صورة",

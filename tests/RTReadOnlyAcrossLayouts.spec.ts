@@ -71,7 +71,17 @@ for (const fromMPR of [false, true]) {
         }
         expect(await getWorkingCopies(page)).toHaveLength(0);
       };
-      if (!fromMPR) {
+      if (fromMPR) {
+        // Only the plane that opened the structure set shows it, until Load.
+        const planes = await Promise.all(
+          (await getPaneIds(page)).map(viewportId => getPaneFindings(page, viewportId))
+        );
+        expect(planes.map(plane => plane.segmentations.length).sort()).toEqual([0, 0, 1]);
+        const review = planes.find(plane => plane.openedDisplaySetUID === id);
+        expect(review.segmentations).toHaveLength(1);
+        await DOMOverlayPageObject.viewport.findingsBadge(review.viewportId).load.click();
+        await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+      } else {
         await assertReview();
         await waitForViewportsRendered(page);
         await checkForViewportScreenshot({

@@ -1,4 +1,7 @@
 {
+  "Load": "Laden",
+  "Read only": "Schreibgeschützt",
+  "Loaded from {{label}}": "Geladen aus {{label}}",
   "Close": "Schliessen",
   "Image": "Bild",
   "Layout": "Layout",

@@ -33,7 +33,7 @@ test('history navigation leaves an edited SR in place until discard is confirmed
     rightPanelPageObject,
     2
   );
-  await report.editCopy();
+  await report.load();
   const [copy] = await getWorkingCopies(page);
   const row = rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0);
   await row.actions.rename('Unsaved length');

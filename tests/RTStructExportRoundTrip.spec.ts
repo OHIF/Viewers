@@ -154,7 +154,7 @@ test.describe('an RTSTRUCT saved again as DICOM RTSS', () => {
     expect(contourCount).toBe(2265);
 
     const status = rightPanelPageObject.segmentationPanelStatus;
-    await status.editCopy.click();
+    await status.load.click();
     await expect(status.workingCopyState).toHaveText('No changes');
     const [copy] = await getWorkingCopies(page);
     expect(copy).toMatchObject({ kind: 'segmentation' });

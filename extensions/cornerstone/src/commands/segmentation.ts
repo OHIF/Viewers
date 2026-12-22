@@ -21,6 +21,11 @@ import {
   showInPane,
 } from '../utils/segmentationPanes';
 import { discardCopy, editCopy, type EditCopyOptions } from '../utils/segmentationWorkingCopies';
+import {
+  loadFindings,
+  type LoadFindingsOptions,
+  type LoadFindingsResult,
+} from '../utils/loadFindings';
 
 type StyleType =
   | csToolsEnums.SegmentationRepresentations.Labelmap
@@ -466,7 +471,32 @@ export default function segmentationCommands({
       }
       if (result.status === 'rejected') {
         uiNotificationService.show({
-          title: i18n.t('SegmentationPanel:Edit a copy'),
+          title: i18n.t('Common:Load'),
+          message: result.reason,
+          type: 'warning',
+        });
+      }
+      return result;
+    },
+
+    /**
+     * Load of a SEG, an RTSTRUCT or a measurement SR that a pane reviews, and of
+     * a read-only segmentation in the panel. See `utils/loadFindings`.
+     */
+    loadFindingsCommand: async (options: LoadFindingsOptions): Promise<LoadFindingsResult> => {
+      let result: LoadFindingsResult;
+      try {
+        result = await loadFindings(
+          copyServices,
+          report => commandsManager.runCommand('editStructuredReport', report),
+          options
+        );
+      } catch (error) {
+        result = { status: 'rejected', reason: (error as Error)?.message ?? String(error) };
+      }
+      if (result.status === 'rejected') {
+        uiNotificationService.show({
+          title: i18n.t('Common:Load'),
           message: result.reason,
           type: 'warning',
         });
@@ -621,6 +651,7 @@ export default function segmentationCommands({
     removeSegmentationFromViewport: { commandFn: actions.removeSegmentationFromViewportCommand },
     addSegmentationToViewport: { commandFn: actions.addSegmentationToViewportCommand },
     editCopy: { commandFn: actions.editCopyCommand },
+    loadFindings: { commandFn: actions.loadFindingsCommand },
     discardCopy: { commandFn: actions.discardCopyCommand },
     toggleRenderInactiveSegmentations: {
       commandFn: actions.toggleRenderInactiveSegmentationsCommand,

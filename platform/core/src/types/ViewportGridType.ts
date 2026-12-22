@@ -190,12 +190,21 @@ export interface OpenOptions {
   /** The access of an opened collection. Defaults to `view`, a read-only review. */
   access?: Exclude<CollectionAccess, 'hide'>;
   /**
-   * Where an opened collection shows. `compatible` (the default) shares it with
-   * every pane, now and later, whose source it is eligible for; `pane` keeps it
-   * in the opened pane.
+   * Where an opened collection shows. `pane` (the default) keeps it in the
+   * opened pane; `compatible` shares it with every pane, now and later, whose
+   * source it is eligible for.
    */
   share?: 'pane' | 'compatible';
-  /** The `editing` of the opened pane for an opened collection. Defaults to `false`. */
+  /**
+   * Adds an opened collection over the findings that the pane shows, as the
+   * overlay menu does. By default it takes the place of the review that the
+   * pane is in.
+   */
+  add?: boolean;
+  /**
+   * The `editing` of the opened pane for an opened collection. Defaults to
+   * `false`, and with `add` to what the pane has.
+   */
   editing?: boolean;
   /** The collection to open, or the one a measurement jump belongs to. */
   collectionId?: string;
@@ -229,6 +238,40 @@ export interface CollectionShare {
   access: Exclude<CollectionAccess, 'hide'>;
 }
 
+/** A pane before a review. Internal. */
+export interface PaneBeforeReview {
+  pane: GridViewport;
+  /** Where the reader was in the source, when the review shows the same one. */
+  view?: PaneView;
+  /** The pane was in a review already. Closing goes past that one. */
+  reviewed?: boolean;
+  /** Another pane, as the review left it. The reader has not changed it since while it is the same. */
+  left?: GridViewport;
+}
+
+/**
+ * One open of findings for a read-only review. The projections of its pane, in
+ * other panes and in other layouts, share the object.
+ */
+export interface PaneReview {
+  readonly request: number;
+  /** The display set of the findings. */
+  readonly displaySetId: string;
+  /** The display sets that the findings reference. */
+  readonly sourceDisplaySetIds: string[];
+  /**
+   * The pane was view-only by itself (`display.editing: false`) before the
+   * review, and stays so when the review ends or its findings are loaded.
+   */
+  readonly locked: boolean;
+  /** The findings were added to what the pane shows, from the overlay menu. */
+  readonly added: boolean;
+  /** What closing the review returns to, by viewport id. */
+  readonly before: Map<string, PaneBeforeReview>;
+  /** The review under this one, for findings that were added over it. */
+  readonly over?: PaneReview;
+}
+
 export interface GridViewport {
   viewportId: string;
   /**
@@ -256,7 +299,7 @@ export interface GridViewport {
    */
   sharedCollectionIds?: string[];
   /** One explicit collection open, retained across projections of that pane. */
-  reviewId?: Readonly<{ request: number }>;
+  reviewId?: PaneReview;
   /** The options of the layers that are not mounted yet. Internal. */
   pendingDisplaySetOptions?: Record<string, unknown>;
   /** Layout intent until a derived object resolves to a source or is dismissed. */

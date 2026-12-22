@@ -46,8 +46,8 @@ test('adds a SEG read-only to the viewport from the data overlay menu, keeps it 
     { timeout: 30_000 }
   );
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
-  // The overlay is read-only; basic mode has no segmentation editing controls.
-  await expect(rightPanelPageObject.segmentationPanelStatus.editCopy.button).toHaveCount(0);
+  // The overlay is read-only until it is loaded, from the badge or from the panel.
+  await expect(rightPanelPageObject.segmentationPanelStatus.load.button).toBeVisible();
   const pane = await getPaneFindings(page, 'default');
   expect(pane.collections).toMatchObject({ [segUID]: 'view' });
   expect(pane.segmentations).toEqual([
@@ -90,7 +90,7 @@ test('adds a SEG read-only to the viewport from the data overlay menu, keeps it 
   await expectLabelmapOnThreePlanes(page, segUID);
 });
 
-test('in MPR, adds a SEG from the data overlay menu to all compatible MPR planes', async ({
+test('in MPR, adds a SEG from the data overlay menu to that plane alone', async ({
   page,
   DOMOverlayPageObject,
   mainToolbarPageObject,
@@ -123,8 +123,17 @@ test('in MPR, adds a SEG from the data overlay menu to all compatible MPR planes
   await expect
     .poll(async () => (await getPaneFindings(page, 'mpr-axial')).segmentations)
     .toEqual([expect.objectContaining({ collectionId: segUID, readOnly: true, wouldDraw: true })]);
-  // Compatible MPR planes use the same read-only collection.
+  await waitForViewportsRendered(page, { timeout: VOLUME_TIMEOUT });
+  expect(await getColoredPixelRatio(page, 'mpr-axial')).toBeGreaterThan(0);
+  // The other planes draw the same images, and nothing of the SEG.
   for (const viewportId of ['mpr-sagittal', 'mpr-coronal']) {
+    expect((await getPaneFindings(page, viewportId)).segmentations).toEqual([]);
+    expect(await getColoredPixelRatio(page, viewportId)).toBe(0);
+  }
+
+  await DOMOverlayPageObject.viewport.findingsBadge('mpr-axial').load.click();
+  await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+  for (const viewportId of ['mpr-axial', 'mpr-sagittal', 'mpr-coronal']) {
     await expect
       .poll(async () => (await getPaneFindings(page, viewportId)).segmentations)
       .toEqual([
@@ -136,7 +145,6 @@ test('in MPR, adds a SEG from the data overlay menu to all compatible MPR planes
         }),
       ]);
   }
-
   await waitForViewportsRendered(page, { timeout: VOLUME_TIMEOUT });
   await expectLabelmapOnThreePlanes(page, segUID);
 });

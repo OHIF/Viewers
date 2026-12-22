@@ -43,7 +43,7 @@ for (const edit of [false, true]) {
       const panel = rightPanelPageObject.measurementsPanel.panel;
       await setPaneZoom(page, 'default', edit ? 4 : 3);
       await waitForViewportsRendered(page);
-      const annotations = edit ? await report.editCopy() : report.originals;
+      const annotations = edit ? await report.load() : report.originals;
       const firstUID = annotations[0].annotationUID;
       const rectangle = activeViewport.svg('rect');
       await expect(rectangle).toHaveCount(1);

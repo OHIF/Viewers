@@ -18,14 +18,14 @@ test('reopens the original report and resumes its existing copy without duplicat
     rightPanelPageObject,
     2
   );
-  const copy = await report.editCopy();
+  const copy = await report.load();
   const panel = rightPanelPageObject.measurementsPanel.panel;
   await panel.nthMeasurement(1).click();
   await leftPanelPageObject.loadSeriesByModality('SR');
   await expect(report.badge.locator).toContainText('SR · Read only');
   await expect(panel.rows).toHaveCount(2);
   expect(await getStoredAnnotations(page, report.reportId)).toEqual(report.originals);
-  expect(await report.editCopy()).toEqual(copy);
+  expect(await report.load()).toEqual(copy);
   expect(await getWorkingCopies(page)).toHaveLength(1);
 });
 

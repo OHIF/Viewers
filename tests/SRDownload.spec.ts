@@ -50,7 +50,7 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
     return imageUIDs;
   }, report.reportId);
   expect(sourceImages).toHaveLength(2);
-  const copy = await report.editCopy();
+  const copy = await report.load();
   const panel = rightPanelPageObject.measurementsPanel.panel;
   const first = panel.nthMeasurement(0);
   const second = panel.nthMeasurement(1);

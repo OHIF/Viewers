@@ -27,8 +27,8 @@ test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
-  await badge.editCopy.click();
-  await expect(badge.locator).toContainText('Editing copy');
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
 });
 
 test('opens the color edit popup when "Change Color" is clicked', async ({

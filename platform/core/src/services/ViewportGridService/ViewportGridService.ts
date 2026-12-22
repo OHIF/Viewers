@@ -12,8 +12,10 @@ import type {
   OpenOptions,
   OpenResult,
   PaneAssignment,
+  PaneBeforeReview,
   PaneDisplay,
   PaneLoadState,
+  PaneReview,
   PaneView,
   ViewportGridState,
   ViewportGridSnapshot,
@@ -30,7 +32,7 @@ import {
   withSharedCollections,
   withoutPaneContent,
 } from './paneAssignments';
-import PaneReviews from './PaneReviews';
+import PaneReviews, { getReviewedFindings } from './PaneReviews';
 import PaneLoads, { type LoadOutcome } from './PaneLoads';
 import type { PaneRole } from './paneAssignments';
 
@@ -38,6 +40,9 @@ type PresentationIdProvider = (
   id: string,
   { viewport, viewports, isUpdatingSameViewport }
 ) => unknown;
+
+/** Where the reader is in a display set that a pane shows; undefined when the pane does not show it. */
+type ViewReader = (viewportId: string, displaySetId: string) => PaneView | undefined;
 
 type LayoutOptions = {
   numCols: number;
@@ -89,6 +94,8 @@ type PaneInput = {
    */
   displayOrigin?: GridViewport;
   reviewId?: GridViewport['reviewId'];
+  /** The pane comes back as it was, with the presentation that it kept. */
+  returns?: boolean;
 };
 
 /** The phase of an `open` of a pane that the loads do not say. */
@@ -213,6 +220,21 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+/** What a pane shows by itself, without its view and without what the grid shares into it. */
+function contentOf({ assignment, sharedCollectionIds }: GridViewport) {
+  const { source, opened, layers, display } = assignment ?? ({} as Partial<PaneAssignment>);
+  return {
+    source,
+    opened,
+    layers,
+    display: explicitDisplayOf(display, display, sharedCollectionIds),
+  };
+}
+
+function isSameContent(a: GridViewport, b: GridViewport): boolean {
+  return isEqual(contentOf(a), contentOf(b));
+}
+
 /**
  * Whether a collection or a layer can be shown on a source, from the metadata
  * alone, with no viewport: the display sets that it references, or a frame of
@@ -298,6 +320,7 @@ class ViewportGridService extends PubSubService {
 
   servicesManager: AppTypes.ServicesManager;
   presentationIdProviders: Map<string, PresentationIdProvider>;
+  private readView?: ViewReader;
 
   private extensionManager?: AppTypes.ExtensionManager;
   private state: ViewportGridState = createDefaultState();
@@ -422,6 +445,15 @@ class ViewportGridService extends PubSubService {
 
   public addPresentationIdProvider(id: string, provider: PresentationIdProvider): void {
     this.presentationIdProviders.set(id, provider);
+  }
+
+  /**
+   * Sets how the grid reads where the reader is in a pane. The grid holds no
+   * live view. With a reader, closing a review of the images that the pane had
+   * already returns to the slice that it was opened from.
+   */
+  public setViewReader(reader: ViewReader | undefined): void {
+    this.readView = reader;
   }
 
   /**
@@ -636,8 +668,11 @@ class ViewportGridService extends PubSubService {
    * - A collection (a SEG, an RTSTRUCT, a measurement SR) shows on the display
    *   set that it references, as a read-only review: its collection, whose id
    *   is the display set UID, has `view` access, and the opened pane does not
-   *   edit (`editing: false`). By default it is shared with every pane whose
-   *   source it is eligible for, now and later. It loads in the background.
+   *   edit (`editing: false`). It loads in the background. The review belongs to
+   *   the opened pane alone, unless `share: 'compatible'` shows it in every
+   *   pane whose source it is eligible for, now and later. `closeReview`
+   *   returns the pane to what it showed before, and `keepReview` keeps the
+   *   findings in the viewer.
    * - A layer (a parametric map) loads, and then draws over the display set
    *   that it references.
    *
@@ -694,7 +729,7 @@ class ViewportGridService extends PubSubService {
       if (role === 'source') {
         const inputs = sourceInputs;
         this._openSource(inputs, viewportId, displaySetId, options);
-        this._commit(inputs, { requestId: request.id });
+        this._commitReview(inputs, viewportId, request.id);
         return this._finishRequest(viewportId, request.id, {
           status: 'opened',
           assignments: this._assignmentsOf(inputs),
@@ -744,17 +779,20 @@ class ViewportGridService extends PubSubService {
           ? [this._inputForPane(this._layoutPane(viewportId))]
           : this._inputsForSource(viewportId, source);
 
+      // The state of the pane that this open is the first to change.
+      let returnsTo: PaneBeforeReview | undefined;
       if (role === 'collection') {
         const collectionId = options.collectionId ?? displaySetId;
         const target = inputs.find(input => input.viewportId === viewportId);
         const access = options.access ?? 'view';
+        const sourceDisplaySetIds = unique([source, ...references]);
         const existing = this.shares.get(collectionId);
-        if ((options.share ?? 'compatible') === 'compatible' && (!existing || existing.fromOpen)) {
+        if (options.share === 'compatible' && (!existing || existing.fromOpen)) {
           this.shares.set(collectionId, {
             fromOpen: true,
             collectionId,
             displaySetId,
-            sourceDisplaySetIds: unique([source, ...references]),
+            sourceDisplaySetIds,
             access,
           });
         }
@@ -767,22 +805,30 @@ class ViewportGridService extends PubSubService {
           previous?.assignment?.display?.editing === false &&
           previous.assignment.opened === displaySetId &&
           this._followFinding(inputs, target, collectionId);
-        if (!continuing && target) {
-          target.reviewId = { request: request.id };
+        if (!continuing && target?.assignment) {
+          if (source === currentSource && !options.add && this.reviews.isReplaced(previous)) {
+            target.assignment = this.reviews.end(target.assignment, previous);
+          }
+          target.reviewId = this.reviews.start(
+            previous,
+            { request: request.id, displaySetId, sourceDisplaySetIds },
+            options.add
+          );
+          const before = target.reviewId.before.get(viewportId);
+          if (before?.pane === previous && source === currentSource) {
+            returnsTo = before;
+            returnsTo.view = this.readView?.(viewportId, source);
+          }
         }
+        const editing =
+          options.editing ?? (options.add ? target?.assignment?.display?.editing : false);
         this._applyToTarget(inputs, viewportId, assignment => ({
-          ...this.reviews.openCollection(
-            assignment,
-            displaySetId,
-            collectionId,
-            access,
-            options.editing ?? false
-          ),
+          ...this.reviews.openCollection(assignment, displaySetId, collectionId, access, editing),
           view: options.view ? { ...assignment.view, ...options.view } : assignment.view,
         }));
         this._clearPanePhase(viewportId);
-        this._commit(inputs, { requestId: request.id });
-        // The share applies to the other panes too.
+        this._commitReview(inputs, viewportId, request.id);
+        // A share applies to the other panes too.
         this._recomputeSharing();
       } else {
         const sameSource = options.layout || source === currentSource;
@@ -842,6 +888,10 @@ class ViewportGridService extends PubSubService {
           pane?.assignment?.opened === displaySetId &&
           pane.assignment.source === source
         ) {
+          if (returnsTo) {
+            // The reader can have moved on while the findings loaded.
+            returnsTo.view = this.readView?.(viewportId, source) ?? returnsTo.view;
+          }
           const input = this._inputForPane(pane);
           const { initialImageIdIndex, initialViewReference, ...view } =
             input.assignment.view ?? {};
@@ -975,11 +1025,13 @@ class ViewportGridService extends PubSubService {
       access === 'hide' &&
       opened &&
       (opened === collectionId || this.shares.get(collectionId)?.displaySetId === opened);
+    // Findings that were added over others leave those open.
+    const below = removesReview ? this.reviews.below(pane.assignment, pane.reviewId) : undefined;
     if (removesReview) {
       if (pane.reviewId) {
         this.reviews.hide(pane, this.getLayoutState().viewports.values(), collectionId);
       }
-      if (display.editing === false) {
+      if (display.editing === false && !below && !this.reviews.isLocked(pane)) {
         delete display.editing;
       }
       if (this.paneRequests.get(viewportId)?.displaySetId === opened) {
@@ -990,10 +1042,233 @@ class ViewportGridService extends PubSubService {
       delete display.drawTo;
       delete display.activeSegmentationId;
     }
-    input.assignment = { ...pane.assignment, opened: removesReview ? undefined : opened, display };
+    input.assignment = {
+      ...pane.assignment,
+      opened: removesReview ? below?.displaySetId : opened,
+      display,
+    };
+    input.reviewId = below;
     // The display is the caller's part already.
     input.displayOrigin = { ...pane, sharedCollectionIds: [] };
     this._commit([input], { keepRequests: true });
+  }
+
+  /**
+   * The display set that a pane reviews: a SEG, an RTSTRUCT or a measurement SR
+   * that was opened in the pane and shows there read-only. Undefined once it is
+   * closed, removed or loaded.
+   */
+  public getReview(viewportId: string): string | undefined {
+    return getReviewedFindings(this._layoutPane(viewportId));
+  }
+
+  /**
+   * Whether a pane is view-only by itself: its display has `editing: false`, and
+   * not just for the review that is open in it. Loading findings, closing them
+   * and restoring a layout keep that.
+   */
+  public isLocked(viewportId: string): boolean {
+    return this.reviews.isLocked(this._layoutPane(viewportId));
+  }
+
+  /**
+   * Whether a pane shows stored findings that were opened but not loaded: they
+   * are in the panes that opened them, and not yet findings of the viewer.
+   */
+  public isReviewed(viewportId: string, displaySetId: string): boolean {
+    const pane = this._layoutPane(viewportId);
+    const share = this.shares.get(displaySetId);
+    return (
+      pane?.assignment?.display?.collections?.[displaySetId] === 'view' &&
+      (getReviewedFindings(pane) === displaySetId || !share || !!share.fromOpen)
+    );
+  }
+
+  /**
+   * Closes the review of a pane. The pane shows again what it showed before the
+   * review, where the reader left it: its series, its layers and its findings.
+   * The panes that a protocol moved to the images of the review return with it,
+   * unless the reader has changed them since, and the projections of the review
+   * in other panes close too. No other pane changes.
+   *
+   * A pane that has nothing to return to keeps the images of the review without
+   * the findings: it was empty, another layout made it, or its series left the
+   * study. Findings that were added over others leave those open. A load that
+   * has not finished stops when no other pane needs it, and never brings the
+   * review back.
+   *
+   * @returns whether the pane had a review to close
+   */
+  public closeReview(viewportId: string): boolean {
+    const pane = this._layoutPane(viewportId);
+    if (!getReviewedFindings(pane)) {
+      return false;
+    }
+    const review = pane.reviewId;
+    const below = this.reviews.below(pane.assignment, review);
+    const projections = this._projectionsOf(pane);
+    const inputs = projections.map(projection =>
+      this._withoutShare(
+        below ? this._inputBelow(projection, below) : this._inputBefore(projection),
+        projection
+      )
+    );
+    if (review && !below) {
+      const closing = new Set(projections.map(projection => projection.viewportId));
+      for (const [id, before] of review.before) {
+        const moved = this._layoutPane(id);
+        if (before.left && moved && !closing.has(id) && isSameContent(moved, before.left)) {
+          const input = this._inputReturning(before, moved);
+          if (input) {
+            inputs.push(input);
+          }
+        }
+      }
+    }
+    this.reviews.finish(review, 'closed');
+    this._commit(inputs);
+    return true;
+  }
+
+  /**
+   * Keeps the findings of a review in the viewer. They stay read-only and, like
+   * every shared collection, show in each pane whose source they are eligible
+   * for, now and later. The review ends where it is: the pane keeps its images,
+   * and can be edited again unless it was view-only before the review.
+   *
+   * @param displaySetId - other read-only findings of the pane than the ones it reviews
+   * @returns whether the pane showed these findings
+   */
+  public keepReview(viewportId: string, displaySetId = this.getReview(viewportId)): boolean {
+    const pane = this._layoutPane(viewportId);
+    if (!displaySetId || pane?.assignment?.display?.collections?.[displaySetId] !== 'view') {
+      return false;
+    }
+    const review = this.reviews.find(pane, displaySetId);
+    const share = this.shares.get(displaySetId);
+    this.shares.set(displaySetId, {
+      collectionId: displaySetId,
+      displaySetId,
+      sourceDisplaySetIds: unique([
+        pane.assignment.source,
+        ...(review?.sourceDisplaySetIds ?? []),
+        ...(share?.sourceDisplaySetIds ?? []),
+      ]),
+      access: 'view',
+    });
+    if (getReviewedFindings(pane) === displaySetId) {
+      const below = this.reviews.below(pane.assignment, review);
+      const inputs = this._projectionsOf(pane).map(projection =>
+        below ? this._inputBelow(projection, below) : this._inputEnding(projection)
+      );
+      this.reviews.finish(review, 'ended');
+      this._commit(inputs, { keepRequests: true });
+    } else {
+      this.reviews.finish(review, 'ended');
+    }
+    this._recomputeSharing();
+    return true;
+  }
+
+  /** The panes that show the same review, hidden ones included. */
+  private _projectionsOf(pane: GridViewport): GridViewport[] {
+    return Array.from(this.getLayoutState().viewports.values()).filter(
+      other =>
+        other.viewportId === pane.viewportId ||
+        (pane.reviewId && other.reviewId === pane.reviewId && getReviewedFindings(other))
+    );
+  }
+
+  /** Ends the review of a pane where it is. */
+  private _inputEnding(pane: GridViewport): PaneInput {
+    return {
+      ...this._inputForPane(pane),
+      assignment: this.reviews.end(pane.assignment, pane),
+    };
+  }
+
+  /** Ends the findings that a pane opened last, over others. */
+  private _inputBelow(pane: GridViewport, below: PaneReview): PaneInput {
+    return {
+      ...this._inputForPane(pane),
+      assignment: this.reviews.endOver(pane.assignment, below),
+      reviewId: below,
+    };
+  }
+
+  /** Returns a pane to what it showed before its review, or ends the review where it is. */
+  private _inputBefore(pane: GridViewport): PaneInput {
+    const before = pane.reviewId?.before.get(pane.viewportId);
+    // Another protocol can use the id of the pane for another kind of viewport.
+    const fits =
+      !this.state.isHangingProtocolLayout ||
+      before?.pane.viewportOptions.viewportType === pane.viewportOptions.viewportType;
+    return (before && fits && this._inputReturning(before, pane)) || this._inputEnding(pane);
+  }
+
+  /** Applies to a pane that comes back what became of its review since. */
+  private _settleReview(input: PaneInput): void {
+    const { assignment, displayOrigin, viewportOptions } = input;
+    if (
+      displayOrigin?.reviewId &&
+      assignment &&
+      assignment.opened === displayOrigin.assignment?.opened
+    ) {
+      input.assignment = this.reviews.restore({ ...displayOrigin, assignment, viewportOptions });
+    }
+  }
+
+  /** The input that brings a pane back. Undefined when its source left the study. */
+  private _inputReturning(before: PaneBeforeReview, pane: GridViewport): PaneInput | undefined {
+    const { input } = this._inputFromLayoutResult(before.pane, pane.viewportId, this.state);
+    this._settleReview(input);
+    let { assignment } = input;
+    if (!assignment) {
+      return undefined;
+    }
+    // A copy that was discarded in the meantime left a review of its original.
+    const lostCopy =
+      !getReviewedFindings(before.pane) &&
+      getReviewedFindings({ ...before.pane, assignment }) !== undefined;
+    if (before.reviewed || lostCopy) {
+      assignment = this.reviews.end(assignment, before.pane);
+    }
+    if (before.view) {
+      assignment = { ...assignment, view: { ...assignment.view, ...before.view } };
+    }
+    // Synchronization belongs to the pane, whatever it shows.
+    const { syncGroups: _earlier, ...viewportOptions } = input.viewportOptions;
+    const { syncGroups } = pane.viewportOptions;
+    return {
+      ...input,
+      assignment,
+      viewportOptions: syncGroups ? { ...viewportOptions, syncGroups } : viewportOptions,
+      returns: true,
+    };
+  }
+
+  /**
+   * An open that shares its findings shows them in the other panes for as long
+   * as the grid has the share. The pane that closes them leaves them out.
+   */
+  private _withoutShare(input: PaneInput, pane: GridViewport): PaneInput {
+    const id = getReviewedFindings(pane);
+    const { assignment } = input;
+    if (
+      !this.shares.get(id)?.fromOpen ||
+      assignment.display?.collections?.[id] === 'view' ||
+      !this._sharedCollectionsFor(assignment)[id]
+    ) {
+      return input;
+    }
+    const collections: PaneDisplay['collections'] = {
+      ...assignment.display?.collections,
+      [id]: 'hide',
+    };
+    return {
+      ...input,
+      assignment: { ...assignment, display: { ...assignment.display, collections } },
+    };
   }
 
   /**
@@ -1095,7 +1370,10 @@ class ViewportGridService extends PubSubService {
     this._refreshPaneLoadStates();
   }
 
-  /** Dismiss the indicated request or load in this pane, keeping its source. */
+  /**
+   * Dismiss the indicated request or load in this pane, keeping its source. A
+   * review that did not load closes: see `closeReview`.
+   */
   public cancel(viewportId: string): void {
     const pane = this._layoutPane(viewportId);
     const request = this.paneRequests.get(viewportId);
@@ -1132,6 +1410,11 @@ class ViewportGridService extends PubSubService {
       } else {
         hidden[id] = 'hide';
       }
+    }
+    if (getReviewedFindings(pane) === displaySetId && !Object.keys(hidden).length) {
+      this.closeReview(viewportId);
+      this._recomputeSharing();
+      return;
     }
     const input = this._withoutContent(pane, removed);
     if (input.assignment && Object.keys(hidden).length) {
@@ -1369,14 +1652,7 @@ class ViewportGridService extends PubSubService {
           previousLayout,
           origins?.get(viewportId)
         );
-        const { assignment, displayOrigin } = input.input;
-        if (
-          displayOrigin?.reviewId &&
-          assignment &&
-          assignment.opened === displayOrigin.assignment?.opened
-        ) {
-          input.input.assignment = this.reviews.restore(assignment, displayOrigin.reviewId);
-        }
+        this._settleReview(input.input);
         if (input.openIds) {
           opens.set(viewportId, {
             displaySetIds: input.openIds,
@@ -1590,7 +1866,8 @@ class ViewportGridService extends PubSubService {
       input.assignment = withoutPaneContent(
         { ...pane.assignment, display },
         removed,
-        this.discardedCopies
+        this.discardedCopies,
+        this.reviews.isLocked(pane)
       );
       input.displayOrigin = { ...pane, sharedCollectionIds: [] };
     }
@@ -1709,6 +1986,15 @@ class ViewportGridService extends PubSubService {
     prevState: ViewportGridState,
     remembered?: { pane: GridViewport; keepAddedLayers: boolean }
   ): { input: PaneInput; openIds?: string[] } {
+    // The review of a saved pane can have been closed in another layout.
+    const saved = created.assignment ? (created as GridViewport) : remembered?.pane;
+    const before = saved && this.reviews.returnsTo(saved);
+    const returning =
+      before && saved.viewportId === viewportId && this._inputReturning(before, saved);
+    if (returning) {
+      return { input: returning };
+    }
+
     const viewportOptions = { ...created.viewportOptions, viewportId };
     const displaySetIds = (created.displaySetInstanceUIDs || []).filter(Boolean);
     if (!displaySetIds.length && created.pendingDisplaySetIds?.length) {
@@ -1750,7 +2036,8 @@ class ViewportGridService extends PubSubService {
               ? withoutPaneContent(
                   assignment,
                   this._removedSince(created.assignment),
-                  this.discardedCopies
+                  this.discardedCopies,
+                  this.reviews.isLocked(created as GridViewport)
                 )
               : assignment,
             viewportOptions,
@@ -1777,7 +2064,8 @@ class ViewportGridService extends PubSubService {
         ? withoutPaneContent(
             origin.assignment,
             this._removedSince(origin.assignment),
-            this.discardedCopies
+            this.discardedCopies,
+            this.reviews.isLocked(origin)
           )
         : origin?.assignment;
     // A protocol rematches its own slots. Keep user-added layers that had no
@@ -1999,7 +2287,7 @@ class ViewportGridService extends PubSubService {
         previous,
         input,
         viewports: fullLayout?.viewports ?? viewports,
-        presentation: 'update',
+        presentation: input.returns ? 'keep' : 'update',
       });
       this.reviews.remember(pane);
       const changed = !isEqual(pane, previous);
@@ -2046,6 +2334,37 @@ class ViewportGridService extends PubSubService {
       });
     });
     return updated;
+  }
+
+  /**
+   * Commits an open. Findings can take other panes of a protocol to their
+   * images. The review remembers those panes, so that it returns them too.
+   */
+  private _commitReview(inputs: PaneInput[], viewportId: string, requestId: number): void {
+    const review = inputs.find(input => input.viewportId === viewportId)?.reviewId;
+    const moved = review
+      ? inputs.filter(input => input.viewportId !== viewportId && !input.reviewId)
+      : [];
+    for (const input of moved) {
+      const { viewportId: id } = input;
+      const pane = this._layoutPane(id);
+      const before = review.before.get(id);
+      if (pane?.assignment && !(before?.left && isSameContent(pane, before.left))) {
+        review.before.set(id, { pane });
+      }
+      // Findings never unlock a pane, wherever they take it.
+      if (input.assignment && this.reviews.isLocked(pane)) {
+        const display = { ...input.assignment.display, editing: false };
+        input.assignment = { ...input.assignment, display };
+      }
+    }
+    this._commit(inputs, { requestId });
+    for (const { viewportId: id } of moved) {
+      const before = review.before.get(id);
+      if (before) {
+        before.left = this._layoutPane(id);
+      }
+    }
   }
 
   /** Loads, and the load states of the panes, after the state changed. */
@@ -2136,8 +2455,8 @@ class ViewportGridService extends PubSubService {
       if (!pane?.assignment || !next) {
         return false;
       }
-      const moved = this.reviews.followFinding(pane.assignment, next, id, share =>
-        this.isEligible(share.displaySetId, next.source, share.sourceDisplaySetIds)
+      const moved = this.reviews.followFinding(pane, next, id, findings =>
+        this.isEligible(findings.displaySetId, next.source, findings.sourceDisplaySetIds)
       );
       if (!moved && input === target) {
         return false;
@@ -2187,23 +2506,20 @@ class ViewportGridService extends PubSubService {
       this.getOpenRole(current.opened) === 'collection'
     ) {
       if (previous.reviewId) {
-        this.reviews.close(previous.reviewId);
+        this.reviews.finish(previous.reviewId, 'ended');
         for (const pane of this.getLayoutState().viewports.values()) {
           if (pane.reviewId !== previous.reviewId || pane.viewportId === viewportId) {
             continue;
           }
           const linked = inputs.find(input => input.viewportId === pane.viewportId);
           if (!linked) {
-            inputs.push({
-              ...this._inputForPane(pane),
-              assignment: this.reviews.end(pane.assignment),
-            });
+            inputs.push(this._inputEnding(pane));
           } else if (linked.assignment?.opened === current.opened) {
-            linked.assignment = this.reviews.end(linked.assignment);
+            linked.assignment = this.reviews.end(linked.assignment, pane);
           }
         }
       }
-      target.assignment = { ...this.reviews.end(assignment), view };
+      target.assignment = { ...this.reviews.end(assignment, previous), view };
       return;
     }
 

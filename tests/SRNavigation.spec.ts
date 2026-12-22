@@ -24,7 +24,7 @@ test('should navigate SR measurements with next/prev arrows in a working copy of
     2
   );
 
-  await report.editCopy();
+  await report.load();
   const activeViewport = await viewportPageObject.active;
 
   // Navigate to first image

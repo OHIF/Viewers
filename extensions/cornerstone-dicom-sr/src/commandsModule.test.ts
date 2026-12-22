@@ -28,7 +28,7 @@ jest.mock('./utils/generateReport', () => ({
 
 metaData.addProvider(imageMetadataProvider, 10000);
 
-function setup({ disableEditing = false, profile = undefined } = {}) {
+function setup({ disableEditing = false, viewOnly = false, profile = undefined } = {}) {
   const catalog: Record<string, any>[] = [ctDisplaySet('ct', ['sop-1', 'sop-2'])];
   const displaySetService = {
     EVENTS: { DISPLAY_SETS_ADDED: 'added', DISPLAY_SETS_REMOVED: 'removed' },
@@ -59,6 +59,7 @@ function setup({ disableEditing = false, profile = undefined } = {}) {
   const viewportGridService = {
     getAssignment: () => assignment,
     getReviewViewportIds: (id: string) => [id],
+    isLocked: () => viewOnly,
     setDisplays: jest.fn(([next]) => {
       assignment = { ...assignment, display: next.display };
     }),
@@ -273,6 +274,40 @@ describe('report commands', () => {
     await expect(
       context.actions.editStructuredReport({ displaySetInstanceUID: 'sr-1', viewportId: 'vp' })
     ).rejects.toThrow('turned off');
+  });
+
+  it('does not edit in a pane that is view-only by itself', async () => {
+    context = setup({ viewOnly: true });
+    const { actions, segmentationService, getAssignment } = context;
+    const before = getAssignment();
+    await expect(
+      actions.editStructuredReport({ displaySetInstanceUID: 'sr-1', viewportId: 'vp' })
+    ).rejects.toThrow('view-only');
+    expect(segmentationService.getWorkingCopies()).toEqual([]);
+    expect(getAssignment()).toBe(before);
+  });
+
+  it('gives no edit to a plane of the review that is view-only by itself', async () => {
+    context = setup();
+    const { actions, getAssignment } = context;
+    const grid = context.viewportGridService as Record<string, any>;
+    const plane = { ...getAssignment(), viewportId: 'plane' };
+    grid.getReviewViewportIds = () => ['vp', 'plane'];
+    grid.getAssignment = (id: string) => (id === 'plane' ? plane : getAssignment());
+    grid.isLocked = (id: string) => id === 'plane';
+    grid.setCollectionAccess = jest.fn();
+    const { collectionId } = await actions.editStructuredReport({
+      displaySetInstanceUID: 'sr-1',
+      viewportId: 'vp',
+    });
+    const collections = { 'sr-1': 'hide', [collectionId]: 'edit' };
+    expect(grid.setDisplays).toHaveBeenCalledTimes(1);
+    expect(grid.setDisplays).toHaveBeenCalledWith([
+      { viewportId: 'vp', display: { collections, drawTo: collectionId, editing: true } },
+    ]);
+    // The review ends there, and the share of the copy shows it.
+    expect(grid.setCollectionAccess).toHaveBeenCalledTimes(1);
+    expect(grid.setCollectionAccess).toHaveBeenCalledWith('plane', 'sr-1', 'hide');
   });
 
   it('saves the complete copy, hidden findings included, as a revision of the report', async () => {

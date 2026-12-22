@@ -184,19 +184,25 @@ export class DOMOverlayPageObject {
         return page.getByTestId('viewport-notification');
       },
       /**
-       * The badge of the findings that a pane opened ("SEG · Read only"), with
-       * its "Edit a copy" button. The button shows while the pane reviews what
-       * it opened. The badge identifies an editing copy separately.
+       * The badge of the findings that a pane reviews ("SEG · Read only"), with
+       * Load and Close. Either ends the review, and the badge goes with it.
        */
       findingsBadge(viewportId: string) {
         const locator = page.getByTestId(`FindingsBadge-${viewportId}`);
-        const editCopyButton = locator.getByTestId('edit-finding-copy');
+        const loadButton = locator.getByRole('button', { name: 'Load' });
+        const closeButton = locator.getByRole('button', { name: 'Close' });
         return {
           locator,
-          editCopy: {
-            button: editCopyButton,
+          load: {
+            button: loadButton,
             click: async () => {
-              await editCopyButton.click();
+              await loadButton.click();
+            },
+          },
+          close: {
+            button: closeButton,
+            click: async () => {
+              await closeButton.click();
             },
           },
         };

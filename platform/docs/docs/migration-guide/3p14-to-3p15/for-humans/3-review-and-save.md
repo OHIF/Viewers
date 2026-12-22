@@ -22,14 +22,17 @@ tools cannot change them.
 - **Close** ends the review and restores what the pane showed before, at the slice
   where the reader left it.
 - **Load** ends the review and keeps the findings in the session. They then show in
-  every pane with matching images. The mode decides whether they can be edited.
+  every pane with matching images. A pane that was locked before the review stays
+  locked, even in a mode that normally allows editing.
 
 If the object references more than one candidate series, the viewer asks which
 one to use instead of choosing the first. If the referenced images are not in
 the study, the pane says so.
 
-During a review the findings stay in the pane where they were opened. A mode or an
-extension that wants them in every matching pane from the start opens them with
+Opening findings in an existing MPR layout shows them only in the selected
+plane. If you open them first and then switch that pane to MPR, its new planes
+carry the same review. **Close** dismisses them together. A mode or an extension
+can request that every matching pane show findings from the start with
 `share: 'compatible'`.
 
 ```ts

@@ -18,7 +18,7 @@ const STROKE = { start: { x: 0.15, y: 0.15 }, end: { x: 0.25, y: 0.25 } };
 test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
   await visitStudy(page, STUDY_UID, 'segmentation', 2000);
   await leftPanelPageObject.loadSeriesByModality('SEG');
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').editCopy.button).toBeVisible({
+  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').load.button).toBeVisible({
     timeout: 30_000,
   });
   await waitForViewportsRendered(page);
@@ -51,10 +51,10 @@ test('paints only a copy of a SEG and never the read-only original', async ({
     await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
   ).toBe(true);
 
-  await DOMOverlayPageObject.viewport.findingsBadge('default').editCopy.click();
+  await DOMOverlayPageObject.viewport.findingsBadge('default').load.click();
 
   const status = rightPanelPageObject.segmentationPanelStatus;
-  await expect(status.workingCopy).toContainText('Copy of Segmentation');
+  await expect(status.workingCopy).toContainText('Loaded from Segmentation');
   await expect(status.workingCopyState).toHaveText('No changes');
   const [copy] = await getWorkingCopies(page);
   expect(copy).toMatchObject({ kind: 'segmentation', sourceId: original.segmentationId });
@@ -82,13 +82,13 @@ test('paints only a copy of a SEG and never the read-only original', async ({
   const editedVoxels = await countLabelmapVoxels(page, copy.id);
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   await leftPanelPageObject.loadSeriesByModality('SEG');
-  await expect(badge.editCopy.button).toBeVisible();
+  await expect(badge.load.button).toBeVisible();
   const visibleIds = async () => {
     const pane = await getPaneFindings(page, 'default');
     return pane?.segmentations.filter(item => item.visible).map(item => item.segmentationId);
   };
   await expect.poll(visibleIds).toEqual([original.segmentationId]);
-  await badge.editCopy.click();
+  await badge.load.click();
   await expect(status.workingCopyState).toHaveText('Unsaved changes');
   await expect.poll(visibleIds).toEqual([copy.id]);
   expect(await getWorkingCopies(page)).toEqual([{ ...copy, dirty: true }]);
@@ -137,7 +137,7 @@ test('an editor can finish and discard its own copy after the stored SEG leaves 
   viewportPageObject,
 }) => {
   const [original] = (await getPaneFindings(page, 'default')).segmentations;
-  await DOMOverlayPageObject.viewport.findingsBadge('default').editCopy.click();
+  await DOMOverlayPageObject.viewport.findingsBadge('default').load.click();
   const status = rightPanelPageObject.segmentationPanelStatus;
   await expect(status.workingCopyState).toHaveText('No changes');
   const [copy] = await getWorkingCopies(page);
@@ -175,7 +175,7 @@ test('an editor can finish and discard its own copy after the stored SEG leaves 
   expect((await getPaneFindings(page, 'default')).segmentations).toEqual([]);
 });
 
-test('Edit a copy keeps the view and edits only the working copy', async ({
+test('Load keeps the view and edits only the working copy', async ({
   rightPanelPageObject,
   page,
   DOMOverlayPageObject,
@@ -189,12 +189,13 @@ test('Edit a copy keeps the view and edits only the working copy', async ({
   await waitForViewportsRendered(page);
   const viewBeforeCopy = await getPaneView(page, 'default');
 
-  await badge.editCopy.click();
+  await badge.load.click();
 
   const status = rightPanelPageObject.segmentationPanelStatus;
-  await expect(status.workingCopy).toContainText('Copy of Segmentation');
+  await expect(status.workingCopy).toContainText('Loaded from Segmentation');
   await expect(status.workingCopyState).toHaveText('No changes');
-  await expect(badge.editCopy.button).toHaveCount(0);
+  // Loaded findings are ordinary findings: no badge, neither read-only nor editing.
+  await expect(badge.locator).toHaveCount(0);
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
   const copies = await getWorkingCopies(page);
@@ -243,7 +244,7 @@ test('Edit a copy keeps the view and edits only the working copy', async ({
   expect(await countLabelmapVoxels(page, copy.id)).toBe(originalVoxels);
 
   await waitForViewportsRendered(page);
-  expect(await getPaneView(page, 'default'), 'Edit a copy keeps the zoom, pan and slice').toEqual(
+  expect(await getPaneView(page, 'default'), 'Load keeps the zoom, pan and slice').toEqual(
     viewBeforeCopy
   );
   expect(await getColoredPixelRatio(page, 'default')).toBeGreaterThan(0);
@@ -271,8 +272,8 @@ test('shrinking the grid and bringing back the editor preserves its copy and the
     { right, id: original.collectionId }
   );
   const badge = DOMOverlayPageObject.viewport.findingsBadge(right);
-  await expect(badge.editCopy.button).toBeVisible();
-  await badge.editCopy.click();
+  await expect(badge.load.button).toBeVisible();
+  await badge.load.click();
   await expect.poll(() => getWorkingCopies(page)).toHaveLength(1);
   const [copy] = await getWorkingCopies(page);
   const expectEditor = async () => {
@@ -328,8 +329,8 @@ test('protocol stages preserve a read-only SEG pane beside an editable copy', as
     { editor, review, id: original.collectionId }
   );
   const badge = DOMOverlayPageObject.viewport.findingsBadge(editor);
-  await expect(badge.editCopy.button).toBeVisible();
-  await badge.editCopy.click();
+  await expect(badge.load.button).toBeVisible();
+  await badge.load.click();
   await expect.poll(() => getWorkingCopies(page)).toHaveLength(1);
   const [copy] = await getWorkingCopies(page);
   async function expectSeparatePanes() {
@@ -419,7 +420,7 @@ test('editing in MPR moves one review to the copy and keeps another review on th
         ],
       });
   }
-  await DOMOverlayPageObject.viewport.findingsBadge(planes[0]).editCopy.click();
+  await DOMOverlayPageObject.viewport.findingsBadge(planes[0]).load.click();
   await expect.poll(() => getWorkingCopies(page)).toHaveLength(1);
   const [copy] = await getWorkingCopies(page);
   const expectCopy = async (viewportId: string) => {

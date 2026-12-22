@@ -23,6 +23,7 @@ import initContextMenu from './initContextMenu';
 import initDoubleClick from './initDoubleClick';
 import initViewTiming from './utils/initViewTiming';
 import initGpuSettingsPreset from './utils/initGpuSettingsPreset';
+import { canEditFindings } from './utils/loadFindings';
 import { colormaps } from './utils/colormaps';
 import { useLutPresentationStore } from './stores/useLutPresentationStore';
 import { usePositionPresentationStore } from './stores/usePositionPresentationStore';
@@ -95,6 +96,7 @@ export default async function init({
     measurementService,
     colorbarService,
     toolbarService,
+    displaySetService,
   } = servicesManager.services;
 
   initGpuSettingsPreset({ customizationService, appConfig });
@@ -118,12 +120,19 @@ export default async function init({
   ]);
   eventTarget.addEventListener(toolEvents.CHANGE_REFUSED, ({ detail }) => {
     if (detail.reason === 'readOnly' || detail.reason === 'locked') {
+      const viewportId = detail.viewportId ?? viewportGridService.getActiveViewportId();
+      const reviewId = viewportId && viewportGridService.getReview(viewportId);
+      const canLoadForEditing =
+        reviewId &&
+        reviewId === detail.collectionId &&
+        !viewportGridService.isLocked(viewportId) &&
+        canEditFindings({ customizationService }, displaySetService.getDisplaySetByUID(reviewId));
+      const readOnly = canLoadForEditing
+        ? 'This item is read-only. Load it to make changes.'
+        : 'This item is read-only.';
       uiNotificationService.show({
         title: 'Change unavailable',
-        message:
-          detail.reason === 'readOnly'
-            ? 'This item is read-only. Edit a copy to make changes.'
-            : 'Unlock this item before changing it.',
+        message: detail.reason === 'readOnly' ? readOnly : 'Unlock this item before changing it.',
         id: 'cornerstone-refused-' + detail.reason,
         type: 'warning',
         allowDuplicates: false,
@@ -154,6 +163,9 @@ export default async function init({
     getPositionPresentationId
   );
   viewportGridService.addPresentationIdProvider('lutPresentationId', getLutPresentationId);
+  viewportGridService.setViewReader((viewportId, displaySetId) =>
+    cornerstoneViewportService.getPaneView(viewportId, displaySetId)
+  );
 
   // Imported contours start as outlines. Editable collections may override this per pane.
   cornerstoneTools.segmentation.setDefaultStyle(

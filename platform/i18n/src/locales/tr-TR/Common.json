@@ -1,4 +1,7 @@
 {
+  "Load": "Yükle",
+  "Read only": "Salt okunur",
+  "Loaded from {{label}}": "{{label}} kaynağından yüklendi",
   "Close": "Kapat",
   "Image": "Görüntü",
   "Layout": "Düzen",

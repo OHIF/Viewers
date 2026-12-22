@@ -145,10 +145,10 @@ describe('protocol navigation with the real grid and split display set roles', (
     grid.forgetCollection('copy', 'seg');
     protocols.setProtocol(hpMN.id);
     for (const index of [0, 1]) {
-      const display = assignment(index).display;
-      expect(display.collections?.copy).toBeUndefined();
-      expect(display.drawTo).toBeUndefined();
-      expect(display.activeSegmentationId).toBeUndefined();
+      const { display } = assignment(index);
+      expect(display?.collections?.copy).toBeUndefined();
+      expect(display?.drawTo).toBeUndefined();
+      expect(display?.activeSegmentationId).toBeUndefined();
     }
     expect(assignment(1)).toMatchObject({
       opened: 'seg',
@@ -431,6 +431,77 @@ describe('the lifetime of an open review', () => {
       expect(assignment(0)).toMatchObject({ opened: 'seg', display: { editing: false } });
     }
   );
+});
+
+describe('closing a review across protocols', () => {
+  async function reviewOfAnotherSeries() {
+    const context = setup();
+    const { grid, at, assignment } = context;
+    grid.setActiveViewportId(at(1));
+    const before = assignment(1);
+    expect(before.source).not.toBe('CT1');
+    await grid.open(at(1), 'seg');
+    expect(assignment(1)).toMatchObject({ source: 'CT1', opened: 'seg' });
+    return { ...context, before, others: [0, 2, 3].map(assignment) };
+  }
+
+  it('returns the pane to its series after an MPR of the review and back', async () => {
+    const { grid, protocols, at, assignment, before, others } = await reviewOfAnotherSeries();
+    protocols.toggleProtocol(mpr.id);
+    protocols.toggleProtocol(mpr.id);
+    expect(assignment(1)).toMatchObject({ source: 'CT1', opened: 'seg' });
+    grid.closeReview(at(1));
+    expect(assignment(1)).toEqual(before);
+    expect([0, 2, 3].map(assignment)).toEqual(others);
+  });
+
+  it('returns the pane to its series when the review was closed in the MPR', async () => {
+    const { grid, protocols, at, assignment, panes, before, others } =
+      await reviewOfAnotherSeries();
+    protocols.toggleProtocol(mpr.id);
+    expect(panes().map(pane => grid.getReview(pane.viewportId))).toEqual(['seg', 'seg', 'seg']);
+    grid.closeReview(at(2));
+    for (const pane of panes()) {
+      expect(pane.assignment).toMatchObject({ source: 'CT1' });
+      expect(pane.assignment.opened).toBeUndefined();
+      expect(pane.assignment.display?.collections?.seg).toBeUndefined();
+    }
+    protocols.toggleProtocol(mpr.id);
+    expect(assignment(1)).toEqual(before);
+    expect([0, 2, 3].map(assignment)).toEqual(others);
+  });
+
+  it('keeps the findings loaded in the MPR when the reader leaves it', async () => {
+    const { grid, protocols, at, assignment, panes } = await reviewOfAnotherSeries();
+    protocols.toggleProtocol(mpr.id);
+    grid.keepReview(at(0));
+    protocols.toggleProtocol(mpr.id);
+    // The pane stays on the images of the findings, and so do the panes that fit.
+    expect(assignment(1)).toMatchObject({
+      source: 'CT1',
+      display: { collections: { seg: 'view' } },
+    });
+    expect(grid.getReview(at(1))).toBeUndefined();
+    for (const { assignment: pane } of panes()) {
+      expect(pane.display?.collections?.seg).toBe(pane.source === 'CT1' ? 'view' : undefined);
+    }
+  });
+
+  it('returns all planes of an MPR whose series the findings are not on', async () => {
+    const { grid, protocols, at, panes } = setup();
+    grid.setActiveViewportId(at(1));
+    protocols.toggleProtocol(mpr.id);
+    const before = panes().map(pane => pane.assignment);
+    await grid.open(at(0), 'seg');
+    expect(panes().map(pane => pane.assignment.source)).toEqual(['CT1', 'CT1', 'CT1']);
+    expect(panes().map(pane => grid.getReview(pane.viewportId))).toEqual([
+      'seg',
+      undefined,
+      undefined,
+    ]);
+    grid.closeReview(at(0));
+    expect(panes().map(pane => pane.assignment)).toEqual(before);
+  });
 });
 
 describe('report findings across linked MPR panes', () => {

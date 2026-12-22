@@ -61,7 +61,7 @@ test('displays stored measurements and navigates in a separate editable copy', a
   });
   await setPaneZoom(page, 'default', 4);
   await waitForViewportsRendered(page);
-  const copy = await report.editCopy();
+  const copy = await report.load();
   await assertLength(copy[0].annotationUID);
   await checkForViewportScreenshot({
     page,

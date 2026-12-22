@@ -64,25 +64,35 @@ function unique(ids: (string | undefined)[]): string[] {
 
 /**
  * The panes that edit a new copy: the requested pane, and the other panes
- * that draw the same source and show the original (the planes of an MPR).
+ * that draw the same source (the planes of an MPR). They show the copy of a
+ * stored original through its share, and the copy of another segmentation
+ * when they showed that one. A pane that reviews something, that is view-only
+ * by itself, that left the original out or that has another edit target keeps
+ * what it does.
  */
 function editingPanes(
   viewportGridService: Grid,
   viewportId: string | undefined,
-  showsOriginal: (viewportId: string) => boolean
+  originalId: string,
+  showsCopy: (viewportId: string) => boolean
 ): string[] {
   const target = viewportId && viewportGridService.getAssignment(viewportId);
   if (!target) {
     return [];
   }
   const linked = new Set(viewportGridService.getReviewViewportIds(viewportId));
+  const isFree = ({ display }: AppTypes.ViewportGrid.PaneAssignment) =>
+    display?.editing !== false &&
+    display?.collections?.[originalId] !== 'hide' &&
+    (!display?.activeSegmentationId || display.activeSegmentationId === originalId);
   const siblings = Array.from(viewportGridService.getState().viewports.values())
     .filter(
       pane =>
         pane.viewportId !== viewportId &&
         pane.assignment?.source === target.source &&
-        (pane.assignment.display?.editing !== false || linked.has(pane.viewportId)) &&
-        showsOriginal(pane.viewportId)
+        !viewportGridService.isLocked(pane.viewportId) &&
+        (linked.has(pane.viewportId) || isFree(pane.assignment)) &&
+        showsCopy(pane.viewportId)
     )
     .map(pane => pane.viewportId);
   return [viewportId, ...siblings];
@@ -92,10 +102,10 @@ function editingPanes(
  * Edit or resume a working copy of a segmentation. The original is available for independent
  * read-only review in another pane.
  *
- * The copy is edited in the requested pane and in the panes that draw the same
- * source and show the original. A copy of a loaded display set (SEG,
- * RTSTRUCT) is also shared, so that the panes made later on that source,
- * after a layout change, show it too. An explicit review pane stays read-only.
+ * The copy is edited in the requested pane and in the free panes that draw the
+ * same source. A copy of a stored display set (SEG, RTSTRUCT) is also shared,
+ * so that every pane that it fits shows it, now and after a layout change. An
+ * explicit review pane and a pane that is view-only by itself stay read-only.
  */
 export async function editCopy(
   services: WorkingCopyServices,
@@ -108,6 +118,9 @@ export async function editCopy(
   if (originalId) {
     if (services.customizationService?.getCustomization('panelSegmentation.disableEditing')) {
       return { status: 'rejected', reason: 'Segmentation editing is disabled in this mode' };
+    }
+    if (viewportId && viewportGridService.isLocked(viewportId)) {
+      return { status: 'rejected', reason: 'This viewport is view-only' };
     }
     const displaySetId = options.displaySetInstanceUID;
     if (displaySetId) {
@@ -177,7 +190,12 @@ export async function editCopy(
       return { status: 'aborted' };
     }
     const showing = new Set(getPanesShowing(segmentationService, originalId));
-    const panes = editingPanes(viewportGridService, viewportId, id => showing.has(id));
+    const panes = editingPanes(
+      viewportGridService,
+      viewportId,
+      originalId,
+      id => !!imported || showing.has(id)
+    );
     const copy = segmentationService.getWorkingCopy(copyId);
     if (!copy) {
       return { status: 'aborted' };
@@ -191,9 +209,18 @@ export async function editCopy(
         access: 'edit',
       });
     }
+    const viewOnly = imported
+      ? viewportGridService
+          .getReviewViewportIds(viewportId)
+          .filter(id => viewportGridService.isLocked(id))
+      : [];
     assignCopy(services, panes, copyId);
     for (const id of panes) {
       segmentationService.setActiveSegmentation(id, copyId);
+    }
+    // The review ends in its view-only planes too. The share shows the copy there.
+    for (const id of viewOnly) {
+      viewportGridService.setCollectionAccess(id, originalId, 'hide');
     }
     return {
       status: existing ? 'resumed' : 'created',

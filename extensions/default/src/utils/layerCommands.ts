@@ -4,7 +4,7 @@ type LayerTarget = {
   replace?: string;
 };
 
-/** Scalar layers are local. Findings follow compatible images across layouts. */
+/** Layers and findings belong to the pane whose menu adds or removes them. */
 export function layerCommands({
   viewportGridService: grid,
   displaySetService,
@@ -21,7 +21,6 @@ export function layerCommands({
     }
     if (grid.getOpenRole(id) === 'collection') {
       grid.setCollectionAccess(viewportId, id, 'hide');
-      grid.unshareCollection(id);
       return;
     }
     if (!pane.layers?.some(layer => layer.displaySetId === id)) {
@@ -52,13 +51,12 @@ export function layerCommands({
       // A derived object can require reference resolution or a background
       // load. Leave its predecessor visible until this request succeeds.
       const result = await grid.open(viewportId, id, {
-        share: 'compatible',
+        // The menu adds to what the pane shows, and keeps its view. Only a
+        // thumbnail open takes the place of other findings and navigates to
+        // the first image that contains one.
+        add: true,
         source: pane.source,
-        // The menu adds a layer to the current view. Only a thumbnail open
-        // navigates to the first image that contains a finding.
         view: pane.view ?? {},
-        access: 'view',
-        editing: pane.display?.editing ?? true,
       });
       if (result.status === 'rejected') {
         uiNotificationService.show({

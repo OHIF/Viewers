@@ -134,6 +134,8 @@ on purpose.
 A fork can use the OHIF Playwright suite. These specs are close to the checks above
 and good to copy from.
 
+- `tests/ReviewLifecycle.spec.ts` checks which panes show SEG, RTSTRUCT and SR
+  before and after **Load**, and what **Close** restores.
 - `tests/SEGOpensReadOnly.spec.ts` checks a read-only SEG and its pixels.
 - `tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts` paints on a copy and checks the
   original.

@@ -151,15 +151,22 @@ then has two buttons.
 - **Close** ends the review. The pane shows what it showed before, at the slice where
   the reader left it.
 - **Load** ends the review and keeps the findings in the session. They then show in
-  every pane with matching images. Whether they can be edited is up to the mode. The
-  Basic Viewer turns segmentation editing off, so a loaded SEG stays locked there. The
-  Segmentation mode allows editing.
+  every pane with matching images. The Basic Viewer turns segmentation
+  editing off, so a loaded SEG stays locked there. Segmentation mode allows
+  editing.
+
+Test both orders when the layout is MPR. Opening a SEG in an existing MPR
+layout starts a review in the selected plane. Switching an existing review
+to MPR gives the new planes the same review. Closing it ends all its
+projections without closing a review that another pane opened independently.
 
 Use `grid.getReview(viewportId)` to get the display set ID under review.
 `grid.closeReview(viewportId)` closes it. To keep the findings read-only,
 call `grid.keepReview(viewportId)`. To perform the viewer's **Load** action,
 run `loadFindings`. It handles SEG, RTSTRUCT and measurement SR and respects
-the mode's editing settings.
+the mode's editing settings. A pane that was already view-only also stays
+view-only. Use `grid.isLocked(viewportId)` to detect that restriction.
+Checking `display.editing === false` alone also matches a temporary review.
 
 ```ts
 const result = await commandsManager.runCommand('loadFindings', { viewportId });

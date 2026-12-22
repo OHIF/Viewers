@@ -1,4 +1,8 @@
 {
+  "Load": "Tải",
+  "Read only": "Chỉ đọc",
+  "Loaded from {{label}}": "Đã tải từ {{label}}",
+  "Close": "Đóng",
   "Image": "Ảnh",
   "Layout": "Cách bố trí",
   "Measurements": "Đo lường",

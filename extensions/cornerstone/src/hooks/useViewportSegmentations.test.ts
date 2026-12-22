@@ -23,7 +23,11 @@ const representation = (segmentationId: string, extra: Record<string, unknown> =
   ...extra,
 });
 
-function setup({ modality = 'CT', display = {} }: { modality?: string; display?: object } = {}) {
+function setup({
+  modality = 'CT',
+  display = {},
+  underReview = true,
+}: { modality?: string; display?: object; underReview?: boolean } = {}) {
   const segmentations = {
     seg: {
       segmentationId: 'seg',
@@ -54,6 +58,8 @@ function setup({ modality = 'CT', display = {} }: { modality?: string; display?:
   const services = {
     viewportGridService: {
       getAssignment: () => ({ viewportId: 'pane', source: 'ct', display }),
+      isReviewed: () => underReview,
+      isLocked: () => !underReview,
     },
     displaySetService: { getDisplaySetByUID: () => ({ Modality: modality }) },
     customizationService: { getCustomization: () => ({ mean: 'Mean' }) },
@@ -120,6 +126,7 @@ describe('getViewportSegmentations', () => {
     expect(result.renderInactiveSegmentations).toBe(false);
 
     expect(record.segmentation.record).toEqual({ segmentationId: 'seg', Modality: 'SEG' });
+    expect(record.segmentation).toMatchObject({ underReview: true, viewOnly: false });
     expect(record.segmentation.editable).toBe(false);
     expect(record.segmentation.notEditableReason).toBe('readOnly');
     expect(record.representation.readOnly).toBe(true);
@@ -127,6 +134,7 @@ describe('getViewportSegmentations', () => {
     expect(record.segmentation.segments[1].active).toBe(true);
 
     expect(copy.segmentation.workingCopy).toMatchObject({ dirty: true });
+    expect(copy.segmentation.underReview).toBe(false);
     expect(copy.segmentation.copyOf).toBe('Organs');
     expect(copy.segmentation.editable).toBe(true);
     // The effective lock of the pane's list.
@@ -135,6 +143,16 @@ describe('getViewportSegmentations', () => {
     expect(scratch.segmentation.record).toBeUndefined();
     expect(scratch.segmentation.workingCopy).toBeUndefined();
     expect(scratch.representation.styles).toEqual({ fillAlpha: 0.3, renderOutline: false });
+  });
+
+  it('lists a stored record that the viewer keeps as loaded', () => {
+    const [record] = getViewportSegmentations(
+      setup({ underReview: false }),
+      'pane'
+    ).segmentationsWithRepresentations;
+    expect(record.segmentation.record).toBeDefined();
+    expect(record.segmentation.underReview).toBe(false);
+    expect(record.segmentation.viewOnly).toBe(true);
   });
 
   it('leaves out what the pane assignment removed, and offers it again', () => {

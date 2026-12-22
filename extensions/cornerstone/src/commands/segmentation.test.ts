@@ -62,6 +62,7 @@ function setup({
   const viewportGridService = {
     getActiveViewportId: () => 'a',
     getState: () => ({ viewports: new Map([...assignments.keys()].map(id => [id, {}])) }),
+    isLocked: () => false,
     getAssignment: (id: string) => assignments.get(id),
     setDisplays: jest.fn((next: Record<string, any>[]) =>
       next.forEach(assignment =>
@@ -575,6 +576,69 @@ describe('segmentation commands', () => {
       reason: 'Segmentation editing is disabled in this mode',
     });
     expect(createWorkingCopy).not.toHaveBeenCalled();
+  });
+
+  it('loadFindings keeps stored findings where the mode turns editing off, and says when it cannot', async () => {
+    const {
+      actions,
+      segmentationService,
+      customizationService,
+      uiNotificationService,
+      viewportGridService,
+    } = setup({ segmentations: { s1: { segmentationId: 's1' } } });
+    const createWorkingCopy = jest.fn();
+    const keepReview = jest.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+    Object.assign(segmentationService, { createWorkingCopy });
+    Object.assign(customizationService, {
+      getCustomization: (key: string) => key === 'panelSegmentation.disableEditing',
+    });
+    Object.assign(viewportGridService, { getReview: () => 's1', keepReview });
+    await expect(actions.loadFindingsCommand({})).resolves.toEqual({
+      status: 'loaded',
+      editable: false,
+    });
+    expect(keepReview).toHaveBeenCalledWith('a', 's1');
+    expect(uiNotificationService.show).not.toHaveBeenCalled();
+
+    await expect(
+      actions.loadFindingsCommand({ viewportId: 'b', segmentationId: 's1' })
+    ).resolves.toMatchObject({ status: 'rejected' });
+    expect(uiNotificationService.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'warning' })
+    );
+    expect(createWorkingCopy).not.toHaveBeenCalled();
+  });
+
+  it('loadFindings edits a report through its command, and reports a failure instead of throwing', async () => {
+    const {
+      actions,
+      commandsManager,
+      uiNotificationService,
+      viewportGridService,
+      displaySetService,
+    } = setup();
+    Object.assign(viewportGridService, { getReview: () => 'sr' });
+    Object.assign(displaySetService, {
+      getDisplaySetByUID: () => ({ Modality: 'SR', canEdit: () => true }),
+    });
+    commandsManager.runCommand.mockImplementationOnce(async () => ({ workingCopyId: 'copy' }));
+    await expect(actions.loadFindingsCommand({ viewportId: 'a' })).resolves.toEqual({
+      status: 'loaded',
+      editable: true,
+    });
+    expect(commandsManager.runCommand).toHaveBeenCalledWith('editStructuredReport', {
+      viewportId: 'a',
+      displaySetInstanceUID: 'sr',
+    });
+
+    commandsManager.runCommand.mockImplementationOnce(async () => {
+      throw new Error('The report contains no editable findings.');
+    });
+    await expect(actions.loadFindingsCommand({ viewportId: 'a' })).resolves.toEqual({
+      status: 'rejected',
+      reason: 'The report contains no editable findings.',
+    });
+    expect(uiNotificationService.show).toHaveBeenCalledTimes(1);
   });
 
   it('editCopy reports a copy that Cornerstone refuses instead of throwing', async () => {

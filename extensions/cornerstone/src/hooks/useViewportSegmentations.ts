@@ -33,8 +33,12 @@ export type PanelSegment = SegmentationData['segments'][number] & {
 /** A segmentation as the panel lists it for one pane. */
 export type PanelSegmentation = Omit<SegmentationData, 'segments'> & {
   segments: Record<number, PanelSegment>;
-  /** The loaded SEG or RTSTRUCT this is: a read-only record. */
+  /** The stored SEG or RTSTRUCT this is: a read-only record. */
   record?: SegmentationImport;
+  /** A record that this pane opened for review: it is not loaded into the viewer yet. */
+  underReview: boolean;
+  /** The pane is view-only by itself: nothing that is loaded there can be edited. */
+  viewOnly: boolean;
   /** The working copy this is: what it was made from, and whether it changed since it was made or saved. */
   workingCopy?: WorkingCopy;
   /** The label of the segmentation a working copy was made from. */
@@ -186,6 +190,7 @@ export function getViewportSegmentations(
         ? segmentationService.getSegmentation(copy.provenance.sourceId)
         : undefined;
     const { editable, reason } = editDecision(services, viewportId, segmentationId);
+    const record = segmentationService.getImport(segmentationId);
 
     rows.push({
       representation: {
@@ -195,7 +200,10 @@ export function getViewportSegmentations(
       segmentation: {
         ...data,
         segments,
-        record: segmentationService.getImport(segmentationId),
+        record,
+        underReview:
+          !!record && viewportGridService.isReviewed(viewportId, record.displaySetInstanceUID),
+        viewOnly: viewportGridService.isLocked(viewportId),
         workingCopy: copy,
         copyOf: copy
           ? original?.label || original?.fallbackLabel || copy.provenance.sourceId

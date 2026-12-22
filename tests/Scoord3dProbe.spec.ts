@@ -40,7 +40,7 @@ for (const edit of [false, true]) {
       const panel = rightPanelPageObject.measurementsPanel.panel;
       await setPaneZoom(page, 'default', edit ? 4 : 3);
       await waitForViewportsRendered(page);
-      const annotations = edit ? await report.editCopy() : report.originals;
+      const annotations = edit ? await report.load() : report.originals;
       const firstUID = annotations[0].annotationUID;
       await expect(activeViewport.overlayText.topLeft.locator).toContainText('t2_tse_sag');
       await expect(activeViewport.svg('circle')).toBeVisible();

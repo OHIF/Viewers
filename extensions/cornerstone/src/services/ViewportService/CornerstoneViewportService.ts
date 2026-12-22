@@ -18,6 +18,7 @@ import {
   capturePresentation,
   compatibleAppearance,
   readPresentation,
+  structuredCopy,
   writePresentation,
   type StoredPresentation,
 } from './presentation';
@@ -592,6 +593,22 @@ class CornerstoneViewportService extends PubSubService {
       pane.committed.displaySetIds,
       pane.shown?.request.petUnits
     );
+  }
+
+  /**
+   * Where the reader is in a display set that a pane shows as its source, as
+   * the view of an assignment: a view reference to start on. Undefined while
+   * the pane shows something else, and for a view without slices.
+   */
+  public getPaneView(
+    viewportId: string,
+    displaySetId: string
+  ): AppTypes.ViewportGrid.PaneView | undefined {
+    if (this.panes.get(viewportId)?.committed?.sourceDisplaySetId !== displaySetId) {
+      return undefined;
+    }
+    const reference = this.getPresentations(viewportId).positionPresentation?.viewReference;
+    return reference && { initialViewReference: structuredCopy(reference) };
   }
 
   /**

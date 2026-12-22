@@ -18,9 +18,9 @@ import { ExportSegmentationSubMenuItem } from '../components/ExportSegmentationS
 
 /**
  * The menu of a segmentation in the segmentation panel. What it offers
- * follows what the segmentation is: a read-only record (a loaded SEG or
- * RTSTRUCT) is copied for editing and leaves the pane, never deleted; a
- * working copy is discarded; a segmentation made in this session is deleted.
+ * follows what the segmentation is: a read-only record (a stored SEG or
+ * RTSTRUCT) is loaded and leaves the pane, never deleted; a working copy is
+ * discarded; a segmentation made in this session is deleted.
  */
 export const CustomDropdownMenuContent = () => {
   const { commandsManager } = useSystem();
@@ -108,13 +108,13 @@ export const CustomDropdownMenuContent = () => {
       )}
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{t('Manage Current Segmentation')}</DropdownMenuLabel>
-      {isRecord && !disableEditing && (
+      {isRecord && (segmentation.underReview || !(disableEditing || segmentation.viewOnly)) && (
         <DropdownMenuItem
-          onClick={() => commandsManager.run('editCopy', { segmentationId })}
-          data-cy="segmentation-menu-edit-copy"
+          onClick={() => commandsManager.run('loadFindings', { segmentationId })}
+          data-cy="segmentation-menu-load"
         >
-          <Icons.Copy className="text-foreground" />
-          <span className="pl-2">{t('Edit a copy')}</span>
+          <Icons.LayerSegmentation className="text-foreground" />
+          <span className="pl-2">{t('Common:Load')}</span>
         </DropdownMenuItem>
       )}
       <DropdownMenuItem onClick={() => onSegmentationRemoveFromViewport(segmentationId)}>

@@ -86,7 +86,7 @@ test.describe('an RTSTRUCT of a CT', () => {
     });
   });
 
-  test('in MPR, is added from the data overlay menu to all compatible MPR planes', async ({
+  test('in MPR, is added from the data overlay menu to that plane alone', async ({
     page,
     DOMOverlayPageObject,
     mainToolbarPageObject,
@@ -119,7 +119,14 @@ test.describe('an RTSTRUCT of a CT', () => {
     await expect
       .poll(async () => (await getPaneFindings(page, 'mpr-sagittal')).segmentations)
       .toEqual([expect.objectContaining({ collectionId: rtUID, readOnly: true, mode: 'view' })]);
-    // Compatible MPR planes use the same read-only collection.
+    // The other planes draw the same images, and nothing of the RTSTRUCT.
+    for (const viewportId of ['mpr-axial', 'mpr-coronal']) {
+      expect((await getPaneFindings(page, viewportId)).segmentations).toEqual([]);
+      await expect((await viewportPageObject.getById(viewportId)).svg('path')).toHaveCount(0);
+    }
+
+    await DOMOverlayPageObject.viewport.findingsBadge('mpr-sagittal').load.click();
+    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
     for (const viewportId of ['mpr-axial', 'mpr-coronal']) {
       await expect
         .poll(async () => (await getPaneFindings(page, viewportId)).segmentations)

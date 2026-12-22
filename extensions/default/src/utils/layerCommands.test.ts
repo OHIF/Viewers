@@ -13,7 +13,6 @@ function setup() {
     getAssignment: () => assignment,
     getOpenRole: id => (['original', 'seg'].includes(id) ? 'collection' : 'source'),
     setCollectionAccess: jest.fn(),
-    unshareCollection: jest.fn(),
     isEligible: id => id !== 'unrelated',
     open: jest.fn(async (_pane, id) => {
       assignment = { ...assignment, opened: id };
@@ -57,18 +56,15 @@ it('cannot remove the source, change an unrelated source or replace a stale menu
   expect(grid.setAssignments).not.toHaveBeenCalled();
 });
 
-it('shares review collections on compatible sources without navigating and hides the predecessor after success', async () => {
+it('adds findings to the pane alone without navigating, and hides the predecessor there after success', async () => {
   const { actions, grid } = setup();
   await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'seg', replace: 'original' });
   expect(grid.open).toHaveBeenCalledWith('a', 'seg', {
+    add: true,
     source: 'ct',
-    share: 'compatible',
     view: { orientation: 'coronal' },
-    access: 'view',
-    editing: true,
   });
-  expect(grid.setCollectionAccess).toHaveBeenCalledWith('a', 'original', 'hide');
-  expect(grid.unshareCollection).toHaveBeenCalledWith('original');
+  expect(grid.setCollectionAccess.mock.calls).toEqual([['a', 'original', 'hide']]);
   expect(grid.setAssignments).not.toHaveBeenCalled();
 });
 

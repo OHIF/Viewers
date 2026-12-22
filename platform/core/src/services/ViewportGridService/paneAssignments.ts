@@ -152,12 +152,14 @@ function dropUndefined<T extends object>(value: T | undefined): T | undefined {
 /**
  * Remove an unavailable source or just its affected overlays. Collection ids
  * may differ from display set ids, as with editable copies. Never move a layer
- * into the source slot, and keep independent tools and collections intact.
+ * into the source slot, and keep independent tools and collections intact. The
+ * end of a review makes its pane editable again, unless the pane is `locked`.
  */
 export function withoutPaneContent(
   assignment: PaneAssignment,
   removed: Pick<ReadonlySet<string>, 'has'>,
-  replacedByCopy: ReadonlyMap<string, string> = new Map()
+  replacedByCopy: ReadonlyMap<string, string> = new Map(),
+  locked = false
 ): PaneAssignment | undefined {
   if (removed.has(assignment.source)) {
     return;
@@ -215,7 +217,7 @@ export function withoutPaneContent(
           : undefined;
     }
   }
-  if (dropsReview && display.editing === false) {
+  if (dropsReview && display.editing === false && !locked) {
     delete display.editing;
   }
   return normalizeAssignment({

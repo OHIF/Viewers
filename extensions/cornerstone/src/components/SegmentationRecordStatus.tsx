@@ -5,9 +5,9 @@ import { useCustomization, useSystem } from '@ohif/core';
 
 /**
  * What a listed segmentation is, under its header: a read-only record (a
- * loaded SEG or RTSTRUCT), with Edit a copy, or a working copy, with what it
- * was made from and whether it has changes that are not saved. Nothing for a
- * segmentation made in this session.
+ * stored SEG or RTSTRUCT), with Load while loading it changes something, or
+ * the editable segmentation that was loaded from one, with whether it has
+ * changes that are not saved. Nothing for a segmentation made in this session.
  */
 export function SegmentationRecordStatus() {
   const { commandsManager } = useSystem();
@@ -32,19 +32,18 @@ export function SegmentationRecordStatus() {
           <Icons.Lock className="h-4 w-4" />
           {kind ? t('Read-only {{kind}}', { kind }) : t('Read-only')}
         </span>
-        {!disableEditing && (
+        {(segmentation.underReview || !(disableEditing || segmentation.viewOnly)) && (
           <Button
             size="sm"
             variant="ghost"
             className="text-primary"
-            dataCY="segmentation-edit-copy"
+            dataCY="segmentation-load"
             onClick={e => {
               e.stopPropagation();
-              commandsManager.run('editCopy', { segmentationId: segmentation.segmentationId });
+              commandsManager.run('loadFindings', { segmentationId: segmentation.segmentationId });
             }}
           >
-            <Icons.Copy className="h-4 w-4" />
-            <span className="pl-1">{t('Edit a copy')}</span>
+            {t('Common:Load')}
           </Button>
         )}
       </div>
@@ -69,7 +68,7 @@ export function SegmentationRecordStatus() {
         className="truncate"
         title={segmentation.copyOf}
       >
-        {t('Copy of {{label}}', { label: segmentation.copyOf })}
+        {t('Common:Loaded from {{label}}', { label: segmentation.copyOf })}
       </span>
       <span
         className={workingCopy.dirty ? 'text-highlight shrink-0' : 'shrink-0'}

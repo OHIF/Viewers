@@ -33,7 +33,8 @@ test.describe('an RTSTRUCT opened over the PET that it was drawn on', () => {
   }) => {
     const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
     await expect(badge.locator).toContainText('RTSTRUCT · Read only');
-    await expect(badge.editCopy.button).toHaveCount(0);
+    await expect(badge.load.button).toBeVisible();
+    await expect(badge.close.button).toBeVisible();
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
     const { panel } = rightPanelPageObject.noToolsSegmentationPanel;

@@ -8,7 +8,8 @@ import { cycle, segmentIndices } from '../../utils/segmentUtils';
 import { useMeasurements } from '../../hooks/useMeasurements';
 
 /** Arrows navigate findings of the opened collection, then the active
- * segmentation or tracked series. Review does not require an edit target.
+ * segmentation, the tracked series or the stored reports of the pane. Neither
+ * a review nor a stored report requires an edit target.
  */
 export default function NavigationComponent({ viewportId }: { viewportId: string }) {
   const { servicesManager, commandsManager } = useSystem();
@@ -35,11 +36,12 @@ export default function NavigationComponent({ viewportId }: { viewportId: string
     (rows.length === 1 ? rows[0] : undefined);
   const segmentation = !report && current?.segmentation;
   const segments = segmentation ? segmentIndices(segmentation) : [];
-  const uids = report
-    ? measurements.filter(m => m.collectionId === collection).map(m => m.uid)
-    : isTracked
+  const uids =
+    isTracked && !report
       ? trackedMeasurementUIDs
-      : [];
+      : measurements
+          .filter(m => (report ? m.collectionId === collection : m.isReadOnly))
+          .map(m => m.uid);
 
   if (!segments.length && !uids.length) {
     return null;

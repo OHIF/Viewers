@@ -28,7 +28,7 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     await waitForViewportsRendered(page);
   });
 
-  test('Edit a copy keeps the view and makes the copied contours editable', async ({
+  test('Load keeps the view and makes the copied contours editable', async ({
     rightPanelPageObject,
     page,
     DOMOverlayPageObject,
@@ -52,7 +52,7 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     await waitForViewportsRendered(page);
     const viewBeforeCopy = await getPaneView(page, 'default');
 
-    await DOMOverlayPageObject.viewport.findingsBadge('default').editCopy.click();
+    await DOMOverlayPageObject.viewport.findingsBadge('default').load.click();
 
     await expect(rightPanelPageObject.segmentationPanelStatus.workingCopyState).toHaveText(
       'No changes'
@@ -99,7 +99,7 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     expect(await countContours(page, original.segmentationId)).toBe(originalContours);
 
     await waitForViewportsRendered(page);
-    expect(await getPaneView(page, 'default'), 'Edit a copy keeps the zoom, pan and slice').toEqual(
+    expect(await getPaneView(page, 'default'), 'Load keeps the zoom, pan and slice').toEqual(
       viewBeforeCopy
     );
     await checkForViewportScreenshot({

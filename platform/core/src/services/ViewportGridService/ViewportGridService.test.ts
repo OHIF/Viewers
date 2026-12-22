@@ -256,10 +256,10 @@ describe('ViewportGridService', () => {
       });
     });
 
-    it('withdraws an unfinished automatic share when the last review is cancelled', async () => {
+    it('withdraws an unfinished share of an open when its last review is cancelled', async () => {
       const { service, signals } = setup({ references: { seg1: ['ct1'] } });
       layout(service);
-      const opening = service.open('left', 'seg1');
+      const opening = service.open('left', 'seg1', { share: 'compatible' });
       await flush();
       expect(service.getPaneLoadState('right')?.status).toBe('loading');
       service.cancel('left');
@@ -869,11 +869,38 @@ describe('ViewportGridService', () => {
       expect(service.getAssignment('left').source).toBe('ct1');
     });
 
-    it('opens a SEG as a read-only review on its source, shared with the compatible panes', async () => {
+    it('opens a SEG as a read-only review on its source, in the opened pane alone', async () => {
+      const { service, loads } = setup({ references: { seg1: ['ct1'] } });
+      await layout(service, ['ct2'], ['ct1']);
+      const right = service.getAssignment('right');
+
+      const opening = service.open('left', 'seg1');
+      await flush();
+      expect(service.getAssignment('left')).toEqual({
+        viewportId: 'left',
+        opened: 'seg1',
+        source: 'ct1',
+        display: { collections: { default: 'edit', seg1: 'view' }, editing: false },
+      });
+      expect(service.getReview('left')).toBe('seg1');
+      expect(service.getPaneLoadState('left')).toMatchObject({ status: 'loading' });
+
+      // The pane beside it draws the same series, and shows and waits for nothing.
+      expect(service.getAssignment('right')).toBe(right);
+      expect(service.getReview('right')).toBeUndefined();
+      expect(service.getPaneLoadState('right')).toBeUndefined();
+      expect(service.getCollectionShares()).toEqual([]);
+
+      loads.get('seg1').resolve();
+      await expect(opening).resolves.toMatchObject({ status: 'opened' });
+      expect(service.getAssignment('right')).toBe(right);
+    });
+
+    it("shares a review with the compatible panes with share: 'compatible'", async () => {
       const { service, loads, signals } = setup({ references: { seg1: ['ct1'] } });
       await layout(service, ['ct2'], ['ct1']);
 
-      const opening = service.open('left', 'seg1');
+      const opening = service.open('left', 'seg1', { share: 'compatible' });
       await flush();
 
       // The pane shows the series that the SEG references.
@@ -906,7 +933,7 @@ describe('ViewportGridService', () => {
     it('releases only the pane that hides a pending review, then stops the unused load', async () => {
       const { service, signals, displaySetService } = setup({ references: { seg1: ['ct1'] } });
       await layout(service);
-      const opening = service.open('left', 'seg1');
+      const opening = service.open('left', 'seg1', { share: 'compatible' });
       await flush();
       service.setCollectionAccess('left', 'seg1', 'hide');
       await expect(opening).resolves.toMatchObject({ status: 'aborted' });
@@ -962,40 +989,45 @@ describe('ViewportGridService', () => {
     it('keeps a compatible background when adding an overlay explicitly', async () => {
       const { service, loads } = setup({ references: { seg1: ['ct1'] } });
       await layout(service, ['pt1'], ['ct1']);
-      const opening = service.open('left', 'seg1', { source: 'pt1', view: {} });
+      const opening = service.open('left', 'seg1', { source: 'pt1', view: {}, add: true });
       await flush();
       expect(service.getAssignment('left').source).toBe('pt1');
       loads.get('seg1').resolve();
       await opening;
-      expect(service.getAssignment('right').display.collections.seg1).toBe('view');
+      expect(service.getAssignment('right').display).toBeUndefined();
     });
 
-    it('shares an opened collection with a pane made later', async () => {
-      const { service, loads } = setup({ references: { seg1: ['ct1'] } });
-      await layout(service, ['ct1'], ['ct2']);
-      const opening = service.open('left', 'seg1');
-      await flush();
-      loads.get('seg1').resolve();
-      await opening;
+    it.each(['pane', 'compatible'] as const)(
+      'shows an opened collection in a pane made later only when it is shared (%s)',
+      async share => {
+        const { service, loads } = setup({ references: { seg1: ['ct1'] } });
+        await layout(service, ['ct1'], ['ct2']);
+        const opening = service.open('left', 'seg1', { share });
+        await flush();
+        loads.get('seg1').resolve();
+        await opening;
 
-      await service.setLayout({
-        numRows: 1,
-        numCols: 1,
-        findOrCreateViewport: () => ({
-          viewportOptions: { viewportId: 'later' },
-          displaySetInstanceUIDs: ['ct1'],
-        }),
-      });
-      expect(service.getAssignment('later').display).toEqual({
-        collections: { default: 'edit', seg1: 'view' },
-      });
-    });
+        // An assignment that a pane gets later, and a pane that a layout makes.
+        await service.open('right', 'ct1');
+        const expected =
+          share === 'pane' ? undefined : { collections: { default: 'edit', seg1: 'view' } };
+        expect(service.getAssignment('right').display).toEqual(expected);
+        await service.setLayout({
+          numRows: 1,
+          numCols: 1,
+          findOrCreateViewport: () => ({
+            viewportOptions: { viewportId: 'later' },
+            displaySetInstanceUIDs: ['ct1'],
+          }),
+        });
+        expect(service.getAssignment('later').display).toEqual(expected);
+      }
+    );
 
-    it('keeps a collection in its pane with share: pane', async () => {
+    it('opens a collection for editing in its pane alone', async () => {
       const { service, loads } = setup({ references: { seg1: ['ct1'] } });
       await layout(service);
       const opening = service.open('left', 'seg1', {
-        share: 'pane',
         access: 'edit',
         editing: true,
       });

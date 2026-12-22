@@ -30,7 +30,13 @@ test('should not allow contours to be edited in basic viewer mode', async ({
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
-  await expect(badge.editCopy.button).toHaveCount(0);
+  // Loading ends the review. It does not make the contours editable.
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  await expect(rightPanelPageObject.segmentationPanelStatus.readOnly).toContainText(
+    'Read-only RTSTRUCT'
+  );
+  await expect(rightPanelPageObject.segmentationPanelStatus.load.button).toHaveCount(0);
   await waitForViewportsRendered(page);
 
   const svgPathLocatorPreEdit = (await viewportPageObject.getById('default')).svg();
@@ -75,7 +81,13 @@ test('should not allow contours to be edited when panelSegmentation.disableEditi
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
-  await expect(badge.editCopy.button).toHaveCount(0);
+  // Loading ends the review. It does not make the contours editable.
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  await expect(rightPanelPageObject.segmentationPanelStatus.readOnly).toContainText(
+    'Read-only RTSTRUCT'
+  );
+  await expect(rightPanelPageObject.segmentationPanelStatus.load.button).toHaveCount(0);
   await waitForViewportsRendered(page);
 
   const svgPathLocatorPreEdit = (await viewportPageObject.getById('default')).svg();
@@ -120,8 +132,8 @@ test('should allow contours to be edited when panelSegmentation.disableEditing i
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
-  await badge.editCopy.click();
-  await expect(badge.locator).toContainText('Editing copy');
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
   await waitForViewportsRendered(page);
 
   const svgPathLocatorPreEdit = (await viewportPageObject.getById('default')).svg('path');

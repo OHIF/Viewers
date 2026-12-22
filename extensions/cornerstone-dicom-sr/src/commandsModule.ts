@@ -395,6 +395,9 @@ const commandsModule = (props: withAppTypes) => {
       if (customizationService.getCustomization('panelMeasurement.disableEditing')) {
         throw new Error('Editing measurements is turned off.');
       }
+      if (viewportId && viewportGridService.isLocked(viewportId)) {
+        throw new Error('This viewport is view-only.');
+      }
       if (
         viewportId &&
         viewportGridService.getAssignment(viewportId)?.opened !== displaySetInstanceUID
@@ -446,7 +449,10 @@ const commandsModule = (props: withAppTypes) => {
 
       const assignment = viewportId ? viewportGridService.getAssignment(viewportId) : undefined;
       if (assignment) {
-        const changes = viewportGridService.getReviewViewportIds(viewportId).map(id => {
+        const planes = viewportGridService.getReviewViewportIds(viewportId);
+        const viewOnly = planes.filter(id => viewportGridService.isLocked(id));
+        const editable = planes.filter(id => !viewOnly.includes(id));
+        const changes = editable.map(id => {
           const { display } = viewportGridService.getAssignment(id);
           const target = segmentationService.getWorkingCopyDisplay(copy.id, {
             ...display?.collections,
@@ -455,6 +461,10 @@ const commandsModule = (props: withAppTypes) => {
           return { viewportId: id, display: { ...display, ...target, editing: true } };
         });
         viewportGridService.setDisplays(changes);
+        // The review ends in its view-only planes too. The share shows the copy there.
+        for (const id of viewOnly) {
+          viewportGridService.setCollectionAccess(id, collectionId, 'hide');
+        }
       }
 
       return {

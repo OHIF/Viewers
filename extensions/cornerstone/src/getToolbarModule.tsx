@@ -94,12 +94,9 @@ export default function getToolbarModule({
     },
     {
       name: 'evaluate.findingsBadge',
-      evaluate: ({ viewportId }) => {
-        const pane = viewportGridService.getAssignment(viewportId);
-        return {
-          disabled: !pane?.opened || viewportGridService.getOpenRole(pane.opened) !== 'collection',
-        };
-      },
+      // The toolbar evaluates the active pane alone. The badge of each pane, also
+      // of one that is only hovered, follows the review of its own pane.
+      evaluate: () => ({ disabled: false }),
     },
     {
       name: 'ohif.navigationComponent',
@@ -116,7 +113,11 @@ export default function getToolbarModule({
         const tracked =
           series && servicesManager.services.trackedMeasurementsService?.isSeriesTracked(series);
         const hasCollection =
-          pane.opened && viewportGridService.getOpenRole(pane.opened) === 'collection';
+          (pane.opened && viewportGridService.getOpenRole(pane.opened) === 'collection') ||
+          Object.entries(pane.display?.collections ?? {}).some(
+            ([id, access]) =>
+              access === 'view' && displaySetService.getDisplaySetByUID(id)?.Modality === 'SR'
+          );
         return {
           disabled:
             !hasCollection &&

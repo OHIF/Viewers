@@ -70,7 +70,7 @@ test.describe('a SEG opened in 3D four up', () => {
     await visitStudy(page, MPR_STUDY_UID, 'viewer', 2000);
   });
 
-  test('shows read-only on the three planes and as surfaces in 3D', async ({
+  test('Load shows it read-only on the three planes and as surfaces in 3D', async ({
     page,
     DOMOverlayPageObject,
     leftPanelPageObject,
@@ -93,9 +93,16 @@ test.describe('a SEG opened in 3D four up', () => {
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
     const segUID = await getDisplaySetUID(page, { modality: 'SEG' });
-    const [{ sourceDisplaySetUID: ctUID }] = await Promise.all(
+    const panes = await Promise.all(
       (await getPaneIds(page)).map(viewportId => getPaneFindings(page, viewportId))
     );
+    const [{ sourceDisplaySetUID: ctUID }] = panes;
+    const review = panes.find(pane => pane.openedDisplaySetUID === segUID);
+    for (const { viewportId, segmentations } of panes) {
+      expect(segmentations).toHaveLength(viewportId === review.viewportId ? 1 : 0);
+    }
+    await DOMOverlayPageObject.viewport.findingsBadge(review.viewportId).load.click();
+    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
     await expectSEGReadOnlyOnSource(page, ctUID, segUID);
     const [threeD] = (await panesOfSource(page, ctUID)).filter(
       pane => pane.viewportType === 'volume3d'
@@ -117,7 +124,7 @@ test.describe('a SEG opened in one viewport of a 3x2 grid made from 3D four up',
     await visitStudy(page, SEG_STUDY_UID, 'viewer', 2000);
   });
 
-  test('opens in the chosen viewport, is shared read-only with the panes of its CT, and keeps their orientations', async ({
+  test('opens in the chosen viewport alone, and Load shows it on the panes of its CT in their orientations', async ({
     page,
     DOMOverlayPageObject,
     leftPanelPageObject,
@@ -148,7 +155,6 @@ test.describe('a SEG opened in one viewport of a 3x2 grid made from 3D four up',
     await leftPanelPageObject.loadSeriesByModality('SEG');
     const badge = DOMOverlayPageObject.viewport.findingsBadge(target);
     await expect(badge.locator).toContainText('SEG · Read only', { timeout: 60_000 });
-    await expect(badge.editCopy.button).toHaveCount(0);
     // Only the pane that opened the SEG shows a badge.
     await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(1);
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
@@ -159,6 +165,11 @@ test.describe('a SEG opened in one viewport of a 3x2 grid made from 3D four up',
       openedDisplaySetUID: segUID,
       editing: false,
     });
+    for (const { viewportId, segmentations } of await panesOfSource(page, ctUID)) {
+      expect(segmentations).toHaveLength(viewportId === target ? 1 : 0);
+    }
+    await badge.load.click();
+    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
     await expectSEGReadOnlyOnSource(page, ctUID, segUID);
     await waitForViewportsRendered(page, { timeout: RENDER_TIMEOUT });
 
@@ -173,7 +184,7 @@ test.describe('a SEG opened in one viewport of a 3x2 grid made from 3D four up',
     await expect(viewportPageObject.panes).toHaveCount(4);
     await expectSEGReadOnlyOnSource(page, ctUID, segUID);
     await waitForViewportsRendered(page, { timeout: RENDER_TIMEOUT });
-    // The SEG is shared, so every plane of the new layout draws it.
+    // The SEG is loaded, so every plane of the new layout draws it.
     for (const pane of await panesOfSource(page, ctUID)) {
       if (pane.viewportType === 'planar') {
         expect(

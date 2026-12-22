@@ -7,8 +7,8 @@ import type { Page } from '@playwright/test';
  * RTSTRUCT and SR display sets, and working copies made from them.
  *
  * A finding display set opens over the images that it references
- * (`viewportGridService.open`) as a read-only collection of the pane, and the
- * grid shares it with the other panes whose source it fits. These helpers read
+ * (`viewportGridService.open`) as a read-only collection of that pane. Load
+ * shows it in every pane whose source it fits. These helpers read
  * Cornerstone's own display of a pane (`cornerstoneTools.context.forViewport`)
  * and its stored data, so a spec can tell a read-only review from an editable
  * copy and check that the data a user edits is the copy's, not the original's.
@@ -300,7 +300,7 @@ export async function getStoredAnnotations(
   }, collectionId);
 }
 
-/** The working copies that "Edit a copy" made, with what they were made from. */
+/** The working copies that Load made, with what they were made from. */
 export async function getWorkingCopies(page: Page): Promise<
   {
     id: string;

@@ -140,7 +140,8 @@ function attempt<T>(read: () => T): T | undefined {
   }
 }
 
-function structuredCopy<T>(value: T): T {
+/** A plain copy that holds no part of the live view. */
+export function structuredCopy<T>(value: T): T {
   try {
     return structuredClone(value);
   } catch {

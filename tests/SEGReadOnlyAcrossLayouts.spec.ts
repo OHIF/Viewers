@@ -11,9 +11,11 @@ import {
 } from './utils';
 import {
   expectLabelmapOnThreePlanes,
+  getColoredPixelRatio,
   getDisplaySetUID,
   getPaneFindings,
   getPaneIds,
+  getWorkingCopies,
 } from './utils/findings';
 
 const MR_STUDY_UID = '1.3.12.2.1107.5.2.32.35162.30000015050317233592200000046';
@@ -82,7 +84,7 @@ test.describe('a SEG of an MR', () => {
     await expectLabelmapOnThreePlanes(page, segUID);
   });
 
-  test('opened from MPR, is shared read-only with every plane and kept after a layout change', async ({
+  test('opened from MPR, shows in that plane alone until Load keeps it on every plane', async ({
     page,
     DOMOverlayPageObject,
     leftPanelPageObject,
@@ -99,12 +101,29 @@ test.describe('a SEG of an MR', () => {
     });
 
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    // Only the pane that opened the SEG offers to edit a copy; the others show it shared.
     await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(1, {
       timeout: 30_000,
     });
     await expect(DOMOverlayPageObject.viewport.findingsBadges).toContainText('SEG · Read only');
     const segUID = await getDisplaySetUID(page, { modality: 'SEG' });
+    await waitForViewportsRendered(page, { timeout: VOLUME_TIMEOUT });
+    const planes = await Promise.all((await getPaneIds(page)).map(id => getPaneFindings(page, id)));
+    const [review, ...others] = planes.sort(
+      (a, b) => b.segmentations.length - a.segmentations.length
+    );
+    expect(review).toMatchObject({
+      openedDisplaySetUID: segUID,
+      segmentations: [{ collectionId: segUID, readOnly: true, wouldDraw: true }],
+    });
+    for (const { viewportId, segmentations } of others) {
+      expect(segmentations, `${viewportId} did not open the SEG`).toEqual([]);
+      expect(await getColoredPixelRatio(page, viewportId)).toBe(0);
+    }
+
+    // Basic viewer: Load keeps the stored SEG, locked, and the badge goes.
+    await DOMOverlayPageObject.viewport.findingsBadge(review.viewportId).load.click();
+    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+    expect(await getWorkingCopies(page)).toEqual([]);
     await expectSEGReadOnlyInEveryPane(page, segUID, 3);
     await waitForViewportsRendered(page, { timeout: VOLUME_TIMEOUT });
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);

@@ -82,8 +82,8 @@ test.beforeEach(
     await leftPanelPageObject.loadSeriesByModality('SEG');
     const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
     await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
-    await badge.editCopy.click();
-    await expect(badge.locator).toContainText('Editing copy');
+    await badge.load.click();
+    await expect(badge.locator).toHaveCount(0);
 
     await expect(rightPanelPageObject.labelMapSegmentationPanel.panel.rows).toHaveCount(
       SEGMENT_COUNT

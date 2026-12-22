@@ -95,18 +95,20 @@ Delay by scene type (observed across the current suite, not a rule to apply blin
 
 Start at the convention for your scene; ramp only if the test flakes on initial render. 3D layouts in `viewer` mode already stay at `2000` — the stabilization problem there is solved with `attemptAction(() => reduce3DViewportSize(page), 10, 100)`, not with a longer `visitStudy` delay.
 
-A SEG, RTSTRUCT or measurement SR opens in review. Wait for the findings
-badge and verify the original's access before exercising an edit. For SEG
-in the `segmentation` mode, see `tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts`.
+A SEG, RTSTRUCT or measurement SR opens in review, in the target pane only. Wait
+for the findings badge and verify the original's access, then use Load before
+exercising an edit. For SEG in the `segmentation` mode, see
+`tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts`. For Load, Close and more than one
+pane, see `tests/ReviewLifecycle.spec.ts`.
 
 ```ts
 await leftPanelPageObject.loadSeriesByModality('SEG');
 const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
-await expect(badge.editCopy.button).toBeVisible({ timeout: 30_000 });
+await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
 await waitForViewportsRendered(page);
 const [original] = (await getPaneFindings(page, 'default')).segmentations;
 expect(original).toMatchObject({ mode: 'view', readOnly: true });
-await badge.editCopy.click();
+await badge.load.click();
 ```
 
 Import `getPaneFindings` from `./utils/findings`. Check the changed pixels or

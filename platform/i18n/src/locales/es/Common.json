@@ -1,4 +1,8 @@
 {
+  "Load": "Cargar",
+  "Read only": "Solo lectura",
+  "Loaded from {{label}}": "Cargado desde {{label}}",
+  "Close": "Cerrar",
   "Image": "Imagen",
   "Layout": "Formato",
   "Measurements": "Medidas",

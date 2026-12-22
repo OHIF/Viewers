@@ -22,6 +22,10 @@ export interface Segmentation {
   record?: { Modality?: string };
   workingCopy?: { dirty: boolean; saved?: { savedAt: number } };
   copyOf?: string;
+  /** A stored record that the pane reviews, which Load makes findings of the viewer. */
+  underReview?: boolean;
+  /** The pane is view-only by itself, whatever it shows. */
+  viewOnly?: boolean;
   segmentationId: string;
   label: string;
   cachedStats: SegmentStats;

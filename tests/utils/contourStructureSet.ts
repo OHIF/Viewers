@@ -11,9 +11,9 @@ import { waitForViewportsRendered } from './waitForViewportsRendered';
  * four structures drawn on the PET.
  *
  * Opening an RTSTRUCT shows it read-only, over the images that it references,
- * with no prompt. Editing its contours takes an explicit "Edit a copy", which
- * puts an editable working copy in the pane in place of the original; the
- * original stays read-only and unchanged.
+ * with no prompt. Editing its contours takes an explicit Load, which puts an
+ * editable working copy in the pane in place of the original; the original
+ * stays read-only and unchanged.
  *
  * Not re-exported from `./utils`; import it from `./utils/contourStructureSet`.
  */
@@ -73,7 +73,7 @@ export async function openRTStructureSet({
 }
 
 /**
- * "Edit a copy" of the opened RTSTRUCT, from the contour panel. The copy takes
+ * Load of the opened RTSTRUCT, from the contour panel. The copy takes
  * the original's place in the pane as the pane's editable segmentation, with
  * the original's label and structures, and nothing changed yet. Returns the
  * ids of the original and of its copy.
@@ -88,16 +88,14 @@ export async function editRTStructureSetCopy({
   rightPanelPageObject: RightPanelPageObject;
 }): Promise<{ originalId: string; copyId: string }> {
   const status = rightPanelPageObject.segmentationPanelStatus;
-  await status.editCopy.click();
+  await status.load.click();
 
   await expect(status.workingCopyState).toHaveText('No changes');
   await expect(status.readOnly, 'Expected the copy to be editable').toHaveCount(0);
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
-    'RTSTRUCT · Editing copy'
-  );
+  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toHaveCount(0);
 
   const copies = await getWorkingCopies(page);
-  expect(copies, 'Expected Edit a copy to make one working copy').toHaveLength(1);
+  expect(copies, 'Expected Load to make one working copy').toHaveLength(1);
   const [{ id: copyId, sourceId: originalId }] = copies;
   await expect
     .poll(async () => (await getPaneFindings(page, 'default'))?.activeSegmentationId)

@@ -39,6 +39,20 @@ export function getReportTarget(servicesManager: AppTypes.ServicesManager, assig
   };
 }
 
+/** The findings of the stored reports that a pane shows read-only, without
+ * a review: loaded where the mode turns editing off, or added over its images. */
+export function getStoredReportFilter({ displaySetService }: AppTypes.Services, assignment) {
+  const reports = new Set(
+    Object.entries(assignment?.display?.collections ?? {})
+      .filter(
+        ([id, access]) =>
+          access === 'view' && displaySetService.getDisplaySetByUID(id)?.isImagingMeasurementReport
+      )
+      .map(([id]) => id)
+  );
+  return measurement => reports.has(measurement.collectionId);
+}
+
 export function trackedEditableFilter({
   trackedStudy,
   trackedSeries,

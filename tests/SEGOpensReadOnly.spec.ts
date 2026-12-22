@@ -39,7 +39,8 @@ test('shows a SEG read-only over the CT it references, with no prompt', async ({
 }) => {
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   await expect(badge.locator).toContainText('SEG · Read only');
-  await expect(badge.editCopy.button).toHaveCount(0);
+  await expect(badge.load.button).toBeVisible();
+  await expect(badge.close.button).toBeVisible();
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
   await expect(rightPanelPageObject.noToolsSegmentationPanel.panel.rows).toHaveCount(SEGMENT_COUNT);

@@ -93,7 +93,9 @@ if (result.status === 'rejected') {
   default only the pane that opened it gets `view` access to the collection
   and sets `editing: false`. A second pane can show the same series without
   showing the findings. Use `share: 'compatible'` to include every eligible
-  pane, including panes created later.
+  pane, including panes created later. An MPR created from an open review
+  carries that review into each projection. Opening the same findings in an
+  existing MPR starts a review in the selected plane alone.
 - A layer loads, and then draws over the display set that it references.
 
 The source of a collection or a layer is the source of the pane when it is
@@ -135,13 +137,15 @@ Opening a SEG, RTSTRUCT or measurement SR starts a read-only review.
 keeps the findings in the session and dismisses the review controls.
 To perform the same action as **Load** from an extension, use
 `await commandsManager.runCommand('loadFindings', { viewportId })`.
-On success it returns `{ status: 'loaded', editable }`. The mode's editing
-settings and the contents of the report determine whether editing is available.
+On success it returns `{ status: 'loaded', editable }`. Editing depends on the
+mode, the pane's editing permissions and the contents of the report.
 
 Use the grid to manage a review from an extension.
 
 - `getReview(viewportId)` returns the display set ID under review, or
   `undefined` when the pane has no review.
+- `isLocked(viewportId)` reports whether the pane is view-only independently
+  of the review. Both **Load** and **Close** preserve that restriction.
 - `closeReview(viewportId)` restores the prior assignment. If there was no
   previous series or it has left the study, the pane keeps the referenced
   images. Closing a review added over another one reveals the earlier review.

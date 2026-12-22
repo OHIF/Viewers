@@ -2,6 +2,7 @@ import React from 'react';
 import { useSystem } from '@ohif/core';
 import {
   getReportTarget,
+  getStoredReportFilter,
   trackedEditableFilter,
   isDrawing,
 } from '../contexts/TrackedMeasurementsContext/structuredReports';
@@ -55,13 +56,14 @@ function PanelMeasurementTableTracking(props) {
   const opened =
     pane?.opened && servicesManager.services.displaySetService.getDisplaySetByUID(pane.opened);
   const review = opened?.isImagingMeasurementReport && pane.display?.editing === false;
-  const measurementFilter =
+  // What the panel saves and deletes. The findings of a stored report are only listed.
+  const editableFilter =
     report?.filter ??
-    (review
-      ? measurement => measurement.collectionId === pane.opened
-      : trackedStudy
-        ? trackedEditableFilter({ trackedStudy, trackedSeries })
-        : isDrawing);
+    (trackedStudy ? trackedEditableFilter({ trackedStudy, trackedSeries }) : isDrawing);
+  const isStored = getStoredReportFilter(servicesManager.services, pane);
+  const measurementFilter = review
+    ? measurement => measurement.collectionId === pane.opened
+    : measurement => editableFilter(measurement) || isStored(measurement);
 
   const onDelete = () => {
     if (report) {
@@ -73,7 +75,7 @@ function PanelMeasurementTableTracking(props) {
     }
     const onConfirm = () =>
       sendTrackedMeasurementsEvent('UNTRACK_ALL', { trackedStudy, trackedSeries });
-    if (measurementService.getMeasurements(measurementFilter).length > 0) {
+    if (measurementService.getMeasurements(editableFilter).length > 0) {
       uiModalService.show({
         title: 'Untrack Study',
         content: UntrackSeriesModal,
@@ -92,7 +94,7 @@ function PanelMeasurementTableTracking(props) {
       if (report) {
         return commandsManager.runCommand('promptSaveReport', {
           StudyInstanceUID,
-          measurementFilter,
+          measurementFilter: editableFilter,
           workingCopyId: report.copy.id,
         });
       }
@@ -103,7 +105,7 @@ function PanelMeasurementTableTracking(props) {
         viewportId: viewportGrid.activeViewportId,
         isBackupSave: true,
         StudyInstanceUID,
-        measurementFilter,
+        measurementFilter: editableFilter,
       });
     },
     onDelete,

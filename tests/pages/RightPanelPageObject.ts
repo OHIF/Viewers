@@ -440,13 +440,13 @@ export class RightPanelPageObject {
   get segmentationPanelStatus() {
     const page = this.page;
     const readOnly = page.getByTestId('segmentation-read-only');
-    const editCopyButton = readOnly.getByTestId('segmentation-edit-copy');
+    const loadButton = readOnly.getByTestId('segmentation-load');
     return {
       readOnly,
-      editCopy: {
-        button: editCopyButton,
+      load: {
+        button: loadButton,
         click: async () => {
-          await editCopyButton.click();
+          await loadButton.click();
         },
       },
       workingCopy: page.getByTestId('segmentation-working-copy'),

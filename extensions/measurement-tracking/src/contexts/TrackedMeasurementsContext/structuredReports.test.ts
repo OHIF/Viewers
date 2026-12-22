@@ -1,4 +1,9 @@
-import { getReportTarget, isDrawing, trackedEditableFilter } from './structuredReports';
+import {
+  getReportTarget,
+  getStoredReportFilter,
+  isDrawing,
+  trackedEditableFilter,
+} from './structuredReports';
 
 describe('structured reports in tracking', () => {
   const identity = {
@@ -44,6 +49,18 @@ describe('structured reports in tracking', () => {
     expect(
       getReportTarget(services, { source: 'a', display: { drawTo: 'default' } })
     ).toBeUndefined();
+  });
+
+  it('lists the findings of the stored reports that the pane shows, and of no other', () => {
+    const { services: all } = services as { services: AppTypes.Services };
+    const filterOf = (collections?: Record<string, string>) =>
+      getStoredReportFilter(all, collections && { source: 'a', display: { collections } });
+    const isShown = filterOf({ default: 'edit', sr: 'view', a: 'view' });
+    expect(isShown({ collectionId: 'sr' })).toBe(true);
+    expect(isShown({ collectionId: 'a' })).toBe(false);
+    expect(isShown({ collectionId: 'default' })).toBe(false);
+    expect(filterOf({ sr: 'hide' })({ collectionId: 'sr' })).toBe(false);
+    expect(filterOf()({ collectionId: 'sr' })).toBe(false);
   });
 
   it('tracks the editable copy across the series referenced by its findings', () => {

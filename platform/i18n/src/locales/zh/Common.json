@@ -1,4 +1,7 @@
 {
+  "Load": "加载",
+  "Read only": "只读",
+  "Loaded from {{label}}": "已从 {{label}} 加载",
   "Image": "图像",
   "Layout": "显示窗口",
   "Measurements": "测量值",
