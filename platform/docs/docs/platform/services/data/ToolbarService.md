@@ -124,15 +124,6 @@ to create `MeasurementTools` nested button
               },
               context: 'CORNERSTONE',
             },
-            {
-              commandName: 'setToolActive',
-              commandOptions: {
-                toolName: 'SRLength',
-                toolGroupId: 'SRToolGroup',
-              },
-              // we can use the setToolActive command for this from Cornerstone commandsModule
-              context: 'CORNERSTONE',
-            },
           ],
           evaluate: 'evaluate.cornerstoneTool',
         }),
@@ -146,14 +137,6 @@ to create `MeasurementTools` nested button
               commandName: 'setToolActive',
               commandOptions: {
                 toolName: 'Bidirectional',
-              },
-              context: 'CORNERSTONE',
-            },
-            {
-              commandName: 'setToolActive',
-              commandOptions: {
-                toolName: 'SRBidirectional',
-                toolGroupId: 'SRToolGroup',
               },
               context: 'CORNERSTONE',
             },
@@ -184,39 +167,33 @@ which should set its source of reference upon active viewport change
 
 Currently you can subscribe to the following events:
 - `ViewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED`: when the active viewport changes
-- `ViewportGridService.EVENTS.VIEWPORTS_READY`: when the viewports are ready in the grid
+- `ViewportGridService.EVENTS.VIEWPORTS_READY`: when every pane of a new layout has committed its content
 
 
-```js
+```js title="extensions/cornerstone/src/customizations/toolbarButtonsCustomization.ts (simplified)"
 
 const ReferenceLinesListeners: RunCommand = [
   {
-    commandName: 'setSourceViewportForReferenceLinesTool',
-    context: 'CORNERSTONE',
+    commandName: 'setViewportForToolConfiguration',
+    commandOptions: { toolName: 'ReferenceLines' },
   },
 ];
 
-ToolbarService.createButton({
+{
   id: 'ReferenceLines',
-  icon: 'tool-referenceLines',
-  label: 'Reference Lines',
-  tooltip: 'Show Reference Lines',
-  commands: [
-    {
-      commandName: 'setToolEnabled',
-      commandOptions: {
-        toolName: 'ReferenceLines',
-        toggle: true,
-      },
-      context: 'CORNERSTONE',
+  uiType: 'ohif.toolButton',
+  props: {
+    icon: 'tool-referenceLines',
+    label: 'Reference Lines',
+    tooltip: 'Show Reference Lines',
+    commands: 'toggleEnabledDisabledToolbar',
+    listeners: {
+      [ViewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED]: ReferenceLinesListeners,
+      [ViewportGridService.EVENTS.VIEWPORTS_READY]: ReferenceLinesListeners,
     },
-  ],
-  listeners: {
-    [ViewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED]: ReferenceLinesListeners,
-    [ViewportGridService.EVENTS.VIEWPORTS_READY]: ReferenceLinesListeners,
+    evaluate: 'evaluate.cornerstoneTool.toggle',
   },
-  evaluate: 'evaluate.cornerstoneTool.toggle',
-}),
+},
 
 ```
 

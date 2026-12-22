@@ -1,26 +1,28 @@
 ---
 id: displaySetSplitting
 title: Display Set Splitting
-summary: Metadata-driven display set splitting with the @cornerstonejs/metadata split rules - turning it on, the metadataContext customization, the SOP class handlers that extend the display sets, and new instances and new rules.
+summary: Metadata-driven display set splitting with the @cornerstonejs/metadata split rules - the rules that make every display set, the metadataContext customization, the SOP class handlers that extend the display sets, and new instances and new rules.
 sidebar_position: 12
 ---
 
 # Metadata-Driven Display Set Splitting
 
-The `useMetadataDisplaySet` customization switches display set creation from
-the SOP class handlers to the split-rules engine of `@cornerstonejs/metadata`.
+The split-rules engine of `@cornerstonejs/metadata` makes every display set,
+with the rules of the `useMetadataDisplaySet` customization.
 Series instances are matched against a set of **split rules**: a registry of
 rules keyed by rule id (`displaySetRules`), evaluated in the order of a list of
 rule ids (`displaySetRuleOrder`). The first matching rule wins for each
 instance. The instances are grouped by each rule's `groupBy` keys, and every
 group becomes one display set.
 
-The feature is **off by default**. With the rules off, the SOP class handlers
-make the display sets exactly as before.
+The split rules are the only way display sets are made. The SOP class
+handlers no longer make display sets: a handler adds the fields of its kind of
+object to the display sets of a rule that names it (see
+[Handlers](#handlers-handlernames-and-extenddisplayset)).
 
 This page has four topics:
 
-1. [The split rules](#the-split-rules): how to turn the split on, the default
+1. [The split rules](#the-split-rules): the customization value, the default
    rules, the optional modules, and how to change a rule.
 2. [The `metadataContext` customization](#the-metadatacontext-customization):
    the lists and the names that the rules read.
@@ -38,40 +40,10 @@ and [Safe functions](https://www.cornerstonejs.org/docs/concepts/safe-functions)
 
 ## The split rules
 
-### Turning the split on
-
-Per mode (in `onModeEnter`):
-
-```js
-customizationService.setCustomizations({
-  useMetadataDisplaySet: { enabled: { $set: true } },
-});
-```
-
-Globally from the app config, via the named customization module:
-
-```js
-window.config = {
-  // ...
-  customizationService: [
-    '@ohif/extension-default.customizationModule.metadataDisplaySet',
-  ],
-};
-```
-
-From the URL (requires `appConfig.customizationUrlPrefixes` to allow the
-prefix):
-
-```
-?customization=split/enableNewSplit
-```
-
 ### The customization value
 
 ```ts
 useMetadataDisplaySet: {
-  /** default false */
-  enabled: boolean;
   /** the rule registry, keyed by rule id. A rule is used only when the order names it.
    *  Default: the @cornerstonejs/metadata default registry (displaySetRules). */
   displaySetRules: Record<string, RawSplitRule>;
@@ -120,8 +92,8 @@ sets when it runs. A rule in the registry that the order does not name is off.
 
 `unsupported` is the catch-all: it has no `matches`, so it claims each
 instance that no other rule claims. A deployment can remove `unsupported` from
-the order. Then OHIF gives each instance that no rule claims to the SOP class
-handlers, as with the rules off.
+the order. Then an instance that no rule claims gets no display set, and the
+console shows one warning for its series.
 
 ### Optional modules
 
@@ -130,7 +102,6 @@ module has no effect until a site loads it, and a load turns it on.
 
 | Module | Case |
 |---|---|
-| `split/enableNewSplit` | Turns the split on. Every other module requires it. |
 | `split/singleImagesBySize` | Groups the single CR, DX and MG images of a series by image size, in place of one display set for each image. |
 | `split/decimation` | Splits a series of more than `decimationSize` (default 1000) single-frame images into `ceil(count / decimationSize)` display sets, by `sliceIndex` modulo the count. |
 | `split/scoutSeries` | For CT, replaces the default `localizer` rule: the localizer images become one display set labelled `SCOUT`, with `isLocalizer: true` and `isReconstructable: false`. |
@@ -145,11 +116,11 @@ file `rules/optional/<id>.jsonc` of the package is an `immutability-helper`
 spec over `{ displaySetRules, displaySetRuleOrder }`, the same keys as the
 `useMetadataDisplaySet` customization. The build copies each file to
 `customizations/split/optional/<id>.jsonc`, and wraps it in a module that
-requires `split/enableNewSplit` and applies the file to `useMetadataDisplaySet`
+applies the file to `useMetadataDisplaySet`
 (`platform/app/.rspack/optionalSplitRulesCopyPattern.js`):
 
 ```jsonc
-{ "requires": ["split/enableNewSplit"], "global": { "useMetadataDisplaySet": <the file> } }
+{ "global": { "useMetadataDisplaySet": <the file> } }
 ```
 
 The viewer loads a module only when the URL asks for it, for example
@@ -274,8 +245,8 @@ write controls as any other deployed configuration.
 ### Rule errors
 
 A rule can be critical for the clinician who views the study. A rule that the
-viewer drops, or a fallback to the SOP class handlers, gives a grouping that
-looks correct but is not the grouping that the deployment intended. So OHIF
+viewer drops gives a grouping that looks correct but is not the grouping that
+the deployment intended. So OHIF
 stops display set creation when a rule has an error, and shows an error
 notification. The notification stays on the screen until the user closes it.
 
@@ -302,7 +273,7 @@ The console holds the full error.
 The rules read names: DICOM keywords, and the names of the **metadata
 context**. The `metadataContext` customization holds that context. It is a
 customization of its own, and not a part of `useMetadataDisplaySet`, so other
-features can read it when the split rules are off.
+features can read it too.
 
 The default value is the `@cornerstonejs/metadata` `defaultMetadataContext`,
 with one OHIF change: the private OHIF chart SOP class
@@ -368,8 +339,7 @@ that adds its fields:
 {
   name: 'dicom-seg',
   sopClassUids,
-  getDisplaySetsFromSeries,           // the SOP class handler path (rules off)
-  handlerNames: ['segmentation'],     // the split-rule path (rules on)
+  handlerNames: ['segmentation'],
   extendDisplaySet: (displaySet, { addedInstances, servicesManager, extensionManager }) => {
     // add the SEG fields to displaySet, in place
   },
@@ -384,7 +354,7 @@ OHIF builds each display set of a rule in three steps:
    and copies `splitKey`, `splitRuleId`, `splitGroupId`, `handler` and the
    rule's `attributes` from step 1. For a rule with no
    handler, or with the `image` handler, it also adds the image fields: the
-   stack `SOPClassHandlerId`, `isReconstructable`, the messages, the thumbnail
+   `SOPClassHandlerId` of the `image` handler, `isReconstructable`, the messages, the thumbnail
    and the instance order. `@cornerstonejs/metadata` gives `isReconstructable`
    from the instance data, OHIF refines it for display, and a rule attribute
    `isReconstructable` wins over both.
@@ -392,7 +362,9 @@ OHIF builds each display set of a rule in three steps:
    is synchronous, and changes the display set in place. `addedInstances` is
    undefined when the display set is created, and lists the new instances
    (already in `displaySet.instances`) when the display set grows. Asynchronous
-   work stays in `load()`.
+   work stays in `load()`, which `DisplaySetService.load` runs. The function can
+   also attach `resolveReferences()`. A return value of `false` for a new
+   display set drops it.
 
 The rules:
 
@@ -402,16 +374,17 @@ The rules:
   set, and one console warning for each name.
 - A handler that declares `handlerNames` and has no `extendDisplaySet` is an
   error when the mode registers its handlers.
-- With the rules off, `getSopClassHandlerModule` runs as before. The
-  recognizer part of a handler (for example the video transfer syntax test)
-  runs only when the rules are off; with the rules on, the rule recognizes the
-  object.
+- `DisplaySetService` does not call `getDisplaySetsFromSeries`. The rule
+  recognizes the object, so a recognizer in a handler (for example a transfer
+  syntax test) does not run.
+- A SEG, an RTSTRUCT, a parametric map and an SR are kept per SOP instance:
+  each instance is a display set of its own, and its display set never grows.
 
 The OHIF handlers:
 
 | Handler | `handlerNames` |
 |---|---|
-| `@ohif/extension-default` stack | `image` |
+| `@ohif/extension-default` image | `image` |
 | `@ohif/extension-default` not-supported-display-sets-handler | `unsupported` |
 | `@ohif/extension-default` chart | `chart` |
 | `@ohif/extension-dicom-video` | `video` |
@@ -425,7 +398,7 @@ The OHIF handlers:
 | `@ohif/extension-dicom-microscopy` DicomMicroscopySRSopClassHandler | `structuredReport` |
 | `@ohif/extension-dicom-microscopy` DicomMicroscopyANNSopClassHandler | `bulkAnnotation` |
 
-**Revision chains of PDFs and charts.** With the rules on, the default rules
+**Revision chains of PDFs and charts.** The default rules
 group the instances of one revision chain (`PredecessorDocumentsSequence`, in
 the same series) into one display set. The display set holds every revision in
 `instances`, with the active revision last, and names it in
@@ -438,7 +411,7 @@ instance with no chain gives its own display set. SR and SEG do not change.
 A Comprehensive 3D SR is a `structuredReport`. In the microscopy mode, the
 microscopy SR handler is first, so it shows the SR. In the other modes, the
 cornerstone SR handler shows it. In the microscopy mode, another SR class is an
-unsupported display set, as with the rules off.
+unsupported display set.
 
 No default rule and no OHIF split module sets viewport types. A custom rule
 may set `viewportTypes`, and OHIF keeps them on the display set as data, but
@@ -450,13 +423,12 @@ when a handler extends it.
 
 ### A SOP class handler of another extension
 
-With the rules on, the default `unsupported` rule has no `matches`, so it takes
-each instance that no other rule takes. No instance goes to the SOP class
-handler loop. So a handler of another extension for a private SOP class does
-not run, and the series shows as an unsupported display set. With the rules
-off, the handler runs as before.
+The default `unsupported` rule has no `matches`, so it takes each instance
+that no other rule takes. So a handler of another extension for a private SOP
+class does not run, and the series shows as an unsupported display set, until
+a rule names the handler.
 
-To serve such a SOP class with the rules on, the extension does two things:
+To serve such a SOP class, the extension does two things:
 
 1. The handler declares a name in `handlerNames`, and has an
    `extendDisplaySet` that adds its fields.
@@ -481,12 +453,8 @@ customizationService.setCustomizations({
 });
 ```
 
-A deployment can also remove `unsupported` from the order, with
-`{ displaySetRuleOrder: { $spliceById: [['unsupported', 1]] } }`. Then each
-instance that no rule claims goes to the SOP class handlers, so the handler of
-the extension runs as with the rules off. The other instances that no rule
-claims also go to the SOP class handlers, and do not show as unsupported
-display sets.
+Removing `unsupported` from the order does not route the instances to the
+handlers: an instance that no rule claims gets no display set.
 
 ## New instances and new rules
 
@@ -504,8 +472,8 @@ instances that are new to the series:
 2. else into the existing display set with their group's `splitKey`;
 3. else into a new display set of their own.
 
-A saved SEG or SR instance goes on the end of its display set, and the display
-set shows the newest instance.
+A SEG, an RTSTRUCT, a parametric map and an SR never grow: a saved instance is
+a new display set of its own, with the SOP instance in its identity.
 
 **A server re-splits the whole series when an instance arrives.** So OHIF and a
 server can give different display sets for the same series, when instances
@@ -536,7 +504,6 @@ const { customizationService } = window.services;
 customizationService.setCustomizations(
   {
     useMetadataDisplaySet: {
-      enabled: { $set: true },
       displaySetRules: {
         $merge: {
           ctScout: {
@@ -572,9 +539,10 @@ source does (see [Rule errors](#rule-errors)).
 ### Testing notes
 
 1. Open a CT study with a localizer image. Check that the study browser shows
-   one display set for the series.
+   a localizer display set and a volume display set for the series (the
+   default `localizer` rule).
 2. Go back to the study list, and run the console example above.
 3. Open the same study again. Check that the study browser shows a `SCOUT`
    display set and a volume display set for the series.
-4. Open an MG study with four views and `?customization=split/enableNewSplit`.
-   Check that the study browser shows four display sets.
+4. Open an MG study with four views. Check that the study browser shows four
+   display sets.

@@ -7,15 +7,14 @@ summary: Documentation for OHIF's ToolGroupService, which manages tool groups an
 
 # Tool Group Service
 
-## Overview
+A mode creates its Cornerstone tool groups through `toolGroupService`. The
+[Cornerstone viewport service](./CornerstoneViewportService.md) attaches
+a pane to `viewportOptions.toolGroupId`, or `default` when omitted.
 
-The `ToolGroupService` is responsible for managing tool groups in the OHIF Viewer.
-
-:::tip
-Read more about toolGroups [here](https://www.cornerstonejs.org/docs/concepts/cornerstone-tools/toolGroups)
-:::
-
-It allows you to create, update, and manage tool groups and the tools associated with them. Tool groups are used to organize and control the behavior of various tools in the viewer, such as window level, pan, zoom, measurements, and annotations.
+On entry the service listens for tool activation. On exit it removes that
+listener, releases its own groups through Cornerstone's `ToolGroupManager`
+and clears their in-memory bindings. A plugin that creates groups directly
+in the native manager owns their cleanup.
 
 ## Events
 
@@ -29,18 +28,16 @@ The `ToolGroupService` emits the following events:
 ## API
 
 - `getToolGroup(toolGroupId?)`: Retrieves a tool group by its ID. If no ID is provided, it returns the tool group for the active viewport.
-- `getToolGroupIds()`: Returns an array of all tool group IDs.
+- `getToolGroupIds()`: Lists the groups created by this service.
 - `getToolGroupForViewport(viewportId)`: Returns the tool group associated with the specified viewport.
 - `getActiveToolForViewport(viewportId)`: Returns the active tool for the specified viewport.
-- `destroy()`: Destroys all tool groups.
-- `destroyToolGroup(toolGroupId)`: Destroys the specified tool group.
+- `destroy()`: Releases the groups this service owns and its activation listener.
+- `destroyToolGroup(toolGroupId)`: Releases this group if the service still owns it.
 - `removeViewportFromToolGroup(viewportId, renderingEngineId, deleteToolGroupIfEmpty?)`: Removes a viewport from a tool group. If `deleteToolGroupIfEmpty` is true and the tool group becomes empty after removing the viewport, it will be destroyed.
-- `addViewportToToolGroup(viewportId, renderingEngineId, toolGroupId?)`: Adds a viewport to a tool group. If `toolGroupId` is not provided, the viewport will be added to all tool groups.
+- `addViewportToToolGroup(viewportId, renderingEngineId, toolGroupId)` attaches a viewport and creates a missing group.
 - `createToolGroup(toolGroupId)`: Creates a new tool group with the specified ID.
-- `addToolsToToolGroup(toolGroupId, tools, configs?)`: Adds tools to the specified tool group with optional configurations.
+- `addToolsToToolGroup(toolGroupId, tools)` registers each tool, then applies its mode and bindings. Supply `configuration` on the tool entry.
 - `createToolGroupAndAddTools(toolGroupId, tools)`: Creates a new tool group and adds the specified tools to it.
-- `getToolConfiguration(toolGroupId, toolName)`: Retrieves the configuration for the specified tool in the given tool group.
-- `setToolConfiguration(toolGroupId, toolName, config)`: Sets the configuration for the specified tool in the given tool group.
 - `getActivePrimaryMouseButtonTool(toolGroupId?)`: Returns the active primary mouse button tool for the specified tool group, or for the active viewport's tool group when omitted.
 - `getToolBindings(toolGroupId, toolName)`: Returns the bindings from the service's internal binding map for the specified tool in the given tool group.
 - `setToolBindings(toolGroupId, toolName, bindings)`: Updates the service's internal binding map for the specified tool in the given tool group. This does not change the tool's active runtime mode by itself.
@@ -50,50 +47,33 @@ The `ToolGroupService` emits the following events:
 - `persistToolBindings(toolGroupId, toolName, bindings)`: Persists tool bindings for a specific tool in a tool group to user preferences storage.
 - `removePersistedToolBindings(toolGroupId, toolName?)`: Removes persisted tool bindings for a specific tool, or for the whole tool group when `toolName` is omitted.
 
-## Usage
+## Register tools and adjust their configuration
 
-Here's an example of how to create a new tool group and add tools to it in our basic viewer mode (modes/longitudinal/src/initToolGroups.js)
+In the mode's setup, get the service and the tool names registered by the
+Cornerstone extension. The `StackScroll` tool name still refers to scrolling
+through slices of a planar viewport.
 
-```js
-import { initToolGroups } from '@ohif/extension-cornerstone';
-import { ToolGroupService } from '@ohif/core';
+```ts
+const { toolGroupService } = servicesManager.services;
+const { toolNames, Enums } = extensionManager.getModuleEntry(
+  '@ohif/extension-cornerstone.utilityModule.tools'
+).exports;
 
-const toolGroupService = new ToolGroupService();
-
-// Create a new tool group
-const defaultToolGroup = toolGroupService.createToolGroup('default');
-
-// Define tools for the tool group
-const tools = {
+const group = toolGroupService.createToolGroupAndAddTools('review', {
   active: [
-    { toolName: 'WindowLevel', bindings: [{ mouseButton: 1 }] },
-    { toolName: 'Pan', bindings: [{ mouseButton: 2 }] },
-    { toolName: 'Zoom', bindings: [{ mouseButton: 3 }] },
+    { toolName: toolNames.WindowLevel, bindings: [{ mouseButton: Enums.MouseBindings.Primary }] },
+    { toolName: toolNames.Pan, bindings: [{ mouseButton: Enums.MouseBindings.Auxiliary }] },
+    { toolName: toolNames.StackScroll, bindings: [{ mouseButton: Enums.MouseBindings.Wheel }] },
   ],
-  passive: [
-    { toolName: 'Length' },
-    { toolName: 'ArrowAnnotate' },
-    { toolName: 'Bidirectional' },
-  ],
-};
+  passive: [{ toolName: toolNames.Length }],
+});
 
-// Add tools to the tool group
-toolGroupService.addToolsToToolGroup('default', tools);
+group.setToolConfiguration(toolNames.Length, { preventHandleOutsideImage: true });
+const current = group.getToolConfiguration(toolNames.Length);
 ```
 
-In this example, we create a new `ToolGroupService` instance and use it to create a new tool group with the ID `'default'`. We then define an object `tools` that contains the active and passive tools we want to add to the tool group. Finally, we call the `addToolsToToolGroup` method to add the tools to the newly created tool group.
-
-:::tip
-You can begin the viewer with certain toggle tools already active. For example, if you have your 'referencelines' tool enabled, it will be active when the viewer starts, and the icon state will be correctly set to active as well.
-:::
-
-```js
-const tools = {
-    // the reset
-    // enabled
-    enabled: [{ toolName: toolNames.ImageOverlayViewer }, { toolName: toolNames.ReferenceLines }],
-  };
-```
-
-
-![alt text](../../../assets/img/reference-lines-from-start.png)
+Use `toolGroupService.getToolGroupForViewport(viewportId)` for an existing
+pane. The returned group exposes the native `getToolConfiguration` and
+`setToolConfiguration` methods. Bindings and activation determine which
+tool handles input. Access to an annotation or segmentation also depends on
+the pane's collection settings.

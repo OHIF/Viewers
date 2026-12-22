@@ -13,13 +13,13 @@ This package follows the agentskills.io SKILL.md convention. `SKILL.md` is the e
 
 ## Workflow: how to write a new OHIF test
 
-1. **Classify the feature.** What area does the test belong to — a measurement tool, segmentation hydration, contour panel interaction, MPR layout, crosshairs, tag browser, etc.? The area determines the mode, the StudyInstanceUID, and the seed spec you'll read.
+1. **Classify the feature.** What area does the test belong to — a measurement tool, segmentation review, contour panel interaction, MPR layout, crosshairs, tag browser, etc.? The area determines the mode, the StudyInstanceUID, and the seed spec you'll read.
 2. **Read the seed spec.** Consult [references/patterns-by-feature.md](references/patterns-by-feature.md) to find the canonical existing spec for that area. Read it end-to-end before writing. This is the single most important step — OHIF specs follow consistent idioms that are easier to mimic than to reconstruct from first principles. (This mirrors Playwright's own agent guidance: use seed tests as the example for generated tests.)
 3. **Scaffold from the template.** Start from [assets/spec-template.ts](assets/spec-template.ts) — or copy the seed spec and adapt.
 4. **Look up specifics in the source, not from memory.** The reference files [page-objects.md](references/page-objects.md) and [utilities.md](references/utilities.md) capture the **stable rules** — fixture keys, import conventions, access idioms, the reasons certain things trip people up. They deliberately do not enumerate methods. For the current method surface or a utility's exact signature, open the relevant file under `tests/pages/` or `tests/utils/` — the source evolves, and the source is always right. The seed spec you picked in step 2 is usually the fastest second source, because it co-evolves with the API.
 5. **Run the test when execution is available.** `pnpm run test:e2e:ci` runs the whole suite, but for iteration use `TEST_ENV=true pnpm exec playwright test tests/YourNew.spec.ts` (or the Playwright VS Code extension). Invoke Playwright directly for targeted flags; `pnpm run test:e2e -- ...` inserts a `--` separator that can prevent Playwright from parsing options such as `--update-snapshots` and `--reporter`.
-6. **If runtime execution is unavailable, do static validation.** Validate import source, fixture keys, normalized viewport usage, UID/mode pairing, and hydration/tracking prompt handling. Then report clearly that execution was not performed.
-7. **If it fails, triage before debugging.** Use [references/failure-triage.md](references/failure-triage.md) — most OHIF test failures are timing / hydration, not real regressions.
+6. **If runtime execution is unavailable, do static validation.** Validate import source, fixture keys, normalized viewport usage, UID/mode pairing, and review access and tracking prompt handling. Then report clearly that execution was not performed.
+7. **If it fails, triage before debugging.** Use [references/failure-triage.md](references/failure-triage.md) to check readiness, collection access and possible regressions.
 
 ## Architecture
 
@@ -95,14 +95,24 @@ Delay by scene type (observed across the current suite, not a rule to apply blin
 
 Start at the convention for your scene; ramp only if the test flakes on initial render. 3D layouts in `viewer` mode already stay at `2000` — the stabilization problem there is solved with `attemptAction(() => reduce3DViewportSize(page), 10, 100)`, not with a longer `visitStudy` delay.
 
-If the study has DICOM SEG, RT, or SR data, OHIF asks whether to hydrate. Handle it:
+A SEG, RTSTRUCT or measurement SR opens in review. Wait for the findings
+badge and verify the original's access before exercising an edit. For SEG
+in the `segmentation` mode, see `tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts`.
 
 ```ts
-await leftPanelPageObject.loadSeriesByModality('SEG'); // or 'RTSTRUCT', 'SR'
-await page.waitForTimeout(3000);                        // allow the prompt to appear
-await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
-await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
+await leftPanelPageObject.loadSeriesByModality('SEG');
+const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+await expect(badge.editCopy.button).toBeVisible({ timeout: 30_000 });
+await waitForViewportsRendered(page);
+const [original] = (await getPaneFindings(page, 'default')).segmentations;
+expect(original).toMatchObject({ mode: 'view', readOnly: true });
+await badge.editCopy.click();
 ```
+
+Import `getPaneFindings` from `./utils/findings`. Check the changed pixels or
+visible controls alongside permissions. Use `openEditableContours` from
+`./utils/contourStructureSet` for RT editing and `openReport` from
+`./utils/structuredReport` for reports.
 
 The first measurement you create triggers a "start tracking?" prompt:
 
@@ -126,7 +136,7 @@ The canonical idiom — **start the watcher before the action, await it after**:
 // start watching for the next render cycle
 const viewportRenderCycle = waitForViewportRenderCycle(page);
 
-await action(); // e.g. segmentationHydration.yes.click(), layoutSelection.MPR.click(), addSegmentation, etc.
+await action(); // e.g. layoutSelection.MPR.click(), addSegmentation, etc.
 
 // wait for the render to finish
 await viewportRenderCycle;
@@ -159,7 +169,7 @@ await cycle;
 await checkForScreenshot(...);
 ```
 
-This shaves real wall-clock time off the suite and removes a class of flake (sleep too short → flake; sleep too long → slow). `tests/SEGHydrationFromMPR.spec.ts` is the canonical seed for this pattern.
+This shaves real wall-clock time off the suite and removes a class of flake (sleep too short → flake; sleep too long → slow). `tests/JumpToMeasurementMPR.spec.ts` is the canonical seed for this pattern.
 
 Caveats:
 - These helpers wait on Cornerstone viewport state. They won't help for purely DOM-side state (panel rows appearing, dialogs opening) — for those, prefer `expect(locator).toHaveCount(n)` / `toBeVisible()` which auto-retry, or `expect.toPass({ timeout })`.
@@ -256,7 +266,7 @@ Reach for the cheapest *faithful* signal, in this order:
    it passes even when rendering is broken. `page.evaluate(() => window.services...)` is an
    escape hatch for *setup*, not for *appearance* assertions.
 
-For a screenshot comparison scoped to a specific viewport, use `checkForViewportScreenshot` — it hides all of the viewport's text for the capture, including hydration/tracking prompts and the unhydrated modality badge (assert those through `DOMOverlayPageObject` instead):
+For a screenshot comparison scoped to a specific viewport, use `checkForViewportScreenshot` — it hides all of the viewport's text for the capture, including tracking prompts and the findings badge (assert those through `DOMOverlayPageObject` instead):
 
 ```ts
 await checkForViewportScreenshot({
@@ -298,7 +308,7 @@ Rules (apply to all new screenshot assertions):
 | `1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785` | `viewer` | 3D, MPR, crosshairs |
 | `1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458` | `viewer` or `segmentation` | Labelmap SEG |
 | `1.2.840.113619.2.290.3.3767434740.226.1600859119.501` | `viewer` / `segmentation` / `tmtv` | RTSTRUCT/contour and TMTV |
-| `1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179843543` | `viewer` | SR hydration |
+| `1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179843543` | `viewer` | SR review |
 
 Full mapping in [references/patterns-by-feature.md](references/patterns-by-feature.md). **Do not invent UIDs** — they must exist on the e2e data server.
 
@@ -308,7 +318,7 @@ Full mapping in [references/patterns-by-feature.md](references/patterns-by-featu
 2. Destructure fixture-injected page objects; don't `new` them.
 3. Use normalized coordinates (0–1) for viewport interactions.
 4. Use `visitStudy` with a real UID, correct mode, and a non-zero delay (2000 is conventional).
-5. Handle hydration and measurement-tracking prompts where applicable.
+5. Check read-only review and handle measurement-tracking prompts where applicable.
 6. Choose the faithful signal: DOM/SVG assertions where the rendered result has one (panels, dialogs, overlay text, SVG/vector overlays), a viewport-scoped screenshot when what you're verifying is canvas-only raster output, and never a `window.services` state read standing in for a render check. Screenshots use the object form, scoped via a `locator` — never the full app.
 7. Use `data-cy` selectors (already wired via `testIdAttribute`).
 8. When an assertion needs retry tolerance, wrap it in `expect.toPass({ timeout })`.
@@ -326,9 +336,9 @@ Before returning a generated OHIF test, confirm all items:
 2. Uses fixture-injected keys and exact casing (especially `DOMOverlayPageObject`).
 3. Uses normalized viewport interactions (`normalizedClickAt` / `normalizedDragAt`) unless there is a strong reason otherwise.
 4. Uses a valid canonical StudyInstanceUID and compatible mode.
-5. Handles hydration or measurement tracking prompts when the workflow requires them.
+5. Checks read-only review or handles measurement tracking prompts when the workflow requires them.
 6. Uses the faithful signal for each assertion — DOM/SVG where the result is readable from the DOM, a viewport-scoped screenshot when what's verified exists only as pixels on the canvas, and never a `window.services` state read in place of a render check. Viewport and grid captures go through `checkForViewportScreenshot` / `checkForGridScreenshot`; raw `checkForScreenshot` uses the object form with a non-viewport `locator` (panel, dialog) — no full-app screenshots.
-7. Replaces `page.waitForTimeout(...)` after viewport-rendering actions with `waitForViewportRenderCycle(page)` (started before the action) — keeps `waitForTimeout` only for non-render waits like the hydration prompt in `beforeEach`.
+7. Replaces `page.waitForTimeout(...)` after viewport-rendering actions with `waitForViewportRenderCycle(page)` (started before the action) — keeps `waitForTimeout` only for non-render waits where no signal exists.
 8. If execution was skipped, states that explicitly and provides concrete run commands.
 9. Every application control is reached through a page object — no raw `getByTestId`/`getByRole` in the spec for buttons, menus, dialogs, or fields. Any control not already covered was added to the right page object (or a new one), with a source `data-cy` if it lacked one.
 10. Assertions verify the real effect where feasible (e.g. the image visibly zoomed), not only an attribute toggle.

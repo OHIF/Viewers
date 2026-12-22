@@ -89,7 +89,7 @@ export interface Customizations {
    */
   sortingCriteria: (a: DisplaySet, b: DisplaySet) => number;
 
-  /** Orders the instances of an image set. Consumed by `ImageSet.sort`. */
+  /** Orders the instances of an image set. Consumed by `utils.sortImageInstances`. */
   instanceSortingCriteria: {
     defaultSortFunctionName?: string;
     sortFunctions?: Record<string, (a: unknown, b: unknown) => number>;

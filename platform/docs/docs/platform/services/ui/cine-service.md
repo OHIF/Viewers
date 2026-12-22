@@ -1,10 +1,69 @@
 ---
 sidebar_position: 7
-sidebar_label: CINE Service
-title: CINE Service
-summary: Documentation for OHIF's CINE Service, which provides animation capabilities for scrolling through image stacks at configurable frame rates, enabling dynamic review of multi-frame image series.
+sidebar_label: Cine Service
+title: Cine Service
+summary: Control playback of image sequences and dynamic dimension groups in the OHIF viewer.
 ---
 
-# CINE Service
+# Cine Service
 
-TODO...
+Use `cineService` to control playback for a **viewport ID**. The Cornerstone
+extension connects the service to the live viewport and owns the playback
+timer. A mode can update speed or playback without resolving an element.
+
+```ts
+const { cineService, viewportGridService } = servicesManager.services;
+const id = viewportGridService.getActiveViewportId();
+
+cineService.setCine({ id, frameRate: 12, isPlaying: true });
+cineService.setCine({ id, frameRate: 8 });
+cineService.setCine({ id, isPlaying: false });
+```
+
+`frameRate` is in frames per second. The image handler retains DICOM
+`FrameTime` in milliseconds. With a positive duration the default player
+converts it to a rounded rate. Otherwise it starts at 24 fps.
+
+## Playback state
+
+- `setIsCineEnabled(true)` shows the controls. Starting playback also enables
+  them. `setIsCineEnabled(false)` stops clips and clears playback entries.
+- `getState()` returns `{ isCineEnabled, cines }`. Each `cines[id]` has `id`,
+  `frameRate`, `isPlaying` and `owner`. Entries are absent until configured.
+- `subscribeToState(notify)` returns an unsubscribe function. For an
+  aggregate signal, `CINE_STATE_CHANGED` carries `isCineEnabled` and
+  `isPlaying`. The latter is true if any pane is playing.
+
+Inside a viewer component, `useCine` from `@ohif/ui-next` subscribes to the
+same snapshot.
+
+```tsx
+const [{ cines }, cine] = useCine();
+const playing = cines[viewportId]?.isPlaying ?? false;
+return (
+  <button onClick={() => cine.setCine({ id: viewportId, isPlaying: !playing })}>
+    {playing ? 'Pause' : 'Play'}
+  </button>
+);
+```
+
+## Dynamic volumes and synchronization
+
+Panes following the same dynamic volume share a timer. Its owner advances
+the dimension group and the other panes reflect that change. A pane with
+an independent dimension group can play separately. Changing the dynamic
+slider changes `dimensionGroupNumber`, starting at 1, while retaining the
+slice. The 4D workflow waits for all groups to load before starting automatic
+playback.
+
+The viewport host releases playback when the pane unmounts. Removing an
+owner stops its followers. Leaving the mode stops all clips.
+
+## Customization
+
+The `autoCineModalities` customization defaults to `['OT', 'US']`. It selects
+the modalities for which the active pane opens the controls automatically.
+Dynamic sources also open them. The site setting `autoPlayCine` controls
+automatic playback for an image source with a positive `FrameTime` when
+controls are enabled. A custom `cinePlayer` component receives the current
+rate, playback state, callbacks and optional `dynamicInfo`.

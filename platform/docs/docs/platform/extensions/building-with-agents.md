@@ -326,14 +326,15 @@ artifact is `dist/index.umd.js` (the extension's CSS is injected by that bundle 
 
 ## Module map
 
-| File                              | Module type           | Registered id                              |
-| --------------------------------- | --------------------- | ------------------------------------------ |
-| src/getViewportModule.tsx         | viewportModule        | `{{name}}.viewportModule.example`          |
-| src/getPanelModule.tsx            | panelModule           | `{{name}}.panelModule.examplePanel`        |
-| src/commandsModule.ts             | commandsModule        | commands in context `DEFAULT`              |
-| src/getSopClassHandlerModule.ts   | sopClassHandlerModule | `{{name}}.sopClassHandlerModule.example`   |
-| src/getToolbarModule.tsx          | toolbarModule         | `{{name}}.toolbarModule.evaluate.*`        |
-| src/getHangingProtocolModule.ts   | hangingProtocolModule | `{{name}}.hangingProtocolModule.example`   |
+| File                            | Module type           | Registered id                                        |
+| ------------------------------- | --------------------- | ---------------------------------------------------- |
+| src/getViewportModule.tsx       | viewportModule        | `{{name}}.viewportModule.example`                    |
+| src/getPanelModule.tsx          | panelModule           | `{{name}}.panelModule.examplePanel`                  |
+| src/commandsModule.ts           | commandsModule        | commands in context `DEFAULT`                        |
+| src/getSopClassHandlerModule.ts | sopClassHandlerModule | `{{name}}.sopClassHandlerModule.example`             |
+| src/getCustomizationModule.ts   | customizationModule   | `{{name}}.customizationModule.exampleDisplaySetRule` |
+| src/getToolbarModule.tsx        | toolbarModule         | `{{name}}.toolbarModule.evaluate.*`                  |
+| src/getHangingProtocolModule.ts | hangingProtocolModule | `{{name}}.hangingProtocolModule.example`             |
 
 (Only the module types selected at scaffold time exist in this checkout.)
 
@@ -341,7 +342,15 @@ artifact is `dist/index.umd.js` (the extension's CSS is injected by that bundle 
 
 - Command: add to `definitions` in `src/commandsModule.ts` (defaultContext `DEFAULT`).
 - Panel: `{ name, iconName, iconLabel, label, component }` in `src/getPanelModule.tsx`.
-- Viewport: `{ name, component }` in `src/getViewportModule.tsx`.
+- Viewport: `{ name, component }` in `src/getViewportModule.tsx`. The component calls its
+  `onViewportReady` prop once it shows the pane's display sets; a layout is not ready until
+  every pane calls it (see
+  [Viewport module](https://docs.ohif.org/platform/extensions/modules/viewport#ready-and-committed)).
+- SOP class handler: `{ name, sopClassUids, handlerNames, extendDisplaySet }` in
+  `src/getSopClassHandlerModule.ts`, and a split rule that names the handler, registered in
+  `src/getCustomizationModule.ts` for a mode to apply in its `onModeEnter`. The display set
+  service does not call `getDisplaySetsFromSeries` (see
+  [SOP Class Handler](https://docs.ohif.org/platform/extensions/modules/sop-class-handler#a-handler-for-a-private-sop-class)).
 - Hanging protocol: `{ name, protocol }` in `src/getHangingProtocolModule.ts` (auto-registered
   with the HangingProtocolService when `protocol` is present).
 - Another module type: create `src/get<Type>Module.ts(x)` with a default-exported getter and add
@@ -351,6 +360,11 @@ artifact is `dist/index.umd.js` (the extension's CSS is injected by that bundle 
 
 Access via `servicesManager.services` (destructure by name). Subscribe via
 `service.subscribe(EVENT, cb)` and unsubscribe on cleanup; prefer pub-sub over polling effects.
+
+The default install has no `@ohif/*` package, so these objects are untyped. To type them, follow
+README.md "Typed OHIF APIs": the host's packages as exact devDependencies at the host's versions
+(never `dependencies`), `src/ohif.d.ts`, and `withAppTypes` on the module getters. Import host
+packages by their bare name only.
 
 ## Testing
 

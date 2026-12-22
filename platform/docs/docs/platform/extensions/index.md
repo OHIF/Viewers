@@ -71,7 +71,7 @@ export default {
 }
 ```
 
-## OHIF-Maintained Extensions
+## OHIF-Maintained Extensions {#maintained-extensions}
 
 A small number of powerful extensions for popular use cases are maintained by
 OHIF. They're co-located in the [`OHIF/Viewers`][viewers-repo] repository, in
@@ -132,9 +132,9 @@ the top level [`extensions/`][ext-source] directory.
                 <a href="">cornerstone-dicom-sr</a>
             </td>
             <td>
-                Maintained extensions for cornerstone and visualization of DICOM Structured Reports
+                Maintained extensions for cornerstone and visualization of DICOM Structured Reports. A measurement report opens on its images in the cornerstone viewport; the viewport of this extension shows the reports without measurements
             </td>
-           <td>ViewportModule, CommandsModule, SOPClassHandlerModule</td>
+           <td>ViewportModule, CommandsModule, SOPClassHandlerModule, UtilityModule</td>
         </tr>
         <tr>
             <td>
@@ -143,7 +143,7 @@ the top level [`extensions/`][ext-source] directory.
             <td>
                 Tracking measurements in the measurement panel
             </td>
-            <td> ContextModule,PanelModule,ViewportModule,CommandsModule</td>
+            <td> ContextModule,PanelModule,CustomizationModule</td>
         </tr>
     </tbody>
 </table>
@@ -194,7 +194,7 @@ The final registration and import of the extensions happen inside a non-tracked 
 After an extension gets registered within the `viewer`,
 each [module](#modules) defined by the extension becomes available to the modes
 via the `ExtensionManager` by requesting it via its id.
-[Read more about Extension Manager](#extension-manager)
+[Read more about Extension Manager](../managers/extension.md)
 
 ## Scaffolding
 
@@ -223,20 +223,20 @@ release policy.
 
 Currently, there are three lifecycle hook for extensions:
 
-[`preRegistration`](./lifecycle/#preRegistration) This hook is called once on
+[`preRegistration`](./lifecycle.md#preregistration) This hook is called once on
 initialization of the entire viewer application, used to initialize the
 extensions state, and consume user defined extension configuration. If an
-extension defines the [`preRegistration`](./lifecycle/#preRegistration)
+extension defines the [`preRegistration`](./lifecycle.md#preregistration)
 lifecycle hook, it is called before any modules are registered in the
 `ExtensionManager`. It's most commonly used to wire up extensions to
 [services](./../services/index.md) and [commands](./modules/commands.md), and to
 bootstrap 3rd party libraries.
 
-[`onModeEnter`](./lifecycle#onModeEnter): This hook is called whenever a new
+[`onModeEnter`](./lifecycle.md#onmodeenter): This hook is called whenever a new
 mode is entered, or a mode’s data or datasource is switched. This hook can be
 used to initialize data.
 
-[`onModeExit`](./lifecycle#onModeExit): Similarly to onModeEnter, this hook is
+[`onModeExit`](./lifecycle.md#onmodeexit): Similarly to onModeEnter, this hook is
 called when navigating away from a mode, or before a mode’s data or datasource
 is changed. This can be used to cache data for reuse later, but since it
 isn't known which mode will be entered next, the state after exiting should be
@@ -284,7 +284,7 @@ differently.
           SOPClassHandler
         </a>
       </td>
-      <td align="left">Determines how retrieved study data is split into "DisplaySets"</td>
+      <td align="left">Adds the fields of a kind of DICOM object to the "DisplaySets" that the split rules make</td>
     </tr>
     <tr>
       <td align="left">
@@ -300,7 +300,7 @@ differently.
           Viewport
         </a>
       </td>
-      <td align="left">Adds a component responsible for rendering a "DisplaySet"</td>
+      <td align="left">Adds a component that hosts a pane of the viewport grid and renders its "DisplaySets"</td>
     </tr>
     <tr>
       <td align="left">
@@ -348,6 +348,31 @@ differently.
 <span style={{"textAlign": 'center', 'fontStyle': 'italic'}}>Tbl. Module types
 with abridged descriptions and examples. Each module links to a dedicated
 documentation page.</span>
+
+### From an instance to a pane
+
+The modules and the services work together as follows:
+
+1. The split rules of the `useMetadataDisplaySet` customization group the
+   instances of a series into display sets. A rule's handler name chooses the
+   [SOP class handler](./modules/sop-class-handler.md) that adds the fields of
+   its kind of object, such as `load` and `resolveReferences` for a SEG.
+2. The [DisplaySet Service](../services/data/DisplaySetService.md) keeps the
+   display sets in the catalog of the session, registers them for Cornerstone,
+   loads a derived object once for every caller (`load`) and names the display
+   sets that it references (`resolveReferences`).
+3. The [Viewport Grid Service](../services/ui/viewport-grid-service.md) decides
+   what each pane shows: a hanging protocol, a drop or
+   `viewportGridService.open` gives the pane an assignment with its source, its
+   layers and its findings policy. A loaded SEG, RTSTRUCT or measurement SR
+   opens read-only; its working copy is editable.
+4. The [viewport host](./modules/viewport.md) of the pane, chosen by the
+   source's SOP class handler, shows the assignment and reports when it is
+   ready. The Cornerstone host mounts it with the
+   [Cornerstone Viewport Service](../services/data/CornerstoneViewportService.md).
+5. The [Segmentation Service](../services/data/SegmentationService.md) and the
+   [Measurement Service](../services/data/MeasurementService.md) read the
+   findings from Cornerstone, where they live in collections.
 
 ### Contexts
 

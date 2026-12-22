@@ -1,5 +1,10 @@
 # Segmentation and Contour Display — Behaviour Specification
 
+> **Historical behavior through OHIF 3.14.** OHIF 3.15 replaces the hydration
+> and viewport rules below. The current [grid and collection behavior](../platform/docs/docs/platform/services/ui/viewport-grid-service.md)
+> and [migration guide](../platform/docs/docs/migration-guide/3p14-to-3p15/index.md)
+> describe read-only review, eligibility, editing a copy and removing a collection.
+
 **Baseline:** `origin/master` (3.14.0-beta.18, commit `179f04da02`)
 **Scope:** How DICOM SEG (labelmaps) and RTSTRUCT (contours) get onto the screen, when their data is
 fetched, and what the various ways of taking them off the screen actually mean. Editing, statistics

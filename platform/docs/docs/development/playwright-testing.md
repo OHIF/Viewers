@@ -73,7 +73,7 @@ its own on 3335.
 This is the single most important habit. The suite follows consistent idioms
 that are easier to mimic than to reinvent. Before writing a new test, find an
 existing spec that covers the same area (measurements, segmentation, MPR/3D,
-hydration, panels, …), read it end to end, and adapt it. When a spec or this
+report review, panels, …), read it end to end, and adapt it. When a spec or this
 guide disagrees with the current source under `tests/pages/` or
 `tests/utils/`, the source wins.
 
@@ -88,7 +88,7 @@ guide disagrees with the current source under `tests/pages/` or
 4. Prefer normalized coordinates (0 to 1) for viewport clicks and drags, so
    the test doesn't depend on viewport size.
 5. Load studies with `visitStudy` using a real StudyInstanceUID and the
-   correct mode, and handle hydration and tracking prompts.
+   correct mode, and handle tracking prompts when the mode uses them.
 6. Use web-first, auto-retrying assertions with exact expected values; never
    grab a value and then assert it.
 7. After an action that re-renders the viewport, await the render signal
@@ -145,16 +145,16 @@ Commonly used studies:
 | `1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785` | `viewer` | 3D, MPR, crosshairs |
 | `1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458` | `viewer` / `segmentation` | Labelmap SEG |
 | `1.2.840.113619.2.290.3.3767434740.226.1600859119.501` | `viewer` / `segmentation` / `tmtv` | RTSTRUCT/contour, TMTV (use a `10000` delay in `tmtv`) |
-| `1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179843543` | `viewer` | SR hydration |
+| `1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179843543` | `viewer` | SR review |
 
 Test in the mode that provides the feature. Segmentation tools, for example,
 are not available in `viewer` mode.
 
-Some workflows show prompts that must be handled before anything else works:
-loading SEG/RTSTRUCT/SR data asks whether to hydrate, and the first
-measurement asks whether to start tracking. Answer them through
-`DOMOverlayPageObject` (see an existing hydration spec for the exact
-sequence).
+Opening a SEG, RTSTRUCT or measurement SR starts in review. Check the visible
+overlay and that the original collection has view access. To test editing, use
+the edit action and check the new collection separately. See
+`tests/utils/structuredReport.ts` and `tests/SRReopen.spec.ts`. Use
+`DOMOverlayPageObject` for a tracking or unsaved-changes prompt.
 
 ## Interacting with the viewport
 
@@ -338,10 +338,8 @@ Rules for new screenshot assertions:
   both hide viewport text before the shot (the grid helper on every pane).
   Keep text out of baselines; dates, series descriptions, and W/L values
   drift and make them fragile.
-- The helpers also hide hydration and tracking prompts and the unhydrated
-  `SEG`/`RTSTRUCT`/`SR` badge, so assert those through `DOMOverlayPageObject`
-  instead. Close menus (e.g. the data overlay menu) before a capture and
-  assert their contents through the DOM.
+- Assert tracking prompts and review controls through the page objects.
+  Close menus before a capture and assert their contents through the DOM.
 - Never screenshot the full app. Use `checkForScreenshot` (object form,
   with a locator) only for non-viewport locators such as panels and dialogs.
 - Name baselines with `screenShotPaths.<category>.<name>` from

@@ -74,18 +74,18 @@ developer builds turn it on. Cornerstone3D also keeps it off by default.
   `cornerstone.gpuSettingsPreset: 'medium'` in the `bootstrap` phase of `customizationService`.
   A URL module applies its `bootstrap` phase after the app config, so the URL preset wins.
 - The cornerstone extension (`index.tsx`) sets `coarseInterleavedRetrieveStages` as the
-  retrieve stages of a volume, and `mpr` and the other volume protocols of the cornerstone
-  extension set no `imageLoadStrategy`. The coarse stages load first, and they copy early
-  images over windows of up to 64 frames until the frames between them arrive.
+  retrieve stages of a volume, and runs no `imageLoadStrategy`. The coarse stages load
+  first, and they copy early images over windows of up to 64 frames until the frames
+  between them arrive.
 - `init.tsx` sets `dangerouslyDisableFidelityIndicator: true`, so the Cornerstone3D label
   "Transient Low Fidelity" does not show. The OHIF indicator in the top-right action corner
   shows the fidelity.
 
 ## How OHIF reaches a reduced texture
 
-The diagram gives the OHIF side of the sequence, with the default viewports of OHIF
-(`genericViewports.enabled: false`). Each `CS3D n` note names a sequence of the
-Cornerstone3D page
+The diagram gives the OHIF side of the sequence. OHIF 3.15 mounts every planar pane as a
+Cornerstone 6 planar viewport, by display set id. Each `CS3D n` note names a sequence of
+the Cornerstone3D page
 [Volume Render Sequences](https://github.com/cornerstonejs/cornerstone3D/blob/feat/multires-voxel-manager-base/packages/docs/docs/concepts/cornerstone-core/volumeRenderSequences.md).
 
 ```mermaid
@@ -95,10 +95,10 @@ sequenceDiagram
     participant Cust as customizationService
     participant Ext as cornerstone extension
     participant CS as Cornerstone3D
-    participant HP as OHIFCornerstoneViewport
-    participant Cache as CornerstoneCacheService
+    participant Grid as viewportGridService
+    participant Host as OHIFCornerstoneViewport
     participant CVS as CornerstoneViewportService
-    participant Seg as segmentationService
+    participant DSS as displaySetService
 
     URL->>Cust: load customizations/gpu/low-tablet.jsonc
     Cust-->>Cust: cornerstone.gpuSettingsPreset = 'low-tablet'
@@ -107,26 +107,22 @@ sequenceDiagram
     Ext->>Ext: init.tsx: initGpuSettingsPreset({ customizationService, appConfig })
     Ext->>CS: setGpuSettingsPreset('low-tablet'), setLossyDownsampling({ final: true })
     Note over Ext,CS: CS3D 1. A later customization change applies the preset again,<br/>but only a viewport that adds an actor after the change reads it.
-    Note over HP: hangingProtocolId=mpr gives three ORTHOGRAPHIC volume viewports
-    HP->>Cache: createViewportData(displaySets)
-    Cache->>CS: volumeLoader.createAndCacheVolume(volumeId, { imageIds })
-    HP->>CVS: setViewportData(), then _setVolumeViewport(viewport, viewportData)
-    Note over HP,CVS: mpr and the other cornerstone volume protocols have<br/>no imageLoadStrategy, so OHIF does not run a custom<br/>image load. The volume orders its own requests.
-    CVS->>CS: volume.load()
-    Note over CVS,CS: CS3D 3 and 4. The stages load, and each render fills dirty slices.
-    CVS->>CS: setVolumesForViewport, then viewport.setVolumes(volumeInputs)
-    Note over CVS,CS: CS3D 2. createVolumeActor, then resolveVolumeTexture<br/>chooses the full or the reduced texture set.
-    opt the user loads a SEG display set
-        Seg->>CS: createSegmentationForSEGDisplaySet(segDisplaySet)
-        CVS->>Seg: addSegmentationRepresentation(viewportId, { blendMode })
-        Seg->>CS: segmentation.addSegmentationRepresentations(viewportId, [labelmap])
-        Note over Seg,CS: CS3D 6. The labelmap gets its own texture set,<br/>reduced by foreground majority.
+    DSS->>CS: displaySetRegistry.add(displaySetInstanceUID, { imageIds, volumeId })
+    Note over Grid: hangingProtocolId=mpr gives three planar panes,<br/>axial, sagittal and coronal, of one display set
+    Grid->>Host: the pane assignment of each pane
+    Host->>CVS: setViewportAssignment(viewportId, { assignment, displaySets, ... })
+    CVS->>CS: viewport.setDisplaySets({ displaySetId, ... })
+    Note over CVS,CS: Cornerstone decides how the pane draws the data.<br/>CS3D 2, 3 and 4: the volume texture, the stages, the fill of dirty slices.
+    opt the user opens a SEG display set
+        Grid->>DSS: load(segDisplaySetInstanceUID)
+        DSS->>CS: createSegmentationForSEGDisplaySet: a read-only segmentation
+        Grid->>CVS: the panes show its collection (display.collections)
+        Note over CVS,CS: CS3D 6. The labelmap gets its own texture set,<br/>reduced by foreground majority.
     end
 ```
 
-`CornerstoneViewportService` passes `LABELMAP_EDGE_PROJECTION_BLEND` when the viewport
-blend mode is MIP. That path builds a full-resolution CPU array, and it does not reduce.
-See sequence 6 of the Cornerstone3D page.
+OHIF does not choose the blend mode of a labelmap. Cornerstone chooses it when it draws
+the labelmap in a pane. See sequence 6 of the Cornerstone3D page.
 
 ## Running it locally
 
@@ -253,30 +249,27 @@ The `?debug=true` stats overlay does not show the reduction. Its `QUALITY` row r
 `volume.getVoxelQuality()` with no selector. That record describes the full-resolution
 data, and not the grid that the viewport draws.
 
-### The new viewports
+### The acquisition plane
 
-Add `&useNextViewports=true` to a URL to draw through the generic viewports of
-Cornerstone3D. With the Cornerstone3D branch `feat/multires-voxel-manager-base`
-([cornerstonejs/cornerstone3D#2931](https://github.com/cornerstonejs/cornerstone3D/pull/2931),
-which now holds the acquisition-plane work of cornerstonejs/cornerstone3D#3018), the acquisition plane draws the
-original frames when the preset reduces the volume.
-The legacy viewports draw the acquisition plane from the reduced texture. Thus an axial
-view of the 2464-image CT under `gpu/medium` shows the average of two acquired slices on
-the legacy viewports, and one acquired slice on the new viewports.
+OHIF 3.15 draws every planar pane through the planar viewport of Cornerstone 6. There is no
+`useNextViewports` switch and no legacy viewport. With the multi-resolution work, the
+acquisition plane draws the original frames when the preset reduces the volume: an axial
+view of the 2464-image CT under `gpu/medium` shows one acquired slice, not the average of
+two.
 
 An example URL on the deploy preview of OHIF/Viewers#6295:
 
 ```
-https://deploy-preview-6295--ohif-dev.netlify.app/viewer?StudyInstanceUIDs=1.3.6.1.4.1.14519.5.2.1.99.1071.24993177073256607564948872275593&hangingProtocolId=mpr&customization=gpu/medium&useNextViewports=true
+https://deploy-preview-6295--ohif-dev.netlify.app/viewer?StudyInstanceUIDs=1.3.6.1.4.1.14519.5.2.1.99.1071.24993177073256607564948872275593&hangingProtocolId=mpr&customization=gpu/medium
 ```
 
-| View | Legacy viewports | New viewports |
-| ---- | ---------------- | ------------- |
-| Axial, the acquisition plane | The reduced texture. Lossy. | The original frames. Lossless after the frame loads. Until then the reduced texture shows, and the indicator shows lossy. |
-| Sagittal and coronal | The reduced texture | The reduced texture, the same as legacy |
-| Axial with a slab or the MIP blend mode | The reduced texture | The reduced texture |
+| View | What it draws |
+| ---- | ------------- |
+| Axial, the acquisition plane | The original frames. Lossless after the frame loads. Until then the reduced texture shows, and the indicator shows lossy. |
+| Sagittal and coronal | The reduced texture |
+| Axial with a slab or the MIP blend mode | The reduced texture |
 
-On the new viewports, check these items:
+Check these items:
 
 - A rotation from axial to sagittal and back keeps the slice, the pan and the zoom.
 - The crosshairs and the sync of the views still work.
@@ -285,9 +278,6 @@ On the new viewports, check these items:
 - A small tilt of the axial view (for example with the crosshairs rotation) shows the
   reduced texture. The original frames show only when the tilt moves the plane by less
   than half a slice across the volume.
-- For a tilt between about 0.5° and 8°, the progress scroll bar of the axial view has the
-  volume form on the new viewports and the full form on the legacy viewports. The legacy
-  viewports accept a tilt of up to about 8° as the acquisition plane.
 
 ## What this branch does not do
 
@@ -302,11 +292,10 @@ failure. A later pull request will add an automatic mode that probes the device.
 
 ### Known limitations
 
-- **Only the volume protocols of the cornerstone extension use the coarse stages.** Other
-  protocols can differ. For example, `tmtv` sets `imageLoadStrategy: 'interleaveTopToBottom'`,
-  and a protocol with a strategy does not use the retrieve stages of the volume. Cornerstone3D
-  does not use the retrieve stages for a dynamic (4D) volume, so `default4D` also does not use
-  the coarse stages. These protocols can show gray lines while a volume loads.
+- **A dynamic (4D) volume does not use the coarse stages.** Cornerstone3D does not use the
+  retrieve stages for a dynamic volume, so `default4D` does not use the coarse stages, and
+  can show gray lines while a volume loads. No protocol runs an `imageLoadStrategy`: the
+  cornerstone extension runs no strategy.
 - **The Cornerstone3D fidelity indicator is disabled in OHIF.** `init.tsx` sets
   `dangerouslyDisableFidelityIndicator: true` so CS3D’s `.fi-root` (z-index 1000) cannot
   cover OHIF menus. OHIF shows fidelity as the last item of the top-right viewport
@@ -316,7 +305,7 @@ failure. A later pull request will add an automatic mode that probes the device.
   state can be re-revealed. Volume3D layouts keep `hideOverlays` and still show the
   indicator, because the action corners render there. Placement is covered by `FidelityIndicatorPlacement.spec.ts`
   (injected fidelity state; no GPU required).
-- **No automatic test covers the new viewports or the reduction.** See
+- **No automatic test covers the reduction.** See
   [OHIF/Viewers#6404](https://github.com/OHIF/Viewers/issues/6404).
 
 ## Where the design is written

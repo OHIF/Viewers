@@ -12,7 +12,7 @@ The viewport scrollbar customization controls whether OHIF uses:
 - the new progress-based scrollbar (`viewportScrollbar.variant: 'progress'`), or
 - the legacy range-input scrollbar (`viewportScrollbar.variant: 'legacy'`).
 
-When using `'progress'`, stack and acquisition-plane volume viewports run in full progress mode (fills/endpoints/loading options apply - see below), while other slice-capable viewports run in minimal mode (indicator only).
+When using `'progress'`, a planar viewport that shows the acquired images in the acquisition plane runs in full progress mode (fills/endpoints/loading options apply - see below), while a reformat, a slab and other slice-capable viewports run in minimal mode (indicator only).
 
 ## Advanced: `viewportScrollbar.indicator` {#viewport-scrollbar-indicator-advanced}
 

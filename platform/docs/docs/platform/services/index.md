@@ -74,6 +74,17 @@ The following services is available in the `OHIF-v3`.
         </tr>
         <tr>
             <td>
+                <a href="./data/CornerstoneViewportService">
+                    cornerstoneViewportService
+                </a>
+            </td>
+            <td>Data Service</td>
+            <td>
+                Mounts the pane assignments on the Cornerstone rendering engine
+            </td>
+        </tr>
+        <tr>
+            <td>
                 <a href="./data/HangingProtocolService">
                     HangingProtocolService
                 </a>
@@ -140,7 +151,7 @@ The following services is available in the `OHIF-v3`.
         </tr>
         <tr>
             <td>
-                <a href="./customization-service">
+                <a href="./customization-service/customizationService">
                     CustomizationService
                 </a>
             </td>

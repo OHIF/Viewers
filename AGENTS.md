@@ -39,8 +39,9 @@ pnpm --filter @ohif/app run build:viewer
 
 **Core Extensions:**
 - `cornerstone/` - Medical image rendering engine
-- `cornerstone-dicom-pmp/` - DICOM PMP support
-- `cornerstone-dicom-seg/` - DICOM Segmentation support
+- `cornerstone-dicom-pmap/` - DICOM parametric maps
+- `cornerstone-dicom-seg/` - DICOM SEG import and export
+- `cornerstone-dicom-rt/` - RT structure sets
 - `cornerstone-dicom-sr/` - DICOM SR support
 - `dicom-pdf/` - DICOM PDF support
 - `dicom-video/` - DICOM Video support
@@ -50,13 +51,12 @@ pnpm --filter @ohif/app run build:viewer
 ### Service-Oriented Design (PUB-SUB)
 
 The app uses a Services Manager pattern with these core services:
-- **Display Set Service**: Manages image series organization
-- **Measurement Service**: Handles annotations and measurements
+- **Display Set Service** owns the mode catalog, native registry entries, reference resolution and cancellable loads.
+- **Measurement Service** projects native records into measurement rows.
 - **Hanging Protocol Service**: Controls image layout and display rules
 - **UI Service**: Manages panels, modals, and notifications
-- **Segmentation Service**: AI/ML powered image segmentation, loading segmentations, etc.
-- **Viewport Grid Service**: Manages viewport layout and display rules
-- **Viewport Display Set History Service**: Manages viewport display set history
+- **Segmentation Service** coordinates native representations, scoped edits, statistics and working copies.
+- **Viewport Grid Service** owns layout, pane assignments, readiness and collection sharing.
 - **Viewport Dialog Service**: Manages viewport dialogs
 - **Notification Service**: Manages notifications
 - **Modal Service**: Manages modals
@@ -68,7 +68,13 @@ The app uses a Services Manager pattern with these core services:
 - **Cornerstone Viewport Service**: Manages the cornerstone viewport, rendering engines, presentation states, more tightly coupled to cornerstone than the other services
 - **Tool Group Service**: Manages tool groups, creating and managing tool groups, etc.
 - **Sync Group Service**: Manages sync groups, syncing zooming, panning, scrolling, etc.
-- **Cornerstone Cache Service**: Manages the cornerstone cache, caching images, etc.
+- **Cornerstone Tools** owns annotations and segmentation records. The native display context determines which findings a pane can see and edit.
+
+The Cornerstone host uses one planar viewport for acquired images, MPR and fusion.
+Use `viewportGridService.open` or `setAssignments` to change content and the
+committed viewport state for controls. SEG, RTSTRUCT and measurement SR open
+as read-only collections on referenced images. PMAP is a scalar layer. See
+[the Cornerstone 6 migration guide](platform/docs/docs/migration-guide/3p14-to-3p15/index.md).
 
 Most of the services utilize a pub sub architecture and extend the pub sub service interace at `pubSubServiceInterface.ts`
 

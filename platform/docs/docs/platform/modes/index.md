@@ -141,7 +141,7 @@ export default mode;
     </tr>
     <tr>
       <td align="left">
-        <a href="./lifecycle#onModeEnter">
+        <a href="./lifecycle#onmodeenter">
           onModeEnter
         </a>
       </td>
@@ -149,7 +149,7 @@ export default mode;
     </tr>
     <tr>
       <td align="left">
-        <a href="./lifecycle#onModeExit">
+        <a href="./lifecycle#onmodeexit">
           onModeExit
         </a>
       </td>
@@ -426,8 +426,8 @@ function modeFactory({ modeConfiguration }) {
               rightPanels: ['@ohif/extension-measurement-tracking.panelModule.trackedMeasurements'],
               viewports: [
                 {
-                  namespace: '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked',
-                  displaySetsToDisplay: ['@ohif/extension-default.sopClassHandlerModule.stack'],
+                  namespace: '@ohif/extension-cornerstone.viewportModule.cornerstone',
+                  displaySetsToDisplay: ['@ohif/extension-default.sopClassHandlerModule.image'],
                 },
               ],
             },
@@ -437,7 +437,7 @@ function modeFactory({ modeConfiguration }) {
     ],
     extensions: extensionDependencies,
     hangingProtocol: ['@ohif/extension-default.hangingProtocolModule.petCT'],
-    sopClassHandlers: ['@ohif/extension-default.sopClassHandlerModule.stack'],
+    sopClassHandlers: ['@ohif/extension-default.sopClassHandlerModule.image'],
     // ...
   };
 }
@@ -472,8 +472,11 @@ will be the hanging protocol that the mode runs with.
 ### SopClassHandlers
 
 Mode's configuration also accepts the `sopClassHandler` modules that have been
-added by the extensions. This information will get used to initialize `DisplaySetService` with the provided SOPClass modules which
-handles creation of the displaySets.
+added by the extensions. This information will get used to initialize `DisplaySetService` with the provided SOPClass modules.
+The split rules make the display sets, and each rule's handler name chooses the
+handler of the mode that adds the fields of its kind of object. When two
+handlers declare the same name, the first one in the list serves it (see
+[SOP Class Handler](../extensions/modules/sop-class-handler.md)).
 
 
 ### Hotkeys

@@ -347,7 +347,7 @@ also append to a list or merge into an existing object rather than replacing it 
 
 #### 5. Select the GPU settings preset
 
-Select the GPU settings preset that a volume viewport fits its texture to (key:
+Select the GPU settings preset that a viewport fits its volume texture to (key:
 `cornerstone.gpuSettingsPreset`). The value is the `id` of a Cornerstone3D GPU settings preset. A
 preset is a named set of values: the largest texture edge and the texture memory. A viewport reduces
 its texture to fit those values, which is a lossy final downsampling.

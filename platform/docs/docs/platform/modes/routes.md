@@ -53,10 +53,9 @@ function modeFactory() {
               ],
               viewports: [
                 {
-                  namespace:
-                    '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked',
+                  namespace: '@ohif/extension-cornerstone.viewportModule.cornerstone',
                   displaySetsToDisplay: [
-                    '@ohif/extension-default.sopClassHandlerModule.stack',
+                    '@ohif/extension-default.sopClassHandlerModule.image',
                   ],
                 },
                 {
@@ -175,8 +174,10 @@ You just need to make sure, the mode `dataSource.retrieve.series.metadata`,
 various `events` that you can subscribe to and add your custom logic. **point to
 events**
 
-For instance for jumping to the slice where a measurement is located at the
-initial render, you need to follow a pattern similar to the following:
+For instance, to show the measurements that a server keeps for a series, put
+them in the Cornerstone annotation store. The measurement service reads them
+from there (see [Measurement Service](../services/data/MeasurementService.md)),
+and the viewport grid shows their collection in the panes of the series:
 
 ```jsx
 init: async ({
@@ -186,7 +187,8 @@ init: async ({
   dataSource,
   studyInstanceUIDs,
 }) => {
-  const { DisplaySetService } = servicesManager.services;
+  // import { annotation } from '@cornerstonejs/tools';
+  const { displaySetService, viewportGridService } = servicesManager.services;
 
   /**
   ...
@@ -196,24 +198,28 @@ init: async ({
     const displaySet = displaySetsAdded[0];
     const { SeriesInstanceUID } = displaySet;
 
-    const toolData = myServer.fetchMeasurements(SeriesInstanceUID);
+    // Cornerstone annotations whose metadata names the images of the series
+    const annotations = myServer.fetchAnnotations(SeriesInstanceUID);
 
-    if (!toolData.length) {
+    if (!annotations.length) {
       return;
     }
 
-    toolData.forEach(tool => {
-      const instance = displaySet.images.find(
-        image => image.SOPInstanceUID === tool.SOPInstanceUID
-      );
-    });
+    // A read-only collection of their own; a working copy edits them
+    const collectionId = `server:${displaySet.displaySetInstanceUID}`;
+    annotation.state.addAnnotations(annotations, { collectionId, readOnly: true });
 
-    MeasurementService.addMeasurement(/**...**/);
+    // Show the collection in the panes that draw this display set
+    viewportGridService.shareCollection({
+      collectionId,
+      displaySetId: displaySet.displaySetInstanceUID,
+      access: 'view',
+    });
   };
 
   // subscription to the DISPLAY_SETS_ADDED
-  const { unsubscribe } = DisplaySetService.subscribe(
-    DisplaySetService.EVENTS.DISPLAY_SETS_ADDED,
+  const { unsubscribe } = displaySetService.subscribe(
+    displaySetService.EVENTS.DISPLAY_SETS_ADDED,
     onDisplaySetsAdded
   );
 
