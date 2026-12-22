@@ -189,6 +189,75 @@ describe('MeasurementService', () => {
     });
   });
 
+  describe('measurements that come back', () => {
+    const all = () => true;
+    const isDirty = () => service.getMeasurement('a').isDirty;
+    const drawing = (): Row => ({ annotationUID: 'a', toolName: 'Length' });
+    let drawn: Row;
+
+    /** Deletes the drawing. An undo then puts the same record back in the store. */
+    const deleteAndUndo = () => {
+      service.remove('a');
+      store.add(drawn);
+    };
+
+    beforeEach(() => {
+      drawn = drawing();
+      store.add(drawn, 'completed');
+    });
+
+    it('are unsaved work again after every undo, whatever changes in how they show', () => {
+      deleteAndUndo();
+      expect(isDirty()).toBe(true);
+      service.toggleVisibilityMeasurement('a');
+      service.setMeasurementSelected('a', true);
+      deleteAndUndo();
+      expect(isDirty()).toBe(true);
+    });
+
+    it('stay saved when a report stored them after an earlier undo', () => {
+      deleteAndUndo();
+      expect(service.beginSave(all).confirm()).toBe(true);
+      deleteAndUndo();
+      expect(isDirty()).toBe(false);
+    });
+
+    it('stay unsaved when the store of an earlier save completes', () => {
+      const save = service.beginSave(all);
+      deleteAndUndo();
+      expect(save.confirm()).toBe(false);
+      expect(isDirty()).toBe(true);
+    });
+
+    it('start clean as a new import with the same UID, and in a new session', () => {
+      service.remove('a');
+      store.add(drawing());
+      expect(isDirty()).toBe(false);
+
+      store.emit({ type: 'updated', uids: ['a'], edited: true });
+      drawn = store.records.get('a');
+      service.onModeExit();
+      store.add(drawn);
+      expect(isDirty()).toBe(false);
+    });
+
+    it('keep undo and save receipts local to the source, even with a shared annotation', () => {
+      const other = createStore();
+      const otherSource = service.createSource('Other', '1');
+      service.addMapping(otherSource, 'Length', [{}], () => undefined, lengthMapping);
+      service.remove('a');
+      service.connectSource(otherSource, other.provider);
+      other.add(drawn);
+      store.add(drawn);
+      expect(service.getMeasurements().map(m => [m.source.name, m.isDirty])).toEqual([
+        ['Cornerstone3DTools', true],
+        ['Other', false],
+      ]);
+      expect(service.beginSave(all).confirm()).toBe(true);
+      expect(service.getMeasurements().map(m => m.isDirty)).toEqual([false, false]);
+    });
+  });
+
   describe('reads', () => {
     it('reads each measurement from the source, with no copy of its own', () => {
       store.records.set('a', { annotationUID: 'a', toolName: 'Length', label: 'Liver' });

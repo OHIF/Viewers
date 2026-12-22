@@ -52,7 +52,7 @@ export type Measurement = {
   /** The measurement's own shared eye. A pane can still hide it. */
   isVisible: boolean;
   isSelected: boolean;
-  /** Drawn or edited since it entered the source. */
+  /** Drawn or edited since it entered the source. A delete and its undo keep this. */
   isDirty: boolean;
   /** No mapping could read it. */
   isUnmapped?: boolean;
@@ -140,7 +140,8 @@ export type MeasurementChanges = {
  * - `added` with `origin: 'drawing'`: a user started a drawing.
  * - `added` with `origin: 'completed'`: a user finished a drawing.
  * - `added` with `origin: 'import'`: annotations arrived complete, from a
- *   report, a restore or an undo.
+ *   report, a restore or an undo. The undo of a delete puts the same annotation
+ *   object back, and its unsaved state comes back with it.
  * - `updated` with `edited`: the geometry, the label or the finding changed.
  *   Without it, only results, selection, locks or the eye changed.
  * - `removed` with `gesture`: a user removed it in a pane.

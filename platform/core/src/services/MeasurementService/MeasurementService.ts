@@ -44,9 +44,23 @@ const VALUE_TYPES = {
 
 const UNMAPPED_TOOLTIP = 'This measurement is not compatible with this application';
 
+type Revision = {
+  /** The annotation that changed, which an undo of its delete puts back. */
+  annotation?: unknown;
+  dirty: boolean;
+  confirmedSave: number;
+};
+
 type Connection = {
   source: MeasurementSource;
   provider: MeasurementSourceProvider;
+  /**
+   * By uid. Identity changes on content edits. Presentation, selection and
+   * computed stats leave it alone.
+   */
+  revisions: Map<string, Revision>;
+  /** Undo restores the same object. Only the source's history keeps it alive. */
+  removedUnsaved: WeakSet<object>;
 };
 
 export type { MeasurementFilter };
@@ -80,8 +94,6 @@ class MeasurementService extends PubSubService {
   private sources = new Map<string, MeasurementSource>();
   private mappings = new Map<string, MeasurementMapping[]>();
   private connections = new Map<string, Connection & { disconnect: () => void }>();
-  /** Identity changes on content edits. Presentation, selection and computed stats leave it alone. */
-  private revisions = new Map<string, { dirty: boolean; confirmedSave: number }>();
   private saveSequence = 0;
   private deletedIndividually = false;
   /** Collects the removals of a clear, which publishes them in one event. */
@@ -182,7 +194,13 @@ class MeasurementService extends PubSubService {
       throw new Error('Invalid source.');
     }
     this.connections.get(source.uid)?.disconnect();
-    const connection = { source, provider, disconnect: undefined as () => void };
+    const connection = {
+      source,
+      provider,
+      revisions: new Map<string, Revision>(),
+      removedUnsaved: new WeakSet<object>(),
+      disconnect: undefined as () => void,
+    };
     const unsubscribe = provider.subscribe(change => this.onSourceChange(connection, change));
     connection.disconnect = () => {
       unsubscribe();
@@ -219,12 +237,14 @@ class MeasurementService extends PubSubService {
   public beginSave(filter: MeasurementFilter) {
     const measurements = this.getMeasurements(filter);
     const sequence = ++this.saveSequence;
-    const selected = new Map(
+    // Each revision belongs to one connection. A UID alone can name a
+    // different measurement in another source.
+    const selected = new Set(
       measurements.map(({ uid, source }) => {
-        const revision = this.revisions.get(uid) ?? { dirty: false, confirmedSave: 0 };
-        this.revisions.set(uid, revision);
         const connection = this.connections.get(source.uid);
-        return [uid, { revision, connection }];
+        const revision = connection.revisions.get(uid) ?? { dirty: false, confirmedSave: 0 };
+        connection.revisions.set(uid, revision);
+        return revision;
       })
     );
     const confirm = (): boolean => {
@@ -233,18 +253,13 @@ class MeasurementService extends PubSubService {
         !selected.size ||
         selected.size !== now.length ||
         now.some(({ uid, source }) => {
-          const before = selected.get(uid);
-          return (
-            !before ||
-            before.connection !== this.connections.get(source.uid) ||
-            this.revisions.get(uid) !== before.revision ||
-            before.revision.confirmedSave >= sequence
-          );
+          const revision = this.connections.get(source.uid)?.revisions.get(uid);
+          return !revision || !selected.has(revision) || revision.confirmedSave >= sequence;
         })
       ) {
         return false;
       }
-      for (const { revision } of selected.values()) {
+      for (const revision of selected) {
         revision.dirty = false;
         revision.confirmedSave = sequence;
       }
@@ -436,7 +451,10 @@ class MeasurementService extends PubSubService {
         connection.provider.unload(items.map(m => m.uid));
       }
     });
-    this.revisions.clear();
+    for (const connection of this.connections.values()) {
+      connection.revisions.clear();
+      connection.removedUnsaved = new WeakSet();
+    }
     this.deletedIndividually = false;
     if (measurements.length) {
       this._broadcastEvent(EVENTS.MEASUREMENTS_CLEARED, { measurements });
@@ -512,11 +530,15 @@ class MeasurementService extends PubSubService {
   }
 
   private onSourceChange(connection: Connection, change: MeasurementSourceChange): void {
-    const { source, provider } = connection;
+    const { source, provider, revisions } = connection;
 
     if (change.type === 'removed') {
       for (const uid of change.uids) {
-        this.revisions.delete(uid);
+        const revision = revisions.get(uid);
+        if (revision?.dirty && typeof revision.annotation === 'object') {
+          connection.removedUnsaved.add(revision.annotation);
+        }
+        revisions.delete(uid);
         if (this.clearing) {
           this.clearing.push(uid);
           continue;
@@ -547,7 +569,9 @@ class MeasurementService extends PubSubService {
         continue;
       }
       if (edits || change.type === 'added') {
-        this.revisions.set(uid, { dirty: edits, confirmedSave: 0 });
+        const restored =
+          typeof annotation === 'object' && connection.removedUnsaved.delete(annotation);
+        revisions.set(uid, { annotation, dirty: edits || restored, confirmedSave: 0 });
       }
       const measurement = this.read(connection, annotation);
       if (measurement) {
@@ -557,7 +581,10 @@ class MeasurementService extends PubSubService {
   }
 
   /** Maps one stored annotation, with the state its source keeps for it. */
-  private read({ source, provider }: Connection, annotation: unknown): Measurement | undefined {
+  private read(
+    { source, provider, revisions }: Connection,
+    annotation: unknown
+  ): Measurement | undefined {
     const state = provider.describe(annotation);
     if (!state?.uid) {
       return;
@@ -598,7 +625,7 @@ class MeasurementService extends PubSubService {
       isReadOnly: state.isReadOnly,
       isVisible: state.isVisible,
       isSelected: state.isSelected,
-      isDirty: this.revisions.get(state.uid)?.dirty ?? false,
+      isDirty: revisions.get(state.uid)?.dirty ?? false,
       source,
     } as Measurement;
   }
