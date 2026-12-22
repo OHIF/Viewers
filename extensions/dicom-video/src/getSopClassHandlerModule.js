@@ -73,10 +73,22 @@ const getVideoFields = (instance, dataSource) => {
     url,
   };
   const videoUrl = dataSource.retrieve.directURL(videoUrlParams);
+  // Bulk data gives a promise. A rejected one is dropped, so that the next call
+  // retrieves the bulk data again.
+  let directUrl = videoUrl;
+  const getDirectUrl = async () => {
+    directUrl ??= dataSource.retrieve.directURL(videoUrlParams);
+    try {
+      return await directUrl;
+    } catch (error) {
+      directUrl = undefined;
+      throw error;
+    }
+  };
   const getVideoUrl = dataSource.retrieve.renderedURL
-    ? options => dataSource.retrieve.renderedURL({ ...videoUrlParams, url: videoUrl }, options)
+    ? async options =>
+        dataSource.retrieve.renderedURL({ ...videoUrlParams, url: await getDirectUrl() }, options)
     : undefined;
-  // Bulk data gives a promise here, which `load` resolves.
   if (typeof videoUrl === 'string') {
     registerRenderedUrl(imageId, videoUrl);
   }
@@ -93,7 +105,7 @@ const getVideoFields = (instance, dataSource) => {
     measurements: null,
     videoUrl,
     getVideoUrl,
-    load: createVideoLoad(imageId, getVideoUrl ?? (async () => ({ url: await videoUrl }))),
+    load: createVideoLoad(imageId, getVideoUrl ?? (async () => ({ url: await getDirectUrl() }))),
     viewportType: csEnums.ViewportType.VIDEO,
     getThumbnailSrc: dataSource.retrieve.getGetThumbnailSrc?.(instance),
     thumbnailSrc: null,
