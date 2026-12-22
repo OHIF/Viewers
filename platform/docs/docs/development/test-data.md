@@ -22,7 +22,7 @@ CLI keeps each frame in the transfer syntax that the server sends. The CLI does 
 or transcode the pixel data.
 
 All of the data on the server is anonymized and is available for open access. For the
-binary test data of the e2e tests, see [Test Data](./testing.md#test-data).
+local test data of the `viewer-testdata` submodule, see [Test Data](./testing.md#test-data).
 
 ## Download a study
 
@@ -61,10 +61,10 @@ The study has one series of 9 JPEG Baseline instances.
 :::note
 Some studies on the demo server do not have all of their frames. In this study, the server
 returns HTTP 403 for frame 5 of instance `...3.12.20110323.110528.203`. The CLI stops at the
-first frame that it cannot get, and it exits with code 1. The instances before that frame
-stay in the `downloads` directory. For this study, the CLI writes 7 of the 9 instances. The
-CLI does not write instance `...3.12.20110323.110528.203` or the last instance,
-`...3.15.20110323.110612.421`.
+first frame that it cannot get, and it exits with code 1. The instances that the CLI
+finished before the error stay in the `downloads` directory. The CLI does not get the
+instances in UID order, so the set of files can change from run to run. In one test run,
+the CLI wrote 7 of the 9 instances.
 :::
 
 ## Download in the Static DICOMweb format
