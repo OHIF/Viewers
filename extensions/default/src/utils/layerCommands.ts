@@ -47,7 +47,9 @@ export function layerCommands({
         source: shown.source,
         view: shown.view ?? {},
       });
-      if (replace && result.status === 'opened') {
+      // A saved revision can resolve to the very overlay it would replace.
+      // Hiding that collection would hide the successful open too.
+      if (replace && result.status === 'opened' && displaySet.resolveOpen?.() !== replace) {
         removeDisplaySetLayer({ viewportId, displaySetInstanceUID: replace });
       }
       return result;

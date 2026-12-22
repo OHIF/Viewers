@@ -113,7 +113,9 @@ or measurement that was made in the viewer. The stored file does not change.
 - In **Segmentation** mode, and in any mode that allows edits, the user can change it.
 - A viewport that was read-only before stays read-only.
 
-If the user tries to change something that is locked, the viewer says why it refuses.
+If a user loads an SR in a view-only viewport, they can still edit it elsewhere.
+In an editable viewport, open the overlay menu. Choose **Load** from the report's
+**…** menu. The first viewport stays locked.
 
 Every viewport shows the same object, so an edit appears in all of them. The segmentation
 panel says when there is something to save.
@@ -125,7 +127,10 @@ says **Unsaved changes**.
 ### Open it again
 
 When the user opens the row again, the loaded object shows, with its edits. The file is not
-read a second time. A row that was added by a save in the same session does the same.
+read a second time. This also applies to a new version saved in the same format.
+
+A conversion has its own row. For example, when you save a labelmap as an RTSTRUCT,
+opening that row shows the stored contours.
 
 To get the stored version back, delete the loaded object in the panel and open the row
 again. If there are unsaved changes, the viewer asks before it deletes them. OHIF 3.15 does

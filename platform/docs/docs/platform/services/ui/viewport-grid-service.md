@@ -224,8 +224,9 @@ The command resolves with one of these results.
 | `{ status: 'aborted' }` | The viewport changed before the load finished. |
 
 Opening the row of a loaded object shows the loaded one with its edits. The file
-is not read again. The row of a version that was saved from it does the same. To
-get the stored object back, delete the loaded one and open its row.
+is not read again. The row of a version saved in the same format does the same.
+A format conversion opens separately. To get the stored object back, delete the
+loaded one and open its row.
 
 An MPR that is made from a viewport with an open object shows the object in each
 plane. **Load** and **Close** then act on all of these planes. Opening an object
@@ -246,6 +247,11 @@ viewportOptions: {
 The viewport stays view-only through a change of series, **Load** and **Close**.
 `isLocked(viewportId)` reports this setting. Use it instead of
 `get(viewportId).display.editing`, which is also `false` while an object is open.
+
+If the reader first loaded an SR in a view-only viewport, they can use **Load**
+in the report's overlay menu in an editable viewport. That action passes the
+report's `displaySetInstanceUID` to `loadOpened`. The original viewport stays
+view-only.
 
 ### Access in one viewport
 

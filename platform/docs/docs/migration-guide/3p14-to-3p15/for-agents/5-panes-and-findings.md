@@ -208,10 +208,16 @@ after **Load** and after **Close**. It is also empty when the user opens a row t
 is loaded already. Check it before your own code runs `loadOpened`, because the
 command warns the user when there is nothing to load.
 
+An SR first loaded in a view-only viewport has no badge. In an editable viewport
+showing that report, the report's overlay menu offers **Load**. It calls
+`loadOpened` with `{ viewportId, displaySetInstanceUID }`. The first viewport keeps
+its lock.
+
 ### Open a row again
 
 The row of a loaded object shows the loaded one, with its edits. OHIF does not read
-the file again. A row that a save added in the same session does the same.
+the file again. A new version in the same format opens the same way. A conversion
+opens separately so the user can inspect the converted data.
 
 To get the stored version back, delete the loaded object and open the row again.
 Run `deleteSegmentation` with `{ segmentationId }`, or `deleteStructuredReport`

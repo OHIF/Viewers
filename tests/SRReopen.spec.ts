@@ -1,6 +1,7 @@
 import { openReport } from './utils/structuredReport';
 import {
   getPaneFindings,
+  getPaneIds,
   getStoredAnnotations,
   blocksUnload,
   confirmStoreLocally,
@@ -12,6 +13,8 @@ import {
   test,
   visitRenderedStudy,
 } from './utils';
+
+type ViewerWindow = { services: AppTypes.Services };
 
 const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.7310.5101.860473186348887719777907797922';
 
@@ -65,10 +68,62 @@ test('reopening an SR or its saved revision shows the same edited measurements o
 
   const { dataOverlay } = (await viewportPageObject.getById('default')).overlayMenu;
   await dataOverlay.toggle();
+  // Swapping the current overlay for its saved revision must not hide both.
+  await dataOverlay.overlaySegmentationRows.click();
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await page.getByRole('option').last().click();
+  await expect(dataOverlay.overlaySegmentationRows).toHaveCount(1);
+  await expectLoaded();
   await dataOverlay.openAddSegmentationDropdown();
   await page.getByRole('option').first().click();
   await dataOverlay.toggle();
   await expectLoaded();
+});
+
+test('a report loaded in a locked viewport can be unlocked in an editable viewport', async ({
+  page,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+  mainToolbarPageObject,
+  viewportPageObject,
+}) => {
+  await visitRenderedStudy(page, studyInstanceUID);
+  await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
+  await expect.poll(() => getPaneIds(page)).toHaveLength(2);
+  const [locked, editor] = await getPaneIds(page);
+  await page.evaluate(id => {
+    const grid = (window as unknown as ViewerWindow).services.viewportGridService;
+    grid.update(id, { display: { editing: false } });
+    grid.setActiveViewportId(id);
+  }, locked);
+  await leftPanelPageObject.loadSeriesByModality('SR');
+  const badge = DOMOverlayPageObject.viewport.openedBadge(locked);
+  await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
+  const report = await getPaneFindings(page, locked);
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  await page.evaluate(
+    id => (window as unknown as ViewerWindow).services.viewportGridService.setActiveViewportId(id),
+    editor
+  );
+  await leftPanelPageObject.loadSeriesByModality('SR');
+  const access = async (id: string) =>
+    (await getPaneFindings(page, id))?.annotations.map(row => [row.annotationUID, row.mode]);
+  expect(report.annotations).toHaveLength(2);
+  const lockedRows = report.annotations.map(row => [row.annotationUID, 'view']);
+  await expect.poll(() => access(editor)).toEqual(lockedRows);
+  await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
+
+  const { dataOverlay } = (await viewportPageObject.getById(editor)).overlayMenu;
+  await dataOverlay.toggle();
+  await dataOverlay.menu.locator('[data-cy^="overlay-ds-more-button-"]').click();
+  await page.getByRole('menuitem', { name: 'Load', exact: true }).click();
+  await dataOverlay.toggle();
+  await expect
+    .poll(() => access(editor))
+    .toEqual(report.annotations.map(row => [row.annotationUID, 'edit']));
+  expect(await access(locked)).toEqual(lockedRows);
+  expect(await blocksUnload(page)).toBe(false);
 });
 
 test('simplified tracking keeps and protects unsaved measurements while a report is reviewed, edited and discarded', async ({

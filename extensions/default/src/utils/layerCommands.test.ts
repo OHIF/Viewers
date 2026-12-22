@@ -1,6 +1,6 @@
 import { layerCommands } from './layerCommands';
 
-function setup() {
+function setup(resolveOpen?: () => string) {
   let shown: AppTypes.ViewportGrid.ViewportContent = {
     viewportId: 'a',
     source: 'ct',
@@ -27,7 +27,7 @@ function setup() {
       getCustomization: () => ({ defaultSettings: { PT: { colormap: 'Hot', opacity: 0 } } }),
     },
     displaySetService: {
-      getDisplaySetByUID: id => ({ displaySetInstanceUID: id, Modality: 'PT' }),
+      getDisplaySetByUID: id => ({ displaySetInstanceUID: id, Modality: 'PT', resolveOpen }),
     },
     uiNotificationService,
   } as never);
@@ -75,6 +75,13 @@ it.each(['seg', 'map'])(
     expect(grid.update).not.toHaveBeenCalled();
   }
 );
+
+it('keeps the loaded overlay when the replacement is another revision of it', async () => {
+  const { actions, grid } = setup(() => 'loaded');
+  await actions.addDisplaySetAsLayer({ displaySetInstanceUID: 'seg', replace: 'loaded' });
+  expect(grid.setCollectionAccess).not.toHaveBeenCalled();
+  expect(grid.update).not.toHaveBeenCalled();
+});
 
 it('never removes the previous finding if the load fails or another open wins, and leaves the message to the grid', async () => {
   const { actions, grid, uiNotificationService } = setup();

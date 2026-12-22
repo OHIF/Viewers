@@ -18,16 +18,18 @@ import { useTranslation } from 'react-i18next';
 import SelectItemWithModality from '../SelectItemWithModality';
 import { useViewportRendering } from '../../hooks/useViewportRendering';
 import { useLayerChoices } from './useLayerChoices';
+import { canEditOpened } from '../../utils/loadOpened';
 
 type LayerRowProps = {
   current?: AppTypes.DisplaySet;
   choices: AppTypes.DisplaySet[];
   collection: boolean;
   onSelect: (id: string) => void;
+  onLoad?: () => void;
   onRemove: () => void;
 };
 
-function LayerRow({ current, choices, collection, onSelect, onRemove }: LayerRowProps) {
+function LayerRow({ current, choices, collection, onSelect, onLoad, onRemove }: LayerRowProps) {
   const { t } = useTranslation();
   const label = current?.label?.toUpperCase();
   const Icon = collection ? Icons.LayerSegmentation : Icons.LayerForeground;
@@ -76,6 +78,7 @@ function LayerRow({ current, choices, collection, onSelect, onRemove }: LayerRow
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
+          {onLoad && <DropdownMenuItem onClick={onLoad}>{t('Common:Load')}</DropdownMenuItem>}
           <DropdownMenuItem
             data-cy={collection && current ? `overlay-ds-remove-button-${label}` : undefined}
             onClick={onRemove}
@@ -110,6 +113,15 @@ export default function ViewportDataOverlayMenu({ viewportId }: { viewportId: st
     const rows = pending === kind ? [...selected, undefined] : selected;
     return rows.map(current => {
       const id = current?.displaySetInstanceUID;
+      // A report loaded in a view-only viewport is shared, with no open
+      // badge. Offer Load on that report in an editable viewport.
+      const canLoad =
+        current?.Modality === 'SR' &&
+        !viewportGridService.isLocked(viewportId) &&
+        viewportGridService
+          .getCollectionShares()
+          .some(share => share.collectionId === id && share.access === 'view') &&
+        canEditOpened(servicesManager.services, current);
       return (
         <LayerRow
           key={id ?? kind}
@@ -124,6 +136,11 @@ export default function ViewportDataOverlayMenu({ viewportId }: { viewportId: st
             });
             setPending(undefined);
           }}
+          onLoad={
+            canLoad
+              ? () => commandsManager.run('loadOpened', { viewportId, displaySetInstanceUID: id })
+              : undefined
+          }
           onRemove={() => {
             if (id) {
               commandsManager.runCommand('removeDisplaySetLayer', {
