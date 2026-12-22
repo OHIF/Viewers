@@ -76,10 +76,10 @@ createContourForDisplaySet(
 )
 ```
 
-Both resolve with the segmentation id. A new segmentation is not shown or
-edited anywhere until a pane names it. The `createLabelmapForViewport` and
-`createContourForViewport` commands create one over the source of a pane and
-make that pane edit it.
+Both resolve with the segmentation ID. A new segmentation in the default
+collection appears in compatible panes that show that collection. The
+`createLabelmapForViewport` and `createContourForViewport` commands also
+select the new segmentation as the edit target in the requested pane.
 
 ### Read-only imports and working copies
 
@@ -96,8 +96,8 @@ getImport(segmentationId) // { segmentationId, collectionId, Modality, displaySe
 An import is read-only by default. Its segmentation id and its collection id
 are the display set UID, and its source is the display set that it references.
 Open it with `viewportGridService.open` to review it in one pane. **Close**
-restores the previous series. **Load** keeps the findings and removes the
-review controls. In the Basic Viewer, the segmentation stays locked. See
+restores the previous series. **Load** shares the findings across compatible
+panes and removes the review controls. In the Basic Viewer, the segmentation stays locked. See
 [how the grid manages a review](../ui/viewport-grid-service.md#read-only-and-editable-findings).
 
 To edit a loaded object, make a **working copy**: an editable segmentation with

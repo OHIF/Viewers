@@ -8,6 +8,8 @@ summary: Look up an OHIF 3.14 module ID, protocol field, toolbar name, command, 
 # 3.14 API map
 
 Search this page for the 3.14 name. Each table pairs it with what to use in 3.15.
+For the reasons behind the service changes and before-and-after examples,
+see [Service API changes](../for-humans/5-services.md).
 
 `grid` stands for `viewportGridService`, and `share` takes `'pane'` or
 `'compatible'`. For calls into Cornerstone itself, use the
@@ -37,10 +39,11 @@ Search this page for the 3.14 name. Each table pairs it with what to use in 3.15
 | `viewportType: 'stack'` | `viewportType: 'planar'`. The old value draws a planar pane without a warning, so search for it. |
 | `viewportType: 'volume'` | `viewportType: 'planar'` with an `orientation`. The old value gives no warning either. `'volume3d'` stays. |
 | A sync group of type `hydrateseg` | Remove it, or the console logs `Unknown synchronizer type`. Open findings with `share: 'compatible'` if they should follow. |
+| A sync group of type `stackimage` | Use `imageSlice`. |
 | `imageLoadStrategy` | Remove it. Set `volumeRetrieveOptions` on the data source. |
 | `voi: { custom: 'getPTVOIRange' }` | Omit `voi`. An attribute that nobody registers throws. |
 | `colormap: { name, opacity: [...] }` | `colormap: { name, opacityMapping: [...] }`. A constant `opacity` sits beside `colormap` and scales the mapping. |
-| Measurements that cross series in one frame of reference | `display: { scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } } }` in the `viewportOptions` of each pane |
+| Measurements that cross series in one frame of reference | Loaded findings can cross compatible series by default. To include local drawings, set `display: { scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } } }` in each pane's `viewportOptions`. |
 | `restoreProtocol` in the options of `setProtocol` | `restoreCachedLayout`, `reset`, `activeStudyUID` |
 
 ## Toolbar and tool groups
@@ -66,8 +69,8 @@ workflow steps by name.
 | 3.14 | 3.15 |
 | --- | --- |
 | `setDisplaySetsForViewports` | `grid.open` or `grid.setAssignments` |
-| `hydrateSecondaryDisplaySet`, `hydrateRTSDisplaySet`, `loadSegmentationDisplaySetsForViewport` | `grid.open` to review, then `editCopy` to edit |
-| `hydrateStructuredReport` | `openStructuredReport` to review, then `editStructuredReport` to edit |
+| `hydrateSecondaryDisplaySet`, `hydrateRTSDisplaySet`, `loadSegmentationDisplaySetsForViewport` | `grid.open` to review, then `loadFindings` to keep the findings. Use `editCopy` for an explicit revision. |
+| `hydrateStructuredReport` | `openStructuredReport` to review, then `loadFindings` to keep the findings. Use `editStructuredReport` for an explicit revision. |
 | `loadSegmentationsForViewport` | `createLabelmapForViewport` or `createContourForViewport` |
 | `loadDisplaySetData` | `displaySetService.load(id)` |
 | `getVolumeIdForDisplaySet` | `displaySet.volumeId` |
@@ -208,6 +211,7 @@ made, committed, rendered, failed or cancelled.
 | Event `CUSTOM_IMAGE_LOAD_PERFORMED` | Remove it. |
 | Event `NEW_LAYOUT` | `LAYOUT_CHANGED` of the grid. For a stage, use `PROTOCOL_CHANGED`, and `PROTOCOL_RESTORED` when a saved layout comes back. |
 | `getMissingViewport(protocolId, stageIdx, options)` | `createViewportMatcher()` with `grid.resizeLayout` |
+| `setProtocol(id)` | Restores the last stage and layout on return unless you pass `{ reset: true }`. An unknown protocol ID now throws. |
 
 `toggleProtocol(id, stageIndex)`, `changeStage(1)` and `changeStage(-1)` are new. They
 remember the stage and the series that the reader chose.
@@ -220,6 +224,7 @@ remember the stage and the series that the reader chose.
 | `uiDialogService.hideAll()`, `uiModalService.hide()` in `onModeExit` | Remove them, for the same reason. |
 | `measurementService.clearMeasurements()` in `onModeEnter` | Remove it. Nothing survives the previous mode. |
 | `isImageSliceSyncronizer` of `syncGroupService` | `getSynchronizerType(synchronizer)` |
+| `options.servicesManager` in a custom synchronizer | Capture `servicesManager` when you register the factory. OHIF no longer supplies it in the options. |
 | `unRegisterSpatialRegistration` of `syncGroupService` | Remove it. Cornerstone releases the registration. |
 | `getAnnotationsForSeries` of `microscopyService` | `getAnnotationsForDisplaySet(displaySetId)` |
 | `addViewer(viewer, viewportId, container, study, series)` of `microscopyService` | `addViewer(viewer, viewportId, container, displaySet)` |

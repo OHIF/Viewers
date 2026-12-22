@@ -7,6 +7,10 @@ summary: Overview of OHIF's services architecture, which provides modular, conce
 
 # Services
 
+Upgrading from OHIF 3.14? [Compare the old and new service APIs](../../migration-guide/3p14-to-3p15/for-humans/5-services.md)
+to see where the work of `cornerstoneCacheService` moved and how to update
+your extension.
+
 ## Overview
 
 Services are "concern-specific" code modules that can be consumed across layers.

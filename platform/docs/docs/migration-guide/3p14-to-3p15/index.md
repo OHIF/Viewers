@@ -21,8 +21,8 @@ they work in 3.15.
 
 **For humans**
 
-See how the new viewer opens images, displays findings and saves revisions.
-Decide which workflows to keep for your readers.
+See how the viewer opens images and saves revisions. Compare old and new
+service APIs and decide which workflows to keep for your readers.
 
 [Read the guide →](./for-humans/index.md)
 
@@ -49,7 +49,7 @@ second one asks for the answers. An agent can also read its guide as
 | --- | --- | --- |
 | A deployment of the built-in modes | A few renamed settings, and a new review workflow to show your readers | [Site configuration](./for-agents/1-packages-and-config.md#site-configuration), then [Review, load and save](./for-humans/3-review-and-save.md) |
 | A custom mode or hanging protocol | New module IDs, one viewport type for images, and less cleanup code | [Modes and protocols](./for-agents/3-modes-and-protocols.md) |
-| An extension or a runtime plugin | A rebuild against Cornerstone 6, then changes to handlers, panes and findings | [Run the migration](./for-agents/index.md) |
+| An extension or a runtime plugin | A rebuild against Cornerstone 6, then changes to handlers, panes and findings | [Which services changed and why](./for-humans/5-services.md), then [Run the migration](./for-agents/index.md) |
 | A custom data source | Whole-instance retrieval, confirmed stores and a new merge contract | [Data sources](./for-agents/4-display-sets-and-sources.md#update-a-custom-data-source) |
 | A fork of the viewer | All of the above, plus pinned packages and the SDK checks | [Packages and configuration](./for-agents/1-packages-and-config.md) |
 

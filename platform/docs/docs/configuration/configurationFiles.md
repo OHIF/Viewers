@@ -357,7 +357,11 @@ configuration: {
 ```
 
 ### Data Source: volumeRetrieveOptions
-At the data source configuration level, you can set `volumeRetrieveOptions` to select the retrieve stages of a volume. The value is the name of a Cornerstone3D `ProgressiveRetrieveImages` stage set, or a `{ stages }` object. The default is `'coarseInterleavedRetrieveStages'`. A hanging protocol with an `imageLoadStrategy` does not use these stages.
+Set `volumeRetrieveOptions` on the data source to select the retrieval stages
+for a volume. Use the name of a Cornerstone3D `ProgressiveRetrieveImages`
+stage set or a `{ stages }` object. The default is
+`'coarseInterleavedRetrieveStages'`. OHIF 3.15 removed the
+`imageLoadStrategy` option from hanging protocols.
 
 The 3.13 default was `'interleavedRetrieveStages'`. That stage set has a lossy first pass, which is fast on an HTJ2K server. To use it again:
 

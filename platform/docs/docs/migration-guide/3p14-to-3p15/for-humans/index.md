@@ -3,18 +3,20 @@ id: index
 sidebar_position: 1
 sidebar_label: For humans
 title: What changes in OHIF 3.15
-summary: What readers will notice after the upgrade from OHIF 3.14 to 3.15, the reason behind each structural change, the decisions to settle first, and how to roll it out.
+summary: What readers will notice in OHIF 3.15, which services changed and why, and how to plan the upgrade from 3.14.
 ---
 
 import DocCardList from '@theme/DocCardList';
 
 # What changes in OHIF 3.15
 
-OHIF 3.15 replaces the viewport layer of 3.14 with Cornerstone 6 and rebuilds
-the parts of OHIF that sat on top of it. This guide is for the people who run,
-configure and plan the viewer. It covers what readers will see, why the change
-was made, and which choices belong to you and not to a script. The edits
-themselves are in the [guide for coding agents](../for-agents/index.md).
+OHIF 3.15 uses Cornerstone 6 to draw images and findings. This guide explains
+what readers will see and which decisions to make before rollout.
+
+If you maintain a mode or extension, [compare the 3.14 and 3.15 service APIs](./5-services.md)
+to see which calls to replace, which to delete and why. The
+[guide for coding agents](../for-agents/index.md) walks through the codemods
+and the rest of the upgrade.
 
 ## What your readers will notice
 
