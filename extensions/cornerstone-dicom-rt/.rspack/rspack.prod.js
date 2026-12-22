@@ -4,7 +4,6 @@ const path = require('path');
 const rspackBase = require('./../../../.rspack/rspack.base.js');
 const pluginExternals = require('./../../../.rspack/pluginExternals.js');
 const pkg = require('./../package.json');
-const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin;
 
 const ROOT_DIR = path.join(__dirname, './..');
 const SRC_DIR = path.join(__dirname, '../src');
@@ -45,7 +44,6 @@ module.exports = (env, argv) => {
       new rspack.optimize.LimitChunkCountPlugin({
         maxChunks: 1,
       }),
-      // new BundleAnalyzerPlugin(),
     ],
   });
 };

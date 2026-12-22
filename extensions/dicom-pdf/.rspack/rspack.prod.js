@@ -6,8 +6,6 @@ const pluginExternals = require('./../../../.rspack/pluginExternals.js');
 const pkg = require('./../package.json');
 const MiniCssExtractPlugin = rspack.CssExtractRspackPlugin;
 
-const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin;
-
 const ROOT_DIR = path.join(__dirname, './..');
 const SRC_DIR = path.join(__dirname, '../src');
 const DIST_DIR = path.join(__dirname, '../dist');
@@ -53,7 +51,6 @@ module.exports = (env, argv) => {
         filename: `./dist/${outputName}.css`,
         chunkFilename: `./dist/${outputName}.css`,
       }),
-      // new BundleAnalyzerPlugin(),
     ],
   });
 };
