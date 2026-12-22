@@ -1,9 +1,10 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { CinePlayer as DefaultPlayer, useCine, useViewportGrid } from '@ohif/ui-next';
 import { EVENTS, PlanarViewport } from '@cornerstonejs/core';
+import { utilities } from '@cornerstonejs/tools';
 import { useCustomization } from '@ohif/core';
 import { useAppConfig } from '@state';
-import { dynamicSource } from '../../initCineService';
+import { dynamicSource, videoFrameRate } from '../../initCineService';
 import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
 
 export default function CinePlayer({
@@ -32,7 +33,9 @@ export default function CinePlayer({
   const autoEnable = !!dynamic || modalities?.includes(backgroundDisplaySet?.Modality);
   const duration = Number(backgroundDisplaySet?.FrameTime);
   const hasFrameTime = Number.isFinite(duration) && duration > 0;
-  const defaultRate = hasFrameTime ? Math.max(1, Math.round(1000 / duration)) : 24;
+  // A pane keeps its viewport for the next video, so the speed follows the source too.
+  const videoRate = sourceId && videoFrameRate(viewport);
+  const defaultRate = videoRate || (hasFrameTime ? Math.max(1, Math.round(1000 / duration)) : 24);
   const autoPlay = hasFrameTime && config.autoPlayCine;
   const playback = cines[viewportId];
   const frameRate = playback?.frameRate ?? defaultRate;
@@ -62,15 +65,22 @@ export default function CinePlayer({
     if (!element || !sourceId || !isCineEnabled || !ownsTimer) {
       return;
     }
+    // A frame step or a tool can stop playback outside the player.
+    const stopped = utilities.cine.Events.CLIP_STOPPED;
+    const onStop = () => service.setCine({ id: viewportId, isPlaying: false });
+    element.addEventListener(stopped, onStop);
     service.playClip(element, { framesPerSecond: frameRate, viewportId });
-    return () => service.stopClip(element, { viewportId });
+    return () => {
+      element.removeEventListener(stopped, onStop);
+      service.stopClip(element, { viewportId });
+    };
   }, [element, sourceId, service, isCineEnabled, ownsTimer, viewportId, frameRate]);
 
   if (
     !isCineEnabled ||
     !sourceId ||
     !element ||
-    (!dynamic && !(viewport instanceof PlanarViewport))
+    (!dynamic && !videoRate && !(viewport instanceof PlanarViewport))
   ) {
     return null;
   }
@@ -78,6 +88,8 @@ export default function CinePlayer({
     key: sourceId,
     className: 'absolute left-1/2 bottom-3 -translate-x-1/2',
     frameRate,
+    // The slowest speed that a browser plays is 1/16 of the normal one.
+    minFrameRate: videoRate ? Math.ceil(videoRate / 16) : undefined,
     isPlaying: playing,
     onClose: () => {
       service.setViewportCineClosed(viewportId);

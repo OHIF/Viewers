@@ -8,8 +8,8 @@ summary: Control playback of image sequences and dynamic dimension groups in the
 # Cine Service
 
 Use `cineService` to control playback for a **viewport ID**. The Cornerstone
-extension connects the service to the live viewport and owns the playback
-timer. A mode can update speed or playback without resolving an element.
+extension connects the service to the live viewport. A mode can update
+speed or playback without resolving an element.
 
 ```ts
 const { cineService, viewportGridService } = servicesManager.services;
@@ -20,9 +20,13 @@ cineService.setCine({ id, frameRate: 8 });
 cineService.setCine({ id, isPlaying: false });
 ```
 
-`frameRate` is in frames per second. The image handler retains DICOM
-`FrameTime` in milliseconds. With a positive duration the default player
-converts it to a rounded rate. Otherwise it starts at 24 fps.
+`frameRate` is in frames per second. For image sequences, the default player
+converts a positive DICOM `FrameTime` in milliseconds to a rounded rate.
+Otherwise it starts at 24 fps.
+
+For video, the player starts at the video's own frame rate, rounded to a
+whole number. The browser plays the stream. Stepping to another frame pauses
+playback. Reset restores the view and keeps the selected speed.
 
 ## Playback state
 

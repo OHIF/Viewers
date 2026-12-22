@@ -1,5 +1,5 @@
 import { updateLayerAppearance } from '../utils/updateLayerAppearance';
-import { PlanarViewport, VolumeViewport3D } from '@cornerstonejs/core';
+import { PlanarViewport, VideoViewport, VolumeViewport3D } from '@cornerstonejs/core';
 import type { Types } from '@ohif/core';
 import i18n from '@ohif/i18n';
 import CornerstoneViewportDownloadForm from '../utils/CornerstoneViewportDownloadForm';
@@ -37,13 +37,23 @@ export default function viewportCommands({ servicesManager }: Types.Extensions.E
     uiModalService,
   } = servicesManager.services;
 
-  function imageViewport(
+  /** A video also has frames to step through and a view to zoom, but no layer controls. */
+  function navigableViewport(
     viewportId = viewportGridService.getActiveViewportId()
-  ): ImageViewport | undefined {
+  ): ImageViewport | VideoViewport | undefined {
     const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-    if (viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D) {
+    if (
+      viewport instanceof PlanarViewport ||
+      viewport instanceof VolumeViewport3D ||
+      viewport instanceof VideoViewport
+    ) {
       return viewport;
     }
+  }
+
+  function imageViewport(viewportId?: string): ImageViewport | undefined {
+    const viewport = navigableViewport(viewportId);
+    return viewport instanceof VideoViewport ? undefined : viewport;
   }
 
   function flip(
@@ -187,13 +197,20 @@ export default function viewportCommands({ servicesManager }: Types.Extensions.E
     },
 
     resetViewport: ({ viewportId } = {} as { viewportId?: string }) => {
-      const viewport = imageViewport(viewportId);
-      viewport?.reset();
+      const viewport = navigableViewport(viewportId);
+      if (viewport instanceof VideoViewport) {
+        // The speed belongs to the cine player, which goes on showing it.
+        const speed = viewport.getEffectiveDisplaySetAppearance()?.playbackRate ?? 1;
+        viewport.reset();
+        viewport.setPlaybackRate(speed);
+      } else {
+        viewport?.reset();
+      }
       viewport?.render();
     },
 
     scaleViewport: ({ direction, viewportId }) => {
-      const viewport = imageViewport(viewportId);
+      const viewport = navigableViewport(viewportId);
       if (!viewport) {
         return;
       }
@@ -214,8 +231,8 @@ export default function viewportCommands({ servicesManager }: Types.Extensions.E
     },
 
     jumpToImage: ({ imageIndex, viewport: pane, viewportId }) => {
-      const viewport = imageViewport(viewportId ?? pane?.viewportId ?? pane?.id);
-      if (!(viewport instanceof PlanarViewport)) {
+      const viewport = navigableViewport(viewportId ?? pane?.viewportId ?? pane?.id);
+      if (!viewport || viewport instanceof VolumeViewport3D) {
         return;
       }
       const count = viewport.getNumberOfSlices();
@@ -228,9 +245,13 @@ export default function viewportCommands({ servicesManager }: Types.Extensions.E
     },
 
     scroll: ({ direction, delta, viewportId, ...options }) => {
-      const viewport = imageViewport(viewportId);
+      const viewport = navigableViewport(viewportId);
+      const step = delta ?? direction ?? 1;
+      if (viewport instanceof VideoViewport) {
+        return viewport.scroll(step, options.debounceLoading, options.loop);
+      }
       if (viewport instanceof PlanarViewport) {
-        return viewport.scroll(delta ?? direction ?? 1, options);
+        return viewport.scroll(step, options);
       }
     },
 

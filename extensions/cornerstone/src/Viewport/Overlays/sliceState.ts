@@ -1,7 +1,13 @@
-import { EVENTS, PlanarViewport, VolumeViewport3D, metaData } from '@cornerstonejs/core';
+import {
+  EVENTS,
+  PlanarViewport,
+  VideoViewport,
+  VolumeViewport3D,
+  metaData,
+} from '@cornerstonejs/core';
 import { vec3 } from 'gl-matrix';
 
-type ImageViewport = PlanarViewport | VolumeViewport3D;
+export type ImageViewport = PlanarViewport | VideoViewport | VolumeViewport3D;
 
 export type ImageSliceData = {
   sliceIndex: number;
@@ -63,12 +69,16 @@ function directionsOf(viewport: PlanarViewport, imageId?: string) {
 export function observeSlice(viewport: ImageViewport) {
   function read(previous?: ImageSliceData): ImageSliceData {
     const zoom = viewport.getZoom();
-    if (!(viewport instanceof PlanarViewport)) {
+    if (viewport instanceof VolumeViewport3D) {
       return { ...empty, zoom, sliceIndex: 0, numberOfSlices: 0 };
     }
     const sliceIndex = viewport.getSliceIndex();
     const imageId = viewport.getCurrentImageId();
     const numberOfSlices = viewport.getNumberOfSlices();
+    if (viewport instanceof VideoViewport) {
+      // The frames of a stream have no cached images to mark and no patient directions.
+      return { ...empty, zoom, sliceIndex, imageId, numberOfSlices };
+    }
     const reuseOrder =
       previous &&
       previous.numberOfSlices === numberOfSlices &&

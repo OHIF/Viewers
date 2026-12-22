@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Page } from '@playwright/test';
 import dcmjs from 'dcmjs';
+import type { ViewportPageObject } from './pages/ViewportPageObject';
 import { expect, test, visitStudyOptions } from './utils';
 
 type Host = {
@@ -49,9 +51,96 @@ const instance = dcmjs.data.DicomMetaDictionary.denaturalizeDataset({
   PlanarConfiguration: 0,
 });
 
+/** The color on the screen at the center of the video. Frames 1 to 8 are red, 9 to 16 blue. */
+async function shownColor(page: Page) {
+  const { x, y, width, height } = await page.locator('video').boundingBox();
+  const clip = { x: x + width / 2, y: y + height / 2, width: 1, height: 1 };
+  const png = (await page.screenshot({ clip })).toString('base64');
+  return page.evaluate(async source => {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const context = document.createElement('canvas').getContext('2d');
+    context.drawImage(image, 0, 0);
+    const [red, , blue] = context.getImageData(0, 0, 1, 1).data;
+    return red > 200 ? 'red' : blue > 200 ? 'blue' : 'other';
+  }, `data:image/png;base64,${png}`);
+}
+
+async function checkControls(page: Page, viewportPageObject: ViewportPageObject) {
+  const { pane, cine, overlayText, normalizedDragAt } = await viewportPageObject.active;
+  const media = pane.locator('video');
+  const read = (key: 'paused' | 'playbackRate') =>
+    media.evaluate((element: HTMLVideoElement, name) => element[name], key);
+  const width = async () => (await media.boundingBox()).width;
+  const expectFrame = async (frame: number, color: string) => {
+    await expect(overlayText.bottomRight.instanceNumber).toContainText(`(${frame}/16)`);
+    await expect.poll(() => shownColor(page)).toBe(color);
+  };
+
+  await page.keyboard.press('Home');
+  await expectFrame(1, 'red');
+
+  // At 8 fps the red frame lasts until 1.0 s, even past its midpoint.
+  await media.evaluate((element: HTMLVideoElement) => {
+    element.currentTime = 0.945;
+  });
+  await expectFrame(8, 'red');
+  await page.keyboard.press('ArrowDown');
+  await expectFrame(9, 'blue');
+  await page.keyboard.press('ArrowUp');
+  await expectFrame(8, 'red');
+  await page.keyboard.press('End');
+  await expectFrame(16, 'blue');
+  await page.keyboard.press('Home');
+  await expectFrame(1, 'red');
+
+  // Window/Level is the default left-drag tool. It changes the video filter.
+  const filter = () => media.evaluate(element => element.style.filter);
+  const original = await filter();
+  await normalizedDragAt({ start: { x: 0.4, y: 0.4 }, end: { x: 0.55, y: 0.55 } });
+  await expect.poll(filter).not.toBe(original);
+  await page.keyboard.press('Space');
+  await expect.poll(filter).toBe(original);
+
+  await page.keyboard.press('c');
+  const speed = pane.getByTestId('cine-player').getByRole('textbox');
+  await expect(speed).toHaveValue('8');
+  await cine.playPause.click();
+  await expect.poll(() => shownColor(page), { intervals: [100] }).toBe('blue');
+  expect(await read('paused')).toBe(false);
+
+  // A step pauses the video, so the next click has to play it again.
+  await page.keyboard.press('Home');
+  await expect.poll(() => read('paused')).toBe(true);
+  await expectFrame(1, 'red');
+  await cine.playPause.click();
+  await expect.poll(() => read('paused')).toBe(false);
+
+  await speed.fill('16');
+  await speed.press('Enter');
+  await expect.poll(() => read('playbackRate')).toBe(2);
+  await speed.blur();
+  const fitted = await width();
+  await page.keyboard.press('+');
+  await expect.poll(width).toBeGreaterThan(fitted);
+  await page.keyboard.press('Space');
+  await expect.poll(width).toBe(fitted);
+  expect(await read('playbackRate')).toBe(2);
+  expect(await read('paused')).toBe(false);
+
+  await cine.playPause.click();
+  await expect.poll(() => read('paused')).toBe(true);
+  await page.keyboard.press('Home');
+  await expectFrame(1, 'red');
+}
+
 for (const protectedVideo of [false, true]) {
   const name = protectedVideo ? 'authorized video' : 'direct video';
-  test(`${name} seeks to the requested pixels and releases its resources`, async ({ page }) => {
+  test(`${name} seeks to the requested pixels and releases its resources`, async ({
+    page,
+    viewportPageObject,
+  }) => {
     const requests: (string | undefined)[] = [];
     await page.route('**/viewer-testdata/**', async route => {
       const path = new URL(route.request().url()).pathname;
@@ -121,6 +210,8 @@ for (const protectedVideo of [false, true]) {
       // An HTMLVideoElement may make more than one range request.
       expect(requests.length).toBeGreaterThan(0);
       expect(requests.every(value => value === undefined)).toBe(true);
+      await test.step('the viewer controls play, step, zoom and reset the video', () =>
+        checkControls(page, viewportPageObject));
     }
 
     const released = await page.evaluate(async () => {

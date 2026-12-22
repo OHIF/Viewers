@@ -1,6 +1,7 @@
 import {
   cache,
   PlanarViewport,
+  VideoViewport,
   VolumeViewport3D,
   StreamingDynamicImageVolume,
   type Types,
@@ -24,6 +25,13 @@ export function dynamicSource(viewport: Types.IViewport | undefined) {
         group: independent ? group : volume.dimensionGroupNumber,
       };
     }
+  }
+}
+
+/** The normal speed of a video, in whole frames per second as the player shows it. */
+export function videoFrameRate(viewport: Types.IViewport | undefined) {
+  if (viewport instanceof VideoViewport) {
+    return Math.max(1, Math.round(viewport.getFrameRate()));
   }
 }
 

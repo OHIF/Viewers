@@ -1,11 +1,11 @@
 import React, { useSyncExternalStore } from 'react';
-import { PlanarViewport, VolumeViewport3D, utilities } from '@cornerstonejs/core';
+import { PlanarViewport, VideoViewport, VolumeViewport3D, utilities } from '@cornerstonejs/core';
 import { ImageScrollbar, useViewportGrid } from '@ohif/ui-next';
 import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
 import ViewportSliceProgressScrollbar from './ViewportSliceProgressScrollbar';
 import CustomizableViewportOverlay from './CustomizableViewportOverlay';
 import ViewportOrientationMarkers from './ViewportOrientationMarkers';
-import { observeSlice } from './sliceState';
+import { observeSlice, type ImageViewport } from './sliceState';
 
 type Props = {
   viewportId: string;
@@ -23,7 +23,11 @@ export default function CornerstoneOverlays(props: Props) {
     !element ||
     options?.hideOverlays ||
     !viewportDisplaySets.length ||
-    !(viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D) ||
+    !(
+      viewport instanceof PlanarViewport ||
+      viewport instanceof VideoViewport ||
+      viewport instanceof VolumeViewport3D
+    ) ||
     viewport.element !== element
   ) {
     return null;
@@ -44,7 +48,7 @@ function ImageOverlays({
   scrollbarHeight,
   servicesManager,
   displaySets,
-}: Props & { viewport: PlanarViewport | VolumeViewport3D; displaySets: AppTypes.DisplaySet[] }) {
+}: Props & { viewport: ImageViewport; displaySets: AppTypes.DisplaySet[] }) {
   const { customizationService, cineService } = servicesManager.services;
   const store = observeSlice(viewport);
   const imageSliceData = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -53,7 +57,7 @@ function ImageOverlays({
   const variant = customizationService.getCustomization('viewportScrollbar.variant');
 
   function navigate(index: number) {
-    if (!(viewport instanceof PlanarViewport) || viewport.isDestroyed) {
+    if (viewport instanceof VolumeViewport3D || viewport.isDestroyed) {
       return;
     }
     if (cineService.getState().isCineEnabled) {
