@@ -4,10 +4,10 @@
  *
  * A digest is taken over the source image and the index of each voxel that
  * holds the segment. The layer, the label value, the frame order and the
- * frame width that hold the segment do not change it: the untouched frames
- * of a working copy give the digest they were loaded with, and so does a
- * voxel that is erased and painted back. Another set of voxels gives another
- * digest but for a chance of about 2^-64.
+ * frame width that hold the segment do not change it: untouched frames give the
+ * digest they were loaded with, and so does a voxel that is erased and painted
+ * back. Another set of voxels gives another digest but for a chance of about
+ * 2^-64.
  */
 
 type Sum = { count: number; a: number; b: number };

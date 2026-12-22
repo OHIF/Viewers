@@ -17,6 +17,7 @@ import {
   display as cstDisplay,
   Enums as csToolsEnums,
   segmentation as cstSegmentation,
+  setReadOnly,
   unload as cstUnload,
   utilities as cstUtils,
   type LiveSegment,
@@ -42,16 +43,13 @@ import {
   firstSegmentedReferencedImageId,
   type SegLabelmapImage,
 } from './segAssembly';
-import { copyLabelmapData, releaseImages } from './copyLabelmap';
-import { cloneAnnotationFamilies } from './cloneAnnotations';
 import {
-  WorkingCopyTracker,
+  isSameInstance,
+  SaveStates,
+  type SaveState,
+  type SavedInstance,
   type StoredInstance,
-  type WorkingCopy,
-  type WorkingCopyChange,
-  type WorkingCopyKind,
-  type WorkingCopyProvenance,
-} from './WorkingCopyTracker';
+} from './SaveStates';
 
 const {
   Labelmap: LABELMAP,
@@ -155,9 +153,9 @@ type ImportOptions = {
   visible?: boolean;
   type?: RepresentationType;
   /**
-   * The object the import belongs to: the display set row that loads it.
-   * Only that object releases it (`releaseImport`), and an import that another
-   * object made under the same id is never taken for this one.
+   * The display set row that loads the import. Only that row releases it
+   * (`releaseImport`), and an import that another row made under the same id
+   * is never taken for this one.
    */
   owner?: object;
 };
@@ -176,11 +174,11 @@ const EVENTS = {
   SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED:
     'event::annotation_cut_merge_process_completed',
   SEGMENTATION_STYLE_MODIFIED: 'event::segmentation_style_modified',
-  // A working copy was created, edited, saved or removed: { workingCopy, change }.
-  WORKING_COPY_MODIFIED: 'event::working_copy_modified',
+  // `getSaveState` changed: { segmentationId, saveState }.
+  SAVE_STATE_CHANGED: 'event::segmentation_save_state_changed',
 };
 
-const ANNOTATION_EDIT_EVENTS = [
+const CONTOUR_EDIT_EVENTS = [
   csToolsEnums.Events.ANNOTATION_ADDED,
   csToolsEnums.Events.ANNOTATIONS_ADDED,
   csToolsEnums.Events.ANNOTATION_MODIFIED,
@@ -201,8 +199,8 @@ export type SegmentHighlight = {
  * OHIF's segmentation operations on Cornerstone 6. Cornerstone owns the data,
  * its collections, locks, read-only protection, history and every viewport's
  * presentation. This service adds the OHIF pieces: creating and importing
- * segmentations from display sets, working copies of loaded objects with
- * their provenance and saved state, and the release of the frames it allocated.
+ * segmentations from display sets, where an import came from, which edits are
+ * not saved, and the release of the frames it allocated.
  */
 class SegmentationService extends PubSubService {
   static REGISTRATION = {
@@ -219,22 +217,24 @@ class SegmentationService extends PubSubService {
   /** Frames this service allocated, by segmentation id. Released with the segmentation. */
   private readonly _ownedImageIds = new Map<string, string[]>();
   private readonly _ownedGeometryIds = new Map<string, string[]>();
-  /** Collections this service created for working copies. */
-  private readonly _ownedCollections = new Set<string>();
   private readonly _imports = new Map<string, SegmentationImport>();
   /** The owner of each import record; it goes with the record. */
   private readonly _importOwners = new WeakMap<SegmentationImport, object>();
-  private readonly _workingCopies: WorkingCopyTracker;
+  /** Imports with unsaved changes whose row left the catalog. */
+  private readonly _leftBehind = new WeakSet<SegmentationImport>();
+  private readonly _saveStates = new SaveStates((segmentationId, saveState) =>
+    this._broadcastEvent(EVENTS.SAVE_STATE_CHANGED, { segmentationId, saveState })
+  );
+  /** Segmentations made here that nothing was drawn in: there is nothing to lose. */
+  private readonly _undrawn = new Set<string>();
+  /** Contours that came with their segmentation. Cornerstone announces them after it. */
+  private readonly _importedContours = new WeakSet<cstTypes.Annotation>();
   private readonly _highlights = new Map<string, Highlight>();
   private _listening = false;
 
   constructor({ servicesManager }: { servicesManager: AppTypes.ServicesManager }) {
     super(EVENTS);
     this.servicesManager = servicesManager;
-    this._workingCopies = new WorkingCopyTracker(
-      (workingCopy: WorkingCopy, change: WorkingCopyChange) =>
-        this._broadcastEvent(EVENTS.WORKING_COPY_MODIFIED, { workingCopy, change })
-    );
   }
 
   public onModeEnter(): void {
@@ -246,13 +246,19 @@ class SegmentationService extends PubSubService {
   }
 
   /**
-   * End of a session: stop listening, discard every working copy and release
-   * its frames. Loaded and user segmentations stay until removeAllSegmentations.
+   * End of a session: stop listening, and forget what was not saved. The
+   * segmentations stay until removeAllSegmentations.
    */
   public destroy = (): void => {
     this._removeListeners();
     this._stopHighlights();
-    this._discardAllWorkingCopies();
+    this._saveStates.clear();
+    this._undrawn.clear();
+    for (const segmentationId of [...this._ownedImageIds.keys()]) {
+      if (!this.getSegmentation(segmentationId)) {
+        this._forget(segmentationId);
+      }
+    }
     this.reset();
   };
 
@@ -267,23 +273,53 @@ class SegmentationService extends PubSubService {
     return cstSegmentation.state.getSegmentations();
   }
 
-  /** The provenance of a loaded SEG or RTSTRUCT, or undefined for other segmentations. */
+  /**
+   * The SEG or RTSTRUCT that a segmentation was loaded from, also after edits
+   * and saves. Undefined for other segmentations.
+   */
   public getImport(segmentationId: string): SegmentationImport | undefined {
     return this._imports.get(segmentationId);
   }
 
   /**
-   * Whether `owner` imported the segmentation under this id, and it is still
-   * loaded. Another object under the same display set UID gets false.
+   * Whether the segmentation under this id is loaded and belongs to `owner`, a
+   * display set row. Another row under the same UID gets false.
+   *
+   * @internal
    */
   public isImportedBy(segmentationId: string, owner: object): boolean {
     const imported = this._imports.get(segmentationId);
-    return (
-      !!imported &&
-      !!owner &&
-      this._importOwners.get(imported) === owner &&
-      !!this.getSegmentation(segmentationId)
-    );
+    return !!imported && this._isOwner(imported, owner) && !!this.getSegmentation(segmentationId);
+  }
+
+  /**
+   * Whether the edits of a segmentation are saved. The same object until it
+   * changes (`SAVE_STATE_CHANGED`); undefined for an unknown id.
+   */
+  public getSaveState(segmentationId: string): SaveState | undefined {
+    return this.getSegmentation(segmentationId) && this._saveStates.get(segmentationId);
+  }
+
+  /**
+   * The segmentation that was stored as this instance, by any of its
+   * saves. It opens in place of the stored one, with the edits made since, until
+   * it is removed. A segmentation made in the viewer has no display set to open.
+   *
+   * @internal `resolveOpen` of a SEG or RTSTRUCT display set asks.
+   */
+  public findLoadedRevision(
+    instance: StoredInstance
+  ): ReturnType<AppTypes.DisplaySet['resolveOpen']> {
+    const segmentationId = this._saveStates.findStoredAs(instance);
+    if (!segmentationId || !this._editedAs(segmentationId)) {
+      return;
+    }
+    return this._imports.has(segmentationId) ? segmentationId : { segmentationId };
+  }
+
+  /** Whether any segmentation has edits that leaving the viewer would lose. */
+  public hasUnsavedChanges(): boolean {
+    return this._saveStates.hasUnsaved();
   }
 
   /**
@@ -428,15 +464,11 @@ class SegmentationService extends PubSubService {
     if (!referencedImageIds?.length) {
       throw new Error(`Display set ${displaySet.displaySetInstanceUID} has no images to segment`);
     }
-    // Cornerstone's labelmap convenience loader forces 8-bit values. An editable
-    // layer must hold new labels beyond 255 without rebinding earlier segments.
-    const frames = imageLoader.createAndCacheDerivedImages(referencedImageIds, {
-      targetBuffer: { type: 'Uint16Array' },
-      voxelRepresentation: each
-        ? csEnums.VoxelManagerEnum.RLE
-        : imageLoader.getDefaultLabelmapVoxelRepresentation(),
-    });
-    const imageIds = frames.map(frame => frame.imageId);
+    const imageIds = createLabelFrames(
+      referencedImageIds,
+      each ? csEnums.VoxelManagerEnum.RLE : undefined
+    );
+    this._undrawn.add(segmentationId);
     try {
       this._add(
         this._createInput(displaySet, segmentationId, options, {
@@ -445,6 +477,7 @@ class SegmentationService extends PubSubService {
         })
       );
     } catch (error) {
+      this._undrawn.delete(segmentationId);
       releaseImages(imageIds);
       throw error;
     }
@@ -458,7 +491,13 @@ class SegmentationService extends PubSubService {
     options: CreateOptions = {}
   ): Promise<string> {
     const segmentationId = options.segmentationId ?? csUtils.uuidv4();
-    this._add(this._createInput(displaySet, segmentationId, options, { type: CONTOUR }));
+    this._undrawn.add(segmentationId);
+    try {
+      this._add(this._createInput(displaySet, segmentationId, options, { type: CONTOUR }));
+    } catch (error) {
+      this._undrawn.delete(segmentationId);
+      throw error;
+    }
     return segmentationId;
   }
 
@@ -466,7 +505,7 @@ class SegmentationService extends PubSubService {
    * Register a loaded SEG. It is read-only by default and belongs to a
    * collection named after the SEG display set; its source is the referenced
    * display set. An overlapping SEG keeps one labelmap layer per conflict-free
-   * group. Make a working copy to edit it.
+   * group. Load makes the same segmentation editable (`unlockSegmentation`).
    *
    * `segDisplaySet.segmentNumberOfLabel`, when given, is for each group of
    * `labelMapImages` the segment number of each label its voxels hold: each
@@ -555,7 +594,8 @@ class SegmentationService extends PubSubService {
   /**
    * Register a loaded RTSTRUCT as contours. It is read-only by default and
    * belongs to a collection named after the RTSTRUCT display set; its source
-   * is the referenced display set. Make a working copy to edit it.
+   * is the referenced display set. Load makes the same contours editable
+   * (`unlockSegmentation`).
    *
    * Every ROI is a segment, an ROI without contours included; a save writes
    * them in file order. Each contour names the source image that its
@@ -710,40 +750,125 @@ class SegmentationService extends PubSubService {
     return segmentationId;
   }
 
+  /**
+   * Let the reader edit a loaded SEG or RTSTRUCT, its contours included. It
+   * stays the same segmentation under the same id. Which viewports edit it is
+   * their own choice (`display.collections`).
+   *
+   * @returns whether it can be edited now, also when it could be before; false
+   *   for an unknown id, or while the application protects its collection
+   * @internal Load calls it.
+   */
+  public unlockSegmentation(segmentationId: string): boolean {
+    const segmentation = this.getSegmentation(segmentationId);
+    if (!segmentation) {
+      return false;
+    }
+    if (setReadOnly({ segmentationId }, false)) {
+      const segmentIndices = Object.keys(segmentation.segments).map(Number).filter(Boolean);
+      this._showStoredColors(segmentationId, segmentIndices);
+    }
+    return !cstSegmentation.get(segmentationId).isReadOnly;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Saving
+
+  /**
+   * Call it just before a segmentation is exported, and `confirm` once an
+   * archive has confirmed that exact instance. A download or a failed store
+   * saves nothing, and an edit made in the meantime stays unsaved. The stored
+   * instance becomes the predecessor of the next save.
+   *
+   * `storeSegmentation` does this. An application with its own store calls it,
+   * or the viewer keeps warning about unsaved changes.
+   */
+  public beginSave(segmentationId: string) {
+    this._require(segmentationId);
+    const confirmSave = this._saveStates.beginSave(segmentationId);
+    /** Returns false when the segmentation is gone, or a later save was confirmed before. */
+    const confirm = (instance: {
+      SOPInstanceUID: string;
+      SeriesInstanceUID?: string;
+      StudyInstanceUID?: string;
+      dataSourceName?: string;
+      /** The image id of the stored instance. */
+      imageId?: string;
+    }): boolean => {
+      const { SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID, dataSourceName, imageId } =
+        instance;
+      if (
+        !confirmSave({ SOPInstanceUID, SeriesInstanceUID, StudyInstanceUID, dataSourceName }) ||
+        !this.getSegmentation(segmentationId)
+      ) {
+        return false;
+      }
+      // It is stored now: from here on a new name is an edit too.
+      this._undrawn.delete(segmentationId);
+      if (imageId && !cstSegmentation.get(segmentationId).isReadOnly) {
+        cstSegmentation.updateSegmentations([
+          { segmentationId, payload: { predecessorImageId: imageId } },
+        ]);
+      }
+      return true;
+    };
+    return { confirm };
+  }
+
   // ---------------------------------------------------------------------------
   // Removal
 
   /**
-   * Remove a segmentation at the user's request. A user segmentation is
-   * deleted, unless a lock refuses it (false). A loaded SEG or RTSTRUCT is
-   * closed, and a working copy is discarded; neither is an edit of the data.
+   * Remove a segmentation at the user's request, with its frames or contours,
+   * unless a lock or the viewport refuses it (false). A SEG or RTSTRUCT that is
+   * still read-only is closed, which is no edit of it. A loaded one can be
+   * opened again, and then comes from its file.
    */
   public remove(segmentationId: string, viewportId?: string): boolean {
-    if (this._workingCopies.get(segmentationId)?.kind === 'segmentation') {
-      return this.discardWorkingCopy(segmentationId);
+    const imported = this._imports.get(segmentationId);
+    if (!imported) {
+      return (
+        this.checkAccess('delete', { segmentationId }, viewportId).allowed &&
+        cstSegmentation.removeSegmentation(segmentationId)
+      );
     }
-    if (this._imports.has(segmentationId)) {
-      return this._unload({ segmentationId });
+    const readOnly = !!cstSegmentation.get(segmentationId)?.isReadOnly;
+    if (!readOnly && !this.checkAccess('delete', { segmentationId }, viewportId).allowed) {
+      return false;
     }
-    return (
-      this.checkAccess('delete', { segmentationId }, viewportId).allowed &&
-      cstSegmentation.removeSegmentation(segmentationId)
-    );
+    // First, because a viewport that it is open in would load it again.
+    this.servicesManager.services.viewportGridService?.forgetCollection(imported.collectionId);
+    const removed = readOnly
+      ? this._unload({ segmentationId })
+      : cstSegmentation.removeSegmentation(segmentationId);
+    if (removed) {
+      this._removeEmptyCollection(imported.collectionId);
+    }
+    return removed;
   }
 
   /**
-   * Release an import when its owner ends, for example the display set row
-   * that loaded it: the segmentation goes with its frames or contours, and its
-   * collection once nothing else is in it. Working copies made from it stay,
-   * with their unsaved changes. It also works after `destroy`.
+   * Release an import when the display set row that loaded it ends: the
+   * segmentation goes with its frames or contours, and its collection once
+   * nothing else is in it. It also works after `destroy`.
    *
-   * Returns false, and changes nothing, when the id holds no import of `owner`:
-   * the import of another owner, a segmentation that is not an import, or
-   * nothing.
+   * An import with unsaved changes stays. The row of the same stored instance
+   * takes it up again when it comes back (`isImportedBy`).
+   *
+   * Returns false when the segmentation stays, or the id holds no import of
+   * `owner`: the import of another row, a segmentation that is not an import,
+   * or nothing.
+   *
+   * @internal
    */
   public releaseImport(segmentationId: string, owner: object): boolean {
     const imported = this._imports.get(segmentationId);
-    if (!imported || !owner || this._importOwners.get(imported) !== owner) {
+    if (!imported || !this._isOwner(imported, owner)) {
+      return false;
+    }
+    if (this.getSaveState(segmentationId)?.dirty) {
+      this._importOwners.delete(imported);
+      this._leftBehind.add(imported);
       return false;
     }
     if (this.getSegmentation(segmentationId)) {
@@ -758,7 +883,11 @@ class SegmentationService extends PubSubService {
     return true;
   }
 
-  /** Discard frames an interrupted or superseded SEG read allocated but never attached. */
+  /**
+   * Discard frames an interrupted or superseded SEG read allocated but never attached.
+   *
+   * @internal
+   */
   public releaseUnclaimedLabelmapImages(imageIds: Iterable<string>): void {
     const unclaimed = new Set(imageIds);
     for (const owned of this._ownedImageIds.values()) {
@@ -769,10 +898,9 @@ class SegmentationService extends PubSubService {
     releaseImages(unclaimed);
   }
 
-  /** End of a session: release every segmentation, working copy and owned frame. */
+  /** End of a session: release every segmentation and owned frame, saved or not. */
   public removeAllSegmentations(): void {
     this._stopHighlights();
-    this._discardAllWorkingCopies();
     cstSegmentation.removeAllSegmentations();
     for (const imageIds of this._ownedImageIds.values()) {
       releaseImages(imageIds);
@@ -783,15 +911,34 @@ class SegmentationService extends PubSubService {
     }
     this._ownedGeometryIds.clear();
     this._imports.clear();
+    this._saveStates.clear();
+    this._undrawn.clear();
   }
 
   // ---------------------------------------------------------------------------
   // Viewports
 
-  /** Choose the viewport's edit target. Undefined clears it. */
+  /**
+   * Choose the segmentation that a viewport edits. Undefined clears it. The
+   * grid keeps the choice, so it holds after a layout change, and for a
+   * viewport that has not mounted yet.
+   *
+   * @returns whether the choice changed
+   */
   public setActiveSegmentation(viewportId: string, segmentationId: string | undefined): boolean {
+    if (segmentationId && !this.getSegmentation(segmentationId)) {
+      return false;
+    }
+    const { viewportGridService } = this.servicesManager.services;
+    const assignment = viewportGridService?.get(viewportId);
+    // Only a new choice is written, so that a grid update cannot come back here for ever.
+    const kept = !!assignment && assignment.display?.activeSegmentationId !== segmentationId;
+    if (kept) {
+      viewportGridService.update(viewportId, { display: { activeSegmentationId: segmentationId } });
+    }
     const pane = this._pane(viewportId);
-    return !!pane && pane.view.configure({ activeSegmentationId: segmentationId });
+    const shown = !!pane && pane.view.configure({ activeSegmentationId: segmentationId });
+    return kept || shown;
   }
 
   /**
@@ -799,10 +946,9 @@ class SegmentationService extends PubSubService {
    * the representation when it differs from what the viewport draws. A 3D
    * viewport shows surfaces only. Compatible segmentations show without this.
    *
-   * A read-only import lives in its own collection; when the viewport's
+   * A SEG or RTSTRUCT lives in its own collection; when the viewport's
    * collection map has neither that collection nor a `'*'` fallback, it is
-   * added for viewing. A viewport assignment that names the collection, or a
-   * working copy's display, is the place to choose editing.
+   * added: for viewing while it is read-only, for editing once it is loaded.
    */
   public async addSegmentationRepresentation(
     viewportId: string,
@@ -824,13 +970,14 @@ class SegmentationService extends PubSubService {
     const target = { segmentationId };
     const { collectionId } = this.getSegmentation(segmentationId);
     const shown = view.collections;
+    const readOnly = cstSegmentation.get(segmentationId)?.isReadOnly;
     if (
       collectionId &&
       !(collectionId in shown) &&
       !('*' in shown) &&
-      cstSegmentation.get(segmentationId)?.isReadOnly
+      (readOnly || this._imports.has(segmentationId))
     ) {
-      view.configure({ collections: { ...shown, [collectionId]: 'view' } });
+      view.configure({ collections: { ...shown, [collectionId]: readOnly ? 'view' : 'edit' } });
     }
     view.scope.reset(target);
     const wanted = viewport.type === csEnums.ViewportType.VOLUME_3D ? SURFACE : type;
@@ -934,6 +1081,9 @@ class SegmentationService extends PubSubService {
     if (!Number.isInteger(segmentIndex) || segmentIndex < 1 || segmentIndex > MAX_SEGMENT_INDEX) {
       throw new RangeError('Segment index must be an integer between 1 and 65535');
     }
+    if (!this._makeRoomFor(segmentationId, segmentIndex)) {
+      return false;
+    }
     const added = cstSegmentation.addSegment(
       segmentationId,
       {
@@ -1009,6 +1159,7 @@ class SegmentationService extends PubSubService {
     const target = { segmentationId, segmentIndex };
     const value = [...color] as cstTypes.Segment['color'];
     if (this.checkAccess('edit', target, viewportId).allowed) {
+      this._showStoredColors(segmentationId, [segmentIndex]);
       return cstSegmentation.updateSegment(target, { color: value }, { recordHistory: true });
     }
     const segment = cstSegmentation.get(segmentationId)?.segment(segmentIndex);
@@ -1086,19 +1237,7 @@ class SegmentationService extends PubSubService {
     }).ok;
   }
 
-  /** The segmentation's own eye in one viewport. */
-  public setSegmentationVisibility(
-    viewportId: string,
-    segmentationId: string,
-    isVisible: boolean
-  ): boolean {
-    const viewport = this._getViewport(viewportId);
-    const local = viewport
-      ? cstSegmentation.get(segmentationId)?.display.forViewport(viewport)
-      : undefined;
-    return !!local && local.setVisible(isVisible);
-  }
-
+  /** Flip the segmentation's own eye in one viewport. */
   public toggleSegmentationRepresentationVisibility = (
     viewportId: string,
     { segmentationId }: { segmentationId: string }
@@ -1363,255 +1502,6 @@ class SegmentationService extends PubSubService {
   }
 
   // ---------------------------------------------------------------------------
-  // Working copies
-
-  /**
-   * Make an editable copy of a segmentation next to it. The copy has its own
-   * id, its own collection and its own frames; the original, a read-only
-   * import included, is untouched and stays listed. Returns the copy's id.
-   */
-  public async createWorkingCopy(
-    segmentationId: string,
-    options: { segmentationId?: string; collectionId?: string; label?: string } = {}
-  ): Promise<string> {
-    const source = this._require(segmentationId);
-    const copyId = options.segmentationId ?? csUtils.uuidv4();
-    if (this.getSegmentation(copyId)) {
-      throw new Error(`Segmentation ${copyId} already exists`);
-    }
-    const collectionId = options.collectionId ?? copyId;
-    const ownsCollection = !options.collectionId;
-    const sourceType =
-      source.sourceRepresentation ??
-      (source.representationData.Labelmap
-        ? LABELMAP
-        : source.representationData.Contour
-          ? CONTOUR
-          : SURFACE);
-    if (sourceType !== LABELMAP && sourceType !== CONTOUR) {
-      throw new Error(`A ${sourceType} segmentation cannot be copied for editing`);
-    }
-
-    let imageIds: string[] = [];
-    let representation: cstTypes.SegmentationPublicInput['representation'] = { type: CONTOUR };
-    if (sourceType === LABELMAP) {
-      const copied = copyLabelmapData(source, copyId);
-      imageIds = copied.imageIds;
-      representation = { type: LABELMAP, data: copied.data };
-    }
-
-    try {
-      this._add({
-        segmentationId: copyId,
-        collectionId,
-        readOnly: false,
-        source: source.source ? { ...source.source } : undefined,
-        label: options.label ?? source.label ?? undefined,
-        labelIsGenerated: options.label ? false : source.labelIsGenerated,
-        fallbackLabel: source.fallbackLabel ?? undefined,
-        predecessorImageId: source.predecessorImageId,
-        segments: copySegmentRows(source),
-        activeSegmentIndex: source.activeSegmentIndex,
-        segmentOrder: source.segmentOrder ? [...source.segmentOrder] : undefined,
-        cachedStats: csUtils.deepClone(source.cachedStats ?? {}),
-        representation,
-      });
-      if (sourceType === CONTOUR) {
-        this._copyContours(source, copyId);
-      }
-    } catch (error) {
-      if (this.getSegmentation(copyId)) {
-        this._unload(ownsCollection ? { collectionId } : { segmentationId: copyId });
-      }
-      releaseImages(imageIds);
-      throw error;
-    }
-
-    if (imageIds.length) {
-      this._ownedImageIds.set(copyId, imageIds);
-    }
-    if (ownsCollection) {
-      this._ownedCollections.add(collectionId);
-    }
-    this._workingCopies.add(
-      {
-        id: copyId,
-        kind: 'segmentation',
-        collectionId,
-        provenance: this._provenanceOf(source),
-      },
-      this._fingerprint(copyId)
-    );
-    return copyId;
-  }
-
-  /**
-   * Copy measurements into a new collection for editing, under new UIDs. Give
-   * the UIDs, or the collection of a loaded report to copy all of its
-   * measurements. The originals stay in their collection, untouched.
-   */
-  public createAnnotationWorkingCopy(options: {
-    annotationUIDs?: string[];
-    sourceCollectionId?: string;
-    /** The copy's collection. Defaults to a new one. */
-    collectionId?: string;
-    provenance?: Omit<WorkingCopyProvenance, 'sourceId' | 'annotationUIDs'> & {
-      sourceId?: string;
-    };
-  }): WorkingCopy {
-    const { sourceCollectionId } = options;
-    const uids =
-      options.annotationUIDs ??
-      (sourceCollectionId
-        ? cstAnnotation.state
-            .getAnnotations({ collectionId: sourceCollectionId })
-            .filter(
-              record =>
-                !record.parentAnnotationUID &&
-                !record.data?.segmentation &&
-                !record.metadata?.segmentationId
-            )
-            .map(record => record.annotationUID)
-        : []);
-    if (!uids.length) {
-      throw new Error('A working copy of annotations needs annotations to copy');
-    }
-    const collectionId = options.collectionId ?? csUtils.uuidv4();
-    if (this._workingCopies.get(collectionId)) {
-      throw new Error(`Working copy ${collectionId} already exists`);
-    }
-    const ownsCollection = !options.collectionId;
-    const { records, uidMap } = cloneAnnotationFamilies(uids, collectionId);
-    const added = cstAnnotation.state.addAnnotations(records, { collectionId });
-    if (added.length !== records.length) {
-      if (added.length) {
-        this._unload(ownsCollection ? { collectionId } : undefined, added);
-      }
-      throw new Error('The annotation working copy was refused');
-    }
-    if (ownsCollection) {
-      this._ownedCollections.add(collectionId);
-    }
-    const firstSource = cstAnnotation.state.getAnnotation(uids[0]);
-    const origin = sourceCollectionId ?? firstSource?.collectionId;
-    return this._workingCopies.add({
-      id: collectionId,
-      kind: 'annotation',
-      collectionId,
-      provenance: {
-        ...options.provenance,
-        sourceId: options.provenance?.sourceId ?? origin ?? uids[0],
-        sourceCollectionId: options.provenance?.sourceCollectionId ?? origin,
-        annotationUIDs: Object.fromEntries(uidMap),
-      },
-    });
-  }
-
-  public getWorkingCopy(id: string): WorkingCopy | undefined {
-    return this._workingCopies.get(id);
-  }
-
-  public hasUnsavedChanges(): boolean {
-    return this._workingCopies.list().some(copy => copy.dirty);
-  }
-
-  public getWorkingCopies(
-    filter: { kind?: WorkingCopyKind; sourceId?: string } = {}
-  ): WorkingCopy[] {
-    return this._workingCopies
-      .list(filter.kind)
-      .filter(copy => !filter.sourceId || copy.provenance.sourceId === filter.sourceId);
-  }
-
-  /**
-   * Whether a working copy was made from a stored object, or saved as it: the
-   * exact DICOM instance in its archive. A pane shows one of the two.
-   */
-  public isWorkingCopyOf(id: string, stored: StoredInstance | undefined): boolean {
-    return this._workingCopies.isCopyOf(id, stored);
-  }
-
-  /** Capture the version being exported. Confirm only after an exact DICOM
-   * store receipt. Local downloads and failures never confirm the export.
-   */
-  public beginWorkingCopySave(id: string) {
-    const confirm = this._workingCopies.beginSave(id);
-    return (saved: {
-      SOPInstanceUID: string;
-      SeriesInstanceUID?: string;
-      StudyInstanceUID?: string;
-      dataSourceName?: string;
-      predecessorImageId?: string;
-    }) => {
-      const { predecessorImageId, ...instance } = saved;
-      const copy = confirm(instance);
-      if (predecessorImageId && copy?.kind === 'segmentation' && this.getWorkingCopy(id) === copy) {
-        cstSegmentation.updateSegmentations([
-          { segmentationId: id, payload: { predecessorImageId } },
-        ]);
-      }
-      return copy;
-    };
-  }
-
-  /**
-   * Drop a working copy everywhere and release its frames. The original stays.
-   * Not undoable. Returns false for an unknown id.
-   */
-  public discardWorkingCopy(id: string): boolean {
-    const copy = this._workingCopies.remove(id);
-    if (!copy) {
-      return false;
-    }
-    if (this._ownedCollections.delete(copy.collectionId)) {
-      this._unload({ collectionId: copy.collectionId });
-    } else if (copy.kind === 'segmentation') {
-      this._unload({ segmentationId: copy.id });
-    } else {
-      this._unload(undefined, Object.values(copy.provenance.annotationUIDs ?? {}));
-    }
-    const imageIds = this._ownedImageIds.get(id);
-    if (imageIds) {
-      this._ownedImageIds.delete(id);
-      releaseImages(imageIds);
-    }
-    return true;
-  }
-
-  /**
-   * The `display` part of a viewport assignment that edits a working copy and
-   * suppresses duplicate findings from its original. Leave the default
-   * collection alone because it also contains unrelated drawings.
-   */
-  public getWorkingCopyDisplay(
-    id: string,
-    base: Readonly<Record<string, CollectionMode | 'hide'>> = {}
-  ): {
-    collections: Record<string, CollectionMode | 'hide'>;
-    activeSegmentationId?: string;
-    drawTo?: string;
-  } {
-    const copy = this._workingCopies.get(id);
-    if (!copy) {
-      throw new Error(`Unknown working copy ${id}`);
-    }
-    const collections: Record<string, CollectionMode | 'hide'> = { ...base };
-    const original = copy.provenance.sourceCollectionId;
-    if (
-      original &&
-      original !== 'default' &&
-      original !== copy.collectionId &&
-      original in collections
-    ) {
-      collections[original] = 'hide';
-    }
-    collections[copy.collectionId] = 'edit';
-    return copy.kind === 'segmentation'
-      ? { collections, activeSegmentationId: copy.id }
-      : { collections, drawTo: copy.collectionId };
-  }
-
-  // ---------------------------------------------------------------------------
   // Internals
 
   private _require(segmentationId: string): cstTypes.Segmentation {
@@ -1631,15 +1521,8 @@ class SegmentationService extends PubSubService {
 
   private _nextLabel(): string {
     const all = this.getSegmentations();
-    // A stored segmentation and its working copy occupy the same panel slot.
-    const sources = new Set(
-      all.map(
-        ({ segmentationId }) =>
-          this.getWorkingCopy(segmentationId)?.provenance.sourceId ?? segmentationId
-      )
-    );
     const labels = new Set(all.map(item => item.label));
-    let number = sources.size + 1;
+    let number = all.length + 1;
     const prefix = i18n.t('Tools:Segmentation');
     while (labels.has(prefix + ' ' + number)) {
       number++;
@@ -1701,8 +1584,20 @@ class SegmentationService extends PubSubService {
     return (
       !!this.getSegmentation(segmentationId) &&
       imported?.displaySetInstanceUID === displaySet.displaySetInstanceUID &&
-      this._importOwners.get(imported) === owner
+      (owner ? this._isOwner(imported, owner) : !this._importOwners.has(imported))
     );
+  }
+
+  /**
+   * An import belongs to the row that loaded it. Once that row left unsaved
+   * changes behind, it belongs to whichever row holds the same stored instance.
+   */
+  private _isOwner(imported: SegmentationImport, owner: StoredInstance | undefined): boolean {
+    const loadedBy = this._importOwners.get(imported);
+    if (loadedBy || !owner) {
+      return !!owner && loadedBy === owner;
+    }
+    return this._leftBehind.has(imported) && isSameInstance(imported, owner);
   }
 
   /**
@@ -1766,7 +1661,7 @@ class SegmentationService extends PubSubService {
   /**
    * Forget what this service keeps for a segmentation that is gone: its
    * highlights, the frames and contours it owned, its import record and its
-   * working copy record.
+   * save state.
    */
   private _forget(segmentationId: string): void {
     this._stopHighlights(key => key.startsWith(`${segmentationId}\u0000`));
@@ -1781,9 +1676,8 @@ class SegmentationService extends PubSubService {
       releaseGeometries(geometryIds);
     }
     this._imports.delete(segmentationId);
-    if (this._workingCopies.get(segmentationId)?.kind === 'segmentation') {
-      this._workingCopies.remove(segmentationId);
-    }
+    this._saveStates.forget(segmentationId);
+    this._undrawn.delete(segmentationId);
   }
 
   /**
@@ -1803,46 +1697,66 @@ class SegmentationService extends PubSubService {
     this._unload({ collectionId });
   }
 
-  private _provenanceOf(source: cstTypes.Segmentation): WorkingCopyProvenance {
-    const imported = this._imports.get(source.segmentationId);
-    const parentCopy = this._workingCopies.get(source.segmentationId);
-    return {
-      sourceId: source.segmentationId,
-      sourceCollectionId: source.collectionId,
-      displaySetInstanceUID: imported?.displaySetInstanceUID,
-      dataSourceName: imported?.dataSourceName,
-      StudyInstanceUID: imported?.StudyInstanceUID ?? parentCopy?.saved?.StudyInstanceUID,
-      SeriesInstanceUID: imported?.SeriesInstanceUID ?? parentCopy?.saved?.SeriesInstanceUID,
-      SOPInstanceUID: imported?.SOPInstanceUID ?? parentCopy?.saved?.SOPInstanceUID,
-    };
-  }
-
-  /** Copy every contour family of the source into the same segment of the copy. */
-  private _copyContours(source: cstTypes.Segmentation, copyId: string) {
-    const uidsBySegment = cstSegmentation.utilities.getAnnotationsUIDMapFromSegmentation(
-      source.segmentationId
-    ) as Map<number, Set<string>> | undefined;
-    for (const [segmentIndex, uids] of uidsBySegment ?? []) {
-      if (!uids?.size) {
-        continue;
-      }
-      const stats = this.getSegmentation(copyId)?.segments[segmentIndex]?.cachedStats;
-      const copied = cstSegmentation.copySegment({
-        from: { segmentationId: source.segmentationId, segmentIndex },
-        to: { segmentationId: copyId, segmentIndex },
-      });
-      if (copied === false) {
-        throw new Error(`Segment ${segmentIndex} of ${source.segmentationId} could not be copied`);
-      }
-      // Copying into an existing segment clears its statistics; the contours are the same.
-      if (stats && Object.keys(stats).length) {
-        this.setSegmentCachedStats(copyId, segmentIndex, stats);
-      }
+  /**
+   * The frames of a loaded SEG hold 8-bit labels. When the layer that takes new
+   * segments has none left, an empty 16-bit layer takes them from here on.
+   * Cornerstone refuses that layer while a segment is locked (false).
+   */
+  private _makeRoomFor(segmentationId: string, segmentIndex: number): boolean {
+    const segmentation = this._require(segmentationId);
+    const { representationData } = segmentation;
+    const labelmap = representationData.Labelmap;
+    const layer = labelmap?.labelmaps?.[labelmap.primaryLabelmapId];
+    if (!layer?.referencedImageIds?.length || hasFreeLabel(segmentation, segmentIndex)) {
+      return true;
     }
+    const { referencedImageIds } = layer;
+    const imageIds = createLabelFrames(referencedImageIds);
+    const labelmapId = `${segmentationId}-layer-${csUtils.uuidv4()}`;
+    const labelmaps = {
+      ...labelmap.labelmaps,
+      [labelmapId]: { labelmapId, storageKind: 'stack' as const, imageIds, referencedImageIds },
+    };
+    const added = cstSegmentation.updateSegmentations([
+      {
+        segmentationId,
+        payload: {
+          representationData: {
+            ...representationData,
+            Labelmap: { ...labelmap, labelmaps, primaryLabelmapId: labelmapId },
+          },
+        },
+      },
+    ]);
+    if (!added) {
+      releaseImages(imageIds);
+      return false;
+    }
+    const owned = this._ownedImageIds.get(segmentationId) ?? [];
+    this._ownedImageIds.set(segmentationId, [...owned, ...imageIds]);
+    return true;
   }
 
-  /** The descriptive fields that make a copy dirty when they change. Not pixels or points. */
-  private _fingerprint(segmentationId: string): string {
+  /**
+   * Drop the display colors that segments got while they could not be edited.
+   * They would hide the stored color, which is the one that a save writes.
+   */
+  private _showStoredColors(segmentationId: string, segmentIndices: number[]): void {
+    const grid = this.servicesManager.services.viewportGridService?.getState();
+    const viewports = [...(grid?.viewports.keys() ?? [])]
+      .map(viewportId => this._getViewport(viewportId))
+      .filter(Boolean);
+    batch(() => {
+      for (const segmentIndex of segmentIndices) {
+        const display = cstSegmentation.get(segmentationId).segment(segmentIndex)?.display;
+        display?.resetStyle('color');
+        viewports.forEach(viewport => display?.forViewport(viewport).resetStyle('color'));
+      }
+    });
+  }
+
+  /** The names and colors that a save writes, to tell when they change. Not pixels or points. */
+  private _describe(segmentationId: string): string {
     const segmentation = this.getSegmentation(segmentationId);
     if (!segmentation) {
       return '';
@@ -1860,42 +1774,14 @@ class SegmentationService extends PubSubService {
     ]);
   }
 
-  /** Unload a target, or a list of annotations, and say whether anything went. */
-  private _unload(
-    target?: { segmentationId: string } | { collectionId: string },
-    annotationUIDs: string[] = []
-  ): boolean {
-    let done = false;
+  /** Unload a target, locked or not, and say whether anything went. */
+  private _unload(target: { segmentationId: string } | { collectionId: string }): boolean {
     try {
-      if (target) {
-        done = cstUnload(target as never);
-      }
-      for (const annotationUID of annotationUIDs) {
-        if (cstAnnotation.state.getAnnotation(annotationUID)) {
-          done = cstUnload({ annotationUID }) || done;
-        }
-      }
+      return cstUnload(target as never);
     } catch (error) {
-      console.warn('Could not unload', target ?? annotationUIDs, error);
+      console.warn('Could not unload', target, error);
+      return false;
     }
-    return done;
-  }
-
-  private _discardAllWorkingCopies() {
-    for (const copy of this._workingCopies.list()) {
-      try {
-        this.discardWorkingCopy(copy.id);
-      } catch (error) {
-        console.warn(`Could not discard working copy ${copy.id}`, error);
-      }
-    }
-    for (const [segmentationId, imageIds] of [...this._ownedImageIds]) {
-      if (!this.getSegmentation(segmentationId)) {
-        this._ownedImageIds.delete(segmentationId);
-        releaseImages(imageIds);
-      }
-    }
-    this._ownedCollections.clear();
   }
 
   private _getViewport(viewportId: string): csTypes.IViewport | undefined {
@@ -1993,6 +1879,7 @@ class SegmentationService extends PubSubService {
       return;
     }
     this._listening = true;
+    this.getSegmentations().forEach(({ segmentationId }) => this._track(segmentationId));
     const { Events } = csToolsEnums;
     eventTarget.addEventListener(Events.SEGMENTATION_ADDED, this._onSegmentationAdded);
     eventTarget.addEventListener(Events.SEGMENTATION_MODIFIED, this._onSegmentationModified);
@@ -2002,13 +1889,12 @@ class SegmentationService extends PubSubService {
     );
     eventTarget.addEventListener(Events.SEGMENTATION_REMOVED, this._onSegmentationRemoved);
     eventTarget.addEventListener(Events.DISPLAY_MODIFIED, this._onDisplayModified);
-    eventTarget.addEventListener(Events.COLLECTION_REMOVED, this._onCollectionRemoved);
     eventTarget.addEventListener(
       Events.ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
       this._onCutMergeCompleted
     );
-    for (const name of ANNOTATION_EDIT_EVENTS) {
-      eventTarget.addEventListener(name, this._onAnnotationEdited);
+    for (const name of CONTOUR_EDIT_EVENTS) {
+      eventTarget.addEventListener(name, this._onContourEdited);
     }
   }
 
@@ -2026,41 +1912,62 @@ class SegmentationService extends PubSubService {
     );
     eventTarget.removeEventListener(Events.SEGMENTATION_REMOVED, this._onSegmentationRemoved);
     eventTarget.removeEventListener(Events.DISPLAY_MODIFIED, this._onDisplayModified);
-    eventTarget.removeEventListener(Events.COLLECTION_REMOVED, this._onCollectionRemoved);
     eventTarget.removeEventListener(
       Events.ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
       this._onCutMergeCompleted
     );
-    for (const name of ANNOTATION_EDIT_EVENTS) {
-      eventTarget.removeEventListener(name, this._onAnnotationEdited);
+    for (const name of CONTOUR_EDIT_EVENTS) {
+      eventTarget.removeEventListener(name, this._onContourEdited);
     }
+  }
+
+  /** Follow the edits of a segmentation from the data that it has now. */
+  private _track(segmentationId: string): void {
+    this._saveStates.track(segmentationId, this._describe(segmentationId));
+    const contours = this.getSegmentation(segmentationId)?.representationData.Contour;
+    for (const uids of contours?.annotationUIDsMap?.values() ?? []) {
+      for (const uid of uids) {
+        this._importedContours.add(cstAnnotation.state.getAnnotation(uid));
+      }
+    }
+  }
+
+  /** What a segmentation is edited as. Undefined while nobody can edit it. */
+  private _editedAs(segmentationId: string): RepresentationType | undefined {
+    const segmentation = this.getSegmentation(segmentationId);
+    return segmentation && !cstSegmentation.get(segmentationId).isReadOnly
+      ? segmentation.sourceRepresentation
+      : undefined;
+  }
+
+  private _markEdited(segmentationId: string): void {
+    this._undrawn.delete(segmentationId);
+    this._saveStates.markEdited(segmentationId);
   }
 
   private _onSegmentationAdded = (evt: Event) => {
     const { segmentationId } = (evt as CustomEvent).detail;
+    this._track(segmentationId);
     this._broadcastEvent(EVENTS.SEGMENTATION_ADDED, { segmentationId });
   };
 
   private _onSegmentationModified = (evt: Event) => {
     const { segmentationId } = (evt as CustomEvent).detail;
-    if (this._workingCopies.get(segmentationId)?.kind === 'segmentation') {
-      this._workingCopies.checkFingerprint(segmentationId, this._fingerprint(segmentationId));
+    if (
+      this._editedAs(segmentationId) &&
+      this._saveStates.describe(segmentationId, this._describe(segmentationId)) &&
+      !this._undrawn.has(segmentationId)
+    ) {
+      this._markEdited(segmentationId);
     }
     this._broadcastEvent(EVENTS.SEGMENTATION_MODIFIED, { segmentationId });
   };
 
   private _onSegmentationDataModified = (evt: Event) => {
-    const { segmentationId, segmentIndex, voxelsUnchanged, dimensionGroupNumber } = (
-      evt as CustomEvent
-    ).detail;
-    // Contour edits arrive as annotation events; a labelmap derived from a
-    // contour copy for display does not make it dirty.
-    if (
-      !voxelsUnchanged &&
-      this._workingCopies.get(segmentationId)?.kind === 'segmentation' &&
-      this.getSegmentation(segmentationId)?.sourceRepresentation === LABELMAP
-    ) {
-      this._workingCopies.markDirty(segmentationId);
+    const { detail } = evt as CustomEvent;
+    const { segmentationId, segmentIndex, voxelsUnchanged, dimensionGroupNumber } = detail;
+    if (this._isLabelmapEdit(detail)) {
+      this._markEdited(segmentationId);
     }
     this._broadcastEvent(EVENTS.SEGMENTATION_DATA_MODIFIED, {
       segmentationId,
@@ -2069,6 +1976,26 @@ class SegmentationService extends PubSubService {
       dimensionGroupNumber,
     });
   };
+
+  /**
+   * Cornerstone also sends its data event for a labelmap derived from contours,
+   * for a 4D labelmap that moves to another dimension group, and for the
+   * deletion of an empty segment. Contours report their own edits.
+   */
+  private _isLabelmapEdit(detail): boolean {
+    const { segmentationId, voxelsUnchanged, dimensionGroupNumber, modifiedSlicesToUse } = detail;
+    // Only an edit names its slices, if just as undefined.
+    const changedGroup = dimensionGroupNumber !== undefined && !('modifiedSlicesToUse' in detail);
+    if (voxelsUnchanged || changedGroup || this._editedAs(segmentationId) !== LABELMAP) {
+      return false;
+    }
+    return (
+      !this._undrawn.has(segmentationId) ||
+      !!modifiedSlicesToUse ||
+      dimensionGroupNumber !== undefined ||
+      cstUtils.segmentation.getUniqueSegmentIndices(segmentationId).length > 0
+    );
+  }
 
   private _onSegmentationRemoved = (evt: Event) => {
     const { segmentationId } = (evt as CustomEvent).detail;
@@ -2087,15 +2014,6 @@ class SegmentationService extends PubSubService {
     });
   };
 
-  private _onCollectionRemoved = (evt: Event) => {
-    const { collectionId } = (evt as CustomEvent).detail;
-    this._ownedCollections.delete(collectionId);
-    const copy = this._workingCopies.forCollection(collectionId);
-    if (copy) {
-      this._workingCopies.remove(copy.id);
-    }
-  };
-
   private _onCutMergeCompleted = (evt: Event) => {
     const { segmentationId } = (evt as CustomEvent).detail;
     this._broadcastEvent(EVENTS.SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED, {
@@ -2103,25 +2021,24 @@ class SegmentationService extends PubSubService {
     });
   };
 
-  /** Contour and measurement edits make their working copy dirty. */
-  private _onAnnotationEdited = (evt: Event) => {
+  private _onContourEdited = (evt: Event) => {
     const { annotation, annotations, changeType } = (evt as CustomEvent).detail ?? {};
     if (changeType === csToolsEnums.ChangeTypes.StatsUpdated) {
       return;
     }
-    const records = (annotations ?? [annotation]) as (cstTypes.Annotation | undefined)[];
-    for (const record of records) {
-      const segmentationId = (record?.data?.segmentation as { segmentationId?: string })
-        ?.segmentationId;
-      if (segmentationId) {
-        if (this._workingCopies.get(segmentationId)?.kind === 'segmentation') {
-          this._workingCopies.markDirty(segmentationId);
-        }
-        continue;
-      }
-      const copy = record?.collectionId && this._workingCopies.forCollection(record.collectionId);
-      if (copy && copy.kind === 'annotation') {
-        this._workingCopies.markDirty(copy.id);
+    // A list is an import. The contours that a segmentation came with are no edit of it.
+    const records: (cstTypes.Annotation | undefined)[] = annotations
+      ? annotations.filter(record => !this._importedContours.has(record))
+      : [annotation];
+    const edited = new Set(
+      records.map(
+        record =>
+          (record?.data?.segmentation as { segmentationId?: string } | undefined)?.segmentationId
+      )
+    );
+    for (const segmentationId of edited) {
+      if (segmentationId && this._editedAs(segmentationId) === CONTOUR) {
+        this._markEdited(segmentationId);
       }
     }
   };
@@ -2146,27 +2063,52 @@ function highlightPrefix(segmentationId: string, segmentIndex: number): string {
   return `${segmentationId}\u0000${segmentIndex}\u0000`;
 }
 
-/** A copy's rows: same labels, colors and statistics, new segment identities. */
-function copySegmentRows(source: cstTypes.Segmentation): Record<number, Partial<cstTypes.Segment>> {
-  const rows: Record<number, Partial<cstTypes.Segment>> = {};
-  for (const [key, segment] of Object.entries(source.segments)) {
-    const index = Number(key);
-    if (!index || !segment) {
-      continue;
-    }
-    const {
-      segmentUID: _segmentUID,
-      locked: _locked,
-      ...row
-    } = csUtils.deepClone(segment) as cstTypes.Segment;
-    rows[index] = { ...row, segmentIndex: index, locked: false };
-  }
-  return rows;
-}
-
 export default SegmentationService;
 export { EVENTS };
-export type { WorkingCopy, WorkingCopyChange, WorkingCopyKind, WorkingCopyProvenance };
+export type { SavedInstance, SaveState };
+
+/**
+ * Empty labelmap frames. Cornerstone's labelmap loader forces 8-bit values, and
+ * a layer that is edited must hold labels beyond 255.
+ */
+function createLabelFrames(
+  referencedImageIds: string[],
+  voxelRepresentation = imageLoader.getDefaultLabelmapVoxelRepresentation()
+): string[] {
+  return imageLoader
+    .createAndCacheDerivedImages(referencedImageIds, {
+      targetBuffer: { type: 'Uint16Array' },
+      voxelRepresentation,
+    })
+    .map(frame => frame.imageId);
+}
+
+/** Whether the layer that takes new segments has a label for this one. */
+function hasFreeLabel(segmentation: cstTypes.Segmentation, segmentIndex: number): boolean {
+  try {
+    cstSegmentation.helpers.getLabelValueForSegment(segmentation, segmentIndex);
+    return true;
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Drop frames this session created. A frame already gone is skipped. */
+function releaseImages(imageIds: Iterable<string>): void {
+  for (const imageId of imageIds) {
+    if (!cache.getImageLoadObject(imageId) && !cache.getImage(imageId)) {
+      continue;
+    }
+    try {
+      cache.removeImageLoadObject(imageId, { force: true });
+    } catch (error) {
+      console.warn(`Could not release labelmap frame ${imageId}`, error);
+    }
+  }
+}
 
 function releaseGeometries(ids: string[]) {
   for (const id of ids) {

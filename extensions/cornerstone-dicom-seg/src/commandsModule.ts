@@ -326,9 +326,10 @@ const commandsModule = ({
     },
 
     /**
-     * Stores a segmentation as a SEG or an RTSTRUCT in the data source the
-     * user picks. A working copy is marked saved, with the stored instance,
-     * only when the data source confirmed that exact SOP instance.
+     * Stores a segmentation as a new SEG or RTSTRUCT instance in the data
+     * source the user picks. Its changes count as saved only when the data
+     * source confirmed that exact SOP instance, which is then the predecessor of
+     * the next save.
      *
      * @returns the result of the store function: the confirmed instance, or a
      *   download or clipboard export; undefined when the user cancels.
@@ -382,9 +383,7 @@ const commandsModule = ({
       }
 
       try {
-        const confirm = segmentationService.getWorkingCopy(segmentationId)
-          ? segmentationService.beginWorkingCopySave(segmentationId)
-          : undefined;
+        const save = segmentationService.beginSave(segmentationId);
         const args = {
           segmentationId,
           options: {
@@ -418,18 +417,18 @@ const commandsModule = ({
         }
 
         const result = (await storeFn(naturalizedReport)) as StoreResult;
-        if (confirm && result?.kind === 'stored') {
+        if (result?.kind === 'stored') {
           const { instance } = result;
           const stored = derivedDisplaySets.findInstanceDisplaySet(
             servicesManager.services.displaySetService,
             instance
           );
-          confirm({
+          save.confirm({
             dataSourceName: stored?.dataSourceName,
             SOPInstanceUID: instance.SOPInstanceUID,
             SeriesInstanceUID: instance.SeriesInstanceUID,
             StudyInstanceUID: instance.StudyInstanceUID,
-            predecessorImageId: (instance as { imageId?: string }).imageId,
+            imageId: (instance as { imageId?: string }).imageId ?? stored?.predecessorImageId,
           });
         }
         return result;
@@ -443,9 +442,9 @@ const commandsModule = ({
      * Writes a segmentation as an RTSTRUCT dataset. The segments carry the
      * color they are stored with; the segmentation itself is not changed.
      *
-     * A contour segmentation loaded from an RTSTRUCT, or copied from one, is
-     * written with what that RTSTRUCT said of its ROIs and of the contours
-     * that nobody changed (see `applyRTStructProvenance`).
+     * A contour segmentation loaded from an RTSTRUCT is written with what that
+     * RTSTRUCT said of its ROIs and of the contours that nobody changed (see
+     * `applyRTStructProvenance`).
      *
      * @returns the dataset, and the warnings for the user about what it
      *   leaves out
@@ -477,8 +476,8 @@ const commandsModule = ({
       const source = { ...segmentation, segments };
       const sourceImageIds = contours ? getSourceImageIds(segmentation) : [];
       if (contours && !segmentation.representationData.Contour?.referencedImageIds?.length) {
-        // A working copy holds no source image list; the writer takes the
-        // study of the structure set from a source image.
+        // Contours drawn from scratch hold no source image list; the writer
+        // takes the study of the structure set from a source image.
         source.representationData = {
           ...segmentation.representationData,
           Contour: {

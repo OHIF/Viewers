@@ -21,12 +21,12 @@ import dcmjs from 'dcmjs';
  *   are not shown, and a save writes them back as they were.
  *
  * The ROI provenance is a field of the segment, {@link RT_ROI_PROVENANCE},
- * so it follows the segment: a working copy copies it, a duplicated segment
- * has it too (as a new ROI made from it, see `segmentIndex`), a deleted
- * segment takes it along. It is not in the segment's `cachedStats`, which
+ * so it follows the segment through edits: a duplicated segment has it too (as
+ * a new ROI made from it, see `segmentIndex`), a deleted segment takes it
+ * along. It is not in the segment's `cachedStats`, which
  * Cornerstone empties whenever a contour of the segment changes. The
  * structure set provenance is in the segmentation's `cachedStats` under
- * {@link RT_STRUCTURE_SET_PROVENANCE}, which a working copy copies.
+ * {@link RT_STRUCTURE_SET_PROVENANCE}.
  */
 
 export type DicomItem = Record<string, unknown>;

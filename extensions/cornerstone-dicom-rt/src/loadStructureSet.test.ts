@@ -323,43 +323,64 @@ describe('RTSTRUCT release by DisplaySetService', () => {
     displaySetService.onModeExit();
   });
 
-  it('closes the structure set of a removed row, and keeps edited copies with their unsaved changes', async () => {
+  it.each(['opened', 'loaded'])(
+    'closes the %s structure set of a removed row, and loads it when the row is back',
+    async state => {
+      const row = addRow();
+      const id = row.displaySetInstanceUID;
+      await displaySetService.load(id);
+      if (state === 'loaded') {
+        service.unlockSegmentation(id);
+      }
+      const geometryIds = geometryIdsOf(id);
+
+      displaySetService.deleteDisplaySet(id);
+
+      expect(service.getSegmentation(id)).toBeUndefined();
+      expect(service.getImport(id)).toBeUndefined();
+      expect(collections.get(id)).toBeUndefined();
+      geometryIds.forEach(geometryId => expect(cache.getGeometry(geometryId)).toBeUndefined());
+      expect(row.isLoaded).toBe(false);
+
+      displaySetService.addDisplaySets(row);
+      expect(row.isLoaded).toBe(false);
+      await displaySetService.load(id);
+      expect(row.isLoaded).toBe(true);
+      expect(cstSegmentation.get(id).isReadOnly).toBe(true);
+    }
+  );
+
+  it('keeps the unsaved changes of a removed row, and gives them to the row of the same instance', async () => {
     const row = addRow();
     const id = row.displaySetInstanceUID;
     await displaySetService.load(id);
-    const geometryIds = geometryIdsOf(id);
-    const editedId = await service.createWorkingCopy(id);
-    const cleanId = await service.createWorkingCopy(id);
-    const [edited] = contourUIDsOf(editedId);
-    const editedContour = annotation.state.getAnnotation(edited);
-    annotation.state.triggerAnnotationModified(editedContour);
-    const editedPoints = JSON.stringify(editedContour.data.contour.polyline);
-    expect(service.getWorkingCopy(editedId).dirty).toBe(true);
+    service.unlockSegmentation(id);
+    const [uid] = contourUIDsOf(id);
+    const contour = annotation.state.getAnnotation(uid);
+    contour.data.contour.polyline[0] = [1, 0, 1];
+    annotation.state.triggerAnnotationModified(contour);
 
     displaySetService.deleteDisplaySet(id);
 
-    expect(service.getSegmentation(id)).toBeUndefined();
-    expect(service.getImport(id)).toBeUndefined();
-    expect(collections.get(id)).toBeUndefined();
-    geometryIds.forEach(geometryId => expect(cache.getGeometry(geometryId)).toBeUndefined());
-    expect(row.isLoaded).toBe(false);
-    // The copies are separate: their contours, collections and edit states stay.
-    expect(service.getWorkingCopy(editedId)).toMatchObject({ dirty: true });
-    expect(service.getWorkingCopy(cleanId)).toMatchObject({ dirty: false });
     expect(service.hasUnsavedChanges()).toBe(true);
-    expect(collections.get(editedId)).toBeDefined();
-    expect(contourUIDsOf(editedId)).toContain(edited);
-    expect(JSON.stringify(annotation.state.getAnnotation(edited).data.contour.polyline)).toBe(
-      editedPoints
-    );
-    expect(contourUIDsOf(cleanId)).toHaveLength(2);
-
-    // The same row comes back, and loads again.
-    displaySetService.addDisplaySets(row);
-    expect(row.isLoaded).toBe(false);
-    await displaySetService.load(id);
+    expect(contourUIDsOf(id)).toContain(uid);
+    // The grid keeps the edits on screen while the row that left says it has them.
     expect(row.isLoaded).toBe(true);
-    expect(service.getWorkingCopy(editedId)).toMatchObject({ dirty: true });
+
+    // The same instance in a new row shows them, without a read of the file.
+    const back = addRow();
+    expect(back.isLoaded).toBe(true);
+    await displaySetService.load(id);
+    expect(annotation.state.getAnnotation(uid).data.contour.polyline[0]).toEqual([1, 0, 1]);
+
+    // Deleted by the reader, the row loads the stored contours.
+    expect(service.remove(id)).toBe(true);
+    expect(back.isLoaded).toBe(false);
+    await displaySetService.load(id);
+    expect(contourUIDsOf(id)).not.toContain(uid);
+    const [stored] = contourUIDsOf(id);
+    expect(annotation.state.getAnnotation(stored).data.contour.polyline[0]).toEqual([0, 0, 1]);
+    expect(service.hasUnsavedChanges()).toBe(false);
   });
 
   it('gives a later row under the same id its own structure set, not the one of the row it replaced', async () => {
@@ -436,7 +457,7 @@ describe('RTSTRUCT release by DisplaySetService', () => {
       const geometryIds = geometryIdsOf(id);
 
       first.release();
-      // A copy of the current row is another object: not the owner either.
+      // A spread of the current row is another object: not the owner either.
       ({ ...second }).release();
 
       expect(service.getSegmentation(id)).toBe(current);
@@ -575,7 +596,7 @@ describe('RTSTRUCT release by DisplaySetService', () => {
       const first = addRow();
       const id = first.displaySetInstanceUID;
       const { load } = first;
-      // A copy takes the id. Its fields are values read from `first`, and
+      // A spread takes the id. Its fields are values read from `first`, and
       // its functions are those of `first`: it is not a display set of its own.
       const copy = { ...first } as AppTypes.DisplaySet;
       displaySetService.addDisplaySets(copy);

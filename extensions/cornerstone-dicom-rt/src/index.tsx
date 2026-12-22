@@ -9,9 +9,9 @@ import getSopClassHandlerModule from './getSopClassHandlerModule';
  * collection named after its display set.
  *
  * An RTSTRUCT has no viewport of its own: the viewport grid opens it on the
- * images that its contours are drawn on (`viewportGridService.open`). Its
- * editable copy is made with the `editSegmentationCopy` command of
- * `@ohif/extension-cornerstone-dicom-seg`.
+ * images that its contours are drawn on (`viewportGridService.open`). Load makes
+ * the same contours editable, and `@ohif/extension-cornerstone-dicom-seg` saves
+ * them.
  */
 const extension: Types.Extensions.Extension = {
   id,

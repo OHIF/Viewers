@@ -9,16 +9,16 @@ type Item = Record<string, unknown>;
 
 /**
  * The key of a segment's `cachedStats` that keeps the attributes of the SEG
- * segment it was loaded from (see {@link readSegmentAttributes}). A working
- * copy copies `cachedStats`, so an edited copy keeps them too.
+ * segment it was loaded from (see {@link readSegmentAttributes}). They stay
+ * with the segment while it is edited.
  */
 export const SEG_SEGMENT_ATTRIBUTES = 'segSegmentAttributes';
 
 /**
  * The key of a segment's `cachedStats` that keeps, for a segment loaded as
  * AUTOMATIC, the digest of the voxels it was loaded with (see
- * `createVoxelDigests`). A working copy copies it with `cachedStats`, so an
- * export of the copy can tell whether the voxels changed since.
+ * `createVoxelDigests`), so that an export can tell whether the voxels changed
+ * since.
  */
 export const SEG_SEGMENT_VOXELS = 'segSegmentVoxels';
 

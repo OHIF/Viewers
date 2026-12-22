@@ -164,7 +164,12 @@ export type DisplaySet = Pick<DisplaySetDescriptor, 'imageId' | 'geometryId' | '
   isDerivedDisplaySet?: boolean;
   /** A measurement report is a collection of findings on source images. */
   isImagingMeasurementReport?: boolean;
-  /** Whether the loaded collection can be copied for editing. */
+  /**
+   * @internal A saved row can refer to content already in the viewer. An import
+   * has a display set id. A segmentation drawn here only has its native id.
+   */
+  resolveOpen?: () => string | { segmentationId: string } | undefined;
+  /** Whether the loaded collection supports editing. */
   canEdit?: () => boolean;
   /** Navigation when the user opens a finding without picking an image. */
   getInitialView?: (source: DisplaySet) => PaneView | undefined;

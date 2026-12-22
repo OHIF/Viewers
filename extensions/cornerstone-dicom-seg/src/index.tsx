@@ -7,8 +7,9 @@ import { getToolbarModule } from './getToolbarModule';
 
 /**
  * DICOM SEG: the `segmentation` SOP class handler, which loads a SEG into
- * the segmentation state as a read-only collection named after its display
- * set, and the commands that export and store segmentations.
+ * the segmentation state as a collection named after its display set, read-only
+ * until the reader loads it for editing, and the commands that export and store
+ * segmentations.
  *
  * A SEG has no viewport of its own: the viewport grid opens it on the
  * images that it references (`viewportGridService.open`).

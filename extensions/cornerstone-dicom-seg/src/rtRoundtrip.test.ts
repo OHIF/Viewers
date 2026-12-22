@@ -38,7 +38,33 @@ const sopOf = (index: number) => `1.2.3.4.2.${index + 1}`;
 /** Slices are 2 mm apart and 2 mm thick, at z = 0, 2, 4, 6. */
 const zOf = (index: number) => index * 2;
 
+/** The RTSTRUCT datasets that a test stored, by image id. */
+const archived = new Map<string, Item>();
+
+/** What the viewer knows of a stored RTSTRUCT, which the next revision names. */
+function storedMetadata(type: string, dataset: Item) {
+  switch (type) {
+    case 'sopCommonModule':
+      return { sopInstanceUID: dataset.SOPInstanceUID, sopClassUID: dataset.SOPClassUID };
+    case 'generalStudyModule':
+      return { studyInstanceUID: dataset.StudyInstanceUID };
+    case 'generalImageModule':
+      return { instanceNumber: dataset.InstanceNumber };
+    case 'SeriesData':
+      return {
+        SeriesInstanceUID: dataset.SeriesInstanceUID,
+        SeriesNumber: dataset.SeriesNumber,
+        SeriesDescription: dataset.SeriesDescription,
+      };
+    default:
+      return undefined;
+  }
+}
+
 function sourceMetadata(type: string, imageId: string) {
+  if (archived.has(imageId)) {
+    return storedMetadata(type, archived.get(imageId));
+  }
   if (typeof imageId !== 'string' || !imageId.startsWith('ct:')) {
     return undefined;
   }
@@ -469,6 +495,8 @@ beforeEach(() => {
         getActiveDisplaySets: () => catalog,
         getDisplaySetByUID: (uid: string) =>
           catalog.find(displaySet => displaySet.displaySetInstanceUID === uid),
+        getDisplaySetForSOPInstanceUID: (uid: string) =>
+          catalog.find(displaySet => displaySet.SOPInstanceUID === uid),
       },
       cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
       customizationService: { getCustomization: () => undefined },
@@ -494,10 +522,11 @@ afterEach(() => {
   service.removeAllSegmentations();
   service.destroy();
   annotation.state.removeAllAnnotations();
+  archived.clear();
 });
 
-/** Opens a stored RTSTRUCT as the viewer does: its display set, then its load. */
-async function loadStored(instance: Item) {
+/** The display set of a stored RTSTRUCT, in the catalog. */
+function addRow(instance: Item) {
   const displaySet = {
     displaySetInstanceUID: `rt-ds-${instance.SOPInstanceUID}`,
     instance,
@@ -506,8 +535,27 @@ async function loadStored(instance: Item) {
   } as unknown as AppTypes.DisplaySet;
   extendRTDisplaySet(displaySet, { servicesManager, extensionManager });
   catalog.push(displaySet);
+  return displaySet;
+}
+
+/** Opens a stored RTSTRUCT as the viewer does: its display set, then its load. */
+async function loadStored(instance: Item) {
+  const displaySet = addRow(instance);
   await displaySet.load({});
   return displaySet.displaySetInstanceUID;
+}
+
+/** Opens a stored RTSTRUCT, and loads it for editing. */
+async function loadForEditing(instance: Item) {
+  const id = await loadStored(instance);
+  expect(service.unlockSegmentation(id)).toBe(true);
+  return id;
+}
+
+/** Deletes a loaded structure set, and opens its display set again. */
+async function reopen(id: string) {
+  expect(service.remove(id)).toBe(true);
+  await catalog.find(displaySet => displaySet.displaySetInstanceUID === id).load({});
 }
 
 function saveAsRTSTRUCT(segmentationId: string) {
@@ -637,20 +685,19 @@ describe('RTSTRUCT round trip', () => {
     ).toEqual([[CT_SERIES, [sopOf(1), sopOf(2)]]]);
   });
 
-  it('saves an edited copy: unchanged contours and ROIs as stored, edited and new ones as drawn', async () => {
+  it('saves an edited structure set: unchanged contours and ROIs as stored, edited and new ones as drawn', async () => {
     const stored = throughPart10(storedStructureSet());
-    const sourceId = await loadStored(stored);
-    const copyId = await service.createWorkingCopy(sourceId);
+    const id = await loadForEditing(stored);
 
     // Edit the first GTV contour on its image: one corner moves within the slice.
-    const edited = contourUIDs(copyId, 7)
+    const edited = contourUIDs(id, 7)
       .map(uid => annotation.state.getAnnotation(uid))
       .find(contour => contour.metadata.referencedImageId === 'ct:1');
     edited.data.contour.polyline[2] = [3, 3, zOf(1)];
     annotation.state.triggerAnnotationModified(edited);
     // Draw on Body, on an image that it has no contour on.
     drawContour(
-      copyId,
+      id,
       41,
       [
         [1, 1, zOf(2)],
@@ -661,7 +708,7 @@ describe('RTSTRUCT round trip', () => {
     );
     // A contour that names an image it does not lie on (z = 6, image at z = 0).
     drawContour(
-      copyId,
+      id,
       21,
       [
         [5, 5, zOf(3)],
@@ -671,9 +718,9 @@ describe('RTSTRUCT round trip', () => {
       'ct:0'
     );
     // A new structure with a contour.
-    const added = service.addSegment(copyId, { label: 'New lesion' }) as number;
+    const added = service.addSegment(id, { label: 'New lesion' }) as number;
     drawContour(
-      copyId,
+      id,
       added,
       [
         [1, 1, zOf(3)],
@@ -683,11 +730,11 @@ describe('RTSTRUCT round trip', () => {
       'ct:3'
     );
     // Rename PTV; delete the isocenter, and put an empty new structure at its index.
-    service.setSegmentLabel(copyId, 12, 'PTV 60');
-    service.removeSegment(copyId, 3);
-    service.addSegment(copyId, { segmentIndex: 3, label: 'Marker' });
+    service.setSegmentLabel(id, 12, 'PTV 60');
+    service.removeSegment(id, 3);
+    service.addSegment(id, { segmentIndex: 3, label: 'Marker' });
 
-    const { dataset, warnings } = await saveAsRTSTRUCT(copyId);
+    const { dataset, warnings } = await saveAsRTSTRUCT(id);
     const saved = throughPart10(dataset);
     const rois = roisOf(saved);
     const before = roisOf(stored);
@@ -777,25 +824,27 @@ describe('RTSTRUCT round trip', () => {
     expect(new Set(observationNumbers).size).toBe(observationNumbers.length);
     expect(textOf(rois.get(7).observations[0].ROIInterpreter)).toBe('Doe^Jane');
 
-    // The original is untouched by the copy's edits.
-    const original = roisOf(throughPart10((await saveAsRTSTRUCT(sourceId)).dataset));
+    // Deleted and opened again, it is the stored structure set.
+    await reopen(id);
+    const original = roisOf(throughPart10((await saveAsRTSTRUCT(id)).dataset));
+    expect([...original.keys()]).toEqual([...before.keys()]);
     expect(contoursOf(original.get(7))).toEqual(contoursOf(before.get(7)));
+    expect(original.get(12).structureSetROI).toEqual(before.get(12).structureSetROI);
   });
 
   it('keeps an ROI through an edit with the contour tools, which empties its statistics', async () => {
     const stored = throughPart10(storedStructureSet());
     const before = roisOf(stored);
-    const sourceId = await loadStored(stored);
-    const copyId = await service.createWorkingCopy(sourceId);
+    const id = await loadForEditing(stored);
 
     // Cornerstone's contour edits (drawing, smoothing, logical operations)
     // empty the edited segment's cachedStats.
-    expect(cstSegmentation.utilities.smoothContours(copyId, 7, { knotsRatioPercentage: 50 })).toBe(
+    expect(cstSegmentation.utilities.smoothContours(id, 7, { knotsRatioPercentage: 50 })).toBe(
       true
     );
-    expect(service.getSegmentation(copyId).segments[7].cachedStats).toEqual({});
+    expect(service.getSegmentation(id).segments[7].cachedStats).toEqual({});
 
-    const { dataset, warnings } = await saveAsRTSTRUCT(copyId);
+    const { dataset, warnings } = await saveAsRTSTRUCT(id);
     const rois = roisOf(throughPart10(dataset));
     expect(warnings).toEqual([]);
     expect([...rois.keys()]).toEqual([7, 0, 12, 3, 20, 21, 30, 40]);
@@ -818,11 +867,10 @@ describe('RTSTRUCT round trip', () => {
     }
   });
 
-  it('loads a saved copy back with the same ROIs, and saves it again unchanged', async () => {
-    const sourceId = await loadStored(throughPart10(storedStructureSet()));
-    const copyId = await service.createWorkingCopy(sourceId);
+  it('loads a saved revision back with the same ROIs, and saves it again unchanged', async () => {
+    const id = await loadForEditing(throughPart10(storedStructureSet()));
     drawContour(
-      copyId,
+      id,
       41,
       [
         [1, 1, zOf(2)],
@@ -831,7 +879,7 @@ describe('RTSTRUCT round trip', () => {
       ],
       'ct:2'
     );
-    const firstSave = throughPart10((await saveAsRTSTRUCT(copyId)).dataset);
+    const firstSave = throughPart10((await saveAsRTSTRUCT(id)).dataset);
 
     const reloadedId = await loadStored(firstSave);
     const reloaded = service.getSegmentation(reloadedId);
@@ -855,16 +903,15 @@ describe('RTSTRUCT round trip', () => {
     );
   });
 
-  it('saves a copy that has no contour on an image: empty ROIs and contours it cannot show', async () => {
+  it('saves a structure set left without a contour on an image: empty ROIs and contours it cannot show', async () => {
     const stored = throughPart10(storedStructureSet());
     const before = roisOf(stored);
-    const sourceId = await loadStored(stored);
-    const copyId = await service.createWorkingCopy(sourceId);
+    const id = await loadForEditing(stored);
     for (const segmentIndex of [7, 21, 30, 40, 41]) {
-      expect(service.removeSegment(copyId, segmentIndex)).toBe(true);
+      expect(service.removeSegment(id, segmentIndex)).toBe(true);
     }
 
-    const saved = throughPart10((await saveAsRTSTRUCT(copyId)).dataset);
+    const saved = throughPart10((await saveAsRTSTRUCT(id)).dataset);
     const rois = roisOf(saved);
 
     // The study of the structure set comes from the source series.
@@ -906,10 +953,12 @@ describe('RTSTRUCT round trip', () => {
     });
     const read = throughPart10(stored);
     const before = roisOf(read).get(50);
-    const sourceId = await loadStored(read);
-    const copyId = await service.createWorkingCopy(sourceId);
+    const id = await loadStored(read);
 
-    for (const id of [sourceId, copyId]) {
+    for (const state of ['opened', 'loaded']) {
+      if (state === 'loaded') {
+        service.unlockSegmentation(id);
+      }
       const ringROI = roisOf(throughPart10((await saveAsRTSTRUCT(id)).dataset)).get(50);
       // Not taken for an edit: the generation algorithm and the volume stay.
       expect(ringROI.structureSetROI).toEqual(before.structureSetROI);
@@ -929,30 +978,29 @@ describe('RTSTRUCT round trip', () => {
   it('saves a duplicated ROI as a new ROI made from the stored one', async () => {
     const stored = throughPart10(storedStructureSet());
     const before = roisOf(stored);
-    const sourceId = await loadStored(stored);
-    const copyId = await service.createWorkingCopy(sourceId);
+    const id = await loadForEditing(stored);
 
     // As the panel's Duplicate does.
     const duplicate = cstUtilities.contourSegmentation.copy(
-      { segmentationId: copyId, segmentIndex: 7 },
-      { segmentationId: copyId, label: 'GTV copy', color: [9, 9, 9, 255] }
+      { segmentationId: id, segmentIndex: 7 },
+      { segmentationId: id, label: 'GTV again', color: [9, 9, 9, 255] }
     ) as number;
     expect(duplicate).toBe(42);
 
-    const rois = roisOf(throughPart10((await saveAsRTSTRUCT(copyId)).dataset));
+    const rois = roisOf(throughPart10((await saveAsRTSTRUCT(id)).dataset));
     // The stored GTV is as it was; the duplicate is a new ROI after the stored ones.
     expect([...rois.keys()]).toEqual([7, 0, 12, 3, 20, 21, 30, 40, 42]);
     expect(rois.get(7).structureSetROI).toEqual(before.get(7).structureSetROI);
     expect(rois.get(7).observations).toEqual(before.get(7).observations);
-    const copy = rois.get(42);
-    expect(copy.structureSetROI).toEqual({
+    const again = rois.get(42);
+    expect(again.structureSetROI).toEqual({
       ...before.get(7).structureSetROI,
       ROINumber: 42,
-      ROIName: 'GTV copy',
+      ROIName: 'GTV again',
     });
     // Its observations as the GTV's, under new numbers, and relating it to the
     // same observation of the body.
-    expect(copy.observations).toEqual(
+    expect(again.observations).toEqual(
       before.get(7).observations.map((observation, index) => ({
         ...observation,
         ObservationNumber: 12 + index,
@@ -960,8 +1008,77 @@ describe('RTSTRUCT round trip', () => {
       }))
     );
     // The same contours on the same images.
-    expect(contoursOf(copy)).toEqual(contoursOf(before.get(7)));
-    expect(asArray(copy.roiContour.ROIDisplayColor).map(Number)).toEqual([9, 9, 9]);
+    expect(contoursOf(again)).toEqual(contoursOf(before.get(7)));
+    expect(asArray(again.roiContour.ROIDisplayColor).map(Number)).toEqual([9, 9, 9]);
+  });
+
+  it('stores each revision as a new instance that names the one before, and keeps what its ROIs said', async () => {
+    const { createReportDialogPrompt } = jest.requireMock('@ohif/extension-default');
+    createReportDialogPrompt.mockImplementation(async ({ predecessorImageId }) => ({
+      value: 'Plan',
+      dataSourceName: 'dicomweb',
+      series: predecessorImageId,
+      action: 1,
+    }));
+    const stored = throughPart10(storedStructureSet());
+    const register = (dataset: Item) => {
+      const imageId = `rt:${dataset.SOPInstanceUID}`;
+      archived.set(imageId, dataset);
+      Object.defineProperty(dataset, 'imageId', { value: imageId, configurable: true });
+    };
+    const archive = async (dataset: Item) => {
+      register(dataset);
+      addRow(dataset).dataSourceName = 'dicomweb';
+      return { kind: 'stored', instance: dataset };
+    };
+    register(stored);
+    const id = await loadForEditing(stored);
+    const { actions } = commandsModule({
+      servicesManager,
+      extensionManager,
+      commandsManager: { runCommand: () => archive },
+    } as never);
+    const revise = async (segmentIndex: number) => {
+      const [uid] = contourUIDs(id, segmentIndex);
+      expect(annotation.state.removeAnnotation(uid)).toBe(true);
+      expect(service.getSaveState(id).dirty).toBe(true);
+      const result = await actions.storeSegmentation({
+        segmentationId: id,
+        modality: 'RTSTRUCT',
+      });
+      expect(service.getSaveState(id).dirty).toBe(false);
+      return (result as unknown as { instance: Item }).instance;
+    };
+
+    const first = await revise(7);
+    const second = await revise(30);
+
+    const predecessorOf = (dataset: Item) => {
+      const [document] = asArray(dataset.PredecessorDocumentsSequence);
+      const [series] = asArray(document?.ReferencedSeriesSequence);
+      return asArray(series?.ReferencedSOPSequence)[0]?.ReferencedSOPInstanceUID;
+    };
+    expect(predecessorOf(first)).toBe(RT_SOP);
+    expect(predecessorOf(second)).toBe(first.SOPInstanceUID);
+    expect(second.SOPInstanceUID).not.toBe(first.SOPInstanceUID);
+    expect(service.getSaveState(id).saved.SOPInstanceUID).toBe(second.SOPInstanceUID);
+    // The rows of both revisions open the loaded structure set, until it is deleted.
+    const revisions = catalog.slice(-2) as unknown as { resolveOpen: () => string }[];
+    expect(revisions.map(row => row.resolveOpen())).toEqual([id, id]);
+    expect({ ...revisions[1], dataSourceName: 'archive-2' }.resolveOpen()).toBeUndefined();
+    expect(service.remove(id)).toBe(true);
+    expect(revisions.map(row => row.resolveOpen())).toEqual([undefined, undefined]);
+    // Both edits are in the last revision, next to all that the stored set said.
+    const before = roisOf(stored);
+    const rois = roisOf(throughPart10(second));
+    expect([...rois.keys()]).toEqual([...before.keys()]);
+    expect(contoursOf(rois.get(7))).toHaveLength(1);
+    expect(contoursOf(rois.get(30))).toHaveLength(0);
+    for (const number of [0, 12, 3, 20, 21, 40]) {
+      expect(rois.get(number).structureSetROI).toEqual(before.get(number).structureSetROI);
+      expect(rois.get(number).observations).toEqual(before.get(number).observations);
+      expect(contoursOf(rois.get(number))).toEqual(contoursOf(before.get(number)));
+    }
   });
 
   it('refuses a structure set that numbers two ROIs alike, rather than drop one', async () => {

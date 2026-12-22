@@ -95,8 +95,8 @@ export function isSegmentationImported(
 
 /**
  * The `release` of a SEG display set: closes the SEG that this row loaded,
- * with its frames. Working copies made from it stay; the SEG of another row
- * under the same UID, or a row that never loaded, changes nothing.
+ * with its frames, unless it has unsaved changes. The SEG of another row under
+ * the same UID, or a row that never loaded, changes nothing.
  */
 export function releaseSegmentation(
   segmentationService: AppTypes.SegmentationService,
@@ -109,7 +109,8 @@ export function releaseSegmentation(
  * Loads the SEG of a display set into the segmentation state, as a read-only
  * segmentation whose id and collection are the display set UID.
  *
- * - Idempotent: a SEG that this display set loaded already is kept.
+ * - Idempotent: a SEG that this display set loaded already is kept, with the
+ *   edits made to it since. Once it is removed, the next call reads the file.
  * - Retryable: a failure leaves no state behind, so the next call starts again.
  * - Safe across sessions: it goes on only while `signal` is not aborted (the
  *   caller gave up) and the catalog holds this display set under its UID. A

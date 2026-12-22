@@ -26,10 +26,13 @@ type HandlerContext = {
  *   the catalog holds it: a spread copy is no display set of its own, and its
  *   `load` adds nothing;
  * - `release()`: closes the SEG that this row loaded when the row leaves the
- *   catalog; working copies made from it stay (see `releaseSegmentation`);
+ *   catalog, unless it has unsaved changes (see `releaseSegmentation`);
+ * - `resolveOpen()`: the id of the loaded SEG that was saved as this
+ *   instance, which opens in its place (see `findLoadedRevision`);
  * - `referencedDisplaySetInstanceUID`, `isReconstructable` and `isLoaded`,
  *   computed when they are read, from the catalog and the segmentation state.
- *   `isLoaded` is true only for the row object that loaded the SEG.
+ *   `isLoaded` is true only for the row object that loaded the SEG, edited
+ *   since or not.
  */
 export function extendSegDisplaySet(
   displaySet: AppTypes.DisplaySet,
@@ -73,6 +76,9 @@ export function extendSegDisplaySet(
     isOverlayDisplaySet: true,
     isDerivedDisplaySet: true,
     label: SeriesDescription || `${i18n.t('Series')} ${SeriesNumber} - ${i18n.t('SEG')}`,
+    resolveOpen(this: AppTypes.DisplaySet) {
+      return segmentationService.findLoadedRevision(this);
+    },
   });
 
   const references = derivedDisplaySets.getImageDerivedReferences(

@@ -28,10 +28,12 @@ type HandlerContext = {
  *   while the catalog holds it: a spread copy is no display set of its own,
  *   and its `load` adds nothing;
  * - `release()`: closes the contours that this row loaded when the row leaves
- *   the catalog; working copies made from them stay (see `releaseStructureSet`);
+ *   the catalog, unless they have unsaved changes (see `releaseStructureSet`);
+ * - `resolveOpen()`: the id of the loaded RTSTRUCT that was saved as this
+ *   instance, which opens in its place (see `findLoadedRevision`);
  * - `referencedDisplaySetInstanceUID`, `isReconstructable` and `isLoaded`,
  *   computed when they are read. `isLoaded` is true only for the row object
- *   that loaded the contours.
+ *   that loaded the contours, edited since or not.
  */
 export function extendRTDisplaySet(
   displaySet: AppTypes.DisplaySet,
@@ -80,6 +82,9 @@ export function extendRTDisplaySet(
     isOverlayDisplaySet: true,
     isDerivedDisplaySet: true,
     label: SeriesDescription || `${i18n.t('Series')} ${SeriesNumber} - ${i18n.t('RTSTRUCT')}`,
+    resolveOpen(this: AppTypes.DisplaySet) {
+      return segmentationService.findLoadedRevision(this);
+    },
   });
 
   let references: derivedDisplaySets.DerivedReferences =

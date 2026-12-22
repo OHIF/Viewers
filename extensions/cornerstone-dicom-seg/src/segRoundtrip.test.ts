@@ -1,7 +1,3 @@
-import {
-  editCopy,
-  type WorkingCopyServices,
-} from '../../cornerstone/src/utils/segmentationWorkingCopies';
 /**
  * SEG export and import against the installed Cornerstone 6: the real
  * segmentation store, the real SEG adapter, and OHIF's SegmentationService.
@@ -41,12 +37,34 @@ const sopOf = (index: number) => `1.2.3.4.30.${index + 1}`;
 /** The SEG datasets the stand-in data source serves, by SOP instance UID. */
 const storedSegs = new Map<string, Record<string, unknown>>();
 
+/** What the viewer knows of a stored SEG, which the next revision names. */
+function storedMetadata(type: string, dataset: Record<string, unknown> | undefined) {
+  switch (dataset && type) {
+    case 'instance':
+      return dataset;
+    case 'sopCommonModule':
+      return { sopInstanceUID: dataset.SOPInstanceUID, sopClassUID: dataset.SOPClassUID };
+    case 'generalStudyModule':
+      return { studyInstanceUID: dataset.StudyInstanceUID };
+    case 'generalImageModule':
+      return { instanceNumber: dataset.InstanceNumber };
+    case 'SeriesData':
+      return {
+        SeriesInstanceUID: dataset.SeriesInstanceUID,
+        SeriesNumber: dataset.SeriesNumber,
+        SeriesDescription: dataset.SeriesDescription,
+      };
+    default:
+      return undefined;
+  }
+}
+
 function sourceMetadata(type: string, imageId: string) {
   if (typeof imageId !== 'string') {
     return undefined;
   }
   if (imageId.startsWith('segtest:')) {
-    return type === 'instance' ? storedSegs.get(imageId.split(':')[1].split('/')[0]) : undefined;
+    return storedMetadata(type, storedSegs.get(imageId.split(':')[1].split('/')[0]));
   }
   if (!imageId.startsWith('ct:')) {
     return undefined;
@@ -161,23 +179,7 @@ const ctDisplaySet = {
 
 let catalog: AppTypes.DisplaySet[];
 let service: SegmentationService;
-/** A grid with one pane that shows the source images. */
-const grid = {
-  pane: undefined as Record<string, unknown> | undefined,
-  getActiveViewportId: () => 'vp',
-  isLocked: () => false,
-  getReviewViewportIds: () => ['vp'],
-  getAssignment: () => grid.pane,
-  getState: () => ({ viewports: new Map([['vp', { viewportId: 'vp', assignment: grid.pane }]]) }),
-  shareCollection: jest.fn(),
-  isEligible: (_id: string, source: string, references: string[]) => references.includes(source),
-  open: jest.fn(),
-  setDisplays: jest.fn(([change]) => {
-    grid.pane = { ...grid.pane, ...change };
-  }),
-};
-type TestManager = AppTypes.ServicesManager & { services: WorkingCopyServices };
-let servicesManager: TestManager;
+let servicesManager: AppTypes.ServicesManager;
 let extensionManager: AppTypes.ExtensionManager;
 
 beforeAll(() => {
@@ -205,9 +207,6 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  grid.pane = { viewportId: 'vp', source: 'ct-ds' };
-  grid.open.mockReset();
-  grid.setDisplays.mockClear();
   catalog = [ctDisplaySet as unknown as AppTypes.DisplaySet];
   servicesManager = {
     services: {
@@ -225,19 +224,12 @@ beforeEach(() => {
         resolveReferences: async (uid: string) =>
           catalog.find(displaySet => displaySet.displaySetInstanceUID === uid).resolveReferences(),
       },
-      viewportGridService: grid,
       cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
       customizationService: { getCustomization: () => undefined },
       uiNotificationService: { show: jest.fn() },
     },
-  } as unknown as TestManager;
-  // Import, paint and serialize in a headless session. The grid stub above
-  // exercises assignment commands and has no mounted Cornerstone viewport.
-  service = new SegmentationService({
-    servicesManager: {
-      services: { ...servicesManager.services, viewportGridService: undefined },
-    } as unknown as AppTypes.ServicesManager,
-  });
+  } as unknown as AppTypes.ServicesManager;
+  service = new SegmentationService({ servicesManager });
   service.onModeEnter();
   servicesManager.services.segmentationService = service;
   const dataSource = {
@@ -707,12 +699,21 @@ describe('SEG segment numbers and attributes', () => {
     expect(numbersOf(again)).toEqual([...range(1, 310), 0]);
     expect(framesOf(again)).toEqual(framesOf(dataset));
 
-    const copyId = await service.createWorkingCopy(id);
-    service.addSegment(copyId, { segmentIndex: 311, label: 'New' });
-    const copy = service.getSegmentation(copyId);
-    expect(copy.representationData.Labelmap.segmentBindings[311].labelValue).toBe(311);
-    expect(voxelsOf(copyId, 300)).toEqual(voxelsOf(id, 300));
-    expect(loaded.segments[311]).toBeUndefined();
+    // Every 8-bit label of the first layer is taken, and a new segment is drawn.
+    service.unlockSegmentation(id);
+    const drawnBefore = voxelsOf(id, 300);
+    expect(service.addSegment(id, { segmentIndex: 311, label: 'New' })).toBe(311);
+    setVoxels(id, 311, [[0, 3]]);
+    expect(voxelsOf(id, 300)).toEqual(drawnBefore);
+    const { dataset: grown } = await getActions().generateSegmentation({
+      segmentationId: id,
+      options: EXPLICIT,
+    });
+    expect(numbersOf(grown)).toEqual([...range(1, 311), 0]);
+    expect(framesOf(grown)).toEqual([
+      [1, 0, 0, 311],
+      [0, 0, 300, 0],
+    ]);
   });
 
   it('stores a loaded segment above 255 in RLE, the default syntax, as the image loader decodes it', async () => {
@@ -747,17 +748,18 @@ describe('SEG segment numbers and attributes', () => {
     expect(frames).toEqual(framesOf(dataset));
   });
 
-  it('keeps the coded attributes of each segment through a working copy and a store', async () => {
+  it('keeps the coded attributes of each segment through an edit and a store', async () => {
     const dataset = await labelmapSeg({ 1: [[0, 0]], 2: [[2, 1]] });
     Object.assign(itemsOf(dataset.SegmentSequence)[0], LIVER);
 
     const segDisplaySet = storeSeg(dataset);
     await segDisplaySet.load({});
-    const copyId = await service.createWorkingCopy(segDisplaySet.displaySetInstanceUID);
-    service.setSegmentLabel(copyId, 1, 'Edited liver');
+    const segmentationId = segDisplaySet.displaySetInstanceUID;
+    service.unlockSegmentation(segmentationId);
+    service.setSegmentLabel(segmentationId, 1, 'Edited liver');
 
     const { dataset: stored } = await getActions().generateSegmentation({
-      segmentationId: copyId,
+      segmentationId,
       options: EXPLICIT,
     });
     const [liver, other] = itemsOf(throughPart10(stored).SegmentSequence);
@@ -775,7 +777,7 @@ describe('SEG segment numbers and attributes', () => {
 
     // Binary frame references must retain tracking IDs, anatomy and coded values too.
     const { dataset: binary } = await getActions().generateSegmentation({
-      segmentationId: copyId,
+      segmentationId,
       options: {
         sopClassUID: BITMAP_SEG_SOP_CLASS_UID,
         transferSyntaxUID: EXPLICIT_VR_LITTLE_ENDIAN,
@@ -860,7 +862,7 @@ describe('SEG segment numbers and attributes', () => {
     );
   });
 
-  it('writes a loaded AUTOMATIC segment whose voxels a copy changed as SEMIAUTOMATIC, and every other segment as it was', async () => {
+  it('writes a loaded AUTOMATIC segment as SEMIAUTOMATIC once its voxels changed, and every other segment as it was', async () => {
     const dataset = await labelmapSeg({ 1: [[0, 0]], 2: [[2, 1]], 3: [[1, 3]] });
     const [liver, spleen] = itemsOf(dataset.SegmentSequence).filter(
       item => Number(item.SegmentNumber) > 0
@@ -869,45 +871,50 @@ describe('SEG segment numbers and attributes', () => {
     Object.assign(spleen, SPLEEN);
     const segDisplaySet = storeSeg(dataset);
     await segDisplaySet.load({});
-    const original = segDisplaySet.displaySetInstanceUID;
-    const copyId = await service.createWorkingCopy(original);
-
-    // The liver gets a voxel; a spleen voxel is erased and painted back.
-    setVoxels(copyId, 1, [[1, 0]]);
-    setVoxels(copyId, 2, [[2, 1]], 0);
-    setVoxels(copyId, 2, [[2, 1]]);
-    // The manual segment grows, and a new segment is drawn.
-    setVoxels(copyId, 3, [[0, 3]]);
-    service.addSegment(copyId, { segmentIndex: 4, label: 'Drawn' });
-    setVoxels(copyId, 4, [[0, 2]]);
-
+    const id = segDisplaySet.displaySetInstanceUID;
     const made = codesOf({
       SegmentedPropertyCategoryCodeSequence: { CodeValue: 'T-D0050' },
       SegmentedPropertyTypeCodeSequence: { CodeValue: 'T-D0050' },
       SegmentAlgorithmType: 'MANUAL',
     });
-    for (const sopClassUID of [LABELMAP_SEG_SOP_CLASS_UID, BITMAP_SEG_SOP_CLASS_UID]) {
-      expect(segmentsByLabel((await storedAs(copyId, sopClassUID)).stored)).toEqual({
-        Liver: { ...codesOf(LIVER), algorithm: ['SEMIAUTOMATIC', 'TotalSegmentator'] },
-        Spleen: codesOf(SPLEEN),
-        'Segment 3': made,
-        Drawn: made,
-      });
-      // The loaded original cannot change: it keeps every algorithm.
-      expect(segmentsByLabel((await storedAs(original, sopClassUID)).stored)).toEqual({
+    const classes = [LABELMAP_SEG_SOP_CLASS_UID, BITMAP_SEG_SOP_CLASS_UID];
+
+    service.unlockSegmentation(id);
+    for (const sopClassUID of classes) {
+      // Loading it for editing changes nothing by itself.
+      expect(segmentsByLabel((await storedAs(id, sopClassUID)).stored)).toEqual({
         Liver: codesOf(LIVER),
         Spleen: codesOf(SPLEEN),
         'Segment 3': made,
       });
     }
+    const binary = storeSeg((await storedAs(id, BITMAP_SEG_SOP_CLASS_UID)).dataset);
 
-    // A BINARY SEG of the original loads with the same knowledge of its segments.
-    const reloaded = storeSeg((await storedAs(original, BITMAP_SEG_SOP_CLASS_UID)).dataset);
-    await reloaded.load({});
-    const secondCopy = await service.createWorkingCopy(reloaded.displaySetInstanceUID);
-    setVoxels(secondCopy, 2, [[0, 1]]);
+    // The liver gets a voxel; a spleen voxel is erased and painted back.
+    setVoxels(id, 1, [[1, 0]]);
+    setVoxels(id, 2, [[2, 1]], 0);
+    setVoxels(id, 2, [[2, 1]]);
+    // The manual segment grows, and a new segment is drawn.
+    setVoxels(id, 3, [[0, 3]]);
+    service.addSegment(id, { segmentIndex: 4, label: 'Drawn' });
+    setVoxels(id, 4, [[0, 2]]);
+
+    for (const sopClassUID of classes) {
+      expect(segmentsByLabel((await storedAs(id, sopClassUID)).stored)).toEqual({
+        Liver: { ...codesOf(LIVER), algorithm: ['SEMIAUTOMATIC', 'TotalSegmentator'] },
+        Spleen: codesOf(SPLEEN),
+        'Segment 3': made,
+        Drawn: made,
+      });
+    }
+
+    // A BINARY SEG loads with the same knowledge of its segments.
+    await binary.load({});
+    const binaryId = binary.displaySetInstanceUID;
+    service.unlockSegmentation(binaryId);
+    setVoxels(binaryId, 2, [[0, 1]]);
     expect(
-      segmentsByLabel((await storedAs(secondCopy, LABELMAP_SEG_SOP_CLASS_UID)).stored)
+      segmentsByLabel((await storedAs(binaryId, LABELMAP_SEG_SOP_CLASS_UID)).stored)
     ).toMatchObject({
       Liver: { algorithm: ['AUTOMATIC', 'TotalSegmentator'] },
       Spleen: { algorithm: ['SEMIAUTOMATIC', 'TotalSegmentator'] },
@@ -921,19 +928,20 @@ describe('SEG segment numbers and attributes', () => {
     );
     const segDisplaySet = storeSeg(dataset);
     await segDisplaySet.load({});
-    const copyId = await service.createWorkingCopy(segDisplaySet.displaySetInstanceUID);
+    const id = segDisplaySet.displaySetInstanceUID;
+    service.unlockSegmentation(id);
     const algorithms = async () =>
       Object.fromEntries(
-        Object.entries(
-          segmentsByLabel((await storedAs(copyId, BITMAP_SEG_SOP_CLASS_UID)).stored)
-        ).map(([label, codes]) => [label, codes.algorithm])
+        Object.entries(segmentsByLabel((await storedAs(id, BITMAP_SEG_SOP_CLASS_UID)).stored)).map(
+          ([label, codes]) => [label, codes.algorithm]
+        )
       );
 
     expect(await algorithms()).toEqual({
       'Segment 1': ['AUTOMATIC', 'Model'],
       Overlap: ['AUTOMATIC', 'Model'],
     });
-    setVoxels(copyId, 2, [[1, 3]]);
+    setVoxels(id, 2, [[1, 3]]);
     expect(await algorithms()).toEqual({
       'Segment 1': ['AUTOMATIC', 'Model'],
       Overlap: ['SEMIAUTOMATIC', 'Model'],
@@ -948,15 +956,16 @@ describe('SEG segment numbers and attributes', () => {
     );
     const segDisplaySet = storeSeg(dataset);
     await segDisplaySet.load({});
-    const copyId = await service.createWorkingCopy(segDisplaySet.displaySetInstanceUID);
+    const id = segDisplaySet.displaySetInstanceUID;
+    service.unlockSegmentation(id);
 
-    service.removeSegment(copyId, 2);
-    service.addSegment(copyId, { segmentIndex: 2, label: 'Redrawn' });
+    service.removeSegment(id, 2);
+    service.addSegment(id, { segmentIndex: 2, label: 'Redrawn' });
     // The voxel of the deleted spleen.
-    setVoxels(copyId, 2, [[2, 1]]);
+    setVoxels(id, 2, [[2, 1]]);
 
     for (const sopClassUID of [LABELMAP_SEG_SOP_CLASS_UID, BITMAP_SEG_SOP_CLASS_UID]) {
-      const { Redrawn } = segmentsByLabel((await storedAs(copyId, sopClassUID)).stored);
+      const { Redrawn } = segmentsByLabel((await storedAs(id, sopClassUID)).stored);
       expect(Redrawn).toEqual({
         category: 'T-D0050',
         type: 'T-D0050',
@@ -1083,113 +1092,204 @@ describe('SEG load', () => {
   });
 });
 
-describe('Edit a copy and save', () => {
-  it('edits an independent copy and keeps the stored original read-only', async () => {
-    const segDisplaySet = await storedSegDisplaySet();
-    const original = segDisplaySet.displaySetInstanceUID;
-    grid.pane = {
-      viewportId: 'vp',
-      source: 'ct-ds',
-      display: { collections: { other: 'hide' } },
-    };
-
-    const result = await editCopy(servicesManager.services, {
-      displaySetInstanceUID: original,
-    });
-
-    expect(result.status).toBe('created');
-    const copyId = (result as { id: string }).id;
-    expect(service.getSegmentation(original)).toBeDefined();
-    expect(cstSegmentation.get(original).isReadOnly).toBe(true);
-    expect(cstSegmentation.get(copyId).isReadOnly).toBe(false);
-    expect(service.getWorkingCopy(copyId).provenance).toMatchObject({
-      sourceId: original,
-      displaySetInstanceUID: original,
-    });
-    expect(grid.open).not.toHaveBeenCalled();
-    expect(grid.pane.display).toEqual({
-      collections: { default: 'edit', other: 'hide', [copyId]: 'edit' },
-      activeSegmentationId: copyId,
-      editing: true,
-    });
+describe('Load, edit and save', () => {
+  beforeEach(() => {
+    // The archive takes uncompressed frames, which the stand-in image loader can read.
+    const store = { transferSyntaxUID: EXPLICIT_VR_LITTLE_ENDIAN };
+    extensionManager.getDataSourceDefinition = () =>
+      ({ configuration: { segmentation: { store } } }) as never;
   });
 
-  it('opens the original first when the pane shows other images, and makes no copy when the source is ambiguous', async () => {
-    const segDisplaySet = await storedSegDisplaySet();
-    grid.pane = { viewportId: 'vp', source: 'pet-ds' };
-    grid.open.mockResolvedValue({ status: 'ambiguous', candidates: ['a', 'b'] });
+  /** Paints a voxel as a brush does. */
+  function paint(segmentationId: string, segmentIndex: number, voxel: [number, number]) {
+    setVoxels(segmentationId, segmentIndex, [voxel]);
+    const { triggerSegmentationDataModified } = cstSegmentation.triggerSegmentationEvents;
+    triggerSegmentationDataModified(segmentationId, [voxel[0]], segmentIndex);
+  }
 
-    const result = await editCopy(servicesManager.services, {
-      displaySetInstanceUID: segDisplaySet.displaySetInstanceUID,
-    });
-
-    expect(grid.open).toHaveBeenCalledWith('vp', segDisplaySet.displaySetInstanceUID, {
-      share: 'pane',
-    });
-    expect(result).toEqual({ status: 'ambiguous', candidates: ['a', 'b'] });
-    expect(service.getWorkingCopies()).toEqual([]);
-  });
-
-  it('marks a copy saved with the confirmed instance only, and keeps it dirty after a download or a failure', async () => {
+  /** Answers the save dialog: the series that it offers to extend, or a new one. */
+  function answerDialog({ newSeries = false } = {}) {
     const { createReportDialogPrompt } = jest.requireMock('@ohif/extension-default');
-    const segDisplaySet = await storedSegDisplaySet();
-    const { id: copyId } = (await editCopy(servicesManager.services, {
-      displaySetInstanceUID: segDisplaySet.displaySetInstanceUID,
-    })) as { id: string };
-    service.setSegmentLabel(copyId, 1, 'Edited');
-    expect(service.getWorkingCopy(copyId).dirty).toBe(true);
-
-    const confirmed = {
-      StudyInstanceUID: STUDY,
-      SeriesInstanceUID: '1.2.3.4.50',
-      SOPInstanceUID: '1.2.3.4.50.1',
-      imageId: 'segtest:1.2.3.4.50.1/frames/1',
-    };
-    const revision = { ...confirmed, dataSourceName: 'dicomweb' };
-    const results = [
-      () => Promise.resolve({ kind: 'download' }),
-      () => Promise.reject(new Error('STOW failed')),
-      () => {
-        // The viewer holds the revision when its store is confirmed.
-        catalog.push({ ...revision, displaySetInstanceUID: 'revision' } as never);
-        return Promise.resolve({ kind: 'stored', instance: confirmed });
-      },
-    ];
-    const storeFn = jest.fn(() => results.shift()());
-    const actions = getActions({ runCommand: () => storeFn });
-    createReportDialogPrompt.mockResolvedValue({
-      value: 'Edited copy',
+    createReportDialogPrompt.mockImplementation(async ({ predecessorImageId }) => ({
+      value: 'Edited',
       dataSourceName: 'dicomweb',
+      series: newSeries ? undefined : predecessorImageId,
       action: 1,
-    });
-    const store = () => actions.storeSegmentation({ segmentationId: copyId }).catch(error => error);
+    }));
+  }
 
-    await expect(store()).resolves.toEqual({ kind: 'download' });
-    expect(service.getWorkingCopy(copyId).dirty).toBe(true);
-    expect(service.getWorkingCopy(copyId).saved).toBeUndefined();
+  /** Stores a dataset as `createReportStore` does: with an image id, and as a row of the catalog. */
+  async function archive(dataset: Record<string, unknown>) {
+    const imageId = `segtest:${dataset.SOPInstanceUID}/frames/1`;
+    Object.defineProperty(dataset, 'imageId', { value: imageId, configurable: true });
+    storeSeg(dataset).dataSourceName = 'dicomweb';
+    return { kind: 'stored', instance: dataset };
+  }
 
-    await expect(store()).resolves.toMatchObject({ message: 'STOW failed' });
-    expect(service.getWorkingCopy(copyId).dirty).toBe(true);
-    expect(service.getWorkingCopy(copyId).saved).toBeUndefined();
+  /** What opening each row shows: a loaded segmentation, or undefined for the row itself. */
+  const resolveOpen = (...rows: AppTypes.DisplaySet[]) => rows.map(row => row.resolveOpen());
 
-    await expect(store()).resolves.toEqual({ kind: 'stored', instance: confirmed });
-    expect(service.getWorkingCopy(copyId)).toMatchObject({
+  const predecessorOf = (dataset: Record<string, unknown>) => {
+    const [document] = itemsOf(dataset.PredecessorDocumentsSequence);
+    const [series] = itemsOf(document?.ReferencedSeriesSequence);
+    return itemsOf(series?.ReferencedSOPSequence)[0]?.ReferencedSOPInstanceUID;
+  };
+
+  it('saves each revision as a new instance that names the one before, and opens the original again', async () => {
+    const original = await labelmapSeg({ 1: [[0, 0]], 2: [[2, 1]] });
+    const originalFrames = framesOf(original);
+    await archive(original);
+    const [row] = catalog.slice(-1);
+    const id = row.displaySetInstanceUID;
+    await row.load({});
+    service.unlockSegmentation(id);
+    answerDialog();
+    const actions = getActions({ runCommand: () => archive });
+    const store = async () => (await actions.storeSegmentation({ segmentationId: id })) as never;
+
+    paint(id, 1, [1, 2]);
+    const { instance: first } = (await store()) as { instance: Record<string, unknown> };
+    expect(service.getSaveState(id)).toMatchObject({
       dirty: false,
-      saved: {
-        SOPInstanceUID: confirmed.SOPInstanceUID,
-        SeriesInstanceUID: confirmed.SeriesInstanceUID,
-        StudyInstanceUID: STUDY,
-      },
+      saved: { SOPInstanceUID: first.SOPInstanceUID },
     });
-    expect(service.getSegmentation(copyId).predecessorImageId).toBe(confirmed.imageId);
-    expect(
-      service.isWorkingCopyOf(copyId, service.getImport(segDisplaySet.displaySetInstanceUID))
-    ).toBe(true);
-    expect(service.isWorkingCopyOf(copyId, revision)).toBe(true);
-    expect(service.isWorkingCopyOf(copyId, { ...revision, dataSourceName: 'other' })).toBe(false);
-    // The generated SEG of each attempt was given to the store function.
-    expect(storeFn).toHaveBeenCalledTimes(3);
+    service.setSegmentLabel(id, 2, 'Renamed');
+    expect(service.getSaveState(id).dirty).toBe(true);
+    const { instance: second } = (await store()) as { instance: Record<string, unknown> };
+
+    const uids = [original, first, second].map(dataset => dataset.SOPInstanceUID);
+    expect(new Set(uids).size).toBe(3);
+    expect([first, second].map(predecessorOf)).toEqual(uids.slice(0, 2));
+    // The dialog offered the series of the one before, and each revision joined it.
+    expect(first.SeriesInstanceUID).toBe(original.SeriesInstanceUID);
+    expect(second.SeriesInstanceUID).toBe(original.SeriesInstanceUID);
+    expect(service.getSaveState(id)).toMatchObject({
+      dirty: false,
+      saved: { SOPInstanceUID: second.SOPInstanceUID },
+    });
+    // It is the same segmentation all along, still that of the row.
+    expect(service.getSegmentations().map(item => item.segmentationId)).toEqual([id]);
+    expect(row.isLoaded).toBe(true);
+    // The rows of its revisions open it too, also with an edit since.
+    const [firstRow, revision] = catalog.slice(-2);
+    paint(id, 1, [2, 2]);
+    expect(resolveOpen(row, firstRow, revision)).toEqual([undefined, id, id]);
+    expect(resolveOpen({ ...revision, dataSourceName: 'archive-2' })).toEqual([undefined]);
+    expect(revision.isLoaded).toBe(false);
+
+    // Deleted, the row loads the stored original, and the last revision holds the edits.
+    expect(framesOf(original)).toEqual(originalFrames);
+    expect(service.remove(id)).toBe(true);
+    expect(row.isLoaded).toBe(false);
+    expect(resolveOpen(row, firstRow, revision)).toEqual([undefined, undefined, undefined]);
+    await Promise.all([row.load({}), revision.load({})]);
+    const revisionId = revision.displaySetInstanceUID;
+    expect(cstSegmentation.get(id).isReadOnly).toBe(true);
+    expect(service.getSegmentation(id).segments[2].label).toBe('Segment 2');
+    expect(service.getSegmentation(revisionId).segments[2].label).toBe('Renamed');
+    expect([id, revisionId].map(each => voxelsOf(each, 1)[1])).toEqual([
+      [0, 0, 0, 0],
+      [0, 0, 1, 0],
+    ]);
   });
+
+  it('starts a new series without a predecessor when the user asks for one, and follows that one next', async () => {
+    const original = await labelmapSeg({ 1: [[0, 0]] });
+    await archive(original);
+    const [row] = catalog.slice(-1);
+    const segmentationId = row.displaySetInstanceUID;
+    await row.load({});
+    service.unlockSegmentation(segmentationId);
+    const actions = getActions({ runCommand: () => archive });
+
+    answerDialog({ newSeries: true });
+    const { instance: first } = (await actions.storeSegmentation({ segmentationId })) as never as {
+      instance: Record<string, unknown>;
+    };
+    answerDialog();
+    const { instance: second } = (await actions.storeSegmentation({ segmentationId })) as never as {
+      instance: Record<string, unknown>;
+    };
+
+    expect(first.SeriesInstanceUID).not.toBe(original.SeriesInstanceUID);
+    expect(predecessorOf(first)).toBeUndefined();
+    expect(second.SeriesInstanceUID).toBe(first.SeriesInstanceUID);
+    expect(predecessorOf(second)).toBe(first.SOPInstanceUID);
+  });
+
+  it('does not read the file again over the edits when the row is opened again', async () => {
+    const row = await storedSegDisplaySet();
+    const id = row.displaySetInstanceUID;
+    await row.load({});
+    service.unlockSegmentation(id);
+    paint(id, 1, [1, 2]);
+    const edited = voxelsOf(id, 1);
+    const [dataSource] = extensionManager.getActiveDataSource();
+    const getImageIds = jest.spyOn(dataSource, 'getImageIdsForInstance');
+
+    await row.load({});
+
+    expect(getImageIds).not.toHaveBeenCalled();
+    expect(voxelsOf(id, 1)).toEqual(edited);
+    expect(cstSegmentation.get(id).isReadOnly).toBe(false);
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+  });
+
+  it.each(['a loaded SEG', 'a segmentation made here'])(
+    'counts %s as saved with the confirmed instance only, not after a download or a failure',
+    async kind => {
+      let segmentationId: string;
+      if (kind === 'a loaded SEG') {
+        const row = await storedSegDisplaySet();
+        segmentationId = row.displaySetInstanceUID;
+        await row.load({});
+        service.unlockSegmentation(segmentationId);
+      } else {
+        segmentationId = await paintedSegmentation({ 1: [[0, 0]] });
+      }
+      paint(segmentationId, 1, [0, 1]);
+      const confirmed = {
+        StudyInstanceUID: STUDY,
+        SeriesInstanceUID: '1.2.3.4.50',
+        SOPInstanceUID: '1.2.3.4.50.1',
+        imageId: 'segtest:1.2.3.4.50.1/frames/1',
+      };
+      const results = [
+        () => Promise.resolve({ kind: 'download' }),
+        () => Promise.reject(new Error('STOW failed')),
+        () => {
+          // The viewer holds the revision when its store is confirmed.
+          catalog.push({
+            ...confirmed,
+            dataSourceName: 'dicomweb',
+            displaySetInstanceUID: 'revision',
+          } as never);
+          return Promise.resolve({ kind: 'stored', instance: confirmed });
+        },
+      ];
+      const storeFn = jest.fn(() => results.shift()());
+      const actions = getActions({ runCommand: () => storeFn });
+      answerDialog({ newSeries: true });
+      const store = () => actions.storeSegmentation({ segmentationId }).catch(error => error);
+
+      await expect(store()).resolves.toEqual({ kind: 'download' });
+      expect(service.getSaveState(segmentationId)).toEqual({ dirty: true });
+
+      await expect(store()).resolves.toMatchObject({ message: 'STOW failed' });
+      expect(service.getSaveState(segmentationId)).toEqual({ dirty: true });
+
+      await expect(store()).resolves.toEqual({ kind: 'stored', instance: confirmed });
+      const { imageId, ...identity } = confirmed;
+      expect(service.getSaveState(segmentationId)).toEqual({
+        dirty: false,
+        saved: { ...identity, dataSourceName: 'dicomweb', savedAt: expect.any(Number) },
+      });
+      expect(service.hasUnsavedChanges()).toBe(false);
+      expect(service.getSegmentation(segmentationId).predecessorImageId).toBe(imageId);
+      // The generated SEG of each attempt was given to the store function.
+      expect(storeFn).toHaveBeenCalledTimes(3);
+    }
+  );
 });
 
 describe('LABELMAP padding and segment zero', () => {
@@ -1230,7 +1330,8 @@ describe('LABELMAP padding and segment zero', () => {
     }
     const displaySet = storeSeg(dataset);
     await displaySet.load({});
-    const id = await service.createWorkingCopy(displaySet.displaySetInstanceUID);
+    const id = displaySet.displaySetInstanceUID;
+    service.unlockSegmentation(id);
     const rows = Object.values(service.getSegmentation(id).segments);
     const organ = rows.find(segment => segment.label === 'Organ');
     expect(organ).toBeDefined();
@@ -1263,7 +1364,8 @@ describe('SEG re-encoding', () => {
     first.RecommendedDisplayCIELabValue = original;
     const loaded = storeSeg(dataset);
     await loaded.load({});
-    const id = await service.createWorkingCopy(loaded.displaySetInstanceUID);
+    const id = loaded.displaySetInstanceUID;
+    service.unlockSegmentation(id);
     const color = async (uid: string) => {
       const { stored } = await storedAs(id, uid);
       return itemsOf(stored.SegmentSequence)[0].RecommendedDisplayCIELabValue;
@@ -1310,7 +1412,7 @@ describe('SEG release by DisplaySetService', () => {
     return row;
   }
 
-  /** Paints a voxel of a copy as a brush does, which makes the copy dirty. */
+  /** Paints a voxel as a brush does, which is an unsaved change. */
   function paint(segmentationId: string, slice: number, voxel: number) {
     const frames = cstSegmentation.getLabelmapImageIds(segmentationId);
     cache.getImage(frames[slice]).voxelManager.getWritableScalarData()[voxel] = 1;
@@ -1324,9 +1426,7 @@ describe('SEG release by DisplaySetService', () => {
   beforeEach(() => {
     displaySetService = new DisplaySetService();
     // The handler, the commands and the segmentation service read this catalog.
-    for (const services of [servicesManager.services, service.servicesManager.services]) {
-      (services as Record<string, unknown>).displaySetService = displaySetService;
-    }
+    (servicesManager.services as Record<string, unknown>).displaySetService = displaySetService;
     displaySetService.addDisplaySets({
       ...ctDisplaySet,
       imageIds: [...sourceIds],
@@ -1338,46 +1438,67 @@ describe('SEG release by DisplaySetService', () => {
     displaySetService.onModeExit();
   });
 
-  it('closes the SEG of a removed row with its frames, and keeps edited copies with their unsaved changes', async () => {
-    const row = addRow(await labelmapSeg({ 1: [[0, 0]], 2: [[2, 1]] }));
+  it.each(['opened', 'loaded'])(
+    'closes the %s SEG of a removed row with its frames, and loads it when the row is back',
+    async state => {
+      const row = addRow(await labelmapSeg({ 1: [[0, 0]], 2: [[2, 1]] }));
+      const id = row.displaySetInstanceUID;
+      await displaySetService.load(id);
+      if (state === 'loaded') {
+        service.unlockSegmentation(id);
+      }
+      const frames = cstSegmentation.getLabelmapImageIds(id);
+
+      displaySetService.deleteDisplaySet(id);
+
+      expect(service.getSegmentation(id)).toBeUndefined();
+      expect(service.getImport(id)).toBeUndefined();
+      expect(collections.get(id)).toBeUndefined();
+      frames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
+      expect(row.isLoaded).toBe(false);
+
+      displaySetService.addDisplaySets(row);
+      expect(row.isLoaded).toBe(false);
+      await displaySetService.load(id);
+      expect(row.isLoaded).toBe(true);
+      expect(cstSegmentation.get(id).isReadOnly).toBe(true);
+    }
+  );
+
+  it('keeps the unsaved changes of a removed row, and gives them to the row of the same instance', async () => {
+    const dataset = await labelmapSeg({ 1: [[0, 0]], 2: [[2, 1]] });
+    const row = addRow(dataset);
     const id = row.displaySetInstanceUID;
     await displaySetService.load(id);
-    const frames = cstSegmentation.getLabelmapImageIds(id);
-    const editedId = await service.createWorkingCopy(id);
-    const cleanId = await service.createWorkingCopy(id);
-    paint(editedId, 1, 3);
-    const edited = voxelsOf(editedId, 1);
+    service.unlockSegmentation(id);
+    paint(id, 1, 3);
+    const edited = voxelsOf(id, 1);
     expect(edited[1][3]).toBe(1);
-    expect(service.getWorkingCopy(editedId).dirty).toBe(true);
 
     displaySetService.deleteDisplaySet(id);
 
-    expect(service.getSegmentation(id)).toBeUndefined();
-    expect(service.getImport(id)).toBeUndefined();
-    expect(collections.get(id)).toBeUndefined();
-    frames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
-    expect(row.isLoaded).toBe(false);
-    // The copies own their frames: the edit and the edit states stay.
-    expect(service.getWorkingCopy(editedId)).toMatchObject({ dirty: true });
-    expect(service.getWorkingCopy(cleanId)).toMatchObject({ dirty: false });
     expect(service.hasUnsavedChanges()).toBe(true);
-    expect(voxelsOf(editedId, 1)).toEqual(edited);
-    expect(voxelsOf(cleanId, 2)).toEqual([
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 1, 0, 0],
-    ]);
-
-    // The same row comes back, and loads again.
-    displaySetService.addDisplaySets(row);
-    expect(row.isLoaded).toBe(false);
-    await displaySetService.load(id);
+    expect(voxelsOf(id, 1)).toEqual(edited);
+    // The grid keeps the edits on screen while the row that left says it has them.
     expect(row.isLoaded).toBe(true);
-    expect(voxelsOf(id, 1)).toEqual([
-      [1, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-    ]);
+
+    // Another instance under the id cannot take the place of the edits.
+    const other = addRow(await labelmapSeg({ 1: [[2, 3]] }), id);
+    expect(other.isLoaded).toBe(false);
+    await expect(displaySetService.load(id)).rejects.toThrow('already exists');
+    expect(voxelsOf(id, 1)).toEqual(edited);
+    displaySetService.deleteDisplaySet(id);
+
+    // The same instance in a new row shows them, without a read of the file.
+    const back = addRow(dataset);
+    expect(back.isLoaded).toBe(true);
+    await displaySetService.load(id);
+    expect(voxelsOf(id, 1)).toEqual(edited);
+
+    // Saved, they leave with that row.
+    service.beginSave(id).confirm({ SOPInstanceUID: '1.2.3' });
+    displaySetService.deleteDisplaySet(id);
+    expect(service.getSegmentation(id)).toBeUndefined();
   });
 
   it('gives a later row under the same id its own SEG, not the one of the row it replaced', async () => {
@@ -1416,7 +1537,7 @@ describe('SEG release by DisplaySetService', () => {
     const frames = cstSegmentation.getLabelmapImageIds(id);
 
     first.release();
-    // A copy of the current row is another object: not the owner either.
+    // A spread of the current row is another object: not the owner either.
     ({ ...second }).release();
     // A row of another catalog under the same id, which never loaded.
     const other = {
@@ -1554,7 +1675,7 @@ describe('SEG release by DisplaySetService', () => {
       const first = addRow(await labelmapSeg({ 1: [[0, 0]] }), id);
       const sizeBefore = cache.getCacheSize();
       const { load } = first;
-      // A copy takes the id. Its fields are values read from `first`, and
+      // A spread takes the id. Its fields are values read from `first`, and
       // its functions are those of `first`: it is not a display set of its own.
       const copy = { ...first } as AppTypes.DisplaySet;
       displaySetService.addDisplaySets(copy);

@@ -6,8 +6,11 @@ import { cache, imageLoader, metaData, type Types as csTypes } from '@cornerston
 import {
   annotation,
   collections,
+  context,
+  display,
   Enums as csToolsEnums,
   segmentation,
+  setReadOnly,
   unload,
   type Types as cstTypes,
 } from '@cornerstonejs/tools';
@@ -22,11 +25,14 @@ const refs = ['ref:0', 'ref:1', 'ref:2'];
 let unique = 0;
 const nextId = (prefix: string) => `${prefix}-${++unique}`;
 
+/** Two dimension groups of three slices, as a 4D series lists them. */
+const refs4D = [1, 2].map(group => [0, 1, 2].map(slice => `ref:${slice}:${group}`));
+
 function planeProvider(type: string, imageId: string) {
   if (typeof imageId !== 'string' || !imageId.startsWith('ref:')) {
     return undefined;
   }
-  const index = Number(imageId.split(':')[1]);
+  const [index, group] = imageId.split(':').slice(1).map(Number);
   switch (type) {
     case 'imagePlaneModule':
       return {
@@ -55,6 +61,8 @@ function planeProvider(type: string, imageId: string) {
       };
     case 'instance':
       return { SOPInstanceUID: `sop-${index}` };
+    case 'TemporalPositionIdentifier':
+      return group;
     default:
       return undefined;
   }
@@ -70,8 +78,19 @@ function labelGroup(values: number[][]): csTypes.IImage[] {
   return frames;
 }
 
-function frameData(imageId: string): Uint8Array | Uint16Array {
-  return cache.getImage(imageId).voxelManager.getWritableScalarData() as Uint8Array | Uint16Array;
+const { triggerSegmentationDataModified } = segmentation.triggerSegmentationEvents;
+
+/** Writes a voxel of the primary layer and tells of it, as a brush does. */
+function paint(segmentationId: string, slice = 1, voxel = 5, label = 1) {
+  const imageId = segmentation.getLabelmapImageIds(segmentationId)[slice];
+  cache.getImage(imageId).voxelManager.setAtIndex(voxel, label);
+  triggerSegmentationDataModified(segmentationId, [slice], label);
+}
+
+function voxelsOf(segmentationId: string): number[][] {
+  return segmentation
+    .getLabelmapImageIds(segmentationId)
+    .map(imageId => Array.from(cache.getImage(imageId).voxelManager.getScalarData()));
 }
 
 const ctDisplaySet = {
@@ -126,47 +145,38 @@ function segDisplaySet({ overlapping = false } = {}) {
   };
 }
 
-function lengthRecord(annotationUID: string): cstTypes.Annotation {
-  return {
-    annotationUID,
-    metadata: {
-      toolName: 'Length',
-      FrameOfReferenceUID: FRAME_OF_REFERENCE,
-      referencedImageId: 'ref:1',
-    },
-    data: {
-      label: 'Original',
-      handles: {
-        points: [
-          [0, 0, 1],
-          [2, 2, 1],
-        ],
-      },
-      cachedStats: {},
-    },
-  } as cstTypes.Annotation;
-}
+/** A display set row of a stored object, which loads and releases its import. */
+const rowOf = ({
+  StudyInstanceUID,
+  SeriesInstanceUID,
+  SOPInstanceUID,
+}: ReturnType<typeof segDisplaySet>) => ({ StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID });
 
 let service: SegmentationService;
+let services: Record<string, unknown>;
+
+/** What a viewport needs for Cornerstone's display settings. Nothing mounts or renders. */
+const fakeViewport = (id: string) =>
+  ({ id, renderingEngineId: 'engine', type: 'stack' }) as unknown as csTypes.IViewport;
 
 beforeAll(() => {
   metaData.addProvider(planeProvider, 10000);
 });
 
 beforeEach(() => {
-  const servicesManager = {
-    services: {
-      displaySetService: {
-        getDisplaySetByUID: (uid: string) => (uid === 'ct-1' ? ctDisplaySet : undefined),
-      },
-      cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
+  services = {
+    displaySetService: {
+      getDisplaySetByUID: (uid: string) => (uid === 'ct-1' ? ctDisplaySet : undefined),
     },
-  } as unknown as AppTypes.ServicesManager;
+    cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
+  };
+  const servicesManager = { services } as unknown as AppTypes.ServicesManager;
   service = new SegmentationService({ servicesManager });
   service.onModeEnter();
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   service.removeAllSegmentations();
   service.destroy();
   annotation.state.removeAllAnnotations();
@@ -252,13 +262,17 @@ describe('SEG import', () => {
     expect(service.getSegmentation(id)).toBe(stored);
   });
 
-  it('closes an import on remove, while a user delete is refused', async () => {
+  it('closes a read-only import on remove, while a user delete is refused', async () => {
     const id = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
 
     expect(segmentation.removeSegmentation(id)).toBe(false);
     expect(service.getSegmentation(id)).toBeDefined();
 
+    // The grid hears first: a viewport that the SEG is open in would load it again.
+    const forgetCollection = jest.fn(() => expect(service.getSegmentation(id)).toBeDefined());
+    services.viewportGridService = { forgetCollection };
     expect(service.remove(id)).toBe(true);
+    expect(forgetCollection.mock.calls).toEqual([[id]]);
     expect(service.getSegmentation(id)).toBeUndefined();
     expect(service.getImport(id)).toBeUndefined();
   });
@@ -292,13 +306,10 @@ describe('import owners and release', () => {
   const owned = (seg: ReturnType<typeof segDisplaySet>) =>
     seg.labelMapImages.flat().map(frame => frame.imageId);
 
-  it('releases an import for its owner only, and keeps the copies made from it', async () => {
+  it('releases an import for its owner only', async () => {
     const owner = {};
     const seg = segDisplaySet();
     const id = await service.createSegmentationForSEGDisplaySet(seg, { owner });
-    const copyId = await service.createWorkingCopy(id);
-    segmentation.triggerSegmentationEvents.triggerSegmentationDataModified(copyId, undefined, 1);
-    const copyFrames = segmentation.getLabelmapImageIds(copyId);
     const removed = jest.fn();
     service.subscribe(service.EVENTS.SEGMENTATION_REMOVED, removed);
 
@@ -317,9 +328,63 @@ describe('import owners and release', () => {
     expect(collections.get(id)).toBeUndefined();
     owned(seg).forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
     expect(removed.mock.calls).toEqual([[{ segmentationId: id }]]);
-    expect(service.getWorkingCopy(copyId)).toMatchObject({ dirty: true });
-    copyFrames.forEach(frame => expect(cache.getImage(frame)).toBeDefined());
     expect(service.releaseImport(id, owner)).toBe(false);
+  });
+
+  it('releases a loaded import without unsaved changes, locked or not', async () => {
+    const owner = {};
+    const id = await service.createSegmentationForSEGDisplaySet(segDisplaySet(), { owner });
+    service.unlockSegmentation(id);
+    service.setSegmentLocked(id, 1, true);
+
+    expect(service.releaseImport(id, owner)).toBe(true);
+    expect(service.getSegmentation(id)).toBeUndefined();
+  });
+
+  it('keeps unsaved changes when the row leaves, for the row of the same stored instance', async () => {
+    const seg = segDisplaySet();
+    const row = rowOf(seg);
+    const id = await service.createSegmentationForSEGDisplaySet(seg, { owner: row });
+    service.unlockSegmentation(id);
+    paint(id);
+    const edited = service.getSegmentation(id);
+
+    expect(service.releaseImport(id, row)).toBe(false);
+
+    expect(service.getSegmentation(id)).toBe(edited);
+    expect(service.hasUnsavedChanges()).toBe(true);
+    const otherInstance = { ...row, SOPInstanceUID: 'another-sop' };
+    const otherArchive = { ...row, dataSourceName: 'archive-2' };
+    for (const other of [otherInstance, otherArchive, {}]) {
+      expect(service.isImportedBy(id, other)).toBe(false);
+      expect(service.releaseImport(id, other)).toBe(false);
+    }
+
+    // The same instance is back in another row: nothing is read over the edits.
+    const back = rowOf(seg);
+    expect(service.isImportedBy(id, back)).toBe(true);
+    const again = { ...segDisplaySet(), ...rowOf(seg), displaySetInstanceUID: id };
+    await expect(service.createSegmentationForSEGDisplaySet(again, { owner: back })).resolves.toBe(
+      id
+    );
+    service.releaseUnclaimedLabelmapImages(owned(again));
+    expect(service.getSegmentation(id)).toBe(edited);
+
+    service.beginSave(id).confirm({ SOPInstanceUID: 'stored' });
+    expect(service.releaseImport(id, back)).toBe(true);
+    expect(service.getSegmentation(id)).toBeUndefined();
+  });
+
+  it('releases an import at the end of a session, unsaved changes included', async () => {
+    const owner = {};
+    const id = await service.createSegmentationForSEGDisplaySet(segDisplaySet(), { owner });
+    service.unlockSegmentation(id);
+    paint(id);
+    service.destroy();
+
+    expect(service.hasUnsavedChanges()).toBe(false);
+    expect(service.releaseImport(id, owner)).toBe(true);
+    expect(service.getSegmentation(id)).toBeUndefined();
   });
 
   it('does not release a segmentation that is not an import, nor one the user closed', async () => {
@@ -412,11 +477,11 @@ describe('import owners and release', () => {
 });
 
 describe('editable label capacity', () => {
-  it.each(['new', 'copy', 'dynamic'])('can grow a %s mask past 255 segments', async kind => {
+  it.each(['new', 'loaded', 'dynamic'])('can grow a %s mask past 255 segments', async kind => {
     let id: string;
-    if (kind === 'copy') {
-      const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-      id = await service.createWorkingCopy(sourceId);
+    if (kind === 'loaded') {
+      id = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
+      service.unlockSegmentation(id);
     } else {
       const dynamic = kind === 'dynamic';
       const displaySet = {
@@ -439,8 +504,9 @@ describe('editable label capacity', () => {
       expect(service.addSegment(id, { active: false })).toBe(i);
     }
     const labelmap = service.getSegmentation(id).representationData.Labelmap;
-    expect(labelmap.segmentBindings[256].labelValue).toBe(256);
-    const [imageId] = segmentation.getLabelmapImageIds(id);
+    const { labelmapId, labelValue } = labelmap.segmentBindings[256];
+    expect(labelValue).toBe(256);
+    const [imageId] = labelmap.labelmaps[labelmapId].imageIds;
     const manager = cache.getImage(imageId).voxelManager;
     manager.setAtIndex(0, 256);
     expect(manager.getAtIndex(0)).toBe(256);
@@ -448,6 +514,41 @@ describe('editable label capacity', () => {
     if (kind === 'dynamic') {
       expect(manager.getWritableScalarData()).toBeUndefined();
     }
+  });
+
+  it('gives a loaded SEG one wider layer when its 8-bit labels run out, and no frame stays behind', async () => {
+    const seg = segDisplaySet();
+    const id = await service.createSegmentationForSEGDisplaySet(seg);
+    service.unlockSegmentation(id);
+    const before = voxelsOf(id);
+    const labelmap = () => service.getSegmentation(id).representationData.Labelmap;
+    for (let index = 4; index <= 255; index++) {
+      service.addSegment(id, { active: false });
+    }
+    expect(Object.keys(labelmap().labelmaps)).toHaveLength(1);
+    const [loadedLayer] = Object.keys(labelmap().labelmaps);
+
+    // Cornerstone replaces labelmap data only while every segment is unlocked.
+    service.setSegmentLocked(id, 2, true);
+    expect(service.addSegment(id)).toBe(false);
+    service.setSegmentLocked(id, 2, false);
+
+    expect(service.addSegment(id)).toBe(256);
+    expect(service.addSegment(id)).toBe(257);
+
+    const layers = labelmap().labelmaps;
+    expect(Object.keys(layers)).toHaveLength(2);
+    expect(labelmap().segmentBindings[255]).toEqual({ labelmapId: loadedLayer, labelValue: 255 });
+    expect(labelmap().segmentBindings[257].labelmapId).toBe(labelmap().primaryLabelmapId);
+    expect(
+      layers[loadedLayer].imageIds.map(imageId =>
+        Array.from(cache.getImage(imageId).voxelManager.getScalarData())
+      )
+    ).toEqual(before);
+
+    const frames = Object.values(layers).flatMap(layer => layer.imageIds);
+    expect(service.remove(id)).toBe(true);
+    frames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
   });
 });
 
@@ -572,170 +673,6 @@ describe('created segmentations', () => {
   });
 });
 
-describe('segmentation working copies', () => {
-  it('copies an import next to it with its own id, collection and frames', async () => {
-    const seg = segDisplaySet({ overlapping: true });
-    const sourceId = await service.createSegmentationForSEGDisplaySet(seg);
-    const source = service.getSegmentation(sourceId);
-    const sourceLabelmap = source.representationData.Labelmap;
-    const changes: string[] = [];
-    service.subscribe(service.EVENTS.WORKING_COPY_MODIFIED, ({ change }) => changes.push(change));
-
-    const copyId = await service.createWorkingCopy(sourceId);
-
-    const copy = service.getSegmentation(copyId);
-    expect(copyId).not.toBe(sourceId);
-    expect(copy.collectionId).toBe(copyId);
-    expect(segmentation.get(copyId).isReadOnly).toBe(false);
-    expect(copy.source).toEqual(source.source);
-    expect(copy.predecessorImageId).toBe(source.predecessorImageId);
-    expect(copy.segments[3]).toMatchObject({ label: 'Lesion', color: [0, 0, 200, 255] });
-    expect(copy.segments[3].segmentUID).not.toBe(source.segments[3].segmentUID);
-
-    // The same layers and label values, in frames of its own.
-    const copyLabelmap = copy.representationData.Labelmap;
-    const sourceLayers = Object.values(sourceLabelmap.labelmaps);
-    const copyLayers = Object.values(copyLabelmap.labelmaps);
-    expect(copyLayers).toHaveLength(sourceLayers.length);
-    copyLayers.forEach((layer, i) => {
-      expect(layer.referencedImageIds).toEqual(sourceLayers[i].referencedImageIds);
-      layer.imageIds.forEach((imageId, frame) => {
-        expect(imageId).not.toBe(sourceLayers[i].imageIds[frame]);
-        expect(Array.from(frameData(imageId))).toEqual(
-          Array.from(frameData(sourceLayers[i].imageIds[frame]))
-        );
-      });
-    });
-    for (const index of [1, 2, 3]) {
-      expect(copyLabelmap.segmentBindings[index].labelValue).toBe(
-        sourceLabelmap.segmentBindings[index].labelValue
-      );
-    }
-
-    // Writing into the copy leaves the original alone.
-    const copyFrame = copyLayers[0].imageIds[1];
-    const sourceFrame = sourceLayers[0].imageIds[1];
-    frameData(copyFrame)[0] = 1;
-    expect(frameData(sourceFrame)[0]).toBe(0);
-
-    // The original is intact and still listed.
-    expect(service.getSegmentation(sourceId)).toBe(source);
-    expect(segmentation.get(sourceId).isReadOnly).toBe(true);
-
-    expect(service.getWorkingCopy(copyId)).toMatchObject({
-      id: copyId,
-      kind: 'segmentation',
-      collectionId: copyId,
-      dirty: false,
-      provenance: {
-        sourceId,
-        sourceCollectionId: seg.displaySetInstanceUID,
-        displaySetInstanceUID: seg.displaySetInstanceUID,
-        SeriesInstanceUID: seg.SeriesInstanceUID,
-        SOPInstanceUID: seg.SOPInstanceUID,
-      },
-    });
-    expect(service.getWorkingCopies({ sourceId }).map(item => item.id)).toEqual([copyId]);
-    expect(changes).toEqual(['created']);
-  });
-
-  it('tracks edits, selection and saves of a copy', async () => {
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId, { label: 'Edited' });
-    const { triggerSegmentationDataModified } = segmentation.triggerSegmentationEvents;
-
-    // Selection and edits of the original do not make the copy dirty.
-    service.setActiveSegment(copyId, 2);
-    triggerSegmentationDataModified(sourceId);
-    expect(service.getWorkingCopy(copyId).dirty).toBe(false);
-    expect(service.hasUnsavedChanges()).toBe(false);
-
-    triggerSegmentationDataModified(copyId, undefined, 1);
-    expect(service.getWorkingCopy(copyId).dirty).toBe(true);
-    expect(service.hasUnsavedChanges()).toBe(true);
-
-    const saved = service.beginWorkingCopySave(copyId)({
-      SOPInstanceUID: 'saved-sop',
-      SeriesInstanceUID: 'saved-series',
-      predecessorImageId: 'wadors:saved',
-    });
-    expect(saved.dirty).toBe(false);
-    expect(service.hasUnsavedChanges()).toBe(false);
-    expect(saved.saved).toMatchObject({
-      SOPInstanceUID: 'saved-sop',
-      SeriesInstanceUID: 'saved-series',
-    });
-    expect(service.getSegmentation(copyId).predecessorImageId).toBe('wadors:saved');
-
-    // A renamed segment is an edit of the copy.
-    expect(service.setSegmentLabel(copyId, 1, 'Left liver')).toBe(true);
-    expect(service.getWorkingCopy(copyId).dirty).toBe(true);
-  });
-
-  it('builds the viewport display that keeps unrelated drawings and hides the original while editing', async () => {
-    const seg = segDisplaySet();
-    const sourceId = await service.createSegmentationForSEGDisplaySet(seg);
-    const copyId = await service.createWorkingCopy(sourceId);
-
-    expect(
-      service.getWorkingCopyDisplay(copyId, {
-        default: 'edit',
-        [seg.displaySetInstanceUID]: 'view',
-      })
-    ).toEqual({
-      collections: { default: 'edit', [seg.displaySetInstanceUID]: 'hide', [copyId]: 'edit' },
-      activeSegmentationId: copyId,
-    });
-    expect(() => service.getWorkingCopyDisplay('missing')).toThrow('Unknown working copy');
-  });
-
-  it('discards a copy, its collection and its frames, and keeps the original', async () => {
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    const sourceFrames = segmentation.getLabelmapImageIds(sourceId);
-    const copyId = await service.createWorkingCopy(sourceId);
-    const copyFrames = segmentation.getLabelmapImageIds(copyId);
-
-    expect(service.discardWorkingCopy(copyId)).toBe(true);
-
-    expect(service.getSegmentation(copyId)).toBeUndefined();
-    expect(service.getWorkingCopy(copyId)).toBeUndefined();
-    expect(collections.get(copyId)).toBeUndefined();
-    copyFrames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
-    expect(service.getSegmentation(sourceId)).toBeDefined();
-    sourceFrames.forEach(frame => expect(cache.getImage(frame)).toBeDefined());
-    expect(service.discardWorkingCopy(copyId)).toBe(false);
-  });
-
-  it('discards the copy when it is removed', async () => {
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId);
-
-    expect(service.remove(copyId)).toBe(true);
-    expect(service.getWorkingCopy(copyId)).toBeUndefined();
-    expect(service.getSegmentation(sourceId)).toBeDefined();
-  });
-
-  it('forgets a copy that other code unloads, and releases its frames', async () => {
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId);
-    const copyFrames = segmentation.getLabelmapImageIds(copyId);
-
-    segmentation.removeAllSegmentations();
-
-    expect(service.getWorkingCopy(copyId)).toBeUndefined();
-    copyFrames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
-  });
-
-  it('refuses to copy into an existing id and leaves nothing behind on failure', async () => {
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    await expect(service.createWorkingCopy(sourceId, { segmentationId: sourceId })).rejects.toThrow(
-      'already exists'
-    );
-    await expect(service.createWorkingCopy('missing')).rejects.toThrow('Unknown segmentation');
-    expect(service.getWorkingCopies()).toEqual([]);
-  });
-});
-
 function rtDisplaySet() {
   const displaySetInstanceUID = nextId('rt-ds');
   const square = (z: number) =>
@@ -786,7 +723,7 @@ function contourUIDs(segmentationId: string) {
   >;
 }
 
-describe('RTSTRUCT import and contour working copies', () => {
+describe('RTSTRUCT import', () => {
   it('registers an RTSTRUCT read-only as contours in its own collection', async () => {
     const rt = rtDisplaySet();
     const id = await service.createSegmentationForRTDisplaySet(rt);
@@ -807,175 +744,618 @@ describe('RTSTRUCT import and contour working copies', () => {
       collectionId: rt.displaySetInstanceUID,
     });
   });
+});
 
-  it('copies every contour of an RTSTRUCT into an editable copy and keeps the original', async () => {
-    const rt = rtDisplaySet();
-    const sourceId = await service.createSegmentationForRTDisplaySet(rt);
-    const sourceUIDs = contourUIDs(sourceId);
-    const sourceCenter = service.getSegmentation(sourceId).segments[2].cachedStats.center;
+const importOf = {
+  SEG: () => service.createSegmentationForSEGDisplaySet(segDisplaySet()),
+  RTSTRUCT: () => service.createSegmentationForRTDisplaySet(rtDisplaySet()),
+};
 
-    const copyId = await service.createWorkingCopy(sourceId);
+describe('loading an import for editing', () => {
+  it('unlocks a SEG in place, with the same frames and segments', async () => {
+    const id = await importOf.SEG();
+    const stored = service.getSegmentation(id);
+    const frames = segmentation.getLabelmapImageIds(id);
 
-    const copyUIDs = contourUIDs(copyId);
-    expect([...copyUIDs.keys()].sort()).toEqual([...sourceUIDs.keys()].sort());
-    for (const [index, uids] of copyUIDs) {
-      expect(uids.size).toBe(sourceUIDs.get(index).size);
-      for (const uid of uids) {
-        expect(sourceUIDs.get(index).has(uid)).toBe(false);
-        const contour = annotation.state.getAnnotation(uid);
-        expect(contour.collectionId).toBe(copyId);
-        expect(contour.data.segmentation).toEqual({ segmentationId: copyId, segmentIndex: index });
-      }
-    }
-    // The original keeps its contours, its protection and its collection.
-    for (const [index, uids] of sourceUIDs) {
-      for (const uid of uids) {
-        expect(annotation.state.getAnnotation(uid).data.segmentation).toEqual({
-          segmentationId: sourceId,
-          segmentIndex: index,
-        });
-      }
-    }
-    expect(segmentation.get(sourceId).isReadOnly).toBe(true);
-    expect(segmentation.get(copyId).isReadOnly).toBe(false);
-    expect(service.getSegmentation(copyId).segments[2].cachedStats.center).toEqual(sourceCenter);
-    expect(service.getWorkingCopy(copyId)).toMatchObject({
-      dirty: false,
-      provenance: { sourceId, displaySetInstanceUID: rt.displaySetInstanceUID },
+    expect(service.unlockSegmentation(id)).toBe(true);
+
+    expect(service.getSegmentation(id)).toBe(stored);
+    expect(service.getSegmentations()).toHaveLength(1);
+    expect(segmentation.getLabelmapImageIds(id)).toEqual(frames);
+    expect(segmentation.get(id).isReadOnly).toBe(false);
+    expect(service.checkAccess('edit', { segmentationId: id })).toEqual({ allowed: true });
+    expect(service.setSegmentLabel(id, 1, 'Left liver')).toBe(true);
+    expect(service.getImport(id)).toMatchObject({ Modality: 'SEG', segmentationId: id });
+  });
+
+  it('unlocks the contours of an RTSTRUCT with it', async () => {
+    const id = await importOf.RTSTRUCT();
+    const uids = [...contourUIDs(id).values()].flatMap(set => [...set]);
+    expect(uids).toHaveLength(3);
+    uids.forEach(uid => expect(annotation.get(uid).isReadOnly).toBe(true));
+
+    expect(service.unlockSegmentation(id)).toBe(true);
+
+    expect([...contourUIDs(id).values()].flatMap(set => [...set])).toEqual(uids);
+    uids.forEach(uid => {
+      expect(annotation.get(uid).isReadOnly).toBe(false);
+      expect(annotation.state.removeAnnotation(uid)).toBe(true);
     });
   });
 
-  it('marks a contour copy dirty when one of its contours changes', async () => {
-    const sourceId = await service.createSegmentationForRTDisplaySet(rtDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId);
-    const [copied] = contourUIDs(copyId).get(1);
-    const [original] = contourUIDs(sourceId).get(1);
+  it('says whether it can be edited, not whether anything changed', async () => {
+    const id = await importOf.SEG();
+    service.unlockSegmentation(id);
+    expect(service.unlockSegmentation(id)).toBe(true);
+    expect(service.unlockSegmentation('missing')).toBe(false);
 
-    annotation.state.triggerAnnotationModified(annotation.state.getAnnotation(original));
-    expect(service.getWorkingCopy(copyId).dirty).toBe(false);
-
-    annotation.state.triggerAnnotationModified(annotation.state.getAnnotation(copied));
-    expect(service.getWorkingCopy(copyId).dirty).toBe(true);
+    const guarded = await importOf.SEG();
+    setReadOnly({ collectionId: guarded }, true);
+    expect(service.unlockSegmentation(guarded)).toBe(false);
   });
 
-  it('discards a contour copy with its contours and keeps the original', async () => {
-    const sourceId = await service.createSegmentationForRTDisplaySet(rtDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId);
-    const copied = [...contourUIDs(copyId).values()].flatMap(uids => [...uids]);
+  it('shows the stored colors again, which a save writes, in every viewport', async () => {
+    const id = await importOf.SEG();
+    const viewports = { 'vp-1': fakeViewport('vp-1'), 'vp-2': fakeViewport('vp-2') };
+    services.cornerstoneViewportService = {
+      getCornerstoneViewport: (key: string) => viewports[key],
+    };
+    // The viewports are view-only here, so a color is for display.
+    services.viewportGridService = {
+      getState: () => ({ viewports: new Map(Object.keys(viewports).map(key => [key, {}])) }),
+      getActiveViewportId: () => 'vp-1',
+    };
+    const colorIn = (key: string) => service.getSegmentColor(key, id, 1);
+    expect(service.setSegmentColor('vp-2', id, 1, [1, 2, 3, 255])).toBe(true);
+    expect(colorIn('vp-1')).toEqual([200, 0, 0, 255]);
+    expect(colorIn('vp-2')).toEqual([1, 2, 3, 255]);
 
-    expect(service.discardWorkingCopy(copyId)).toBe(true);
+    service.unlockSegmentation(id);
+    expect(colorIn('vp-2')).toEqual([200, 0, 0, 255]);
 
-    copied.forEach(uid => expect(annotation.state.getAnnotation(uid)).toBeUndefined());
-    expect(contourUIDs(sourceId).get(2).size).toBe(2);
+    // A display color from a time without edit access does not hide a new stored one.
+    segmentation
+      .get(id)
+      .segment(1)
+      .display.forViewport(viewports['vp-2'])
+      .setStyle({
+        color: [9, 9, 9, 255],
+      });
+    jest.spyOn(service, 'checkAccess').mockReturnValue({ allowed: true });
+    expect(service.setSegmentColor('vp-1', id, 1, [7, 8, 9, 255])).toBe(true);
+    expect(service.getSegmentation(id).segments[1].color).toEqual([7, 8, 9, 255]);
+    expect(['vp-1', 'vp-2'].map(colorIn)).toEqual([
+      [7, 8, 9, 255],
+      [7, 8, 9, 255],
+    ]);
   });
 });
 
-describe('annotation working copies', () => {
-  function importReport() {
-    const collectionId = nextId('sr');
-    const uid = nextId('length');
-    annotation.state.addAnnotations([lengthRecord(uid)], { collectionId, readOnly: true });
-    return { collectionId, uid };
+describe('removing a loaded import', () => {
+  it.each(['SEG', 'RTSTRUCT'] as const)(
+    'deletes an edited %s, which then loads from its file',
+    async kind => {
+      const source = kind === 'SEG' ? segDisplaySet() : rtDisplaySet();
+      const load = () =>
+        kind === 'SEG'
+          ? service.createSegmentationForSEGDisplaySet(source)
+          : service.createSegmentationForRTDisplaySet(source);
+      const id = await load();
+      const geometryIds: string[] =
+        service.getSegmentation(id).representationData.Contour?.geometryIds ?? [];
+      service.unlockSegmentation(id);
+      service.setSegmentLabel(id, 1, 'Edited');
+      const forgetCollection = jest.fn(() => expect(service.getSegmentation(id)).toBeDefined());
+      services.viewportGridService = { forgetCollection };
+      jest.spyOn(service, 'checkAccess').mockReturnValue({ allowed: true });
+
+      expect(service.remove(id, 'vp-1')).toBe(true);
+
+      // Told first, as for one that is only open.
+      expect(forgetCollection.mock.calls).toEqual([[id]]);
+      expect(service.getSegmentation(id)).toBeUndefined();
+      expect(service.getImport(id)).toBeUndefined();
+      expect(service.getSaveState(id)).toBeUndefined();
+      expect(service.hasUnsavedChanges()).toBe(false);
+      expect(collections.get(id)).toBeUndefined();
+      geometryIds.forEach(geometryId => expect(cache.getGeometry(geometryId)).toBeUndefined());
+
+      if (kind === 'SEG') {
+        // The reader decodes the frames again.
+        (source as ReturnType<typeof segDisplaySet>).labelMapImages = [labelGroup([[1], [2]])];
+      }
+      await expect(load()).resolves.toBe(id);
+      expect(service.getSegmentation(id).segments[1].label).toBe(kind === 'SEG' ? 'Liver' : 'GTV');
+      expect(segmentation.get(id).isReadOnly).toBe(true);
+      expect(service.getSaveState(id)).toEqual({ dirty: false });
+    }
+  );
+
+  it('refuses it for a locked segment, as for any segmentation', async () => {
+    const id = await importOf.SEG();
+    service.unlockSegmentation(id);
+    service.setSegmentLocked(id, 1, true);
+    // The viewport would allow it: the lock is what refuses.
+    jest
+      .spyOn(service, 'checkAccess')
+      .mockImplementation((action, target) => display.check(action, target));
+    const forgetCollection = jest.fn();
+    services.viewportGridService = { forgetCollection };
+
+    expect(service.remove(id, 'vp-1')).toBe(false);
+    expect(service.getSegmentation(id)).toBeDefined();
+    expect(forgetCollection).not.toHaveBeenCalled();
+
+    service.setSegmentLocked(id, 1, false);
+    expect(service.remove(id, 'vp-1')).toBe(true);
+    expect(forgetCollection).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('unsaved changes', () => {
+  const create = {
+    labelmap: () => service.createLabelmapForDisplaySet(ctDisplaySet as never),
+    contour: () => service.createContourForDisplaySet(ctDisplaySet as never),
+  };
+
+  /** Adds a contour as the contour tools do. */
+  function draw(segmentationId: string, segmentIndex = 1) {
+    const [uid] = annotation.state.addAnnotations(
+      [
+        {
+          annotationUID: nextId('contour'),
+          metadata: {
+            toolName: 'PlanarFreehandContourSegmentationTool',
+            FrameOfReferenceUID: FRAME_OF_REFERENCE,
+            referencedImageId: 'ref:1',
+          },
+          data: {
+            contour: {
+              closed: true,
+              polyline: [
+                [0, 0, 1],
+                [2, 0, 1],
+                [2, 2, 1],
+              ],
+            },
+            segmentation: { segmentationId, segmentIndex },
+            handles: {},
+          },
+        } as cstTypes.Annotation,
+      ],
+      { collectionId: service.getSegmentation(segmentationId).collectionId }
+    );
+    expect(uid).toBeDefined();
+    return annotation.state.getAnnotation(uid);
   }
 
-  it('copies the measurements of a report under new UIDs and keeps the originals', () => {
-    const { collectionId, uid } = importReport();
+  it.each(['labelmap', 'contour'] as const)(
+    'has nothing to lose in a new %s without a drawing, whatever its names',
+    async kind => {
+      const id = await create[kind]();
+      service.setSegmentationLabel(id, 'Tumors');
+      service.addSegment(id, { label: 'Second' });
+      service.setSegmentLabel(id, 1, 'First');
+      expect(service.removeSegment(id, 2)).toBe(true);
 
-    const copy = service.createAnnotationWorkingCopy({ sourceCollectionId: collectionId });
+      expect(service.getSaveState(id)).toEqual({ dirty: false });
+      expect(service.hasUnsavedChanges()).toBe(false);
+    }
+  );
 
-    const copiedUid = copy.provenance.annotationUIDs[uid];
-    expect(copiedUid).toBeDefined();
-    expect(copiedUid).not.toBe(uid);
-    const copied = annotation.state.getAnnotation(copiedUid);
-    expect(copied.collectionId).toBe(copy.collectionId);
-    expect(copied.data.label).toBe('Original');
-    expect(annotation.get(copiedUid).isReadOnly).toBe(false);
+  it.each(['labelmap', 'contour'] as const)('counts what is drawn in a new %s', async kind => {
+    const changed = jest.fn();
+    service.subscribe(service.EVENTS.SAVE_STATE_CHANGED, changed);
+    const id = await create[kind]();
 
-    const original = annotation.state.getAnnotation(uid);
-    expect(original.collectionId).toBe(collectionId);
-    expect(annotation.get(uid).isReadOnly).toBe(true);
-    expect(copy).toMatchObject({
-      kind: 'annotation',
-      dirty: false,
-      provenance: { sourceId: collectionId, sourceCollectionId: collectionId },
+    if (kind === 'labelmap') {
+      paint(id);
+      paint(id);
+    } else {
+      draw(id);
+    }
+
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+    expect(service.hasUnsavedChanges()).toBe(true);
+    expect(changed.mock.calls).toEqual([[{ segmentationId: id, saveState: { dirty: true } }]]);
+
+    expect(service.remove(id)).toBe(true);
+    expect(service.getSaveState(id)).toBeUndefined();
+    expect(service.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('counts an edit that names no slices, such as a threshold, once a voxel holds it', async () => {
+    const id = await create.labelmap();
+    triggerSegmentationDataModified(id);
+    expect(service.getSaveState(id).dirty).toBe(false);
+
+    const [frame] = segmentation.getLabelmapImageIds(id);
+    cache.getImage(frame).voxelManager.setAtIndex(0, 1);
+    triggerSegmentationDataModified(id);
+    expect(service.getSaveState(id).dirty).toBe(true);
+  });
+
+  it.each(['SEG', 'RTSTRUCT'] as const)(
+    'has none in a %s that is opened, loaded, looked at and measured',
+    async kind => {
+      const id = await importOf[kind]();
+      const look = () => {
+        service.setActiveSegment(id, 2);
+        service.setSegmentCachedStats(id, 1, { volume: 12 });
+        service.setSegmentVisibility(undefined, id, 1, false);
+        segmentation.get(id).display.setStyle({ fillAlpha: 0.1 });
+      };
+      look();
+      service.setSegmentColor(undefined, id, 1, [1, 2, 3, 255]);
+      expect(service.getSaveState(id)).toEqual({ dirty: false });
+
+      service.unlockSegmentation(id);
+      look();
+      expect(service.setSegmentLocked(id, 1, true)).toBe(true);
+      expect(service.setSegmentLocked(id, 1, false)).toBe(true);
+      expect(service.getSaveState(id)).toEqual({ dirty: false });
+      expect(service.hasUnsavedChanges()).toBe(false);
+    }
+  );
+
+  it('has none in contours that arrive editable, until one changes', async () => {
+    const id = await service.createSegmentationForRTDisplaySet(rtDisplaySet(), { readOnly: false });
+    expect(service.getSaveState(id)).toEqual({ dirty: false });
+
+    draw(id, 2);
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+  });
+
+  it.each<[string, (id: string) => unknown]>([
+    ['a voxel', id => paint(id)],
+    ['the name', id => service.setSegmentationLabel(id, 'Renamed')],
+    ['the name of a segment', id => service.setSegmentLabel(id, 1, 'Left liver')],
+    ['the color of a segment', id => service.setSegmentColor(undefined, id, 1, [1, 1, 1, 255])],
+    ['a new segment', id => service.addSegment(id)],
+    ['a deleted segment', id => service.removeSegment(id, 3)],
+  ])('counts %s of a loaded SEG', async (_, edit) => {
+    const id = await importOf.SEG();
+    service.unlockSegmentation(id);
+    edit(id);
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+  });
+
+  it('counts a changed or deleted contour of a loaded RTSTRUCT, not its new statistics', async () => {
+    const id = await importOf.RTSTRUCT();
+    service.unlockSegmentation(id);
+    const [first, second] = [...contourUIDs(id).get(2)].map(annotation.state.getAnnotation);
+    const { triggerAnnotationModified, removeAnnotation } = annotation.state;
+
+    triggerAnnotationModified(first, undefined, csToolsEnums.ChangeTypes.StatsUpdated);
+    expect(service.getSaveState(id).dirty).toBe(false);
+    triggerAnnotationModified(first);
+    expect(service.getSaveState(id).dirty).toBe(true);
+
+    service.beginSave(id).confirm({ SOPInstanceUID: 'stored' });
+    expect(removeAnnotation(second.annotationUID)).toBe(true);
+    expect(service.getSaveState(id).dirty).toBe(true);
+  });
+
+  it('ignores data events of another representation, and of a view that changed', async () => {
+    const contourId = await importOf.RTSTRUCT();
+    const labelmapId = await importOf.SEG();
+    service.unlockSegmentation(contourId);
+    service.unlockSegmentation(labelmapId);
+
+    // A labelmap derived from the contours, and a contour drawn from the labelmap.
+    triggerSegmentationDataModified(contourId, [1], 1);
+    triggerSegmentationDataModified(labelmapId, undefined, undefined, { voxelsUnchanged: true });
+    const measurement = {
+      annotationUID: nextId('bidirectional'),
+      metadata: { toolName: 'SegmentBidirectional', segmentationId: labelmapId, segmentIndex: 1 },
+      data: { segmentation: { segmentationId: labelmapId, segmentIndex: 1 } },
+    } as unknown as cstTypes.Annotation;
+    annotation.state.triggerAnnotationModified(measurement);
+
+    expect(service.hasUnsavedChanges()).toBe(false);
+  });
+
+  it('tells the playback of a 4D labelmap from an edit of one of its groups', async () => {
+    // Cornerstone's own listener: its event for a new group must stay apart from an edit.
+    const { default: onDimensionGroupChanged } = jest.requireActual(
+      '@cornerstonejs/tools/eventListeners/segmentation/dynamicVolumeDimensionGroupChangedListener'
+    ) as { default: (evt: { detail: { volumeId: string } }) => void };
+    const dynamic = {
+      ...ctDisplaySet,
+      imageIds: refs4D.flat(),
+      isDynamicVolume: true,
+      dynamicVolumeInfo: { isDynamicVolume: true, dimensionGroups: refs4D },
+    } as AppTypes.DisplaySet;
+    const id = await service.createLabelmapForDisplaySet(dynamic, { dimensionGroupScope: 'each' });
+    // Cornerstone looks for a GPU when it makes the volume. jsdom has none.
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const labelmapVolume = service.getLabelmapVolume(id) as csTypes.IImageVolume & {
+      dimensionGroupNumber: number;
+    };
+    let group = 1;
+    const series = {
+      get dimensionGroupNumber() {
+        return group;
+      },
+      getCurrentDimensionGroupImageIds: () => refs4D[group - 1],
+      getImageURIIndex: () => 0,
+    };
+    const getVolume = cache.getVolume.bind(cache);
+    jest
+      .spyOn(cache, 'getVolume')
+      .mockImplementation(
+        volumeId => (volumeId === 'series' ? series : getVolume(volumeId)) as never
+      );
+    const showGroup = (next: number) => {
+      group = next;
+      onDimensionGroupChanged({ detail: { volumeId: 'series' } });
+      expect(labelmapVolume.dimensionGroupNumber).toBe(next);
+    };
+    const events = jest.fn();
+    service.subscribe(service.EVENTS.SEGMENTATION_DATA_MODIFIED, events);
+
+    showGroup(2);
+    expect(events).toHaveBeenCalledWith(expect.objectContaining({ dimensionGroupNumber: 2 }));
+    expect(service.getSaveState(id)).toEqual({ dirty: false });
+
+    // An edit of the group that is not on display, without slices.
+    triggerSegmentationDataModified(id, undefined, 1, { dimensionGroupNumber: 1 });
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+
+    service.beginSave(id).confirm({ SOPInstanceUID: 'stored' });
+    showGroup(1);
+    expect(service.getSaveState(id).dirty).toBe(false);
+  });
+});
+
+describe('saving', () => {
+  it.each(['labelmap made here', 'loaded SEG'])(
+    'saves a %s as the confirmed instance, which the next save follows',
+    async kind => {
+      const id =
+        kind === 'loaded SEG'
+          ? await importOf.SEG()
+          : await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+      service.unlockSegmentation(id);
+      paint(id);
+      const imported = service.getImport(id);
+
+      const { confirm } = service.beginSave(id);
+      expect(service.getSaveState(id)).toEqual({ dirty: true });
+      const stored = {
+        SOPInstanceUID: 'saved-sop',
+        SeriesInstanceUID: 'saved-series',
+        StudyInstanceUID: 'study-1',
+        dataSourceName: 'archive',
+      };
+      const dataset = { ...stored, PixelData: new Uint8Array(4), imageId: 'wadors:saved' };
+      expect(confirm(dataset)).toBe(true);
+
+      expect(service.getSaveState(id)).toEqual({
+        dirty: false,
+        saved: { ...stored, savedAt: expect.any(Number) },
+      });
+      expect(service.getSegmentation(id).predecessorImageId).toBe('wadors:saved');
+      expect(service.hasUnsavedChanges()).toBe(false);
+      // It is still the import of the row that loaded it.
+      expect(service.getImport(id)).toBe(imported);
+
+      service.setSegmentLabel(id, 1, 'After the save');
+      expect(service.getSaveState(id)).toMatchObject({
+        dirty: true,
+        saved: { SOPInstanceUID: 'saved-sop' },
+      });
+    }
+  );
+
+  it('keeps an edit made during the store unsaved', async () => {
+    const id = await importOf.SEG();
+    service.unlockSegmentation(id);
+    paint(id);
+    const { confirm } = service.beginSave(id);
+    paint(id, 2, 7);
+
+    expect(confirm({ SOPInstanceUID: 'first', imageId: 'wadors:first' })).toBe(true);
+    expect(service.getSaveState(id)).toMatchObject({
+      dirty: true,
+      saved: { SOPInstanceUID: 'first' },
     });
-    expect(service.getWorkingCopyDisplay(copy.id)).toEqual({
-      collections: { [copy.collectionId]: 'edit' },
-      drawTo: copy.collectionId,
+    expect(service.getSegmentation(id).predecessorImageId).toBe('wadors:first');
+  });
+
+  it('follows the save that started last, whichever is confirmed first', async () => {
+    const id = await importOf.SEG();
+    service.unlockSegmentation(id);
+    paint(id);
+    const first = service.beginSave(id);
+    const second = service.beginSave(id);
+
+    expect(second.confirm({ SOPInstanceUID: 'second', imageId: 'wadors:second' })).toBe(true);
+    expect(first.confirm({ SOPInstanceUID: 'first', imageId: 'wadors:first' })).toBe(false);
+    expect(service.getSaveState(id).saved.SOPInstanceUID).toBe('second');
+    expect(service.getSegmentation(id).predecessorImageId).toBe('wadors:second');
+  });
+
+  it('ignores a receipt for a segmentation that was removed and loaded again', async () => {
+    const seg = segDisplaySet();
+    const id = await service.createSegmentationForSEGDisplaySet(seg);
+    service.unlockSegmentation(id);
+    paint(id);
+    const { confirm } = service.beginSave(id);
+    service.remove(id);
+    expect(confirm({ SOPInstanceUID: 'late', imageId: 'wadors:late' })).toBe(false);
+
+    seg.labelMapImages = [labelGroup([[1], [2]])];
+    await service.createSegmentationForSEGDisplaySet(seg);
+    expect(confirm({ SOPInstanceUID: 'late', imageId: 'wadors:late' })).toBe(false);
+    expect(service.getSaveState(id)).toEqual({ dirty: false });
+    expect(service.getSegmentation(id).predecessorImageId).toBe(seg.predecessorImageId);
+    expect(() => service.beginSave('missing')).toThrow('Unknown segmentation');
+  });
+
+  it('counts a new name of an empty segmentation once it was stored', async () => {
+    const id = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    service.setSegmentationLabel(id, 'Before');
+    service.beginSave(id).confirm({ SOPInstanceUID: 'stored' });
+    expect(service.getSaveState(id).dirty).toBe(false);
+
+    service.setSegmentationLabel(id, 'After');
+    expect(service.getSaveState(id).dirty).toBe(true);
+  });
+
+  it('finds a segmentation by the instances it was stored as, until it is removed', async () => {
+    const instance = (SOPInstanceUID: string) => ({
+      SOPInstanceUID,
+      SeriesInstanceUID: 'series',
+      StudyInstanceUID: 'study-1',
+      dataSourceName: 'archive',
     });
+    const opened = await importOf.SEG();
+    const loaded = await importOf.SEG();
+    const made = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    service.unlockSegmentation(loaded);
+    service.beginSave(opened).confirm(instance('of-opened'));
+    service.beginSave(loaded).confirm(instance('of-loaded'));
+    service.beginSave(made).confirm(instance('of-made'));
+
+    expect(service.findLoadedRevision(instance('of-loaded'))).toBe(loaded);
+    paint(loaded);
+    expect(service.findLoadedRevision(instance('of-loaded'))).toBe(loaded);
+    // A read-only import is temporary. A local drawing needs no catalog entry.
+    expect(service.findLoadedRevision(instance('of-opened'))).toBeUndefined();
+    expect(service.findLoadedRevision(instance('of-made'))).toEqual({ segmentationId: made });
+    service.remove(made);
+    expect(service.findLoadedRevision(instance('of-made'))).toBeUndefined();
+    expect(service.findLoadedRevision(instance('unknown'))).toBeUndefined();
+
+    service.remove(loaded);
+    expect(service.findLoadedRevision(instance('of-loaded'))).toBeUndefined();
   });
 
-  it('marks an annotation copy dirty on an edit, not on new statistics', () => {
-    const { collectionId, uid } = importReport();
-    const copy = service.createAnnotationWorkingCopy({ sourceCollectionId: collectionId });
-    const copiedUid = copy.provenance.annotationUIDs[uid];
-    const record = annotation.state.getAnnotation(copiedUid);
+  it('leaves the predecessor of a read-only import alone when it is stored elsewhere', async () => {
+    const seg = segDisplaySet();
+    const id = await service.createSegmentationForSEGDisplaySet(seg);
 
-    annotation.state.triggerAnnotationModified(
-      record,
-      undefined,
-      csToolsEnums.ChangeTypes.StatsUpdated
-    );
-    expect(service.getWorkingCopy(copy.id).dirty).toBe(false);
+    expect(
+      service.beginSave(id).confirm({ SOPInstanceUID: 'export', imageId: 'wadors:export' })
+    ).toBe(true);
+    expect(service.getSegmentation(id).predecessorImageId).toBe(seg.predecessorImageId);
+  });
+});
 
-    // An edit of the original is not an edit of the copy.
-    annotation.state.triggerAnnotationModified(annotation.state.getAnnotation(uid));
-    expect(service.getWorkingCopy(copy.id).dirty).toBe(false);
+describe('the segmentation that a viewport edits', () => {
+  type Display = { activeSegmentationId?: string };
+  let panes: Map<string, { display?: Display }>;
+  let update: jest.Mock;
 
-    expect(annotation.state.updateAnnotationData(copiedUid, { label: 'Edited' })).toBe(true);
-    expect(service.getWorkingCopy(copy.id).dirty).toBe(true);
+  beforeEach(() => {
+    panes = new Map([
+      ['vp-1', {}],
+      ['vp-2', {}],
+    ]);
+    // As the grid does: it merges by key, and undefined clears a key.
+    update = jest.fn((viewportId: string, { display }: { display: Display }) => {
+      const next = { ...panes.get(viewportId).display, ...display };
+      if (next.activeSegmentationId === undefined) {
+        delete next.activeSegmentationId;
+      }
+      panes.set(viewportId, { display: next });
+    });
+    services.viewportGridService = { get: (id: string) => panes.get(id), update };
   });
 
-  it('discards an annotation copy and keeps the report', () => {
-    const { collectionId, uid } = importReport();
-    const copy = service.createAnnotationWorkingCopy({ sourceCollectionId: collectionId });
-    const copiedUid = copy.provenance.annotationUIDs[uid];
+  it('is kept in the grid for a viewport that is not mounted', async () => {
+    const id = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
 
-    expect(service.discardWorkingCopy(copy.id)).toBe(true);
+    expect(service.setActiveSegmentation('vp-1', id)).toBe(true);
 
-    expect(annotation.state.getAnnotation(copiedUid)).toBeUndefined();
-    expect(collections.get(copy.collectionId)).toBeUndefined();
-    expect(annotation.state.getAnnotation(uid)).toBeDefined();
+    expect(update.mock.calls).toEqual([['vp-1', { display: { activeSegmentationId: id } }]]);
+    expect(panes.get('vp-2')).toEqual({});
+    expect(service.setActiveSegmentation('unknown', id)).toBe(false);
+    expect(service.setActiveSegmentation('vp-1', 'not-loaded')).toBe(false);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses an empty copy', () => {
-    expect(() =>
-      service.createAnnotationWorkingCopy({ sourceCollectionId: nextId('empty') })
-    ).toThrow('needs annotations');
+  it('is written to the grid and to the live viewport once, also when the grid answers with it', async () => {
+    const id = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    const viewport = fakeViewport('vp-1');
+    services.cornerstoneViewportService = {
+      getCornerstoneViewport: (viewportId: string) =>
+        viewportId === 'vp-1' ? viewport : undefined,
+    };
+    const chosen = () => context.forViewport(viewport).snapshot().activeSegmentationId;
+    const write = update.getMockImplementation();
+    update.mockImplementation((viewportId, patch) => {
+      write(viewportId, patch);
+      // A listener of the grid that selects what the grid says.
+      service.setActiveSegmentation(viewportId, panes.get(viewportId).display.activeSegmentationId);
+    });
+
+    expect(service.setActiveSegmentation('vp-1', id)).toBe(true);
+    expect(chosen()).toBe(id);
+    expect(service.setActiveSegmentation('vp-1', id)).toBe(false);
+    expect(update).toHaveBeenCalledTimes(1);
+
+    expect(service.setActiveSegmentation('vp-1', undefined)).toBe(true);
+    expect(chosen()).toBeUndefined();
+    expect(panes.get('vp-1').display).toEqual({});
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a viewport that mounted again the choice of the grid', async () => {
+    const id = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    // With another one there, Cornerstone does not choose by itself.
+    await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    service.setActiveSegmentation('vp-1', id);
+    const viewport = fakeViewport('vp-1');
+    services.cornerstoneViewportService = { getCornerstoneViewport: () => viewport };
+
+    expect(service.setActiveSegmentation('vp-1', id)).toBe(true);
+    expect(context.forViewport(viewport).snapshot().activeSegmentationId).toBe(id);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('session cleanup', () => {
-  it('releases segmentations, copies and owned frames at the end of a session', async () => {
+  it('releases segmentations and owned frames at the end of a session', async () => {
     const createdId = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
-    const createdFrames = segmentation.getLabelmapImageIds(createdId);
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId);
-    const copyFrames = segmentation.getLabelmapImageIds(copyId);
+    const importedId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
+    service.unlockSegmentation(importedId);
+    paint(createdId);
+    paint(importedId);
+    const frames = [createdId, importedId].flatMap(id => segmentation.getLabelmapImageIds(id));
 
     service.removeAllSegmentations();
 
     expect(service.getSegmentations()).toEqual([]);
-    expect(service.getWorkingCopies()).toEqual([]);
-    [...createdFrames, ...copyFrames].forEach(frame =>
-      expect(cache.getImage(frame)).toBeUndefined()
-    );
+    expect(service.hasUnsavedChanges()).toBe(false);
+    frames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
   });
 
-  it('discards working copies and stops listening on destroy', async () => {
-    const sourceId = await service.createSegmentationForSEGDisplaySet(segDisplaySet());
-    const copyId = await service.createWorkingCopy(sourceId);
+  it('stops listening on destroy, and starts clean in the next session', async () => {
+    const id = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    const gone = await service.createLabelmapForDisplaySet(ctDisplaySet as never);
+    const goneFrames = segmentation.getLabelmapImageIds(gone);
+    paint(id);
+    const { confirm } = service.beginSave(id);
     const removed = jest.fn();
+
     service.destroy();
     service.subscribe(service.EVENTS.SEGMENTATION_REMOVED, removed);
 
-    expect(service.getSegmentation(copyId)).toBeUndefined();
-    expect(service.getWorkingCopies()).toEqual([]);
-    expect(service.getSegmentation(sourceId)).toBeDefined();
-
-    segmentation.removeSegmentation(nextId('nothing'));
-    service.remove(sourceId);
+    expect(service.hasUnsavedChanges()).toBe(false);
+    expect(confirm({ SOPInstanceUID: 'late' })).toBe(false);
+    paint(id);
+    expect(service.hasUnsavedChanges()).toBe(false);
+    segmentation.removeSegmentation(gone);
     expect(removed).not.toHaveBeenCalled();
+
+    service.onModeEnter();
+    service.setSegmentationLabel(id, 'Renamed');
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+    // The frames of what went while nobody listened go with the session.
+    service.destroy();
+    goneFrames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
   });
 });
 

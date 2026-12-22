@@ -21,8 +21,8 @@ export function isStructureSetImported(
 
 /**
  * The `release` of an RTSTRUCT display set: closes the contours that this row
- * loaded. Working copies made from them stay; the RTSTRUCT of another row
- * under the same UID, or a row that never loaded, changes nothing.
+ * loaded, unless they have unsaved changes. The RTSTRUCT of another row under
+ * the same UID, or a row that never loaded, changes nothing.
  */
 export function releaseStructureSet(
   segmentationService: AppTypes.SegmentationService,
@@ -36,7 +36,8 @@ export function releaseStructureSet(
  * read-only contours whose segmentation id and collection are the display
  * set UID.
  *
- * - Idempotent: an RTSTRUCT that this display set loaded already is kept.
+ * - Idempotent: an RTSTRUCT that this display set loaded already is kept, with
+ *   the edits made to it since. Once it is removed, the next call reads the file.
  * - Retryable: a failure leaves no state behind.
  * - Safe across sessions: it goes on only while `signal` is not aborted (the
  *   caller gave up) and the catalog holds this display set under its UID. A
@@ -133,7 +134,7 @@ type CarriedContours = { ROINumber: number; ROIName?: string; types: string[] }[
 /**
  * Tells the user which contours of the RTSTRUCT are not shown: Cornerstone
  * holds closed and open planar contours only. They are not lost: a save of
- * the structure set, or of a copy, writes them back unchanged.
+ * the structure set writes them back unchanged.
  */
 function warnOfCarriedContours(
   servicesManager: AppTypes.ServicesManager,
@@ -151,7 +152,7 @@ function warnOfCarriedContours(
   });
   const message =
     `${what} has contours that the viewer cannot show: ${rois.join('; ')}. ` +
-    'They are kept, and saving the structure set or a copy of it writes them back unchanged.';
+    'They are kept, and saving the structure set writes them back unchanged.';
   console.warn(message);
   servicesManager.services.uiNotificationService?.show({
     title: 'RTSTRUCT contours not shown',
