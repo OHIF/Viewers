@@ -8,7 +8,7 @@ const path = require('path');
 module.exports = {
   verbose: true,
   // roots: ['<rootDir>/src'],
-  testMatch: ['<rootDir>/src/**/*.test.js', '<rootDir>/src/**/*.test.ts'],
+  testMatch: ['<rootDir>/src/**/*.test.{js,jsx,ts,tsx}'],
   testPathIgnorePatterns: ['<rootDir>/node_modules/'],
   // jsdom with TextEncoder and TextDecoder, which dcmjs 1.0 needs when it loads.
   testEnvironment: path.join(__dirname, 'jest.environment.js'),
@@ -47,11 +47,13 @@ module.exports = {
   ],
   collectCoverage: false,
   collectCoverageFrom: [
-    '<rootDir>/src/**/*.{js,jsx}',
-    // Not
-    '!<rootDir>/src/**/*.test.js',
+    '<rootDir>/src/**/*.{js,jsx,ts,tsx}',
+    '!<rootDir>/src/**/*.{spec,test}.{js,jsx,ts,tsx}',
+    '!<rootDir>/src/**/*.d.ts',
     '!**/node_modules/**',
-    '!**/__tests__/**',
+    '!**/__{tests,mocks,fixtures}__/**',
     '!<rootDir>/dist/**',
+    // Generated from platform/app/pluginConfig.json.
+    '!<rootDir>/src/pluginImports.js',
   ],
 };

@@ -289,9 +289,6 @@ importers:
       '@babel/plugin-transform-private-property-in-object':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
-      '@babel/plugin-transform-regenerator':
-        specifier: 7.29.7
-        version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))
       '@babel/plugin-transform-runtime':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
@@ -307,9 +304,6 @@ importers:
       '@babel/preset-typescript':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
-      '@istanbuljs/nyc-config-typescript':
-        specifier: 1.0.2
-        version: 1.0.2(nyc@17.1.0(supports-color@8.1.1))
       '@rsbuild/core':
         specifier: 2.1.6
         version: 2.1.6(core-js@3.45.1)
@@ -4413,12 +4407,6 @@ packages:
   '@istanbuljs/load-nyc-config@1.1.0':
     resolution: {integrity: sha512-VjeHSlIzpv/NyD3N0YuHfXOPDIixcA1q2ZV98wsMqcYlPmv2n3Yb2lYP9XMElnaFVXg5A7YLTeLu6V84uQDjmQ==}
     engines: {node: '>=8'}
-
-  '@istanbuljs/nyc-config-typescript@1.0.2':
-    resolution: {integrity: sha512-iKGIyMoyJuFnJRSVTZ78POIRvNnwZaWIf8vG4ZS3rQq58MMDrqEX2nnzx0R28V2X8JvmKYiqY9FP2hlJsm8A0w==}
-    engines: {node: '>=8'}
-    peerDependencies:
-      nyc: '>=15'
 
   '@istanbuljs/schema@0.1.6':
     resolution: {integrity: sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw==}
@@ -16917,11 +16905,6 @@ snapshots:
       get-package-type: 0.1.0
       js-yaml: 3.15.2
       resolve-from: 5.0.0
-
-  '@istanbuljs/nyc-config-typescript@1.0.2(nyc@17.1.0(supports-color@8.1.1))':
-    dependencies:
-      '@istanbuljs/schema': 0.1.6
-      nyc: 17.1.0(supports-color@8.1.1)
 
   '@istanbuljs/schema@0.1.6': {}
 

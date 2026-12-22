@@ -1,24 +1,23 @@
 {
-  "extends": "@istanbuljs/nyc-config-typescript",
+  "parserPlugins": ["typescript", "jsx"],
   "instrument": true,
   "sourceMap": true,
   "cache": false,
   "all": true,
   "include": [
-    "platform/*/src/**/*.ts",
-    "platform/*/src/**/*.js",
-    "extensions/*/src/**/*.ts",
-    "extensions/*/src/**/*.js",
-    "modes/*/src/**/*.ts",
-    "modes/*/src/**/*.js"
+    "platform/*/src/**/*.{js,jsx,ts,tsx}",
+    "extensions/*/src/**/*.{js,jsx,ts,tsx}",
+    "modes/*/src/**/*.{js,jsx,ts,tsx}"
   ],
   "exclude": [
-    "**/*.spec.ts",
-    "**/*.test.ts",
+    "**/*.d.ts",
+    "**/*.{spec,test}.{js,jsx,ts,tsx}",
+    "**/__{tests,mocks,fixtures}__/**",
     "**/test/**",
     "**/tests/**",
     "**/examples/**",
     "**/stories/**",
+    "platform/app/src/pluginImports.js",
     "platform/docs/**"
   ]
 }
