@@ -1,8 +1,9 @@
 import { SOPClassHandlerId } from './id';
 import { utils } from '@ohif/core';
 import i18n from '@ohif/i18n';
-import { utilities as csUtils, Enums as csEnums } from '@cornerstonejs/core';
+import { Enums as csEnums } from '@cornerstonejs/core';
 import { asMultiValueArray } from '@cornerstonejs/utils';
+import { createVideoLoad, registerRenderedUrl } from './videoUrl';
 
 const SOP_CLASS_UIDS = {
   VIDEO_MICROSCOPIC_IMAGE_STORAGE: '1.2.840.10008.5.1.4.1.1.77.1.2.1',
@@ -75,10 +76,10 @@ const getVideoFields = (instance, dataSource) => {
   const getVideoUrl = dataSource.retrieve.renderedURL
     ? options => dataSource.retrieve.renderedURL({ ...videoUrlParams, url: videoUrl }, options)
     : undefined;
-  csUtils.genericMetadataProvider.add(imageId, {
-    type: 'imageUrlModule',
-    metadata: { rendered: videoUrl },
-  });
+  // Bulk data gives a promise here, which `load` resolves.
+  if (typeof videoUrl === 'string') {
+    registerRenderedUrl(imageId, videoUrl);
+  }
   return {
     //plugin: id,
     Modality,
@@ -92,6 +93,7 @@ const getVideoFields = (instance, dataSource) => {
     measurements: null,
     videoUrl,
     getVideoUrl,
+    load: createVideoLoad(imageId, getVideoUrl ?? (async () => ({ url: await videoUrl }))),
     viewportType: csEnums.ViewportType.VIDEO,
     getThumbnailSrc: dataSource.retrieve.getGetThumbnailSrc?.(instance),
     thumbnailSrc: null,

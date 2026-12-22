@@ -1,5 +1,6 @@
 import getSopClassHandlerModule from './getSopClassHandlerModule';
 import { id } from './id';
+import { releaseVideoUrls } from './videoUrl';
 
 /**
  *
@@ -11,6 +12,8 @@ const dicomVideoExtension = {
   id,
 
   getSopClassHandlerModule,
+
+  onModeExit: releaseVideoUrls,
 };
 
 export default dicomVideoExtension;
