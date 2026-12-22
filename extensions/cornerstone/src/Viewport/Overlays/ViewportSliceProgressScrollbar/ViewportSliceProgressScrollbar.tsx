@@ -30,6 +30,7 @@ function ViewportSliceProgressScrollbar({
   imageSliceData,
   setImageSliceData,
   servicesManager,
+  hideScrollbar = false,
 }: ViewportSliceProgressScrollbarProps) {
   const { cineService, cornerstoneViewportService, customizationService, viewedDataService } =
     servicesManager.services;
@@ -128,7 +129,7 @@ function ViewportSliceProgressScrollbar({
 
   const isLoading = isFullMode && showLoadingPattern ? !isFullyLoaded : false;
 
-  if (!numberOfSlices || numberOfSlices <= 1) {
+  if (hideScrollbar || !numberOfSlices || numberOfSlices <= 1) {
     return null;
   }
 

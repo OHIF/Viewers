@@ -14,4 +14,6 @@ export type ViewportSliceProgressScrollbarProps = {
   imageSliceData: ImageSliceData;
   setImageSliceData: (data: ImageSliceData) => void;
   servicesManager: AppTypes.ServicesManager;
+  /** Draws nothing, but keeps tracking the current slice. */
+  hideScrollbar?: boolean;
 };

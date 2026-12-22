@@ -12,6 +12,8 @@ The viewport scrollbar customization controls whether OHIF uses:
 - the new progress-based scrollbar (`viewportScrollbar.variant: 'progress'`), or
 - the legacy range-input scrollbar (`viewportScrollbar.variant: 'legacy'`).
 
+Set `viewportScrollbar.hidden` to `true` to hide the scrollbar on every viewport, or `customViewportProps.hideScrollbar: true` in a hanging protocol viewport's `viewportOptions` to hide it on that viewport only.
+
 When using `'progress'`, stack and acquisition-plane volume viewports run in full progress mode (fills/endpoints/loading options apply - see below), while other slice-capable viewports run in minimal mode (indicator only).
 
 ## Advanced: `viewportScrollbar.indicator` {#viewport-scrollbar-indicator-advanced}

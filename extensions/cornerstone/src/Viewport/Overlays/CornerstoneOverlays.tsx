@@ -5,6 +5,7 @@
 'use no memo';
 
 import React, { useEffect, useState } from 'react';
+import { useCustomization } from '@ohif/core';
 
 import ViewportImageScrollbar from './ViewportImageScrollbar';
 import ViewportSliceProgressScrollbar from './ViewportSliceProgressScrollbar/ViewportSliceProgressScrollbar';
@@ -20,6 +21,8 @@ function CornerstoneOverlays(props: withAppTypes) {
     numberOfSlices: 0,
   });
   const [viewportData, setViewportData] = useState(null);
+  const isScrollbarHiddenEverywhere =
+    useCustomization<boolean>('viewportScrollbar.hidden') === true;
 
   useEffect(() => {
     const { unsubscribe } = cornerstoneViewportService.subscribe(
@@ -50,6 +53,16 @@ function CornerstoneOverlays(props: withAppTypes) {
     }
   }
 
+  /**
+   * The scrollbar is hidden on every viewport by the viewportScrollbar.hidden customization,
+   * or on one viewport by its hanging protocol (viewportOptions.customViewportProps.hideScrollbar).
+   * It stays mounted either way: it keeps the slice data the other overlays read up to date.
+   */
+  const hideScrollbar =
+    isScrollbarHiddenEverywhere ||
+    cornerstoneViewportService.getViewportInfo(viewportId)?.getViewportOptions()
+      ?.customViewportProps?.hideScrollbar === true;
+
   const viewportScrollbarVariant = customizationService.getCustomization('viewportScrollbar.variant');
   const useProgressScrollbar = viewportScrollbarVariant !== 'legacy';
 
@@ -63,6 +76,7 @@ function CornerstoneOverlays(props: withAppTypes) {
           imageSliceData={imageSliceData}
           setImageSliceData={setImageSliceData}
           servicesManager={servicesManager}
+          hideScrollbar={hideScrollbar}
         />
       ) : (
         <ViewportImageScrollbar
@@ -73,6 +87,7 @@ function CornerstoneOverlays(props: withAppTypes) {
           setImageSliceData={setImageSliceData}
           scrollbarHeight={scrollbarHeight}
           servicesManager={servicesManager}
+          hideScrollbar={hideScrollbar}
         />
       )}
 

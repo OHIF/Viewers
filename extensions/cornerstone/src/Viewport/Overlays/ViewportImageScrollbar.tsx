@@ -18,8 +18,11 @@ function CornerstoneImageScrollbar({
   setImageSliceData,
   scrollbarHeight,
   servicesManager,
+  hideScrollbar = false,
 }: withAppTypes<{
   element: HTMLElement;
+  /** Draws nothing, but keeps tracking the current slice. */
+  hideScrollbar?: boolean;
 }>) {
   const { cineService, cornerstoneViewportService } = servicesManager.services;
 
@@ -90,6 +93,10 @@ function CornerstoneImageScrollbar({
       element.removeEventListener(eventId, updateIndex);
     };
   }, [viewportData, element]);
+
+  if (hideScrollbar) {
+    return null;
+  }
 
   return (
     <ImageScrollbar

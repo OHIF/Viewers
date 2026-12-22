@@ -458,6 +458,17 @@ function areEqual(prevProps, nextProps) {
     return false;
   }
 
+  /**
+   * The scrollbar reads hideScrollbar from the options stored by setViewportData, so a protocol
+   * change that only toggles it must re-render the viewport to store the new value.
+   */
+  if (
+    prevProps.viewportOptions.customViewportProps?.hideScrollbar !==
+    nextProps.viewportOptions.customViewportProps?.hideScrollbar
+  ) {
+    return false;
+  }
+
   const prevDisplaySets = prevProps.displaySets;
   const nextDisplaySets = nextProps.displaySets;
 
