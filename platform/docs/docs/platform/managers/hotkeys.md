@@ -4,13 +4,12 @@ sidebar_label: Hotkeys Manager
 title: Hotkeys Manager
 summary: Documentation for the HotkeysManager class which handles keyboard shortcut bindings to commands, allowing configuration of global and mode-specific keyboard shortcuts with user customization capabilities.
 ---
-# Hotkeys Managers
+# Hotkeys Manager
 
 ## Overview
-`HotkeysManager` handles all the logics for adding, setting and enabling/disabling
-the hotkeys.
-
-
+`HotkeysManager` binds shortcuts to commands in the active mode. A user's
+preferences follow the command name and options across modes. Each mode
+supplies its own defaults for commands the user has never edited.
 
 ## Instantiation
 `HotkeysManager` is instantiated in the `appInit` similar to the other managers.
@@ -32,12 +31,27 @@ const extensionManager = new ExtensionManager({
 
 ## Hotkeys Manager API
 
-- `setHotkeys`: The most important method in the `HotkeysManager` which binds the keys with commands.
-- `setDefaultHotKeys`: set the defaultHotkeys **property**. Note that, this method **does not** bind the provided hotkeys; however, when `restoreDefaultBindings`
-is called, the provided defaultHotkeys will get bound.
-- `destroy`: reset the HotkeysManager, and remove the set hotkeys and empty out the `defaultHotkeys`
+- `setDefaultHotKeys(definitions)` stores the mode's defaults and binds them
+  with the user's saved keys. OHIF calls this after entering the mode.
+- `getUserDefinitions(definitions)` returns definitions with saved keys applied.
+  Use it to populate a preferences dialog in the worklist without binding keys.
+- `setUserHotkeys(edits)` saves the edited commands and rebinds those in the
+  active mode. An empty string clears a shortcut. Save related edits together,
+  including both commands in a swap.
+- `setHotkeys(definitions)` registers commands and persists changes to existing
+  bindings. Pass `{ persist: false }` as the second argument for temporary bindings.
+- `restoreDefaultBindings()` clears saved preferences for the active mode's
+  defaults. In the worklist, supply the default definitions to reset.
+- `destroy()` removes the active bindings on mode exit. Saved keys survive.
 
+For example, a preferences dialog can swap the two rotation commands in one call.
 
+```ts
+hotkeysManager.setUserHotkeys([
+  { commandName: 'rotateViewportCW', label: 'Rotate Right', keys: ['l'] },
+  { commandName: 'rotateViewportCCW', label: 'Rotate Left', keys: ['r'] },
+]);
+```
 
 ## Structure of a Hotkey Definition
 A hotkey definition should have the following properties:
@@ -49,12 +63,10 @@ A hotkey definition should have the following properties:
 - `isEditable`: whether the key can be edited by the user in the hotkey panel
 
 
-### Default hotkeysBindings
-The default key bindings can be find in `hotkeyBindings.js`
+### Default bindings
+The shared bindings are defined in `platform/core/src/defaults/hotkeyBindings.ts`.
 
 ```js
-// platform/core/src/defaults/hotkeyBindings.js
-
 export default [
   /**..**/
   {
@@ -66,7 +78,7 @@ export default [
   },
 
   {
-    commandName: 'flipViewportHorizontal',
+    commandName: 'flipViewportVertical',
     label: 'Flip Vertically',
     keys: ['v'],
     isEditable: true,
@@ -78,5 +90,5 @@ export default [
 
 ### Global vs Mode specific hotkeys
 
-You can can set the global hotkeys and override them using the `$set` method
-in the customization service.
+Override `ohif.hotkeyBindings` with `$set` in the customization service to
+provide the defaults for a mode.

@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import dcmjs from 'dcmjs';
 import { expect, getViewportCanvasStats, test, waitForViewportsRendered } from './utils';
 
@@ -39,13 +40,11 @@ function study(uid: string, patient: string) {
   });
 }
 
-test('the worklist keeps filters and the next mode has one study and one rotation per keypress', async ({
-  page,
-}) => {
-  const first = '2.25.997000';
-  const second = '2.25.997001';
-  const studies = [study(first, 'Archer'), study(second, 'Baker')];
+const first = '2.25.997000';
+const second = '2.25.997001';
+const studies = [study(first, 'Archer'), study(second, 'Baker')];
 
+test.beforeEach(async ({ page }) => {
   await page.route('**/viewer-testdata/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/thumbnail')) {
@@ -75,7 +74,23 @@ test('the worklist keeps filters and the next mode has one study and one rotatio
       json: [studies[index]],
     });
   });
+});
 
+function readView(page: Page) {
+  return page.evaluate(() => {
+    const { services } = window as unknown as { services: AppTypes.ServicesManager['services'] };
+    const id = services.viewportGridService.getActiveViewportId();
+    const viewport = services.cornerstoneViewportService.getCornerstoneViewport(id);
+    return {
+      studies: services.displaySetService.getActiveDisplaySets().map(ds => ds.StudyInstanceUID),
+      rotation: viewport.getViewFraming()?.rotation,
+    };
+  });
+}
+
+test('the worklist keeps filters and the next mode has one study and one rotation per keypress', async ({
+  page,
+}) => {
   await page.goto('/');
   const archer = page.getByRole('cell', { name: 'Study Archer' });
   const baker = page.getByRole('row', { name: /Study Baker/ });
@@ -103,25 +118,60 @@ test('the worklist keeps filters and the next mode has one study and one rotatio
   );
   await waitForViewportsRendered(page, { settle: false });
 
-  const view = () =>
-    page.evaluate(() => {
-      const { services } = window as unknown as { services: AppTypes.ServicesManager['services'] };
-      const id = services.viewportGridService.getActiveViewportId();
-      const viewport = services.cornerstoneViewportService.getCornerstoneViewport(id);
-      return {
-        studies: services.displaySetService.getActiveDisplaySets().map(ds => ds.StudyInstanceUID),
-        rotation: viewport.getViewFraming()?.rotation,
-      };
-    });
-  expect(await view()).toEqual({ studies: [second], rotation: 0 });
+  expect(await readView(page)).toEqual({ studies: [second], rotation: 0 });
   const secondImage = await getViewportCanvasStats({ page });
   expect(secondImage.nonBlackRatio).toBeGreaterThan(0);
   expect(secondImage.digest).not.toBe(firstImage.digest);
   await page.keyboard.press('r');
-  await expect.poll(view).toEqual({ studies: [second], rotation: 90 });
+  await expect.poll(() => readView(page)).toEqual({ studies: [second], rotation: 90 });
   await expect
     .poll(async () => (await getViewportCanvasStats({ page })).digest)
     .not.toBe(secondImage.digest);
   await page.goBack();
   await expect(baker).toBeVisible();
+});
+
+test('swapped shortcuts keep working after leaving a mode and changing languages', async ({
+  page,
+}) => {
+  const preferences = async () => {
+    await page.getByRole('button', { name: 'Open settings' }).click();
+    await page.getByText('Preferences', { exact: true }).click();
+  };
+  const right = page.getByRole('textbox', { name: 'Rotate Right' });
+  const left = page.getByRole('textbox', { name: 'Rotate Left' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const openAndRotate = async (key: string) => {
+    await page.getByRole('cell', { name: 'Study Archer' }).dblclick();
+    await page.waitForURL(url => url.searchParams.get('StudyInstanceUIDs') === first);
+    await waitForViewportsRendered(page, { settle: false });
+    expect((await readView(page)).rotation).toBe(0);
+    await page.keyboard.press(key);
+    await expect.poll(async () => (await readView(page)).rotation).toBe(90);
+    await page.keyboard.press('r');
+    await expect.poll(async () => (await readView(page)).rotation).toBe(0);
+  };
+
+  await page.goto('/');
+  await preferences();
+  await right.press('l');
+  await expect(right).toHaveValue('L');
+  await left.press('r');
+  await expect(left).toHaveValue('R');
+  await save.click();
+  await openAndRotate('l');
+
+  await page.getByTestId('return-to-work-list').click();
+  await preferences();
+  await expect(right).toHaveValue('L');
+  await expect(left).toHaveValue('R');
+  await right.press('y');
+  await expect(right).toHaveValue('Y');
+  await page.getByRole('combobox', { name: 'Language' }).click();
+  await page
+    .getByRole('option', { name: /French|Français/i })
+    .first()
+    .click();
+  await Promise.all([page.waitForEvent('load'), save.click()]);
+  await openAndRotate('y');
 });
