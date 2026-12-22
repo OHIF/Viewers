@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import ViewportGridService from '../../../../../platform/core/src/services/ViewportGridService/ViewportGridService';
-import FindingsBadge from './FindingsBadge';
+import OpenedBadge from './OpenedBadge';
 
 const mockSystem: { current: Record<string, unknown> } = { current: {} };
 jest.mock('@ohif/core', () => ({ useSystem: () => mockSystem.current }));
@@ -62,11 +62,11 @@ function setup() {
 }
 
 const badge = (viewportId: string) =>
-  document.querySelector<HTMLElement>(`[data-cy="FindingsBadge-${viewportId}"]`);
+  document.querySelector<HTMLElement>(`[data-cy="OpenedBadge-${viewportId}"]`);
 
 function renderPanes() {
   for (const viewportId of ['left', 'right']) {
-    render(createElement(FindingsBadge, { viewportId }));
+    render(createElement(OpenedBadge, { viewportId }));
   }
 }
 
@@ -89,7 +89,7 @@ it.each([
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     });
-    expect(commandsManager.run).toHaveBeenCalledWith('loadFindings', {
+    expect(commandsManager.run).toHaveBeenCalledWith('loadOpened', {
       viewportId: 'left',
       displaySetInstanceUID: id,
     });
@@ -100,7 +100,7 @@ it.each([
       screen.getByRole('button', { name: 'Close' }).click();
     });
     expect(badge('left')).toBeNull();
-    expect(grid.getAssignment('left')).toEqual({ viewportId: 'left', source: 'other' });
+    expect(grid.get('left')).toEqual({ viewportId: 'left', source: 'other' });
   }
 );
 
@@ -132,32 +132,19 @@ it('goes when the findings are loaded, editable or not', async () => {
     grid.keepReview('left');
   });
   expect(badge('left')).toBeNull();
-  expect(grid.getAssignment('right').display.collections.seg).toBe('view');
+  expect(grid.get('right').display.collections.seg).toBe('view');
 
   await act(async () => {
     await grid.open('left', 'rt');
   });
   expect(badge('left')).not.toBeNull();
   act(() => {
-    grid.shareCollection({
-      collectionId: 'copy',
-      displaySetId: 'rt',
-      replaces: 'rt',
-      sourceDisplaySetIds: ['ct'],
-      access: 'edit',
-    });
-    grid.setDisplays([
-      {
-        viewportId: 'left',
-        display: {
-          collections: { rt: 'hide', copy: 'edit' },
-          activeSegmentationId: 'copy',
-          editing: true,
-        },
-      },
-    ]);
+    expect(grid.keepReview('left', 'rt', { access: 'edit', activeSegmentationId: 'rt' })).toBe(
+      true
+    );
   });
-  expect(grid.getAssignment('left').opened).toBe('rt');
+  expect(grid.get('left').opened).toBeUndefined();
+  expect(grid.get('left').display.collections.rt).toBe('edit');
   expect(badge('left')).toBeNull();
 });
 
@@ -170,7 +157,7 @@ it('waits for the findings to load', async () => {
     opening = grid.open('left', 'seg');
     await new Promise(resolve => setTimeout(resolve, 0));
   });
-  expect(grid.getReview('left')).toBe('seg');
+  expect(grid.get('left')?.opened).toBe('seg');
   expect(badge('left')).toBeNull();
   await act(async () => {
     finishLoad();
@@ -185,9 +172,9 @@ it('gives way to the message of its pane about the findings', async () => {
     await grid.open('left', 'seg');
   });
   const failure = { status: 'failed', displaySetId: 'seg', error: { message: 'No mount' } };
-  const read = jest.spyOn(grid, 'getPaneLoadState').mockReturnValue(failure as never);
+  const read = jest.spyOn(grid, 'getLoadState').mockReturnValue(failure as never);
   renderPanes();
-  expect(grid.getReview('left')).toBe('seg');
+  expect(grid.get('left')?.opened).toBe('seg');
   expect(badge('left')).toBeNull();
   read.mockRestore();
 });

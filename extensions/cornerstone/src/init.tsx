@@ -23,7 +23,7 @@ import initContextMenu from './initContextMenu';
 import initDoubleClick from './initDoubleClick';
 import initViewTiming from './utils/initViewTiming';
 import initGpuSettingsPreset from './utils/initGpuSettingsPreset';
-import { canEditFindings } from './utils/loadFindings';
+import { canEditOpened } from './utils/loadOpened';
 import { colormaps } from './utils/colormaps';
 import { useLutPresentationStore } from './stores/useLutPresentationStore';
 import { usePositionPresentationStore } from './stores/usePositionPresentationStore';
@@ -121,12 +121,12 @@ export default async function init({
   eventTarget.addEventListener(toolEvents.CHANGE_REFUSED, ({ detail }) => {
     if (detail.reason === 'readOnly' || detail.reason === 'locked') {
       const viewportId = detail.viewportId ?? viewportGridService.getActiveViewportId();
-      const reviewId = viewportId && viewportGridService.getReview(viewportId);
+      const reviewId = viewportId && viewportGridService.get(viewportId)?.opened;
       const canLoadForEditing =
         reviewId &&
         reviewId === detail.collectionId &&
         !viewportGridService.isLocked(viewportId) &&
-        canEditFindings({ customizationService }, displaySetService.getDisplaySetByUID(reviewId));
+        canEditOpened({ customizationService }, displaySetService.getDisplaySetByUID(reviewId));
       const readOnly = canLoadForEditing
         ? 'This item is read-only. Load it to make changes.'
         : 'This item is read-only.';

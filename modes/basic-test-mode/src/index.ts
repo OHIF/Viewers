@@ -72,7 +72,7 @@ const toolbarSections = {
   AdvancedRenderingControls: ['voiManualControlMenu', 'Colorbar', 'opacityMenu', 'thresholdMenu'],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.topRight]: [
-    'findingsBadge',
+    'openedBadge',
     'trackingStatus',
     'navigationComponent',
   ],

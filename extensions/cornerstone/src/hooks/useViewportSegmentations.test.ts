@@ -36,9 +36,9 @@ function setup({
       activeSegmentIndex: 1,
       segments: { 1: { segmentIndex: 1, label: 'Liver', locked: false, cachedStats: {} } },
     },
-    copy: {
-      segmentationId: 'copy',
-      collectionId: 'copy',
+    edited: {
+      segmentationId: 'edited',
+      collectionId: 'edited',
       label: 'Organs',
       segments: { 1: { segmentIndex: 1, label: 'Liver', locked: false, cachedStats: {} } },
     },
@@ -57,19 +57,21 @@ function setup({
   };
   const services = {
     viewportGridService: {
-      getAssignment: () => ({ viewportId: 'pane', source: 'ct', display }),
+      get: () => ({ viewportId: 'pane', source: 'ct', display }),
       isReviewed: () => underReview,
       isLocked: () => !underReview,
     },
     displaySetService: { getDisplaySetByUID: () => ({ Modality: modality }) },
-    customizationService: { getCustomization: () => ({ mean: 'Mean' }) },
+    customizationService: {
+      getCustomization: (key: string) => (key.endsWith('readableText') ? { mean: 'Mean' } : false),
+    },
     cornerstoneViewportService: { getCornerstoneViewport: () => ({ isDestroyed: false }) },
     segmentationService: {
       checkAccess: (_action: string, { segmentationId }) =>
         mockDecisions.get(segmentationId) ?? { allowed: true },
       getSegmentationRepresentations: () => [
         representation('seg', { readOnly: true, mode: 'view', active: true }),
-        representation('copy', {
+        representation('edited', {
           segments: {
             1: { segmentIndex: 1, color: [0, 0, 0, 255], visible: true, locked: true },
           },
@@ -80,12 +82,8 @@ function setup({
       getSegmentations: () => Object.values(segmentations),
       getImport: (id: string) =>
         id === 'seg' ? { segmentationId: 'seg', Modality: 'SEG' } : undefined,
-      getWorkingCopy: (id: string) =>
-        id === 'copy'
-          ? { id: 'copy', kind: 'segmentation', dirty: true, provenance: { sourceId: 'seg' } }
-          : undefined,
-      isWorkingCopyOf: (id: string, stored?: { segmentationId: string }) =>
-        id === 'copy' && stored?.segmentationId === 'seg',
+      getSaveState: (id: string) =>
+        id === 'edited' || id === 'scratch' ? { dirty: true } : undefined,
       getStyle: ({ segmentationId }) =>
         segmentationId === 'scratch' ? { fillAlpha: 0.3, renderOutline: false, other: 1 } : {},
       getRenderInactiveSegmentations: () => false,
@@ -97,53 +95,40 @@ function setup({
 describe('getViewportSegmentations', () => {
   beforeEach(() => mockDecisions.clear());
 
-  it('does not label a working copy with a later import using the same id', () => {
+  it('shows the current save state after another segmentation takes a released id', () => {
     const services: AppTypes.Services = setup();
-    const { segmentationService } = services;
-    const copy = segmentationService.getWorkingCopy('copy');
-    const getWorkingCopy = segmentationService.getWorkingCopy;
-    segmentationService.getWorkingCopy = id =>
-      id === 'copy'
-        ? {
-            ...copy,
-            provenance: {
-              ...copy.provenance,
-              displaySetInstanceUID: 'seg',
-              SOPInstanceUID: 'old-sop',
-            },
-          }
-        : getWorkingCopy(id);
-
-    const result = getViewportSegmentations(services, 'pane');
-    expect(result.segmentationsWithRepresentations[1].segmentation.copyOf).toBe('seg');
+    const before = getViewportSegmentations(services, 'pane');
+    expect(before.segmentationsWithRepresentations[1].segmentation.saveState?.dirty).toBe(true);
+    services.segmentationService.getSaveState = () => undefined;
+    const after = getViewportSegmentations(services, 'pane');
+    expect(after.segmentationsWithRepresentations[1].segmentation.saveState).toBeUndefined();
   });
 
   it('lists what the pane shows, with provenance, changes and what the pane can edit', () => {
     mockDecisions.set('seg', { allowed: false, reason: 'readOnly' });
 
     const result = getViewportSegmentations(setup(), 'pane');
-    const [record, copy, scratch] = result.segmentationsWithRepresentations;
+    const [record, edited, scratch] = result.segmentationsWithRepresentations;
 
     expect(result.activeSegmentationId).toBe('seg');
     expect(result.renderInactiveSegmentations).toBe(false);
 
     expect(record.segmentation.record).toEqual({ segmentationId: 'seg', Modality: 'SEG' });
-    expect(record.segmentation).toMatchObject({ underReview: true, viewOnly: false });
+    expect(record.segmentation).toMatchObject({ canLoad: true });
     expect(record.segmentation.editable).toBe(false);
     expect(record.segmentation.notEditableReason).toBe('readOnly');
     expect(record.representation.readOnly).toBe(true);
     // Cornerstone keeps the selected segment on the segmentation.
     expect(record.segmentation.segments[1].active).toBe(true);
 
-    expect(copy.segmentation.workingCopy).toMatchObject({ dirty: true });
-    expect(copy.segmentation.underReview).toBe(false);
-    expect(copy.segmentation.copyOf).toBe('Organs');
-    expect(copy.segmentation.editable).toBe(true);
+    expect(edited.segmentation.saveState).toMatchObject({ dirty: true });
+    expect(edited.segmentation.canLoad).toBe(false);
+    expect(edited.segmentation.editable).toBe(true);
     // The effective lock of the pane's list.
-    expect(copy.segmentation.segments[1].locked).toBe(true);
+    expect(edited.segmentation.segments[1].locked).toBe(true);
 
     expect(scratch.segmentation.record).toBeUndefined();
-    expect(scratch.segmentation.workingCopy).toBeUndefined();
+    expect(scratch.segmentation.saveState).toMatchObject({ dirty: true });
     expect(scratch.representation.styles).toEqual({ fillAlpha: 0.3, renderOutline: false });
   });
 
@@ -153,15 +138,14 @@ describe('getViewportSegmentations', () => {
       'pane'
     ).segmentationsWithRepresentations;
     expect(record.segmentation.record).toBeDefined();
-    expect(record.segmentation.underReview).toBe(false);
-    expect(record.segmentation.viewOnly).toBe(true);
+    expect(record.segmentation.canLoad).toBe(false);
   });
 
   it('leaves out what the pane assignment removed, and offers it again', () => {
     const result = getViewportSegmentations(
       setup({
         display: {
-          collections: { copy: 'hide' },
+          collections: { edited: 'hide' },
           scope: { exclude: [{ segmentationId: 'gone' }] },
         },
       }),
@@ -172,19 +156,19 @@ describe('getViewportSegmentations', () => {
       result.segmentationsWithRepresentations.map(row => row.segmentation.segmentationId)
     ).toEqual(['seg', 'scratch']);
     expect(result.removedSegmentations).toEqual([
-      { segmentationId: 'copy', label: 'Organs' },
+      { segmentationId: 'edited', label: 'Organs' },
       { segmentationId: 'gone', label: 'Left out' },
     ]);
   });
 
-  it('does not offer the stored object that its working copy replaces in the pane', () => {
+  it('offers each hidden segmentation independently', () => {
     const removed = (display: object) =>
       getViewportSegmentations(setup({ display }), 'pane').removedSegmentations.map(
         item => item.segmentationId
       );
-    expect(removed({ collections: { seg: 'hide' } })).toEqual([]);
+    expect(removed({ collections: { seg: 'hide' } })).toEqual(['seg']);
     // The reader removed both.
-    expect(removed({ collections: { seg: 'hide', copy: 'hide' } })).toEqual(['seg', 'copy']);
+    expect(removed({ collections: { seg: 'hide', edited: 'hide' } })).toEqual(['seg', 'edited']);
   });
 
   it('is disabled for a pane of a series that segmentations do not apply to', () => {

@@ -1,4 +1,10 @@
 {
+  "Read-only": "Read-only",
+  "Read-only {{kind}}": "Read-only {{kind}}",
+  "Unsaved changes": "Unsaved changes",
+  "Saved": "Saved",
+  "Delete segmentation?": "Delete segmentation?",
+  "Unsaved changes to this segmentation will be lost.": "Unsaved changes to this segmentation will be lost.",
   "Active": "Active",
   "Add new segmentation": "Add new segmentation",
   "Add segment": "Add segment",

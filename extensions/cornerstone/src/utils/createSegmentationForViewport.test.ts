@@ -21,14 +21,14 @@ function createServicesManager(
     ['vp', { viewportId: 'vp', source: 'ds', ...(display ? { display } : {}) }],
   ]);
   const viewportGridService = {
-    getAssignment: jest.fn((id: string) => assignments.get(id)),
-    setDisplays: jest.fn((next: Record<string, unknown>[]) => {
-      next.forEach(assignment =>
-        assignments.set(assignment.viewportId as string, {
-          ...assignments.get(assignment.viewportId as string),
-          ...assignment,
-        })
-      );
+    isLocked: jest.fn(() => false),
+    get: jest.fn((id: string) => assignments.get(id)),
+    update: jest.fn((id: string, { display }: { display: object }) => {
+      const previous = assignments.get(id);
+      assignments.set(id, {
+        ...previous,
+        display: { ...(previous.display as object), ...display },
+      });
     }),
   };
   const servicesManager = {
@@ -77,8 +77,21 @@ describe('createSegmentationForViewport', () => {
     expect(assignments.get('vp').display).toEqual({
       collections: { seg: 'view', default: 'edit' },
       editing: true,
-      activeSegmentationId: 'new',
     });
+  });
+
+  it('never enables editing in a view-only viewport', async () => {
+    const { servicesManager, viewportGridService, segmentationService } =
+      createServicesManager(false);
+    viewportGridService.isLocked.mockReturnValue(true);
+    expect(
+      await createSegmentationForViewport(servicesManager, {
+        viewportId: 'vp',
+        segmentationType: SegmentationRepresentations.Labelmap,
+      })
+    ).toBeUndefined();
+    expect(segmentationService.createLabelmapForDisplaySet).not.toHaveBeenCalled();
+    expect(viewportGridService.update).not.toHaveBeenCalled();
   });
 
   it('creates nothing for a pane without a source', async () => {

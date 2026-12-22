@@ -15,7 +15,7 @@ import { WindowLevelActionMenuWrapper } from './components/WindowLevelActionMenu
 import { VOIManualControlMenuWrapper } from './components/VOIManualControlMenu';
 import { ThresholdMenuWrapper } from './components/ThresholdMenu/ThresholdMenuWrapper';
 import { OpacityMenuWrapper } from './components/OpacityMenu/OpacityMenuWrapper';
-import FindingsBadge from './components/FindingsBadge/FindingsBadge';
+import OpenedBadge from './components/OpenedBadge/OpenedBadge';
 import NavigationComponent from './components/NavigationComponent/NavigationComponent';
 import TrackingStatus from './components/TrackingStatus/TrackingStatus';
 import ViewportColorbarsContainer from './components/ViewportColorbar';
@@ -87,13 +87,13 @@ export default function getToolbarModule({
         };
       },
     },
-    // FindingsBadge
+    // OpenedBadge
     {
-      name: 'ohif.findingsBadge',
-      defaultComponent: FindingsBadge,
+      name: 'ohif.openedBadge',
+      defaultComponent: OpenedBadge,
     },
     {
-      name: 'evaluate.findingsBadge',
+      name: 'evaluate.openedBadge',
       // The toolbar evaluates the active pane alone. The badge of each pane, also
       // of one that is only hovered, follows the review of its own pane.
       evaluate: () => ({ disabled: false }),
@@ -105,7 +105,7 @@ export default function getToolbarModule({
     {
       name: 'evaluate.navigationComponent',
       evaluate: ({ viewportId }) => {
-        const pane = viewportGridService.getAssignment(viewportId);
+        const pane = viewportGridService.get(viewportId);
         if (!pane) {
           return { disabled: true };
         }
@@ -116,7 +116,7 @@ export default function getToolbarModule({
           (pane.opened && viewportGridService.getOpenRole(pane.opened) === 'collection') ||
           Object.entries(pane.display?.collections ?? {}).some(
             ([id, access]) =>
-              access === 'view' && displaySetService.getDisplaySetByUID(id)?.Modality === 'SR'
+              access !== 'hide' && displaySetService.getDisplaySetByUID(id)?.Modality === 'SR'
           );
         return {
           disabled:

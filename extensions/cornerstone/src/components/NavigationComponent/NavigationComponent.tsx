@@ -23,9 +23,9 @@ export default function NavigationComponent({ viewportId }: { viewportId: string
     viewportId,
   });
   const opened = pane?.opened;
-  const report = opened && displaySetService.getDisplaySetByUID(opened)?.Modality === 'SR';
   const review = pane?.display?.editing === false;
-  const collection = review ? opened : pane?.display?.drawTo;
+  const collection = opened ?? pane?.display?.drawTo;
+  const report = collection && displaySetService.getDisplaySetByUID(collection)?.Modality === 'SR';
   const rows = segmentationsWithRepresentations.filter(
     row => row.representation?.type !== csToolsEnums.SegmentationRepresentations.Surface
   );
@@ -48,7 +48,7 @@ export default function NavigationComponent({ viewportId }: { viewportId: string
   }
 
   function navigate(direction: 1 | -1) {
-    if (report && review) {
+    if (report && opened) {
       commandsManager.runCommand('navigateStructuredReportFinding', { viewportId, direction });
       return;
     }
@@ -64,7 +64,7 @@ export default function NavigationComponent({ viewportId }: { viewportId: string
       return;
     }
     const selectedUid = measurements.find(m => m.isSelected && uids.includes(m.uid))?.uid;
-    // A fresh copy is already showing the report's first finding. Preserve
+    // A loaded report initially shows its first finding. Preserve
     // that starting position even if the user scrolls away before stepping.
     const uid = selectedUid ?? (uids.includes(lastUid) ? lastUid : report ? uids[0] : undefined);
     const next = cycle(uids, uid, direction);

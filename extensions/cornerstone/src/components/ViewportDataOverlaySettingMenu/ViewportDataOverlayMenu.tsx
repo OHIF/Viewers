@@ -162,7 +162,7 @@ export default function ViewportDataOverlayMenu({ viewportId }: { viewportId: st
           dataCY={`AddSegmentationDataOverlay-${viewportId}`}
         >
           <Icons.Plus className="h-4 w-4" />
-          {t('Common:Findings')}
+          {t('Common:Segmentation')}
         </Button>
       </div>
       <div className="my-2 ml-1">{renderRows(true)}</div>

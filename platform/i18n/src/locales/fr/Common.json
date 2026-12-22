@@ -1,7 +1,7 @@
 {
   "Load": "Charger",
   "Read only": "Lecture seule",
-  "Loaded from {{label}}": "Chargé depuis {{label}}",
+  "Segmentation": "Segmentation",
   "Back to": "Retour à {{location}}",
   "Cancel": "Annuler",
   "Close": "Fermer",

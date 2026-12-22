@@ -3,8 +3,7 @@ import { useBeforeUnload, useBlocker } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DiscardChanges } from '@ohif/ui-next';
 
-/** A mode owns the lifetime of its working copies and tracked measurements,
- * including those in other panes. */
+/** Protect unsaved segmentations and measurements across the entire mode. */
 export function UnsavedChangesGuard({
   servicesManager,
 }: {

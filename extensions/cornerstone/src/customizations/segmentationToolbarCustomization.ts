@@ -921,7 +921,7 @@ export const segmentationModeToolbarSections: Record<string, string[]> = {
   ],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.topRight]: [
-    'findingsBadge',
+    'openedBadge',
     'trackingStatus',
     'navigationComponent',
   ],

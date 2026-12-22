@@ -7,7 +7,7 @@ export * from './SeriesMeasurements';
 export * from './StudyMeasurementsActions';
 export * from './MeasurementsOrAdditionalFindings';
 export * from './WindowLevelActionMenu';
-export * from './FindingsBadge';
+export * from './OpenedBadge';
 export * from './FidelityIndicator';
 
 export { DicomUpload };

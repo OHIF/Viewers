@@ -97,7 +97,7 @@ function modeFactory({ modeConfiguration }) {
       ]);
 
       toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, [
-        'findingsBadge',
+        'openedBadge',
         'trackingStatus',
         'navigationComponent',
       ]);

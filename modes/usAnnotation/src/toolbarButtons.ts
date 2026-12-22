@@ -44,14 +44,14 @@ const toolbarButtons: Types.Button[] = [
   },
   // tool defs
   {
-    id: 'findingsBadge',
-    uiType: 'ohif.findingsBadge',
+    id: 'openedBadge',
+    uiType: 'ohif.openedBadge',
     props: {
       icon: 'Status',
       label: i18n.t('Buttons:Status'),
       tooltip: i18n.t('Buttons:Status'),
       evaluate: {
-        name: 'evaluate.findingsBadge',
+        name: 'evaluate.openedBadge',
         hideWhenDisabled: true,
       },
     },

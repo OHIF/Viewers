@@ -16,12 +16,6 @@ import { useTranslation } from 'react-i18next';
 import { useSystem } from '@ohif/core';
 import { ExportSegmentationSubMenuItem } from '../components/ExportSegmentationSubMenuItem';
 
-/**
- * The menu of a segmentation in the segmentation panel. What it offers
- * follows what the segmentation is: a read-only record (a stored SEG or
- * RTSTRUCT) is loaded and leaves the pane, never deleted; a working copy is
- * discarded; a segmentation made in this session is deleted.
- */
 export const CustomDropdownMenuContent = () => {
   const { commandsManager } = useSystem();
   const { t } = useTranslation('SegmentationPanel');
@@ -49,8 +43,6 @@ export const CustomDropdownMenuContent = () => {
   }
 
   const canEdit = !disableEditing && segmentation.editable;
-  const isWorkingCopy = !!segmentation.workingCopy;
-  const isRecord = !!segmentation.record;
   const allowExport =
     exportOptions?.find(option => option.segmentationId === segmentationId)?.isExportable ?? false;
 
@@ -108,9 +100,9 @@ export const CustomDropdownMenuContent = () => {
       )}
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{t('Manage Current Segmentation')}</DropdownMenuLabel>
-      {isRecord && (segmentation.underReview || !(disableEditing || segmentation.viewOnly)) && (
+      {segmentation.canLoad && (
         <DropdownMenuItem
-          onClick={() => commandsManager.run('loadFindings', { segmentationId })}
+          onClick={() => commandsManager.run('loadOpened', { segmentationId })}
           data-cy="segmentation-menu-load"
         >
           <Icons.LayerSegmentation className="text-foreground" />
@@ -133,14 +125,12 @@ export const CustomDropdownMenuContent = () => {
         allowExport={allowExport}
         actions={actions}
       />
-      {!isRecord && canEdit && (
+      {canEdit && (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => onSegmentationDelete(segmentationId)}>
             <Icons.Delete className="text-red-600" />
-            <span className="pl-2 text-red-600">
-              {isWorkingCopy ? t('Discard Copy') : t('Delete')}
-            </span>
+            <span className="pl-2 text-red-600">{t('Delete')}</span>
           </DropdownMenuItem>
         </>
       )}

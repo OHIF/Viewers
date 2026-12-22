@@ -6,9 +6,7 @@ import type {
   SegmentationData,
   SegmentationImport,
   SegmentationRepresentation,
-  WorkingCopy,
 } from '../services/SegmentationService/SegmentationService';
-import { matchesSegmentationSource } from '../utils/segmentationWorkingCopies';
 import { isRemovedFromPane } from '../utils/segmentationPanes';
 import { segmentDisplayText, type SegmentDisplayText } from '../utils/segmentDisplayText';
 
@@ -33,16 +31,10 @@ export type PanelSegment = SegmentationData['segments'][number] & {
 /** A segmentation as the panel lists it for one pane. */
 export type PanelSegmentation = Omit<SegmentationData, 'segments'> & {
   segments: Record<number, PanelSegment>;
-  /** The stored SEG or RTSTRUCT this is: a read-only record. */
+  /** Origin and save status belong to the segmentation, even after a layout change. */
   record?: SegmentationImport;
-  /** A record that this pane opened for review: it is not loaded into the viewer yet. */
-  underReview: boolean;
-  /** The pane is view-only by itself: nothing that is loaded there can be edited. */
-  viewOnly: boolean;
-  /** The working copy this is: what it was made from, and whether it changed since it was made or saved. */
-  workingCopy?: WorkingCopy;
-  /** The label of the segmentation a working copy was made from. */
-  copyOf?: string;
+  saveState?: ReturnType<AppTypes.SegmentationService['getSaveState']>;
+  canLoad: boolean;
   /** Whether the pane edits it now. */
   editable: boolean;
   /** Why the pane does not edit it: Cornerstone's reason (`readOnly`, `view`, `locked`, ...). */
@@ -131,7 +123,7 @@ function stylesOf(
  * The segmentations one pane lists, as the segmentation panel shows them:
  * Cornerstone's display list of the pane (its collections, scope, eyes,
  * locks and edit target), without what the pane's assignment leaves out,
- * with the provenance of imports and working copies and whether the pane
+ * with the source and save status of each segmentation and whether the pane
  * can edit each. Nothing here is stored.
  */
 export function getViewportSegmentations(
@@ -140,7 +132,7 @@ export function getViewportSegmentations(
 ): ViewportSegmentationRepresentation {
   const { segmentationService, viewportGridService, customizationService, displaySetService } =
     services;
-  const pane = viewportId ? viewportGridService.getAssignment(viewportId) : undefined;
+  const pane = viewportId ? viewportGridService.get(viewportId) : undefined;
   if (!viewportId || !pane) {
     return EMPTY;
   }
@@ -182,13 +174,6 @@ export function getViewportSegmentations(
       };
     }
 
-    const workingCopy = segmentationService.getWorkingCopy(segmentationId);
-    const copy = workingCopy?.kind === 'segmentation' ? workingCopy : undefined;
-    const original =
-      copy &&
-      matchesSegmentationSource(copy, segmentationService.getImport(copy.provenance.sourceId))
-        ? segmentationService.getSegmentation(copy.provenance.sourceId)
-        : undefined;
     const { editable, reason } = editDecision(services, viewportId, segmentationId);
     const record = segmentationService.getImport(segmentationId);
 
@@ -201,36 +186,22 @@ export function getViewportSegmentations(
         ...data,
         segments,
         record,
-        underReview:
-          !!record && viewportGridService.isReviewed(viewportId, record.displaySetInstanceUID),
-        viewOnly: viewportGridService.isLocked(viewportId),
-        workingCopy: copy,
-        copyOf: copy
-          ? original?.label || original?.fallbackLabel || copy.provenance.sourceId
-          : undefined,
+        saveState: segmentationService.getSaveState(segmentationId),
+        canLoad:
+          !!record &&
+          (viewportGridService.isReviewed(viewportId, record.displaySetInstanceUID) ||
+            (representation.readOnly &&
+              !viewportGridService.isLocked(viewportId) &&
+              !customizationService.getCustomization('panelSegmentation.disableEditing'))),
         editable,
         ...(reason ? { notEditableReason: reason } : {}),
       },
     });
   }
 
-  // Load left the stored object out for its working copy. The reader did not remove it.
-  const isReplaced = (segmentationId: string) =>
-    rows.some(
-      ({ segmentation }) =>
-        !!segmentation.workingCopy &&
-        segmentationService.isWorkingCopyOf(
-          segmentation.segmentationId,
-          segmentationService.getImport(segmentationId)
-        )
-    );
   const removedSegmentations = segmentationService
     .getSegmentations()
-    .filter(
-      item =>
-        isRemovedFromPane(segmentationService, pane, item.segmentationId) &&
-        !isReplaced(item.segmentationId)
-    )
+    .filter(item => isRemovedFromPane(segmentationService, pane, item.segmentationId))
     .map(item => ({
       segmentationId: item.segmentationId,
       label: item.label || item.fallbackLabel || item.segmentationId,
@@ -279,7 +250,7 @@ export function useViewportSegmentations({
       EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
       EVENTS.SEGMENTATION_REPRESENTATION_REMOVED,
       EVENTS.SEGMENTATION_STYLE_MODIFIED,
-      EVENTS.WORKING_COPY_MODIFIED,
+      EVENTS.SAVE_STATE_CHANGED,
       ...(subscribeToDataModified ? [EVENTS.SEGMENTATION_DATA_MODIFIED] : []),
     ];
     const subscriptions = [

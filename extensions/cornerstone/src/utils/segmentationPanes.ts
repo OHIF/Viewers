@@ -1,3 +1,5 @@
+import { segmentation } from '@cornerstonejs/tools';
+
 type PaneAssignment = AppTypes.ViewportGrid.PaneAssignment;
 type PaneDisplay = AppTypes.ViewportGrid.PaneDisplay;
 type CollectionAccess = AppTypes.ViewportGrid.CollectionAccess;
@@ -11,9 +13,7 @@ type SegmentationTarget = { segmentationId: string };
  * so that it survives a remount, a layout change or a one-up toggle:
  *
  * - `display.activeSegmentationId`: the segmentation the pane edits.
- * - `display.collections[collectionId]`: an import or a working copy, which
- *   has a collection of its own, is shown (`view`, `edit`) or left out
- *   (`hide`) of one pane.
+ * - `display.collections[collectionId]`: access to a SEG or RTSTRUCT.
  * - `display.scope.exclude`: a segmentation of a shared collection (the
  *   `default` collection of segmentations made from scratch) is left out of
  *   one pane.
@@ -21,10 +21,7 @@ type SegmentationTarget = { segmentationId: string };
  * Every change is local to the panes it names: no data loads or unloads here.
  */
 
-/**
- * The collection that holds this segmentation alone: an import (SEG, RTSTRUCT)
- * or a working copy. Undefined for a segmentation of a shared collection.
- */
+/** An import has its own collection. New segmentations can share one. */
 export function getOwnCollectionId(
   segmentationService: Segmentations,
   segmentationId: string
@@ -40,77 +37,15 @@ export function getOwnCollectionId(
   return others ? undefined : collectionId;
 }
 
-/** The panes, by viewport id, whose live display lists the segmentation. */
-export function getPanesShowing(segmentationService: Segmentations, segmentationId: string) {
-  return segmentationService.getViewportIdsWithSegmentation(segmentationId);
-}
-
-/**
- * Replaces the display of panes in one grid commit. `update` gets the display
- * of the assignment and returns the new one, or the same object for no
- * change. The shared collections in it go back to the grid's sharing.
- *
- * @returns the viewport ids whose display changed
- */
-export function updatePaneDisplays(
-  viewportGridService: Grid,
-  viewportIds: readonly string[],
-  update: (display: PaneDisplay, pane: PaneAssignment) => PaneDisplay | undefined
-): string[] {
-  const changes: { viewportId: string; display: PaneDisplay }[] = [];
-  for (const viewportId of new Set(viewportIds)) {
-    const pane = viewportGridService.getAssignment(viewportId);
-    if (!pane) {
-      continue;
-    }
-    const before = pane.display ?? {};
-    const after = update(before, pane);
-    if (!after || after === before) {
-      continue;
-    }
-    changes.push({ viewportId, display: after });
-  }
-  if (changes.length) {
-    viewportGridService.setDisplays(changes);
-  }
-  return changes.map(change => change.viewportId);
-}
-
-/** Keeps the edit target of a pane in its assignment. Undefined clears it. */
-export function persistActiveSegmentation(
-  viewportGridService: Grid,
-  viewportId: string,
-  segmentationId: string | undefined
-): boolean {
-  return (
-    updatePaneDisplays(viewportGridService, [viewportId], display => {
-      if (display.activeSegmentationId === segmentationId) {
-        return display;
-      }
-      const next = { ...display };
-      if (segmentationId) {
-        next.activeSegmentationId = segmentationId;
-      } else {
-        delete next.activeSegmentationId;
-      }
-      return next;
-    }).length > 0
-  );
-}
-
 function scopeExclusions(display: PaneDisplay): SegmentationTarget[] {
   const exclude = (display.scope as { exclude?: unknown[] } | undefined)?.exclude;
   return Array.isArray(exclude) ? (exclude as SegmentationTarget[]) : [];
 }
 
-function withScopeExclusions(display: PaneDisplay, exclude: SegmentationTarget[]): PaneDisplay {
+function withScopeExclusions(display: PaneDisplay, exclude: SegmentationTarget[]) {
   const { exclude: _previous, ...rules } = (display.scope ?? {}) as Record<string, unknown>;
   const scope = exclude.length ? { ...rules, exclude } : rules;
-  const next: PaneDisplay = { ...display, scope };
-  if (!Object.keys(scope).length) {
-    delete next.scope;
-  }
-  return next;
+  return Object.keys(scope).length ? scope : undefined;
 }
 
 function isExcluded(display: PaneDisplay, segmentationId: string): boolean {
@@ -171,7 +106,7 @@ export function removeFromPane(
   segmentationId: string
 ): boolean {
   const { viewportGridService, segmentationService } = services;
-  const pane = viewportGridService.getAssignment(viewportId);
+  const pane = viewportGridService.get(viewportId);
   if (!pane) {
     return false;
   }
@@ -194,36 +129,29 @@ export function removeFromPane(
   if (wasActive) {
     segmentationService.setActiveSegmentation(viewportId, nextActive);
   }
-  const updated = updatePaneDisplays(viewportGridService, [viewportId], display => {
-    let next = display;
-    if (!collectionId && !isExcluded(display, segmentationId)) {
-      next = withScopeExclusions(next, [...scopeExclusions(next), { segmentationId }]);
-    }
-    if (wasActive || next.activeSegmentationId === segmentationId) {
-      next = { ...next };
-      if (nextActive) {
-        next.activeSegmentationId = nextActive;
-      } else {
-        delete next.activeSegmentationId;
-      }
-    }
-    return next;
-  });
-  return changed || updated.length > 0 || wasActive;
+  if (!collectionId && !isExcluded(pane.display ?? {}, segmentationId)) {
+    const display = pane.display ?? {};
+    viewportGridService.update(viewportId, {
+      display: {
+        scope: withScopeExclusions(display, [...scopeExclusions(display), { segmentationId }]),
+      },
+    });
+    return true;
+  }
+  if (!wasActive && pane.display?.activeSegmentationId === segmentationId) {
+    viewportGridService.update(viewportId, { display: { activeSegmentationId: undefined } });
+  }
+  return changed || wasActive;
 }
 
-/**
- * Shows a segmentation in one pane again after it was left out. An import is
- * shown for viewing; a working copy is shown for editing, in place of the stored
- * version of it that the pane shows.
- */
+/** Restore the segmentation in just this viewport, respecting its access. */
 export function showInPane(
   services: { viewportGridService: Grid; segmentationService: Segmentations },
   viewportId: string,
   segmentationId: string
 ): boolean {
   const { viewportGridService, segmentationService } = services;
-  const pane = viewportGridService.getAssignment(viewportId);
+  const pane = viewportGridService.get(viewportId);
   if (!pane || !segmentationService.getSegmentation(segmentationId)) {
     return false;
   }
@@ -233,82 +161,47 @@ export function showInPane(
     if (current && current !== 'hide') {
       return false;
     }
-    const isCopy = segmentationService.getWorkingCopy(segmentationId)?.kind === 'segmentation';
-    const collections = pane.display?.collections ?? {};
-    if (isCopy) {
-      for (const [id, shown] of Object.entries(collections)) {
-        if (
-          shown !== 'hide' &&
-          segmentationService.isWorkingCopyOf(segmentationId, segmentationService.getImport(id))
-        ) {
-          viewportGridService.setCollectionAccess(viewportId, id, 'hide');
-        }
-      }
-    } else {
-      // A stored version already represented by a copy can only be opened
-      // for review. Adding it here would draw both versions at once.
-      const stored = segmentationService.getImport(segmentationId);
-      if (
-        stored &&
-        segmentationService
-          .getWorkingCopies({ kind: 'segmentation' })
-          .some(
-            copy =>
-              (collections[copy.collectionId] ?? 'hide') !== 'hide' &&
-              segmentationService.isWorkingCopyOf(copy.id, stored)
-          )
-      ) {
-        return false;
-      }
-    }
-    const access: CollectionAccess = isCopy ? 'edit' : 'view';
+    const access: CollectionAccess =
+      segmentation.get(segmentationId)?.isReadOnly || viewportGridService.isLocked(viewportId)
+        ? 'view'
+        : 'edit';
     viewportGridService.setCollectionAccess(viewportId, collectionId, access);
     return true;
   }
-  const changed = updatePaneDisplays(viewportGridService, [viewportId], display =>
-    isExcluded(display, segmentationId)
-      ? withScopeExclusions(
-          display,
-          scopeExclusions(display).filter(target => target?.segmentationId !== segmentationId)
-        )
-      : display
-  );
+  const display = pane.display ?? {};
+  const changed = isExcluded(display, segmentationId);
+  if (changed) {
+    viewportGridService.update(viewportId, {
+      display: { scope: withoutExclusion(display, segmentationId) },
+    });
+  }
   segmentationService.addSegmentationRepresentation(viewportId, { segmentationId });
-  return changed.length > 0;
+  return changed;
 }
 
-/**
- * Removes what panes keep about a segmentation that is gone: its own
- * collection, its edit target, its drawing destination and its exclusions.
- */
-export function forgetInPanes(
-  viewportGridService: Grid,
-  { segmentationId, collectionId }: { segmentationId?: string; collectionId?: string }
-): string[] {
-  const viewportIds = Array.from(viewportGridService.getState().viewports.keys());
-  return updatePaneDisplays(viewportGridService, viewportIds, display => {
-    let next = display;
-    if (collectionId && next.collections && collectionId in next.collections) {
-      const { [collectionId]: _removed, ...collections } = next.collections;
-      next = { ...next, collections };
-      if (!Object.keys(collections).length) {
-        delete next.collections;
-      }
+function withoutExclusion(display: PaneDisplay, segmentationId: string) {
+  const exclude = scopeExclusions(display).filter(
+    target => target?.segmentationId !== segmentationId
+  );
+  return withScopeExclusions(display, exclude);
+}
+
+/** Drop references to a deleted segmentation from all live viewports. */
+export function forgetInPanes(grid: Grid, segmentationId: string): void {
+  for (const viewportId of grid.getState().viewports.keys()) {
+    const display = grid.get(viewportId)?.display;
+    if (!display) {
+      continue;
     }
-    if (collectionId && next.drawTo === collectionId) {
-      next = { ...next };
-      delete next.drawTo;
+    const active = display.activeSegmentationId === segmentationId;
+    const excluded = isExcluded(display, segmentationId);
+    if (active || excluded) {
+      grid.update(viewportId, {
+        display: {
+          ...(active && { activeSegmentationId: undefined }),
+          ...(excluded && { scope: withoutExclusion(display, segmentationId) }),
+        },
+      });
     }
-    if (segmentationId && next.activeSegmentationId === segmentationId) {
-      next = { ...next };
-      delete next.activeSegmentationId;
-    }
-    if (segmentationId && isExcluded(next, segmentationId)) {
-      next = withScopeExclusions(
-        next,
-        scopeExclusions(next).filter(target => target?.segmentationId !== segmentationId)
-      );
-    }
-    return next;
-  });
+  }
 }

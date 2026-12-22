@@ -1,7 +1,6 @@
 import { utilities as csUtils } from '@cornerstonejs/core';
 import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 import { promptDimensionGroupScope, type DimensionGroupScope } from './promptDimensionGroupScope';
-import { updatePaneDisplays } from './segmentationPanes';
 
 type CreateSegmentationForViewportOptions = {
   displaySetInstanceUID?: string;
@@ -54,8 +53,8 @@ export async function createSegmentationForViewport(
 
   // The grid may not have the pane yet when "Add segmentation" runs early.
   const displaySetInstanceUID =
-    options.displaySetInstanceUID ?? viewportGridService.getAssignment(viewportId)?.source;
-  if (!displaySetInstanceUID) {
+    options.displaySetInstanceUID ?? viewportGridService.get(viewportId)?.source;
+  if (!displaySetInstanceUID || viewportGridService.isLocked(viewportId)) {
     return undefined;
   }
   const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID) as
@@ -74,13 +73,13 @@ export async function createSegmentationForViewport(
     if (!dimensionGroupScope) {
       dimensionGroupScope = await promptDimensionGroupScope(uiDialogService);
     }
-    if (!dimensionGroupScope) {
+    if (!dimensionGroupScope || viewportGridService.isLocked(viewportId)) {
       return undefined;
     }
     // The pane can show another series after the dialog closes.
     if (
       !options.displaySetInstanceUID &&
-      viewportGridService.getAssignment(viewportId)?.source !== displaySetInstanceUID
+      viewportGridService.get(viewportId)?.source !== displaySetInstanceUID
     ) {
       return undefined;
     }
@@ -105,15 +104,16 @@ export async function createSegmentationForViewport(
     segmentationId,
     type: segmentationType,
   });
-  segmentationService.setActiveSegmentation(viewportId, segmentationId);
-  updatePaneDisplays(viewportGridService, [viewportId], display => {
-    const next = { ...display, activeSegmentationId: segmentationId, editing: true };
-    const access = display.collections?.default;
-    if (access && access !== 'edit') {
-      next.collections = { ...display.collections, default: 'edit' };
-    }
-    return next;
+  const { collections } = viewportGridService.get(viewportId)?.display ?? {};
+  viewportGridService.update(viewportId, {
+    display: {
+      editing: true,
+      ...(collections?.default && collections.default !== 'edit'
+        ? { collections: { ...collections, default: 'edit' } }
+        : {}),
+    },
   });
+  segmentationService.setActiveSegmentation(viewportId, segmentationId);
 
   return segmentationId;
 }

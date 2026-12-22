@@ -1,6 +1,5 @@
 import {
   Enums as csToolsEnums,
-  segmentation as nativeSegmentation,
   SegmentBidirectionalTool,
   utilities as cstUtils,
 } from '@cornerstonejs/tools';
@@ -16,16 +15,10 @@ import { createSegmentationForViewport } from '../utils/createSegmentationForVie
 import {
   findEditableInPane,
   forgetInPanes,
-  persistActiveSegmentation,
   removeFromPane,
   showInPane,
 } from '../utils/segmentationPanes';
-import { discardCopy, editCopy, type EditCopyOptions } from '../utils/segmentationWorkingCopies';
-import {
-  loadFindings,
-  type LoadFindingsOptions,
-  type LoadFindingsResult,
-} from '../utils/loadFindings';
+import { loadOpened, type LoadOpenedOptions, type LoadOpenedResult } from '../utils/loadOpened';
 
 type StyleType =
   | csToolsEnums.SegmentationRepresentations.Labelmap
@@ -68,7 +61,7 @@ export default function segmentationCommands({
     cornerstoneViewportService,
   } = servicesManager.services;
 
-  const copyServices = {
+  const loadServices = {
     viewportGridService,
     segmentationService,
     displaySetService,
@@ -76,43 +69,36 @@ export default function segmentationCommands({
   };
   const paneId = (viewportId?: string) => viewportId ?? viewportGridService.getActiveViewportId();
 
-  /** All working copies use the same confirmation, even an SR with its last finding deleted. */
-  async function requestDiscard(id: string, viewportId = paneId()): Promise<boolean> {
-    const copy = segmentationService.getWorkingCopy(id);
-    if (!copy) {
+  async function confirmDelete(segmentationId: string, viewportId: string): Promise<boolean> {
+    const target = segmentationService.getSegmentation(segmentationId);
+    const canDelete = () =>
+      segmentationService.checkAccess('delete', { segmentationId }, viewportId).allowed;
+    if (!target || !canDelete()) {
       return false;
     }
-    const canDiscard = () =>
-      copy.kind === 'annotation' ||
-      segmentationService.checkAccess('edit', { segmentationId: id }, viewportId).allowed;
-    if (!canDiscard()) {
-      return false;
+    if (!segmentationService.getSaveState(segmentationId)?.dirty) {
+      return true;
     }
-    if (copy.dirty) {
-      const confirmed = await new Promise<boolean>(resolve => {
-        uiDialogService.show({
-          id: 'discard-working-copy',
-          modal: true,
-          title: i18n.t('Common:Discard copy?'),
-          content: DiscardChanges,
-          contentProps: {
-            message: i18n.t(
-              'Common:Your changes to this copy will be lost. The original will stay available.'
-            ),
-            onDecision: resolve,
-          },
-          shouldCloseOnEsc: true,
-          onClose: dialogId => {
-            uiDialogService.hide(dialogId);
-            resolve(false);
-          },
-        });
+    const confirmed = await new Promise<boolean>(resolve => {
+      uiDialogService.show({
+        id: 'delete-segmentation',
+        modal: true,
+        title: i18n.t('SegmentationPanel:Delete segmentation?'),
+        content: DiscardChanges,
+        contentProps: {
+          message: i18n.t('SegmentationPanel:Unsaved changes to this segmentation will be lost.'),
+          onDecision: resolve,
+        },
+        shouldCloseOnEsc: true,
+        onClose: dialogId => {
+          uiDialogService.hide(dialogId);
+          resolve(false);
+        },
       });
-      if (!confirmed || segmentationService.getWorkingCopy(id) !== copy || !canDiscard()) {
-        return false;
-      }
-    }
-    return discardCopy(copyServices, id);
+    });
+    return (
+      confirmed && segmentationService.getSegmentation(segmentationId) === target && canDelete()
+    );
   }
 
   const liveViewport = (viewportId?: string) => {
@@ -136,12 +122,6 @@ export default function segmentationCommands({
       segmentationId: resolvedSegmentationId,
       segmentIndex: resolvedSegmentIndex,
     };
-  }
-
-  /** Chooses the pane's edit target, now and for its next mount. */
-  function selectSegmentation(viewportId: string, segmentationId: string) {
-    segmentationService.setActiveSegmentation(viewportId, segmentationId);
-    persistActiveSegmentation(viewportGridService, viewportId, segmentationId);
   }
 
   const setStyleForTypes = (type: StyleType | undefined, style: Record<string, unknown>) => {
@@ -313,7 +293,7 @@ export default function segmentationCommands({
     }) => {
       const id = paneId(viewportId);
       if (id && segmentationId) {
-        selectSegmentation(id, segmentationId);
+        segmentationService.setActiveSegmentation(id, segmentationId);
       }
     },
 
@@ -335,7 +315,7 @@ export default function segmentationCommands({
     }) => {
       const id = paneId(viewportId);
       if (id) {
-        selectSegmentation(id, segmentationId);
+        segmentationService.setActiveSegmentation(id, segmentationId);
       }
       segmentationService.setActiveSegment(segmentationId, segmentIndex);
 
@@ -356,42 +336,17 @@ export default function segmentationCommands({
         segmentationId,
       }),
 
-    /**
-     * Saves a segmentation through the report dialog (`storeSegmentation`
-     * writes it). The segmentation stays where it is, editable as before: a
-     * working copy is clean again and names the stored instance, and a
-     * segmentation made from scratch names it as the predecessor of its next
-     * save. Resolves to the display set of the stored instance.
-     */
+    /** The store command confirms the saved revision only after a successful store. */
     saveSegmentationCommand: async (args: {
       segmentationId: string;
       modality?: string;
       [key: string]: unknown;
     }) => {
-      const { segmentationId } = args;
-      const displaySetInstanceUIDs = await createReportAsync({
+      return createReportAsync({
         servicesManager,
         getReport: () => commandsManager.runCommand('storeSegmentation', args),
         reportType: 'Segmentation',
       });
-      const stored =
-        displaySetInstanceUIDs?.[0] &&
-        displaySetService.getDisplaySetByUID(displaySetInstanceUIDs[0]);
-      if (
-        stored &&
-        segmentationService.getSegmentation(segmentationId) &&
-        !segmentationService.getWorkingCopy(segmentationId) &&
-        !segmentationService.getImport(segmentationId)
-      ) {
-        const predecessorImageId =
-          stored.predecessorImageId ?? stored.instance?.imageId ?? stored.instances?.[0]?.imageId;
-        if (typeof predecessorImageId === 'string' && predecessorImageId) {
-          nativeSegmentation.updateSegmentations([
-            { segmentationId, payload: { predecessorImageId } },
-          ]);
-        }
-      }
-      return displaySetInstanceUIDs;
     },
 
     setSegmentationStyleCommand: ({ type, key, value }) => setStyleForTypes(type, { [key]: value }),
@@ -401,11 +356,7 @@ export default function segmentationCommands({
         viewportId: paneId(viewportId),
       }),
 
-    /**
-     * Deletes a segmentation made in this session, or discards a working
-     * copy, everywhere. A loaded SEG or RTSTRUCT is a record, not deleted:
-     * it leaves only the given (or active) pane, as Remove from Viewport.
-     */
+    /** Delete the live segmentation everywhere. Its archive row can be opened again. */
     deleteSegmentationCommand: async ({
       segmentationId,
       viewportId,
@@ -413,24 +364,22 @@ export default function segmentationCommands({
       segmentationId: string;
       viewportId?: string;
     }) => {
-      if (segmentationService.getWorkingCopy(segmentationId)?.kind === 'segmentation') {
-        return requestDiscard(segmentationId, viewportId);
-      }
-      if (segmentationService.getImport(segmentationId)) {
-        return removeFromPane(copyServices, paneId(viewportId), segmentationId);
+      const id = paneId(viewportId);
+      if (!(await confirmDelete(segmentationId, id))) {
+        return false;
       }
       const paneIds = Array.from(viewportGridService.getState().viewports.keys()) as string[];
       const editing = paneIds.filter(
         id => segmentationService.getActiveSegmentation(id)?.segmentationId === segmentationId
       );
-      if (!segmentationService.remove(segmentationId, paneId(viewportId))) {
+      if (!segmentationService.remove(segmentationId, id)) {
         return false;
       }
-      forgetInPanes(viewportGridService, { segmentationId });
+      forgetInPanes(viewportGridService, segmentationId);
       for (const id of editing) {
         const next = findEditableInPane(segmentationService, id, { except: segmentationId });
         if (next) {
-          selectSegmentation(id, next);
+          segmentationService.setActiveSegmentation(id, next);
         }
       }
       return true;
@@ -446,7 +395,7 @@ export default function segmentationCommands({
     }: {
       segmentationId: string;
       viewportId?: string;
-    }) => removeFromPane(copyServices, paneId(viewportId), segmentationId),
+    }) => removeFromPane(loadServices, paneId(viewportId), segmentationId),
 
     /** Shows a segmentation in one pane again after Remove from Viewport. */
     addSegmentationToViewportCommand: ({
@@ -455,39 +404,14 @@ export default function segmentationCommands({
     }: {
       segmentationId: string;
       viewportId?: string;
-    }) => showInPane(copyServices, paneId(viewportId), segmentationId),
+    }) => showInPane(loadServices, paneId(viewportId), segmentationId),
 
-    /**
-     * Edit a new or resumed segmentation copy in this pane with the original read-only
-     * beside it. See `editCopy` in `utils/segmentationWorkingCopies`.
-     */
-    editCopyCommand: async (options: EditCopyOptions) => {
-      let result: Awaited<ReturnType<typeof editCopy>>;
+    /** Load a stored SEG, RTSTRUCT or measurement SR from the viewport or the panel. */
+    loadOpenedCommand: async (options: LoadOpenedOptions): Promise<LoadOpenedResult> => {
+      let result: LoadOpenedResult;
       try {
-        result = await editCopy(copyServices, options);
-      } catch (error) {
-        // A copy that Cornerstone refuses leaves nothing behind; say why.
-        result = { status: 'rejected', reason: (error as Error)?.message ?? String(error) };
-      }
-      if (result.status === 'rejected') {
-        uiNotificationService.show({
-          title: i18n.t('Common:Load'),
-          message: result.reason,
-          type: 'warning',
-        });
-      }
-      return result;
-    },
-
-    /**
-     * Load of a SEG, an RTSTRUCT or a measurement SR that a pane reviews, and of
-     * a read-only segmentation in the panel. See `utils/loadFindings`.
-     */
-    loadFindingsCommand: async (options: LoadFindingsOptions): Promise<LoadFindingsResult> => {
-      let result: LoadFindingsResult;
-      try {
-        result = await loadFindings(
-          copyServices,
+        result = await loadOpened(
+          loadServices,
           report => commandsManager.runCommand('editStructuredReport', report),
           options
         );
@@ -503,10 +427,6 @@ export default function segmentationCommands({
       }
       return result;
     },
-
-    /** Discards a working copy and what the panes kept about it. The original stays. */
-    discardCopyCommand: ({ id, viewportId }: { id: string; viewportId?: string }) =>
-      requestDiscard(id, viewportId),
 
     toggleRenderInactiveSegmentationsCommand: ({ viewportId }: { viewportId?: string } = {}) => {
       const id = paneId(viewportId);
@@ -630,7 +550,7 @@ export default function segmentationCommands({
         findEditableInPane(segmentationService, id, { type: segmentationRepresentationType }) ??
         rows.find(row => row.type === segmentationRepresentationType)?.segmentationId;
       if (next) {
-        selectSegmentation(id, next);
+        segmentationService.setActiveSegmentation(id, next);
       }
     },
   };
@@ -650,9 +570,7 @@ export default function segmentationCommands({
     deleteSegmentation: { commandFn: actions.deleteSegmentationCommand },
     removeSegmentationFromViewport: { commandFn: actions.removeSegmentationFromViewportCommand },
     addSegmentationToViewport: { commandFn: actions.addSegmentationToViewportCommand },
-    editCopy: { commandFn: actions.editCopyCommand },
-    loadFindings: { commandFn: actions.loadFindingsCommand },
-    discardCopy: { commandFn: actions.discardCopyCommand },
+    loadOpened: { commandFn: actions.loadOpenedCommand },
     toggleRenderInactiveSegmentations: {
       commandFn: actions.toggleRenderInactiveSegmentationsCommand,
     },

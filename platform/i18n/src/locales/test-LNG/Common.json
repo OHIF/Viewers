@@ -1,7 +1,7 @@
 {
   "Load": "Test Load",
   "Read only": "Test Read only",
-  "Loaded from {{label}}": "Test Loaded from {{label}}",
+  "Segmentation": "Test Segmentation",
   "Close": "Test Close",
   "Image": "Test Image",
   "Layout": "Test Layout",

@@ -47,12 +47,12 @@ function setup({
   segmentations = {},
   rows = {},
   imports = {},
-  copies = {},
+  saves = {},
 }: {
   segmentations?: Record<string, Record<string, unknown>>;
   rows?: Record<string, Row[]>;
   imports?: Record<string, Record<string, unknown>>;
-  copies?: Record<string, Record<string, unknown>>;
+  saves?: Record<string, Record<string, unknown>>;
 } = {}) {
   const assignments = new Map<string, Record<string, any>>([
     ['a', { viewportId: 'a', source: 'ct' }],
@@ -63,15 +63,11 @@ function setup({
     getActiveViewportId: () => 'a',
     getState: () => ({ viewports: new Map([...assignments.keys()].map(id => [id, {}])) }),
     isLocked: () => false,
-    getAssignment: (id: string) => assignments.get(id),
-    setDisplays: jest.fn((next: Record<string, any>[]) =>
-      next.forEach(assignment =>
-        assignments.set(assignment.viewportId as string, {
-          ...assignments.get(assignment.viewportId as string),
-          ...assignment,
-        })
-      )
-    ),
+    get: (id: string) => assignments.get(id),
+    update: jest.fn((id: string, { display }: { display: object }) => {
+      const current = assignments.get(id);
+      assignments.set(id, { ...current, display: { ...current.display, ...display } });
+    }),
     setCollectionAccess: jest.fn((id: string, collectionId: string, access: string) => {
       const pane = assignments.get(id);
       assignments.set(id, {
@@ -91,7 +87,8 @@ function setup({
     getSegmentation: jest.fn((id: string) => segmentations[id]),
     getSegmentations: jest.fn(() => Object.values(segmentations)),
     getImport: jest.fn((id: string) => imports[id]),
-    getWorkingCopy: jest.fn((id: string) => copies[id]),
+    unlockSegmentation: jest.fn(),
+    getSaveState: jest.fn((id: string) => saves[id]),
     getSegmentationRepresentations: jest.fn((id: string) =>
       (rows[id] ?? []).map(row => ({ ...row, active: active.get(id) === row.segmentationId }))
     ),
@@ -104,16 +101,13 @@ function setup({
     }),
     setActiveSegmentation: jest.fn((id: string, segmentationId?: string) => {
       active.set(id, segmentationId);
+      viewportGridService.update(id, { display: { activeSegmentationId: segmentationId } });
       return true;
     }),
     setActiveSegment: jest.fn(),
     jumpToSegment: jest.fn(),
     removeRepresentationsFromViewport: jest.fn(),
     remove: jest.fn((id: string) => {
-      delete segmentations[id];
-      return true;
-    }),
-    discardWorkingCopy: jest.fn((id: string) => {
       delete segmentations[id];
       return true;
     }),
@@ -185,26 +179,26 @@ describe('segmentation commands', () => {
     });
   });
 
-  it('respects the pane on a review-only copy even when invoked directly', async () => {
+  it('respects a view-only viewport even when invoked directly', async () => {
     const { actions, segmentationService, uiDialogService } = setup({
       segmentations: {
-        copy: { segmentationId: 'copy', label: 'Copy', segments: { 1: { label: 'Test' } } },
+        seg: { segmentationId: 'seg', label: 'Liver', segments: { 1: { label: 'Test' } } },
       },
-      copies: { copy: { id: 'copy', kind: 'segmentation', dirty: true } },
+      saves: { seg: { id: 'seg', kind: 'segmentation', dirty: true } },
     });
     segmentationService.checkAccess.mockReturnValue({ allowed: false });
-    const target = { segmentationId: 'copy', viewportId: 'b', segmentIndex: 1 };
+    const target = { segmentationId: 'seg', viewportId: 'b', segmentIndex: 1 };
     await expect(actions.editSegmentationLabel(target)).resolves.toBe(false);
     await expect(actions.editSegmentLabel(target)).resolves.toBe(false);
     await expect(actions.deleteSegmentationCommand(target)).resolves.toBe(false);
     expect(segmentationService.checkAccess).toHaveBeenCalledWith(
       'edit',
-      { segmentationId: 'copy', segmentIndex: 1 },
+      { segmentationId: 'seg', segmentIndex: 1 },
       'b'
     );
     expect(uiDialogService.show).not.toHaveBeenCalled();
     expect(callInputDialog).not.toHaveBeenCalled();
-    expect(segmentationService.discardWorkingCopy).not.toHaveBeenCalled();
+    expect(segmentationService.remove).not.toHaveBeenCalled();
   });
 
   it('does not rename a segment replaced while the editor is open', async () => {
@@ -224,83 +218,53 @@ describe('segmentation commands', () => {
   });
 
   describe('deleteSegmentation', () => {
-    it.each(['segmentation', 'annotation'])(
-      'confirms a dirty %s copy and cancels on dismissal',
-      async kind => {
-        const copy = {
-          id: 'copy',
-          kind,
-          dirty: true,
-          collectionId: 'copy',
-          provenance: { sourceId: 'original', sourceCollectionId: 'original' },
-        };
+    it.each([true, false])(
+      'requires confirmation for dirty segmentations (imported: %s)',
+      async imported => {
         const { actions, uiDialogService, segmentationService, viewportGridService } = setup({
-          copies: { copy },
+          segmentations: {
+            seg: { segmentationId: 'seg', collectionId: imported ? 'seg' : 'default' },
+          },
+          imports: imported ? { seg: { segmentationId: 'seg', collectionId: 'seg' } } : {},
+          saves: { seg: { dirty: true } },
         });
-        const cancel = actions.discardCopyCommand({ id: copy.id });
+        const remove = () => actions.deleteSegmentationCommand({ segmentationId: 'seg' });
+        const cancel = remove();
         const prompt = uiDialogService.show.mock.calls[0][0];
         expect(prompt.modal).toBe(true);
         prompt.onClose(prompt.id);
         await expect(cancel).resolves.toBe(false);
-        expect(segmentationService.discardWorkingCopy).not.toHaveBeenCalled();
+        expect(segmentationService.remove).not.toHaveBeenCalled();
         expect(viewportGridService.forgetCollection).not.toHaveBeenCalled();
 
-        const proceed =
-          kind === 'segmentation'
-            ? actions.deleteSegmentationCommand({ segmentationId: copy.id })
-            : actions.discardCopyCommand({ id: copy.id });
+        const proceed = remove();
         uiDialogService.show.mock.calls[1][0].contentProps.onDecision(true);
         await expect(proceed).resolves.toBe(true);
-        expect(viewportGridService.forgetCollection).toHaveBeenCalledWith('copy', 'original');
+        expect(segmentationService.remove).toHaveBeenCalledWith('seg', 'a');
+        // The service owns import cleanup, including clearing shared access.
+        expect(viewportGridService.forgetCollection).not.toHaveBeenCalled();
       }
     );
 
-    it('disregards a late confirmation after a copy has been removed or replaced', async () => {
-      const copies = { copy: { id: 'copy', kind: 'annotation', dirty: true } };
-      const { actions, uiDialogService, segmentationService } = setup({ copies });
-      const pending = actions.discardCopyCommand({ id: 'copy' });
-      copies.copy = { ...copies.copy };
+    it('disregards a late confirmation after a segmentation is replaced', async () => {
+      const segmentations = { seg: { segmentationId: 'seg' } };
+      const { actions, uiDialogService, segmentationService } = setup({
+        segmentations,
+        saves: { seg: { dirty: true } },
+      });
+      const pending = actions.deleteSegmentationCommand({ segmentationId: 'seg' });
+      segmentations.seg = { ...segmentations.seg };
       uiDialogService.show.mock.calls[0][0].contentProps.onDecision(true);
       await expect(pending).resolves.toBe(false);
-      expect(segmentationService.discardWorkingCopy).not.toHaveBeenCalled();
-    });
-    it('discards a working copy and what the panes kept about it', async () => {
-      const segmentations = {
-        copy: { segmentationId: 'copy', collectionId: 'copy' },
-        seg: { segmentationId: 'seg', collectionId: 'seg' },
-      };
-      const { actions, segmentationService, viewportGridService, assignments } = setup({
-        segmentations,
-        copies: {
-          copy: {
-            id: 'copy',
-            kind: 'segmentation',
-            collectionId: 'copy',
-            provenance: { sourceId: 'seg' },
-          },
-        },
-      });
-      assignments.set('a', {
-        viewportId: 'a',
-        source: 'ct',
-        display: { collections: { copy: 'edit', seg: 'view' }, activeSegmentationId: 'copy' },
-      });
-
-      expect(await actions.deleteSegmentationCommand({ segmentationId: 'copy' })).toBe(true);
-
-      expect(segmentationService.discardWorkingCopy).toHaveBeenCalledWith('copy');
       expect(segmentationService.remove).not.toHaveBeenCalled();
-      expect(viewportGridService.forgetCollection).toHaveBeenCalledWith('copy', undefined);
     });
 
-    it('never deletes a loaded record: it leaves the active pane only', async () => {
+    it('removes a stored record locally in just one viewport when requested', async () => {
       const { actions, segmentationService, viewportGridService } = setup({
         segmentations: { seg: { segmentationId: 'seg', collectionId: 'seg' } },
         imports: { seg: { segmentationId: 'seg', collectionId: 'seg' } },
       });
-
-      await actions.deleteSegmentationCommand({ segmentationId: 'seg' });
-
+      actions.removeSegmentationFromViewportCommand({ segmentationId: 'seg' });
       expect(segmentationService.remove).not.toHaveBeenCalled();
       expect(viewportGridService.setCollectionAccess).toHaveBeenCalledWith('a', 'seg', 'hide');
       expect(viewportGridService.setCollectionAccess).toHaveBeenCalledTimes(1);
@@ -379,7 +343,7 @@ describe('segmentation commands', () => {
   });
 
   describe('saveSegmentation', () => {
-    it('keeps a scratch segmentation editable and names the stored instance as its predecessor', async () => {
+    it('leaves confirmation and the predecessor to the store command', async () => {
       const { actions, segmentationService, commandsManager } = setup({
         segmentations: { s1: { segmentationId: 's1' } },
       });
@@ -397,23 +361,16 @@ describe('segmentation commands', () => {
         modality: 'SEG',
       });
       expect(segmentationService.remove).not.toHaveBeenCalled();
-      expect(nativeSegmentation.updateSegmentations).toHaveBeenCalledWith([
-        {
-          segmentationId: 's1',
-          payload: { predecessorImageId: 'wadors:stored' },
-        },
-      ]);
+      expect(nativeSegmentation.updateSegmentations).not.toHaveBeenCalled();
     });
 
-    it('leaves a working copy to the store, which marks it saved', async () => {
-      const { actions, segmentationService } = setup({
-        segmentations: { copy: { segmentationId: 'copy' } },
-        copies: { copy: { id: 'copy', kind: 'segmentation' } },
+    it('does not acknowledge a save for a cancelled export', async () => {
+      const { actions, commandsManager } = setup({
+        segmentations: { s1: { segmentationId: 's1' } },
       });
-      (createReportAsync as jest.Mock).mockResolvedValue(['stored']);
-
-      await actions.saveSegmentationCommand({ segmentationId: 'copy' });
-
+      (createReportAsync as jest.Mock).mockResolvedValue(undefined);
+      await actions.saveSegmentationCommand({ segmentationId: 's1' });
+      expect(commandsManager.runCommand).not.toHaveBeenCalled();
       expect(nativeSegmentation.updateSegmentations).not.toHaveBeenCalled();
     });
   });
@@ -551,34 +508,16 @@ describe('segmentation commands', () => {
     });
   });
 
-  it('editCopy tells the user why no copy was made', async () => {
-    const { actions, uiNotificationService } = setup();
-
-    const result = await actions.editCopyCommand({ segmentationId: 'missing' });
-
-    expect(result.status).toBe('rejected');
-    expect(uiNotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'warning' })
-    );
-  });
-
-  it('rejects a copy when the mode disables segmentation editing', async () => {
-    const { actions, segmentationService, customizationService } = setup({
-      segmentations: { s1: { segmentationId: 's1' } },
-    });
-    const createWorkingCopy = jest.fn();
-    Object.assign(segmentationService, { createWorkingCopy });
-    Object.assign(customizationService, {
-      getCustomization: (key: string) => key === 'panelSegmentation.disableEditing',
-    });
-    await expect(actions.editCopyCommand({ segmentationId: 's1' })).resolves.toEqual({
+  it('rejects a stale load request without unlocking an unrelated record', async () => {
+    const { actions, uiNotificationService, segmentationService } = setup();
+    await expect(actions.loadOpenedCommand({ segmentationId: 'gone' })).resolves.toMatchObject({
       status: 'rejected',
-      reason: 'Segmentation editing is disabled in this mode',
     });
-    expect(createWorkingCopy).not.toHaveBeenCalled();
+    expect(segmentationService.unlockSegmentation).not.toHaveBeenCalled();
+    expect(uiNotificationService.show).toHaveBeenCalledTimes(1);
   });
 
-  it('loadFindings keeps stored findings where the mode turns editing off, and says when it cannot', async () => {
+  it('loadOpened keeps stored findings where the mode turns editing off, and says when it cannot', async () => {
     const {
       actions,
       segmentationService,
@@ -586,14 +525,16 @@ describe('segmentation commands', () => {
       uiNotificationService,
       viewportGridService,
     } = setup({ segmentations: { s1: { segmentationId: 's1' } } });
-    const createWorkingCopy = jest.fn();
     const keepReview = jest.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
-    Object.assign(segmentationService, { createWorkingCopy });
     Object.assign(customizationService, {
       getCustomization: (key: string) => key === 'panelSegmentation.disableEditing',
     });
-    Object.assign(viewportGridService, { getReview: () => 's1', keepReview });
-    await expect(actions.loadFindingsCommand({})).resolves.toEqual({
+    Object.assign(viewportGridService, {
+      get: (id: string) =>
+        id === 'a' ? { opened: 's1', display: { collections: { s1: 'view' } } } : undefined,
+      keepReview,
+    });
+    await expect(actions.loadOpenedCommand({})).resolves.toEqual({
       status: 'loaded',
       editable: false,
     });
@@ -601,15 +542,15 @@ describe('segmentation commands', () => {
     expect(uiNotificationService.show).not.toHaveBeenCalled();
 
     await expect(
-      actions.loadFindingsCommand({ viewportId: 'b', segmentationId: 's1' })
+      actions.loadOpenedCommand({ viewportId: 'b', segmentationId: 's1' })
     ).resolves.toMatchObject({ status: 'rejected' });
     expect(uiNotificationService.show).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'warning' })
     );
-    expect(createWorkingCopy).not.toHaveBeenCalled();
+    expect(segmentationService.unlockSegmentation).not.toHaveBeenCalled();
   });
 
-  it('loadFindings edits a report through its command, and reports a failure instead of throwing', async () => {
+  it('loadOpened edits a report through its command, and reports a failure instead of throwing', async () => {
     const {
       actions,
       commandsManager,
@@ -617,12 +558,14 @@ describe('segmentation commands', () => {
       viewportGridService,
       displaySetService,
     } = setup();
-    Object.assign(viewportGridService, { getReview: () => 'sr' });
+    Object.assign(viewportGridService, {
+      get: () => ({ opened: 'sr', display: { collections: { sr: 'view' } } }),
+    });
     Object.assign(displaySetService, {
       getDisplaySetByUID: () => ({ Modality: 'SR', canEdit: () => true }),
     });
-    commandsManager.runCommand.mockImplementationOnce(async () => ({ workingCopyId: 'copy' }));
-    await expect(actions.loadFindingsCommand({ viewportId: 'a' })).resolves.toEqual({
+    commandsManager.runCommand.mockImplementationOnce(async () => ({ collectionId: 'sr' }));
+    await expect(actions.loadOpenedCommand({ viewportId: 'a' })).resolves.toEqual({
       status: 'loaded',
       editable: true,
     });
@@ -634,29 +577,28 @@ describe('segmentation commands', () => {
     commandsManager.runCommand.mockImplementationOnce(async () => {
       throw new Error('The report contains no editable findings.');
     });
-    await expect(actions.loadFindingsCommand({ viewportId: 'a' })).resolves.toEqual({
+    await expect(actions.loadOpenedCommand({ viewportId: 'a' })).resolves.toEqual({
       status: 'rejected',
       reason: 'The report contains no editable findings.',
     });
     expect(uiNotificationService.show).toHaveBeenCalledTimes(1);
   });
 
-  it('editCopy reports a copy that Cornerstone refuses instead of throwing', async () => {
-    const { actions, segmentationService, uiNotificationService } = setup({
-      segmentations: { s1: { segmentationId: 's1' } },
+  it('reports an unlock failure once without claiming that the record is loaded', async () => {
+    const { actions, segmentationService, uiNotificationService, assignments } = setup({
+      imports: { s1: { displaySetInstanceUID: 's1' } },
     });
-    Object.assign(segmentationService, {
-      createWorkingCopy: jest.fn(async () => {
-        throw new Error('Segmentation copy was refused');
-      }),
+    assignments.get('a').display = { collections: { s1: 'view' } };
+    segmentationService.unlockSegmentation.mockImplementation(() => {
+      throw new Error('Segmentation was refused');
     });
-
-    await expect(actions.editCopyCommand({ segmentationId: 's1' })).resolves.toEqual({
+    await expect(actions.loadOpenedCommand({ segmentationId: 's1' })).resolves.toEqual({
       status: 'rejected',
-      reason: 'Segmentation copy was refused',
+      reason: 'Segmentation was refused',
     });
+    expect(uiNotificationService.show).toHaveBeenCalledTimes(1);
     expect(uiNotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Segmentation copy was refused' })
+      expect.objectContaining({ message: 'Segmentation was refused' })
     );
   });
 });

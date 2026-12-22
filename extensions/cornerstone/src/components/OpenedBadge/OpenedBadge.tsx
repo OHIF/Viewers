@@ -11,20 +11,19 @@ function keepButtonKeys(event: React.KeyboardEvent) {
 }
 
 /**
- * The findings that a pane opened for review: they are read-only, and only in
- * this pane. Load makes them findings of the viewer, and Close returns the pane
- * to what it showed before. Either ends the review, and the badge with it.
+ * Load shares this SEG, RTSTRUCT or SR with compatible viewports.
+ * Close restores what this viewport showed before it opened.
  */
-export default function FindingsBadge({ viewportId }: { viewportId: string }) {
+export default function OpenedBadge({ viewportId }: { viewportId: string }) {
   const { commandsManager, servicesManager } = useSystem();
   const { viewportGridService: grid, displaySetService: catalog } = servicesManager.services;
   const { t } = useTranslation('Common');
   const [loading, setLoading] = useState(false);
   const pending = useSyncExternalStore(
-    notify => grid.subscribe(grid.EVENTS.PANE_LOAD_STATE_CHANGED, notify).unsubscribe,
-    () => grid.getPaneLoadState(viewportId)
+    notify => grid.subscribe(grid.EVENTS.LOAD_STATE_CHANGED, notify).unsubscribe,
+    () => grid.getLoadState(viewportId)
   );
-  const id = useSyncExternalStore(grid.subscribeToState, () => grid.getReview(viewportId));
+  const id = useSyncExternalStore(grid.subscribeToState, () => grid.get(viewportId)?.opened);
   if (!id || pending?.displaySetId === id) {
     return null;
   }
@@ -37,14 +36,14 @@ export default function FindingsBadge({ viewportId }: { viewportId: string }) {
     setLoading(true);
     // The command reports failures and leaves the review open for a retry.
     return Promise.resolve(
-      commandsManager.run('loadFindings', { viewportId, displaySetInstanceUID: id })
+      commandsManager.run('loadOpened', { viewportId, displaySetInstanceUID: id })
     ).finally(() => setLoading(false));
   }
 
   const readOnly = t('Read only');
   return (
     <div
-      data-cy={`FindingsBadge-${viewportId}`}
+      data-cy={`OpenedBadge-${viewportId}`}
       role="group"
       aria-label={`${findings.Modality} · ${readOnly}`}
       title={findings.SeriesDescription || findings.label}
@@ -64,7 +63,7 @@ export default function FindingsBadge({ viewportId }: { viewportId: string }) {
       </span>
       <button
         type="button"
-        data-cy="load-findings"
+        data-cy="load-opened"
         title={t('Load')}
         className="text-primary ml-1 h-6 truncate hover:underline disabled:opacity-50"
         disabled={loading}
@@ -74,11 +73,11 @@ export default function FindingsBadge({ viewportId }: { viewportId: string }) {
       </button>
       <button
         type="button"
-        data-cy="close-findings"
+        data-cy="close-opened"
         title={t('Close')}
         aria-label={t('Close')}
         className="text-primary hover:bg-primary/25 h-6 w-6 shrink-0 rounded"
-        onClick={() => grid.closeReview(viewportId)}
+        onClick={() => grid.close(viewportId)}
       >
         <Icons.Close />
       </button>

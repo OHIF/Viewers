@@ -13,12 +13,10 @@ import {
   findEditableInPane,
   forgetInPanes,
   isRemovedFromPane,
-  persistActiveSegmentation,
   removeFromPane,
   showInPane,
 } from './segmentationPanes';
-import { loadFindings } from './loadFindings';
-import { discardCopy, editCopy } from './segmentationWorkingCopies';
+import { loadOpened } from './loadOpened';
 
 const FRAME_OF_REFERENCE = 'FOR-1';
 const refs = ['ref:0', 'ref:1', 'ref:2'];
@@ -80,7 +78,7 @@ class PaneModelSegmentationService extends SegmentationService {
   }
 
   private listed(viewportId: string) {
-    const pane = this.grid.getAssignment(viewportId);
+    const pane = this.grid.get(viewportId);
     if (!pane) {
       return [];
     }
@@ -124,6 +122,7 @@ class PaneModelSegmentationService extends SegmentationService {
 
   setActiveSegmentation(viewportId: string, segmentationId: string | undefined) {
     this.active.set(viewportId, segmentationId);
+    this.grid.update(viewportId, { display: { activeSegmentationId: segmentationId } });
     return true;
   }
 
@@ -278,7 +277,7 @@ function addSegDisplaySet(id = 'seg-ds') {
       ],
     },
   };
-  displaySet.load = () => service.createSegmentationForSEGDisplaySet(displaySet);
+  displaySet.load = jest.fn(() => service.createSegmentationForSEGDisplaySet(displaySet));
   displaySets.set(id, displaySet);
   return id;
 }
@@ -297,38 +296,54 @@ describe('a SEG opened in the grid', () => {
     expect(service.getViewportIdsWithSegmentation(segId)).toEqual(['axial']);
     expect(segmentation.get(segId).isReadOnly).toBe(true);
     // The opened pane is a review: it does not edit.
-    expect(grid.getAssignment('axial').display.editing).toBe(false);
+    expect(grid.get('axial').display.editing).toBe(false);
   });
 
   it('shows read-only in the panes of its source when the open shares it', async () => {
     const segId = await openSeg({ share: 'compatible' });
     expect(service.getViewportIdsWithSegmentation(segId)).toEqual(['axial', 'sagittal']);
-    expect(grid.getAssignment('sagittal').display.editing).toBeUndefined();
+    expect(grid.get('sagittal').display.editing).toBeUndefined();
   });
 });
 
 describe('Load', () => {
-  const load = (options: Parameters<typeof loadFindings>[2] = {}) =>
-    loadFindings(services as never, jest.fn(), options);
+  const load = (options: Parameters<typeof loadOpened>[2] = {}) =>
+    loadOpened(services as never, jest.fn(), options);
 
-  it('makes an editable copy the segmentation of every pane that it fits', async () => {
-    const segId = await openSeg();
+  it('unlocks the very same native record and shares it only with compatible viewports', async () => {
+    const id = await openSeg();
+    const before = service.getSegmentation(id);
+    const frameIds = before.representationData.Labelmap.imageIds;
     await expect(load()).resolves.toEqual({ status: 'loaded', editable: true });
-
-    const [copy] = service.getWorkingCopies();
+    expect(service.getSegmentation(id).representationData.Labelmap.imageIds).toEqual(frameIds);
+    expect(service.getSegmentations().map(row => row.segmentationId)).toEqual([id]);
+    expect(segmentation.get(id).isReadOnly).toBe(false);
+    expect(grid.get('axial').display.activeSegmentationId).toBe(id);
     for (const viewportId of ['axial', 'sagittal']) {
-      expect(grid.getAssignment(viewportId).display).toMatchObject({
-        collections: { [copy.id]: 'edit' },
-        activeSegmentationId: copy.id,
-        editing: true,
-      });
-      expect(grid.getAssignment(viewportId).display.collections[segId]).not.toBe('view');
-      expect(grid.getReview(viewportId)).toBeUndefined();
+      const current = grid.get(viewportId);
+      expect(current.display.collections[id]).toBe('edit');
+      expect(current.display.editing).not.toBe(false);
+      expect(current.opened).toBeUndefined();
+      expect(findEditableInPane(service, viewportId)).toBe(id);
     }
-    expect(service.getViewportIdsWithSegmentation(copy.id)).toEqual(['axial', 'sagittal']);
-    // The stored object is as it was, and there is nothing left to close.
-    expect(segmentation.get(segId).isReadOnly).toBe(true);
-    expect(grid.closeReview('axial')).toBe(false);
+    expect(service.getViewportIdsWithSegmentation(id)).toEqual(['axial', 'sagittal']);
+    expect(grid.close('axial')).toBe(false);
+  });
+
+  it('reopens an edited row without fetching it again, including simultaneous opens', async () => {
+    const id = await openSeg();
+    await load();
+    segmentation.updateSegmentations([{ segmentationId: id, payload: { label: 'Edited' } }]);
+    const opens = await Promise.all(
+      ['axial', 'sagittal'].map(viewportId => grid.open(viewportId, id))
+    );
+    expect(opens.map(result => result.status)).toEqual(['opened', 'opened']);
+    expect(displaySets.get(id).load).toHaveBeenCalledTimes(1);
+    expect(service.getSegmentation(id).label).toBe('Edited');
+    expect(segmentation.get(id).isReadOnly).toBe(false);
+    expect(grid.get('sagittal').opened).toBeUndefined();
+    expect(grid.get('axial').opened).toBeUndefined();
+    expect(grid.get('sagittal').display.collections[id]).toBe('edit');
   });
 
   it('keeps the stored segmentation, locked, where the mode turns editing off', async () => {
@@ -336,18 +351,17 @@ describe('Load', () => {
     const segId = await openSeg();
     await expect(load()).resolves.toEqual({ status: 'loaded', editable: false });
 
-    expect(service.getWorkingCopies()).toEqual([]);
     expect(service.getViewportIdsWithSegmentation(segId)).toEqual(['axial', 'sagittal']);
     expect(segmentation.get(segId).isReadOnly).toBe(true);
     for (const viewportId of ['axial', 'sagittal']) {
-      expect(grid.getReview(viewportId)).toBeUndefined();
-      expect(grid.getAssignment(viewportId)).toEqual({
+      expect(grid.get(viewportId)?.opened).toBeUndefined();
+      expect(grid.get(viewportId)).toEqual({
         viewportId,
         source: 'ct-1',
         display: { collections: { default: 'edit', [segId]: 'view' } },
       });
     }
-    expect(grid.getAssignment('other').display).toBeUndefined();
+    expect(grid.get('other').display).toBeUndefined();
 
     // Nothing is left to load, from the pane or from the panel.
     await expect(load()).resolves.toMatchObject({ status: 'rejected' });
@@ -357,35 +371,30 @@ describe('Load', () => {
   it.each(['ct-1', 'ct-2'])(
     'keeps the stored segmentation, locked, in a pane of %s that is view-only by itself',
     async source => {
-      await grid.setAssignments([{ viewportId: 'axial', source, display: { editing: false } }]);
+      await grid.open('axial', source);
+      grid.update('axial', { display: { editing: false } });
       const segId = await openSeg();
       await expect(load()).resolves.toEqual({ status: 'loaded', editable: false });
-      expect(grid.getAssignment('axial')).toEqual({
+      expect(grid.get('axial')).toEqual({
         viewportId: 'axial',
         source: 'ct-1',
         display: { editing: false, collections: { default: 'edit', [segId]: 'view' } },
       });
-      expect(service.getWorkingCopies()).toEqual([]);
       expect(segmentation.get(segId).isReadOnly).toBe(true);
-      // Not through the edit command either.
-      await expect(editCopy(services as never, { segmentationId: segId })).resolves.toMatchObject({
-        status: 'rejected',
-      });
-      expect(service.getWorkingCopies()).toEqual([]);
+      // A second request from this locked viewport still cannot unlock the record.
+      await load({ viewportId: 'axial', segmentationId: segId });
+      expect(segmentation.get(segId).isReadOnly).toBe(true);
 
-      // The pane beside it can load and edit, and does not unlock this one.
+      // A different viewport can unlock the same object, leaving this one view-only.
       await grid.open('sagittal', segId);
-      await expect(load({ viewportId: 'sagittal' })).resolves.toEqual({
+      await expect(load({ viewportId: 'sagittal', segmentationId: segId })).resolves.toEqual({
         status: 'loaded',
         editable: true,
       });
-      const [copy] = service.getWorkingCopies();
-      expect(grid.getAssignment('sagittal').display).toMatchObject({
-        editing: true,
-        activeSegmentationId: copy.id,
-      });
-      expect(grid.getAssignment('axial').display.editing).toBe(false);
-      expect(grid.getAssignment('axial').display.activeSegmentationId).toBeUndefined();
+      expect(segmentation.get(segId).isReadOnly).toBe(false);
+      expect(grid.get('sagittal').display.activeSegmentationId).toBe(segId);
+      expect(grid.get('axial').display.editing).toBe(false);
+      expect(grid.get('axial').display.activeSegmentationId).toBeUndefined();
     }
   );
 
@@ -408,28 +417,21 @@ describe('Load', () => {
         ['sagittal', origin],
       ]),
     });
-    expect(['axial', 'sagittal'].map(id => grid.getReview(id))).toEqual([segId, segId]);
+    expect(['axial', 'sagittal'].map(id => grid.get(id)?.opened)).toEqual([segId, segId]);
 
     await expect(load({ viewportId: 'axial' })).resolves.toEqual({
       status: 'loaded',
       editable: true,
     });
-    const [copy] = service.getWorkingCopies();
-    expect(grid.getAssignment('axial').display).toMatchObject({
+    expect(grid.get('axial').display).toMatchObject({
       editing: true,
-      activeSegmentationId: copy.id,
+      activeSegmentationId: segId,
     });
-    // It shows the loaded findings in place of the stored ones.
-    expect(grid.getReview('sagittal')).toBeUndefined();
+    const sibling = grid.get('sagittal');
+    expect(sibling.opened).toBeUndefined();
     expect(grid.isLocked('sagittal')).toBe(true);
-    expect(grid.getAssignment('sagittal')).toEqual({
-      viewportId: 'sagittal',
-      source: 'ct-1',
-      display: {
-        editing: false,
-        collections: { default: 'edit', [segId]: 'hide', [copy.id]: 'edit' },
-      },
-    });
+    expect(sibling.display.collections[segId]).toBe('view');
+    expect(sibling.display.activeSegmentationId).toBeUndefined();
     expect(service.getActiveSegmentation('sagittal')).toBeNull();
   });
 
@@ -437,44 +439,32 @@ describe('Load', () => {
     const mine = await service.createLabelmapForDisplaySet(displaySets.get('ct-1') as never, {
       segmentationId: 'mine',
     });
-    persistActiveSegmentation(grid, 'sagittal', mine);
     service.setActiveSegmentation('sagittal', mine);
     const segId = await openSeg();
     await load();
-    const [copy] = service.getWorkingCopies();
-    expect(service.getActiveSegmentation('axial').segmentationId).toBe(copy.id);
+    expect(grid.get('axial').display.activeSegmentationId).toBe(segId);
     expect(service.getActiveSegmentation('sagittal').segmentationId).toBe(mine);
-    expect(grid.getAssignment('sagittal').display).toMatchObject({
+    expect(grid.get('sagittal').display).toMatchObject({
       activeSegmentationId: mine,
-      collections: { [copy.id]: 'edit' },
+      collections: { [segId]: 'edit' },
     });
 
-    // A second review of the stored object, beside the loaded one.
-    await grid.open('sagittal', segId);
-    const review = grid.getAssignment('sagittal');
+    // Reopening elsewhere must not change the editing target of the other viewport.
     await grid.open('axial', segId);
-    await expect(load()).resolves.toMatchObject({ status: 'loaded' });
-    expect(service.getWorkingCopies()).toEqual([copy]);
-    expect(grid.getAssignment('sagittal')).toEqual(review);
-    expect(grid.getReview('sagittal')).toBe(segId);
+    expect(grid.get('sagittal').display.activeSegmentationId).toBe(mine);
+    expect(grid.get('sagittal').opened).toBeUndefined();
   });
 
-  it('keeps the review usable when the copy is refused or the pane closes first', async () => {
+  it('leaves the record open on refusal and rejects a stale Load after Close', async () => {
     const segId = await openSeg();
-    const review = grid.getAssignment('axial');
-    const create = jest
-      .spyOn(service, 'createWorkingCopy')
-      .mockRejectedValueOnce(new Error('refused'));
-    await expect(load()).rejects.toThrow('refused');
-    expect(grid.getAssignment('axial')).toEqual(review);
-    expect(grid.getReview('axial')).toBe(segId);
-
-    const loading = load();
-    grid.closeReview('axial');
-    await expect(loading).resolves.toEqual({ status: 'aborted' });
-    expect(service.getWorkingCopies()).toEqual([]);
-    expect(grid.getAssignment('axial')).toEqual({ viewportId: 'axial', source: 'ct-1' });
-    create.mockRestore();
+    const unlock = jest.spyOn(service, 'unlockSegmentation').mockReturnValueOnce(false);
+    await expect(load()).resolves.toMatchObject({ status: 'rejected' });
+    expect(grid.get('axial').opened).toBe(segId);
+    expect(segmentation.get(segId).isReadOnly).toBe(true);
+    grid.close('axial');
+    await expect(load({ segmentationId: segId })).resolves.toMatchObject({ status: 'rejected' });
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(segmentation.get(segId).isReadOnly).toBe(true);
   });
 
   it('loads a report through its own command, and keeps one that nobody can edit', async () => {
@@ -490,7 +480,7 @@ describe('Load', () => {
     displaySets.set('report', report);
     await grid.open('axial', 'report');
     const editReport = jest.fn();
-    const loadReport = () => loadFindings(services as never, editReport, { viewportId: 'axial' });
+    const loadReport = () => loadOpened(services as never, editReport, { viewportId: 'axial' });
     await expect(loadReport()).resolves.toEqual({ status: 'loaded', editable: true });
     expect(editReport).toHaveBeenCalledWith({
       viewportId: 'axial',
@@ -498,182 +488,50 @@ describe('Load', () => {
     });
     editReport.mockRejectedValueOnce(new Error('no findings'));
     await expect(loadReport()).rejects.toThrow('no findings');
-    expect(grid.getReview('axial')).toBe('report');
+    expect(grid.get('axial')?.opened).toBe('report');
 
     editReport.mockClear();
     report.canEdit.mockReturnValue(false);
     await expect(loadReport()).resolves.toEqual({ status: 'loaded', editable: false });
     expect(editReport).not.toHaveBeenCalled();
-    expect(grid.getAssignment('sagittal').display.collections.report).toBe('view');
+    expect(grid.get('sagittal').display.collections.report).toBe('view');
   });
 });
 
-describe('Edit a copy', () => {
-  it('edits a copy across the same source without drawing the original twice', async () => {
+describe('Opening a loaded segmentation', () => {
+  it('keeps a single editable record after a layout change and return', async () => {
     const segId = await openSeg();
-
-    const result = await editCopy(services as never, { segmentationId: segId });
-
-    expect(result.status).toBe('created');
-    if (result.status !== 'created') {
-      return;
+    const previous = grid.captureLayout();
+    grid.toggleOneUp();
+    await loadOpened(services as never, jest.fn(), { viewportId: 'axial' });
+    grid.toggleOneUp();
+    for (const layout of [grid.captureLayout(), previous]) {
+      grid.restoreLayout(layout);
+      for (const id of ['axial', 'sagittal']) {
+        expect(grid.get(id).display.collections[segId]).toBe('edit');
+        expect(grid.get(id).opened).toBeUndefined();
+      }
+      expect(grid.get('axial').display.activeSegmentationId).toBe(segId);
     }
-    const copyId = result.id;
-    expect(result.viewportIds).toEqual(['axial', 'sagittal']);
-    for (const viewportId of ['axial', 'sagittal']) {
-      const { display } = grid.getAssignment(viewportId);
-      expect(display.collections).toMatchObject({
-        [copyId]: 'edit',
-        default: 'edit',
-      });
-      expect(display.collections[segId]).not.toBe('view');
-      expect(display.activeSegmentationId).toBe(copyId);
-      expect(display.editing).toBe(true);
-      expect(service.getActiveSegmentation(viewportId).segmentationId).toBe(copyId);
-    }
-    // A pane on another series is left alone.
-    expect(grid.getAssignment('other').display?.collections?.[copyId]).toBeUndefined();
-
-    // Panes made later on the same source show the copy too.
-    expect(grid.getCollectionShares()).toContainEqual(
-      expect.objectContaining({ collectionId: copyId, displaySetId: segId, access: 'edit' })
-    );
-
-    // The original is never unlocked.
-    expect(segmentation.get(segId).isReadOnly).toBe(true);
-    expect(segmentation.get(copyId).isReadOnly).toBe(false);
-    expect(service.getWorkingCopy(copyId)).toMatchObject({
-      dirty: false,
-      provenance: { sourceId: segId, displaySetInstanceUID: segId },
-    });
-    expect(findEditableInPane(service, 'axial')).toBe(copyId);
+    expect(displaySets.get(segId).load).toHaveBeenCalledTimes(1);
   });
 
-  it('edits every plane derived from one review and returns the copy to its originating pane', async () => {
-    const original = await openSeg();
-    await grid.open('sagittal', original);
-    const layout = grid.captureLayout();
-    const pane = layout.viewports.get('axial');
-    const ids = ['review-axial', 'review-sagittal', 'review-coronal'];
-    grid.setLayout({
-      numRows: 1,
-      numCols: 3,
-      isHangingProtocolLayout: true,
-      findOrCreateViewport: i => ({
-        viewportOptions: { viewportId: ids[i] },
-        displaySetInstanceUIDs: ['ct-1'],
-      }),
-      origins: new Map(ids.map(id => [id, { pane, keepAddedLayers: false }])),
-    });
-    for (const id of ids) {
-      expect(grid.getAssignment(id).display.editing).toBe(false);
-    }
-    const result = await editCopy(services as never, {
-      segmentationId: original,
-      viewportId: ids[0],
-    });
-    if (result.status !== 'created') {
-      throw new Error('no copy');
-    }
-    expect(result.viewportIds).toEqual(ids);
-    for (const id of ids) {
-      expect(grid.getAssignment(id).display).toMatchObject({
-        editing: true,
-        activeSegmentationId: result.id,
-        collections: { [original]: 'hide', [result.id]: 'edit' },
-      });
-    }
-
-    grid.restoreLayout(layout);
-    expect(grid.getAssignment('axial').display).toMatchObject({
-      editing: true,
-      activeSegmentationId: result.id,
-      collections: { [original]: 'hide', [result.id]: 'edit' },
-    });
-    expect(grid.getAssignment('sagittal').display).toEqual({
-      editing: false,
-      collections: { default: 'edit', [original]: 'view' },
-    });
-    await grid.open('axial', original);
-    expect(grid.getAssignment('axial').display).toEqual(grid.getAssignment('sagittal').display);
+  it('keeps an explicit hide on a sibling while loading and restores editing when shown', async () => {
+    const segId = await openSeg({ share: 'compatible' });
+    removeFromPane(services as never, 'sagittal', segId);
+    await loadOpened(services as never, jest.fn());
+    expect(grid.get('sagittal').display.collections[segId]).toBe('hide');
+    expect(showInPane(services as never, 'sagittal', segId)).toBe(true);
+    expect(grid.get('sagittal').display.collections[segId]).toBe('edit');
+    expect(displaySets.get(segId).load).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a second review pane on the original and drops the edit target on reopen', async () => {
-    const segId = await openSeg();
-    await grid.open('sagittal', segId);
-    const result = await editCopy(services as never, { segmentationId: segId });
-    if (result.status !== 'created') {
-      throw new Error('no copy');
-    }
-    expect(result.viewportIds).toEqual(['axial']);
-    expect(grid.getAssignment('sagittal').display).toEqual({
-      collections: { default: 'edit', [segId]: 'view' },
-      editing: false,
-    });
-    await grid.open('axial', segId);
-    expect(grid.getAssignment('axial').display).toEqual(grid.getAssignment('sagittal').display);
-    expect(service.getWorkingCopy(result.id)).toBeDefined();
-  });
-
-  it('resumes a copy only for the matching DICOM instance under a reused segmentation id', async () => {
-    const id = await openSeg();
-    const edit = () => editCopy(services as never, { segmentationId: id });
-    const first = await edit();
-    expect(first.status).toBe('created');
-    if (first.status !== 'created') {
-      throw new Error('no copy');
-    }
-    expect(await edit()).toMatchObject({ status: 'resumed', id: first.id });
-    expect(service.remove(id)).toBe(true);
-    addSegDisplaySet(id);
-    displaySets.get(id).SOPInstanceUID = 'new-sop';
-    await grid.open('axial', id);
-    const second = await edit();
-    expect(second.status).toBe('created');
-    if (second.status !== 'created') {
-      throw new Error('no second copy');
-    }
-    expect(second.id).not.toBe(first.id);
-    expect(service.getWorkingCopy(second.id).provenance.SOPInstanceUID).toBe('new-sop');
-    expect(service.getWorkingCopy(first.id).provenance.SOPInstanceUID).toBe(id + '-sop');
-    expect(await edit()).toMatchObject({ status: 'resumed', id: second.id });
-  });
-
-  it('aborts when a new row replaces the requested display set before its references resolve', async () => {
-    const id = await openSeg();
-    const editing = editCopy(services as never, { displaySetInstanceUID: id });
-    displaySets.set(id, { ...displaySets.get(id), SOPInstanceUID: 'new-sop' });
-    expect(await editing).toEqual({ status: 'aborted' });
-    expect(service.getWorkingCopies()).toHaveLength(0);
-  });
-
-  it('refuses an original that is not loaded', async () => {
-    const result = await editCopy(services as never, { segmentationId: 'missing' });
-    expect(result.status).toBe('rejected');
-  });
-
-  it('discards a copy everywhere, and the pane that opened the original reviews it again', async () => {
-    const segId = await openSeg();
-    const result = await editCopy(services as never, { segmentationId: segId });
-    if (result.status !== 'created') {
-      throw new Error('no copy');
-    }
-    const copyId = result.id;
-
-    expect(discardCopy(services as never, copyId)).toBe(true);
-
-    expect(service.getSegmentation(copyId)).toBeUndefined();
-    expect(service.getWorkingCopy(copyId)).toBeUndefined();
-    expect(grid.getCollectionShares().map(share => share.collectionId)).not.toContain(copyId);
-    for (const viewportId of ['axial', 'sagittal']) {
-      const { display } = grid.getAssignment(viewportId);
-      expect(display?.collections?.[copyId]).toBeUndefined();
-      expect(display?.activeSegmentationId).toBeUndefined();
-    }
-    expect(grid.getReview('axial')).toBe(segId);
-    expect(grid.getAssignment('sagittal').display?.collections?.[segId]).toBeUndefined();
-    // The original stays loaded and read-only.
-    expect(segmentation.get(segId).isReadOnly).toBe(true);
+  it('restores ordinary editing when the source series replaces a review', async () => {
+    await openSeg();
+    await grid.open('axial', 'ct-1');
+    const pane = grid.get('axial');
+    expect(pane.opened).toBeUndefined();
+    expect(pane.display?.editing).not.toBe(false);
   });
 });
 
@@ -684,18 +542,18 @@ describe('Remove from Viewport', () => {
 
     expect(removeFromPane(services as never, 'axial', segId)).toBe(true);
 
-    expect(grid.getAssignment('axial').display.collections[segId]).toBe('hide');
+    expect(grid.get('axial').display.collections[segId]).toBe('hide');
     // The pane reviewed this SEG: the review ends with it.
-    expect(grid.getAssignment('axial').opened).toBeUndefined();
-    expect(grid.getAssignment('axial').display.editing).toBeUndefined();
-    expect(isRemovedFromPane(service, grid.getAssignment('axial'), segId)).toBe(true);
-    expect(isRemovedFromPane(service, grid.getAssignment('sagittal'), segId)).toBe(false);
+    expect(grid.get('axial').opened).toBeUndefined();
+    expect(grid.get('axial').display.editing).toBeUndefined();
+    expect(isRemovedFromPane(service, grid.get('axial'), segId)).toBe(true);
+    expect(isRemovedFromPane(service, grid.get('sagittal'), segId)).toBe(false);
     expect(service.getViewportIdsWithSegmentation(segId)).toContain('sagittal');
     expect(service.getSegmentation(segId)).toBeDefined();
     expect(service.getActiveSegmentation('axial')).toBeNull();
 
     expect(showInPane(services as never, 'axial', segId)).toBe(true);
-    expect(grid.getAssignment('axial').display.collections[segId]).toBe('view');
+    expect(grid.get('axial').display.collections[segId]).toBe('view');
   });
 
   it('excludes a segmentation made from scratch from one pane, in its assignment, and shows it again', async () => {
@@ -703,12 +561,11 @@ describe('Remove from Viewport', () => {
       segmentationId: 'scratch',
     });
     service.setActiveSegmentation('axial', scratchId);
-    persistActiveSegmentation(grid, 'axial', scratchId);
     await flush();
 
     removeFromPane(services as never, 'axial', scratchId);
 
-    const axial = grid.getAssignment('axial');
+    const axial = grid.get('axial');
     expect(axial.display.scope).toEqual({ exclude: [{ segmentationId: scratchId }] });
     expect(axial.display.activeSegmentationId).toBeUndefined();
     expect(service.getViewportIdsWithSegmentation(scratchId)).toEqual(['sagittal']);
@@ -716,7 +573,7 @@ describe('Remove from Viewport', () => {
     expect(axial.display.collections?.default).not.toBe('hide');
 
     showInPane(services as never, 'axial', scratchId);
-    expect(grid.getAssignment('axial').display?.scope).toBeUndefined();
+    expect(grid.get('axial').display?.scope).toBeUndefined();
     expect(service.getViewportIdsWithSegmentation(scratchId)).toEqual(['axial', 'sagittal']);
   });
 
@@ -732,173 +589,21 @@ describe('Remove from Viewport', () => {
     removeFromPane(services as never, 'axial', first);
 
     expect(service.getActiveSegmentation('axial').segmentationId).toBe(second);
-    expect(grid.getAssignment('axial').display.activeSegmentationId).toBe(second);
+    expect(grid.get('axial').display.activeSegmentationId).toBe(second);
   });
 });
 
 describe('what panes keep', () => {
-  it('keeps the edit target of a pane in its assignment', async () => {
-    const id = await service.createLabelmapForDisplaySet(displaySets.get('ct-1') as never, {
-      segmentationId: 'kept',
-    });
-
-    expect(persistActiveSegmentation(grid, 'sagittal', id)).toBe(true);
-    expect(grid.getAssignment('sagittal').display.activeSegmentationId).toBe(id);
-    expect(persistActiveSegmentation(grid, 'sagittal', id)).toBe(false);
-    expect(grid.getAssignment('axial').display?.activeSegmentationId).toBeUndefined();
-  });
-
   it('forgets a segmentation that is gone in every pane', async () => {
     const id = await service.createLabelmapForDisplaySet(displaySets.get('ct-1') as never, {
       segmentationId: 'gone',
     });
-    persistActiveSegmentation(grid, 'axial', id);
     removeFromPane(services as never, 'sagittal', id);
 
-    forgetInPanes(grid, { segmentationId: id });
+    service.setActiveSegmentation('axial', id);
+    forgetInPanes(grid, id);
 
-    expect(grid.getAssignment('axial').display?.activeSegmentationId).toBeUndefined();
-    expect(grid.getAssignment('sagittal').display?.scope).toBeUndefined();
-  });
-});
-
-describe('returning to a review and its working copy', () => {
-  it('resumes the original copy after reopening the SEG, even on a double click', async () => {
-    const segId = await openSeg();
-    const edit = () => editCopy(services as never, { segmentationId: segId });
-    const results = await Promise.all([edit(), edit()]);
-    const first = results[0];
-    if (first.status !== 'created') {
-      throw new Error('no copy');
-    }
-    expect(service.getWorkingCopies({ sourceId: segId })).toHaveLength(1);
-    await grid.open('axial', segId);
-    expect(grid.getAssignment('axial').display.collections[first.id]).toBeUndefined();
-    const resume = await edit();
-    expect(resume).toMatchObject({ status: 'resumed', id: first.id });
-    expect(service.getWorkingCopies({ sourceId: segId })).toHaveLength(1);
-    expect(grid.getAssignment('axial').display.activeSegmentationId).toBe(first.id);
-    expect(grid.getAssignment('axial').display.collections[segId]).not.toBe('view');
-    expect(grid.getAssignment('sagittal').display.collections[first.id]).toBe('edit');
-  });
-
-  describe('that was saved', () => {
-    let original: string;
-    let saved: string;
-    let copyId: string;
-    const load = () => loadFindings(services as never, jest.fn(), { viewportId: 'axial' });
-    const drawnIn = (viewportId: string) =>
-      Object.entries(grid.getAssignment(viewportId).display?.collections ?? {})
-        .filter(([id, access]) => id !== 'default' && access !== 'hide')
-        .map(([id]) => id);
-    const identityOf = (id: string) => {
-      const { dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } =
-        displaySets.get(id);
-      return { dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID };
-    };
-
-    beforeEach(async () => {
-      original = await openSeg();
-      await load();
-      [{ id: copyId }] = service.getWorkingCopies();
-      saved = addSegDisplaySet('seg-saved');
-      service.beginWorkingCopySave(copyId)(identityOf(saved) as never);
-    });
-
-    it('shows the saved revision or the copy, and resumes the copy for either version', async () => {
-      const fromMenu = { add: true, source: 'ct-1', view: {} };
-      for (const id of [saved, original]) {
-        const editing = grid.getAssignment('axial').display;
-        for (const options of [undefined, fromMenu]) {
-          await grid.open('axial', id, options);
-          expect(['axial', 'sagittal'].map(drawnIn)).toEqual([[id], [copyId]]);
-          grid.closeReview('axial');
-          expect(grid.getAssignment('axial').display).toEqual(editing);
-        }
-        await grid.open('axial', id);
-        await expect(load()).resolves.toEqual({ status: 'loaded', editable: true });
-        expect(service.getWorkingCopies().map(copy => copy.id)).toEqual([copyId]);
-        expect(['axial', 'sagittal'].map(drawnIn)).toEqual([[copyId], [copyId]]);
-        expect(grid.getAssignment('axial').display.activeSegmentationId).toBe(copyId);
-      }
-    });
-
-    it.each(['another SEG under its id', 'the same instance in another archive'])(
-      'keeps %s apart from the copy',
-      async other => {
-        let id = saved;
-        if (other === 'another SEG under its id') {
-          Object.assign(displaySets.get(id), { SOPInstanceUID: 'other-sop' });
-        } else {
-          id = addSegDisplaySet('seg-elsewhere');
-          Object.assign(displaySets.get(id), identityOf(saved), { dataSourceName: 'archive-2' });
-        }
-        // Findings that are not the copy's own are compared with it in one pane.
-        await grid.open('axial', id);
-        expect(drawnIn('axial').sort()).toEqual([copyId, id].sort());
-        await load();
-        expect(service.getWorkingCopies().map(copy => copy.provenance.sourceId)).toEqual([
-          original,
-          id,
-        ]);
-      }
-    );
-
-    it('shows the copy again in place of the version that the pane reviews', async () => {
-      removeFromPane(services as never, 'axial', copyId);
-      await grid.open('axial', saved);
-      expect(showInPane(services as never, 'axial', copyId)).toBe(true);
-      expect(drawnIn('axial')).toEqual([copyId]);
-      expect(grid.getReview('axial')).toBeUndefined();
-      // An extension can invoke Add to Viewport directly, bypassing the menu.
-      expect(showInPane(services as never, 'axial', saved)).toBe(false);
-      expect(drawnIn('axial')).toEqual([copyId]);
-    });
-  });
-
-  it('does not draw both versions when a different tool enables editing in a review', async () => {
-    const segId = await openSeg();
-    const copy = await editCopy(services as never, { segmentationId: segId });
-    if (copy.status !== 'created') {
-      throw new Error('no copy');
-    }
-    await grid.open('axial', segId);
-    grid.setDisplays([
-      { viewportId: 'axial', display: { ...grid.getAssignment('axial').display, editing: true } },
-    ]);
-    const { collections } = grid.getAssignment('axial').display;
-    expect(collections[segId]).toBe('view');
-    expect(collections[copy.id]).toBeUndefined();
-  });
-
-  it('restores ordinary editing when the source series replaces a review', async () => {
-    await openSeg();
-    await grid.open('axial', 'ct-1');
-    const pane = grid.getAssignment('axial');
-    expect(pane.opened).toBeUndefined();
-    expect(pane.display?.editing).not.toBe(false);
-  });
-
-  it('restores shared originals in a hidden sibling and in layouts saved before discard', async () => {
-    const segId = await openSeg({ share: 'compatible' });
-    const copy = await editCopy(services as never, { segmentationId: segId });
-    if (copy.status !== 'created') {
-      throw new Error('no copy');
-    }
-    const previous = grid.getLayoutState();
-    grid.toggleOneUp();
-    expect(discardCopy(services as never, copy.id)).toBe(true);
-    grid.toggleOneUp();
-    for (const layout of [grid.getLayoutState(), previous]) {
-      grid.restoreLayout(layout);
-      for (const id of ['axial', 'sagittal']) {
-        const { display } = grid.getAssignment(id);
-        expect(display.collections[segId]).toBe('view');
-        expect(display.collections[copy.id]).toBeUndefined();
-        expect(display.activeSegmentationId).toBeUndefined();
-      }
-      expect(grid.getAssignment('axial').display.editing).toBe(false);
-      expect(grid.getAssignment('sagittal').display.editing).not.toBe(false);
-    }
+    expect(grid.get('axial').display?.activeSegmentationId).toBeUndefined();
+    expect(grid.get('sagittal').display?.scope).toBeUndefined();
   });
 });
