@@ -844,6 +844,9 @@ class ViewportGridService extends PubSubService {
           });
         }
         const previous = this._layoutPane(viewportId);
+        // Findings are not added over their own working copy. They take its
+        // place as a review, and closing that brings the copy back.
+        const add = options.add && !this.reviews.hasCopyOf(previous, displaySetId, collectionId);
         const continuing =
           options.view?.initialViewReference &&
           !options.layout &&
@@ -853,13 +856,13 @@ class ViewportGridService extends PubSubService {
           previous.assignment.opened === displaySetId &&
           this._followFinding(inputs, target, collectionId);
         if (!continuing && target?.assignment) {
-          if (source === currentSource && !options.add && this.reviews.isReplaced(previous)) {
+          if (source === currentSource && !add && this.reviews.isReplaced(previous)) {
             target.assignment = this.reviews.end(target.assignment, previous);
           }
           target.reviewId = this.reviews.start(
             previous,
             { request: request.id, displaySetId, sourceDisplaySetIds },
-            options.add
+            add
           );
           const before = target.reviewId.before.get(viewportId);
           if (before?.pane === previous && source === currentSource) {
@@ -867,8 +870,7 @@ class ViewportGridService extends PubSubService {
             returnsTo.view = this.readView?.(viewportId, source);
           }
         }
-        const editing =
-          options.editing ?? (options.add ? target?.assignment?.display?.editing : false);
+        const editing = options.editing ?? (add ? target?.assignment?.display?.editing : false);
         this._applyToTarget(inputs, viewportId, assignment => ({
           ...this.reviews.openCollection(assignment, displaySetId, collectionId, access, editing),
           view: options.view ? { ...assignment.view, ...options.view } : assignment.view,
@@ -2643,6 +2645,19 @@ class ViewportGridService extends PubSubService {
     return displaySet && copy.isCopyOf(displaySet) ? displaySetId : undefined;
   }
 
+  /**
+   * Whether a pane itself shows stored findings that a working copy takes the
+   * place of: the ones that it opened last, or others under them. Such a pane
+   * stays independent of readers editing the copy in other panes.
+   */
+  private _showsOriginalOf(copy: GridShare, { opened, display }: PaneAssignment): boolean {
+    const collections = display?.collections ?? {};
+    return [opened, ...Object.keys(collections)].some(id => {
+      const original = this._originalOf(copy, id);
+      return !!original && collections[original] !== 'hide';
+    });
+  }
+
   /** The shared collections that apply to an assignment, and their access. */
   private _sharedCollectionsFor(
     assignment: PaneAssignment
@@ -2655,13 +2670,9 @@ class ViewportGridService extends PubSubService {
     const copies: GridShare[] = [];
     const stored: GridShare[] = [];
     for (const share of this.shares.values()) {
-      // A pane that explicitly reviews the imported findings stays independent
-      // of readers editing a copy in other panes.
-      const original = this._originalOf(share, assignment.opened);
       if (
-        original &&
-        assignment.display?.collections?.[original] !== 'hide' &&
-        assignment.display?.collections?.[share.collectionId] !== 'edit'
+        assignment.display?.collections?.[share.collectionId] !== 'edit' &&
+        this._showsOriginalOf(share, assignment)
       ) {
         continue;
       }

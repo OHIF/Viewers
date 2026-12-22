@@ -15,6 +15,7 @@ test('reopening an SR or its saved revision resumes one copy without duplicate f
   DOMOverlayPageObject,
   leftPanelPageObject,
   rightPanelPageObject,
+  viewportPageObject,
 }) => {
   await visitRenderedStudy(page, studyInstanceUID);
   const report = await openReport(
@@ -70,6 +71,22 @@ test('reopening an SR or its saved revision resumes one copy without duplicate f
   await expect.poll(drawn).toEqual([working[0].collectionId]);
   await expect(panel.rows.filter({ hasText: 'Revised finding' })).toHaveCount(1);
   expect(await getWorkingCopies(page)).toEqual(working);
+
+  // The overlay menu shows a stored version in place of the copy, and Close returns the copy.
+  const { dataOverlay } = (await viewportPageObject.getById('default')).overlayMenu;
+  await dataOverlay.toggle();
+  await dataOverlay.openAddSegmentationDropdown();
+  await page.getByRole('option').first().click();
+  await expect(report.badge.locator).toContainText('SR · Read only');
+  await dataOverlay.toggle();
+  await expect(panel.rows).toHaveCount(2);
+  const [added, ...others] = await drawn();
+  expect(others).toEqual([]);
+  expect([report.reportId, savedId]).toContain(added);
+  await report.badge.close.click();
+  await expect.poll(drawn).toEqual([working[0].collectionId]);
+  await expect(panel.rows).toHaveCount(2);
+  expect((await getPaneFindings(page, 'default')).editing).toBe(true);
 });
 
 test('simplified tracking keeps and protects unsaved measurements while a report is reviewed, edited and discarded', async ({

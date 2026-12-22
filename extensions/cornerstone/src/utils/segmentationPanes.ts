@@ -214,7 +214,8 @@ export function removeFromPane(
 
 /**
  * Shows a segmentation in one pane again after it was left out. An import is
- * shown for viewing; a working copy is shown for editing.
+ * shown for viewing; a working copy is shown for editing, in place of the stored
+ * version of it that the pane shows.
  */
 export function showInPane(
   services: { viewportGridService: Grid; segmentationService: Segmentations },
@@ -232,8 +233,35 @@ export function showInPane(
     if (current && current !== 'hide') {
       return false;
     }
-    const access: CollectionAccess =
-      segmentationService.getWorkingCopy(segmentationId)?.kind === 'segmentation' ? 'edit' : 'view';
+    const isCopy = segmentationService.getWorkingCopy(segmentationId)?.kind === 'segmentation';
+    const collections = pane.display?.collections ?? {};
+    if (isCopy) {
+      for (const [id, shown] of Object.entries(collections)) {
+        if (
+          shown !== 'hide' &&
+          segmentationService.isWorkingCopyOf(segmentationId, segmentationService.getImport(id))
+        ) {
+          viewportGridService.setCollectionAccess(viewportId, id, 'hide');
+        }
+      }
+    } else {
+      // A stored version already represented by a copy can only be opened
+      // for review. Adding it here would draw both versions at once.
+      const stored = segmentationService.getImport(segmentationId);
+      if (
+        stored &&
+        segmentationService
+          .getWorkingCopies({ kind: 'segmentation' })
+          .some(
+            copy =>
+              (collections[copy.collectionId] ?? 'hide') !== 'hide' &&
+              segmentationService.isWorkingCopyOf(copy.id, stored)
+          )
+      ) {
+        return false;
+      }
+    }
+    const access: CollectionAccess = isCopy ? 'edit' : 'view';
     viewportGridService.setCollectionAccess(viewportId, collectionId, access);
     return true;
   }

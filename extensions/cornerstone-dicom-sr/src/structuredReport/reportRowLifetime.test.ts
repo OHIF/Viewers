@@ -507,6 +507,19 @@ describe('the findings of a report row', () => {
       expect(['left', 'right'].map(drawnIn)).toEqual([[collectionId], [collectionId]]);
     });
 
+    it('lists findings once when the overlay menu adds a version of the edited report', async () => {
+      const { viewportGridService } = context;
+      const saved = await save('first');
+      const { source, display } = viewportGridService.getAssignment('left');
+      for (const { displaySetInstanceUID: id } of [original, saved]) {
+        await viewportGridService.open('left', id, { add: true, source, view: {} });
+        expect(drawnIn('left')).toEqual([id]);
+        expect(drawnIn('right')).toEqual([copy.collectionId]);
+        viewportGridService.closeReview('left');
+        expect(viewportGridService.getAssignment('left').display).toEqual(display);
+      }
+    });
+
     it('reuses one copy for all revisions and saves against its latest predecessor', async () => {
       const { viewportGridService } = context;
       const first = await save('first');

@@ -96,6 +96,7 @@ export async function loadStructureSet(
   }
   const importInput: Record<string, unknown> = {
     displaySetInstanceUID: segmentationId,
+    dataSourceName: displaySet.dataSourceName,
     StudyInstanceUID: displaySet.StudyInstanceUID,
     SeriesInstanceUID: displaySet.SeriesInstanceUID,
     SOPInstanceUID: displaySet.SOPInstanceUID,

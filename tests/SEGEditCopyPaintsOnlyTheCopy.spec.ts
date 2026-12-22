@@ -175,10 +175,11 @@ test('an editor can finish and discard its own copy after the stored SEG leaves 
   expect((await getPaneFindings(page, 'default')).segmentations).toEqual([]);
 });
 
-test('Load keeps the view and edits only the working copy', async ({
+test('Load keeps the view and edits one working copy, also of the revision that it is saved as', async ({
   rightPanelPageObject,
   page,
   DOMOverlayPageObject,
+  viewportPageObject,
 }) => {
   const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
   const [original] = (await getPaneFindings(page, 'default')).segmentations;
@@ -248,6 +249,53 @@ test('Load keeps the view and edits only the working copy', async ({
     viewBeforeCopy
   );
   expect(await getColoredPixelRatio(page, 'default')).toBeGreaterThan(0);
+
+  // Save from the menu. Only the receipt of the archive is simulated: nothing is sent.
+  await page.evaluate(() => {
+    const [archive] = (window as any).extensionManager.getActiveDataSource();
+    archive.store.dicom = async ({ SOPInstanceUID }) => ({ SOPInstanceUID });
+  });
+  const { moreMenu } = rightPanelPageObject.labelMapSegmentationPanel.panel;
+  await moreMenu.click();
+  // The reader removed nothing, so there is nothing to add back.
+  await expect(page.getByRole('menuitem', { name: 'Add to Viewport' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Save' }).click();
+  await page.getByRole('menuitem', { name: 'DICOM SEG' }).click();
+  await page.getByTestId('input-dialog-save-button').click();
+  await expect(status.workingCopyState).toHaveText('Saved');
+  const savedId = await page.evaluate(
+    id =>
+      (window as any).services.displaySetService
+        .getActiveDisplaySets()
+        .find(row => row.Modality === 'SEG' && row.displaySetInstanceUID !== id)
+        .displaySetInstanceUID as string,
+    original.segmentationId
+  );
+
+  // The pane draws a stored version or the copy, never both.
+  const drawn = async () => {
+    const pane = await getPaneFindings(page, 'default');
+    return pane?.segmentations.filter(row => row.wouldDraw).map(row => row.segmentationId);
+  };
+  await page.locator(`[id="thumbnail-${savedId}"]`).dblclick();
+  await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
+  await expect.poll(drawn).toEqual([savedId]);
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  await expect.poll(drawn).toEqual([copy.id]);
+  expect((await getWorkingCopies(page)).map(({ id }) => id)).toEqual([copy.id]);
+
+  const { dataOverlay } = (await viewportPageObject.getById('default')).overlayMenu;
+  await dataOverlay.toggle();
+  await dataOverlay.openAddSegmentationDropdown();
+  await page.getByRole('option').first().click();
+  await expect(badge.locator).toBeVisible();
+  await dataOverlay.toggle();
+  await expect.poll(async () => (await drawn())?.length).toBe(1);
+  expect([original.segmentationId, savedId]).toContain((await drawn())?.[0]);
+  await badge.close.click();
+  await expect.poll(drawn).toEqual([copy.id]);
+  expect((await getPaneFindings(page, 'default')).activeSegmentationId).toBe(copy.id);
 });
 
 test('shrinking the grid and bringing back the editor preserves its copy and the original permissions', async ({

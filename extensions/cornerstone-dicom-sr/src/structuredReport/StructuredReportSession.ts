@@ -36,8 +36,6 @@ type LoadedReport = {
 export class StructuredReportSession {
   /** The loaded reports by display set id, each with the row that loaded it. */
   private readonly reports = new Map<string, LoadedReport>();
-  /** By working copy, the stored reports that it was made from or saved as. */
-  private readonly copies = new Map<string, Set<string>>();
   private subscriptions: { unsubscribe: () => void }[] = [];
 
   constructor(
@@ -71,7 +69,6 @@ export class StructuredReportSession {
   public end(): void {
     this.subscriptions.forEach(subscription => subscription.unsubscribe());
     this.subscriptions = [];
-    this.copies.clear();
     for (const { displaySet } of [...this.reports.values()]) {
       this.unloadReport(displaySet);
     }
@@ -100,21 +97,6 @@ export class StructuredReportSession {
     ) {
       clearLoadedState(holder);
     }
-  }
-
-  /** Records that a working copy was made from a stored report, or saved as it. */
-  public linkCopy(workingCopyId: string, displaySet: AppTypes.DisplaySet): void {
-    const stored = this.copies.get(workingCopyId) ?? new Set<string>();
-    this.copies.set(workingCopyId, stored.add(instanceKey(displaySet)));
-  }
-
-  /**
-   * Whether a working copy was made from this stored report, or saved as it.
-   * The report is its exact DICOM instance in its archive: another report under
-   * the same display set id, or a copy of the instance elsewhere, is not one.
-   */
-  public isCopyOf(workingCopyId: string, displaySet: AppTypes.DisplaySet): boolean {
-    return !!this.copies.get(workingCopyId)?.has(instanceKey(displaySet));
   }
 
   /** The collection of a loaded report; undefined when it is not loaded. */
@@ -389,15 +371,6 @@ export class StructuredReportSession {
       displaySet,
     };
   }
-}
-
-function instanceKey({
-  dataSourceName,
-  StudyInstanceUID,
-  SeriesInstanceUID,
-  SOPInstanceUID,
-}: AppTypes.DisplaySet): string {
-  return JSON.stringify([dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID]);
 }
 
 /** A report row as before it loaded: no findings, not loaded. */

@@ -126,6 +126,37 @@ describe('WorkingCopyTracker', () => {
     expect(copies.get('c').saved).toBeUndefined();
   });
 
+  it('knows every stored instance that a copy was made from or saved as, in its archive', () => {
+    const { copies } = tracker();
+    const instance = (SOPInstanceUID: string, dataSourceName = 'archive') => ({
+      dataSourceName,
+      StudyInstanceUID: '1',
+      SeriesInstanceUID: '1.2',
+      SOPInstanceUID,
+    });
+    const origin = { sourceId: 'seg-1', displaySetInstanceUID: 'seg-1', ...instance('original') };
+    copies.add({ id: 'c', kind: 'segmentation', collectionId: 'c', provenance: origin });
+    const late = copies.beginSave('c');
+    copies.beginSave('c')(instance('second'));
+    late(instance('first'));
+
+    for (const sop of ['original', 'first', 'second']) {
+      expect(copies.isCopyOf('c', instance(sop))).toBe(true);
+      expect(copies.isCopyOf('c', instance(sop, 'archive-2'))).toBe(false);
+      expect(copies.isCopyOf('c', { ...instance(sop), SeriesInstanceUID: '9' })).toBe(false);
+    }
+    expect(copies.isCopyOf('c', instance('other'))).toBe(false);
+    // Data without a DICOM identity is no version of anything.
+    expect(copies.isCopyOf('c', undefined)).toBe(false);
+    copies.add({
+      id: 'local',
+      kind: 'segmentation',
+      collectionId: 'l',
+      provenance: { sourceId: 'x' },
+    });
+    expect(copies.isCopyOf('local', {})).toBe(false);
+  });
+
   it('needs the SOPInstanceUID of the stored instance', () => {
     const { copies } = tracker();
     copies.add({ id: 'c', kind: 'segmentation', collectionId: 'c', provenance });

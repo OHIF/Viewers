@@ -5,7 +5,7 @@ import createReportAsync from './createReportAsync';
 import { createReportStore } from './createReportStore';
 
 jest.mock('@ohif/core', () => ({
-  DicomMetadataStore: { addInstances: jest.fn() },
+  DicomMetadataStore: { addInstances: jest.fn(), endSession: jest.fn() },
   utils: { downloadBlob: jest.fn() },
 }));
 jest.mock('../utils/dicomWriter', () => ({

@@ -215,6 +215,8 @@ beforeEach(() => {
         getActiveDisplaySets: () => catalog,
         getDisplaySetByUID: (uid: string) =>
           catalog.find(displaySet => displaySet.displaySetInstanceUID === uid),
+        getDisplaySetForSOPInstanceUID: (uid: string) =>
+          catalog.find(displaySet => displaySet.SOPInstanceUID === uid),
         load: async (uid: string) => {
           const displaySet = catalog.find(candidate => candidate.displaySetInstanceUID === uid);
           await displaySet.load({});
@@ -1143,10 +1145,15 @@ describe('Edit a copy and save', () => {
       SOPInstanceUID: '1.2.3.4.50.1',
       imageId: 'segtest:1.2.3.4.50.1/frames/1',
     };
+    const revision = { ...confirmed, dataSourceName: 'dicomweb' };
     const results = [
       () => Promise.resolve({ kind: 'download' }),
       () => Promise.reject(new Error('STOW failed')),
-      () => Promise.resolve({ kind: 'stored', instance: confirmed }),
+      () => {
+        // The viewer holds the revision when its store is confirmed.
+        catalog.push({ ...revision, displaySetInstanceUID: 'revision' } as never);
+        return Promise.resolve({ kind: 'stored', instance: confirmed });
+      },
     ];
     const storeFn = jest.fn(() => results.shift()());
     const actions = getActions({ runCommand: () => storeFn });
@@ -1175,6 +1182,11 @@ describe('Edit a copy and save', () => {
       },
     });
     expect(service.getSegmentation(copyId).predecessorImageId).toBe(confirmed.imageId);
+    expect(
+      service.isWorkingCopyOf(copyId, service.getImport(segDisplaySet.displaySetInstanceUID))
+    ).toBe(true);
+    expect(service.isWorkingCopyOf(copyId, revision)).toBe(true);
+    expect(service.isWorkingCopyOf(copyId, { ...revision, dataSourceName: 'other' })).toBe(false);
     // The generated SEG of each attempt was given to the store function.
     expect(storeFn).toHaveBeenCalledTimes(3);
   });

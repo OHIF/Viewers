@@ -109,7 +109,7 @@ the candidates, and `chooseSource(viewportId, sourceDisplaySetInstanceUID)` or
 | `source` | The display set to show the opened display set on. Skips the resolution. |
 | `access` | The access of an opened collection: `view` (default) or `edit`. |
 | `share` | `pane` (default) keeps the review in the target pane. `compatible` shares it with all eligible panes. |
-| `add` | Set to `true` to add findings over a review, as the overlay menu does. An ordinary open replaces the review. |
+| `add` | Set to `true` to add findings over a review, as the overlay menu does. An ordinary open replaces the review. Stored findings always take the place of their own working copy, and **Close** brings the copy back. |
 | `editing` | Whether the pane allows edits. A review defaults to `false`. With `add: true`, the pane keeps its current setting. |
 | `collectionId` | The collection id of an opened collection. Defaults to the display set UID. |
 | `appearance` | The appearance of an opened layer. |
@@ -183,7 +183,8 @@ The access of a collection is per pane:
 - `shareCollection({ collectionId, displaySetId, sourceDisplaySetIds, access, replaces })`
   shows a collection in every pane whose source it is eligible for, now and
   later, until `unshareCollection(collectionId)`. `replaces` names the
-  collection that a working copy takes the place of.
+  collection that a working copy takes the place of, and `isCopyOf(displaySet)`
+  recognizes the revisions that the copy was saved as.
 - `forgetCollection(collectionId)` drops a discarded collection everywhere,
   including the panes that a one-up hides and the stored layouts.
 - `getCollectionShares()` returns the shared collections.

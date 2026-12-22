@@ -1,3 +1,11 @@
+/** A stored DICOM instance in its archive. Two archives can hold the same UIDs. */
+export type StoredInstance = Readonly<{
+  dataSourceName?: string;
+  StudyInstanceUID?: string;
+  SeriesInstanceUID?: string;
+  SOPInstanceUID?: string;
+}>;
+
 /**
  * What a working copy came from. Identifiers only; the data stays in Cornerstone.
  */
@@ -8,6 +16,7 @@ export type WorkingCopyProvenance = Readonly<{
   sourceCollectionId?: string;
   /** The display set of a loaded DICOM object, when the source is one. */
   displaySetInstanceUID?: string;
+  dataSourceName?: string;
   StudyInstanceUID?: string;
   SeriesInstanceUID?: string;
   SOPInstanceUID?: string;
@@ -20,6 +29,7 @@ export type SavedInstance = Readonly<{
   SOPInstanceUID: string;
   SeriesInstanceUID?: string;
   StudyInstanceUID?: string;
+  dataSourceName?: string;
   savedAt: number;
 }>;
 
@@ -48,7 +58,14 @@ type Entry = {
   revision: number;
   nextSave: number;
   confirmedSave: number;
+  /** The stored instances that the copy was made from or saved as. */
+  stored: Set<string>;
 };
+
+function instanceKey(instance: StoredInstance): string {
+  const { dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = instance;
+  return JSON.stringify([dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID]);
+}
 
 /**
  * Session bookkeeping for working copies: provenance, the dirty flag and the
@@ -75,12 +92,16 @@ export class WorkingCopyTracker {
       createdAt: copy.createdAt ?? Date.now(),
       dirty: false,
     });
+    // Only a loaded DICOM object is an instance that the copy was made from.
+    const { provenance } = record;
+    const isStored = provenance.displaySetInstanceUID && provenance.SOPInstanceUID;
     this.entries.set(copy.id, {
       copy: record,
       fingerprint,
       revision: 0,
       nextSave: 0,
       confirmedSave: 0,
+      stored: new Set(isStored ? [instanceKey(provenance)] : []),
     });
     this.onChange(record, 'created');
     return record;
@@ -103,6 +124,15 @@ export class WorkingCopyTracker {
   /** The copy that owns a collection. */
   forCollection(collectionId: string): WorkingCopy | undefined {
     return this.list().find(copy => copy.collectionId === collectionId);
+  }
+
+  /**
+   * Whether a copy was made from this stored instance, or saved as it. It is
+   * the exact instance in its archive: another object under the same display
+   * set id, or the same instance elsewhere, is not one.
+   */
+  isCopyOf(id: string, stored: StoredInstance | undefined): boolean {
+    return !!stored?.SOPInstanceUID && !!this.entries.get(id)?.stored.has(instanceKey(stored));
   }
 
   /** Mark the copy edited. Returns true when the flag changed. */
@@ -148,11 +178,16 @@ export class WorkingCopyTracker {
     return (
       saved: Omit<SavedInstance, 'savedAt'> & { savedAt?: number }
     ): WorkingCopy | undefined => {
-      if (this.entries.get(id) !== entry || sequence <= entry.confirmedSave) {
+      if (this.entries.get(id) !== entry) {
         return;
       }
       if (!saved?.SOPInstanceUID) {
         throw new Error('A saved working copy needs the SOPInstanceUID it was stored as');
+      }
+      // Each stored revision is one of this copy, also when its receipt is late.
+      entry.stored.add(instanceKey(saved));
+      if (sequence <= entry.confirmedSave) {
+        return;
       }
       entry.confirmedSave = sequence;
       return this.replace(

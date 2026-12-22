@@ -84,6 +84,8 @@ function setup({
         id === 'copy'
           ? { id: 'copy', kind: 'segmentation', dirty: true, provenance: { sourceId: 'seg' } }
           : undefined,
+      isWorkingCopyOf: (id: string, stored?: { segmentationId: string }) =>
+        id === 'copy' && stored?.segmentationId === 'seg',
       getStyle: ({ segmentationId }) =>
         segmentationId === 'scratch' ? { fillAlpha: 0.3, renderOutline: false, other: 1 } : {},
       getRenderInactiveSegmentations: () => false,
@@ -173,6 +175,16 @@ describe('getViewportSegmentations', () => {
       { segmentationId: 'copy', label: 'Organs' },
       { segmentationId: 'gone', label: 'Left out' },
     ]);
+  });
+
+  it('does not offer the stored object that its working copy replaces in the pane', () => {
+    const removed = (display: object) =>
+      getViewportSegmentations(setup({ display }), 'pane').removedSegmentations.map(
+        item => item.segmentationId
+      );
+    expect(removed({ collections: { seg: 'hide' } })).toEqual([]);
+    // The reader removed both.
+    expect(removed({ collections: { seg: 'hide', copy: 'hide' } })).toEqual(['seg', 'copy']);
   });
 
   it('is disabled for a pane of a series that segmentations do not apply to', () => {

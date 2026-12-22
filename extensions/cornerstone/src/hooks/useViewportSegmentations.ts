@@ -214,9 +214,23 @@ export function getViewportSegmentations(
     });
   }
 
+  // Load left the stored object out for its working copy. The reader did not remove it.
+  const isReplaced = (segmentationId: string) =>
+    rows.some(
+      ({ segmentation }) =>
+        !!segmentation.workingCopy &&
+        segmentationService.isWorkingCopyOf(
+          segmentation.segmentationId,
+          segmentationService.getImport(segmentationId)
+        )
+    );
   const removedSegmentations = segmentationService
     .getSegmentations()
-    .filter(item => isRemovedFromPane(segmentationService, pane, item.segmentationId))
+    .filter(
+      item =>
+        isRemovedFromPane(segmentationService, pane, item.segmentationId) &&
+        !isReplaced(item.segmentationId)
+    )
     .map(item => ({
       segmentationId: item.segmentationId,
       label: item.label || item.fallbackLabel || item.segmentationId,

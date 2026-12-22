@@ -248,6 +248,25 @@ export default class PaneReviews {
     };
   }
 
+  /** Whether a working copy takes the place of a stored collection that a display set opens. */
+  private replaces(copy: CollectionShare, displaySetId: string, collectionId: string): boolean {
+    return copy.replaces === collectionId || this.originalOf(copy, displaySetId) === collectionId;
+  }
+
+  /**
+   * Whether a pane itself shows a working copy of a stored collection, and not
+   * just through its share.
+   */
+  hasCopyOf(pane: GridViewport | undefined, displaySetId: string, collectionId: string): boolean {
+    const collections = pane?.assignment?.display?.collections ?? {};
+    return Array.from(this.shares.values()).some(
+      share =>
+        (collections[share.collectionId] ?? 'hide') !== 'hide' &&
+        !pane.sharedCollectionIds?.includes(share.collectionId) &&
+        this.replaces(share, displaySetId, collectionId)
+    );
+  }
+
   /** A review of a stored collection must not inherit the editable replacement. */
   openCollection(
     assignment: PaneAssignment,
@@ -274,10 +293,7 @@ export default class PaneReviews {
       delete display.activeSegmentationId;
       delete display.drawTo;
       for (const share of this.shares.values()) {
-        if (
-          share.replaces === collectionId ||
-          this.originalOf(share, displaySetId) === collectionId
-        ) {
+        if (this.replaces(share, displaySetId, collectionId)) {
           delete collections[share.collectionId];
         }
       }

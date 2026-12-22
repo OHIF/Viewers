@@ -111,12 +111,15 @@ getWorkingCopy(id)
 getWorkingCopies({ kind?: 'segmentation' | 'annotation', sourceId? })
 getWorkingCopyDisplay(id, baseCollections?) // the `display` of a pane that edits the copy
 beginWorkingCopySave(id) // returns confirm(storedInstance), called after a confirmed store
+isWorkingCopyOf(id, displaySet) // made from this stored object, or saved as it
 discardWorkingCopy(id)
 hasUnsavedChanges()
 ```
 
 A working copy records its provenance, whether it changed since it was made or
-saved (`dirty`), and the instance that it was last stored as (`saved`). Only a
+saved (`dirty`), and the instance that it was last stored as (`saved`). Opening
+and loading a revision that it was saved as resumes the same copy. A revision is
+the exact SOP instance, in the same archive, study and series. Only a
 confirmed store marks it saved. A download leaves the copy dirty. The viewer
 calls `hasUnsavedChanges()` before leaving a mode. The check includes edited
 annotation collections as well as SEG and RTSTRUCT working copies.

@@ -257,6 +257,7 @@ function addSegDisplaySet(id = 'seg-ds') {
     FrameOfReferenceUID: FRAME_OF_REFERENCE,
     SeriesDescription: 'Organs',
     SeriesNumber: 2,
+    dataSourceName: 'archive',
     SOPInstanceUID: `${id}-sop`,
     SeriesInstanceUID: `${id}-series`,
     StudyInstanceUID: 'study-1',
@@ -779,6 +780,80 @@ describe('returning to a review and its working copy', () => {
     expect(grid.getAssignment('axial').display.activeSegmentationId).toBe(first.id);
     expect(grid.getAssignment('axial').display.collections[segId]).not.toBe('view');
     expect(grid.getAssignment('sagittal').display.collections[first.id]).toBe('edit');
+  });
+
+  describe('that was saved', () => {
+    let original: string;
+    let saved: string;
+    let copyId: string;
+    const load = () => loadFindings(services as never, jest.fn(), { viewportId: 'axial' });
+    const drawnIn = (viewportId: string) =>
+      Object.entries(grid.getAssignment(viewportId).display?.collections ?? {})
+        .filter(([id, access]) => id !== 'default' && access !== 'hide')
+        .map(([id]) => id);
+    const identityOf = (id: string) => {
+      const { dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } =
+        displaySets.get(id);
+      return { dataSourceName, StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID };
+    };
+
+    beforeEach(async () => {
+      original = await openSeg();
+      await load();
+      [{ id: copyId }] = service.getWorkingCopies();
+      saved = addSegDisplaySet('seg-saved');
+      service.beginWorkingCopySave(copyId)(identityOf(saved) as never);
+    });
+
+    it('shows the saved revision or the copy, and resumes the copy for either version', async () => {
+      const fromMenu = { add: true, source: 'ct-1', view: {} };
+      for (const id of [saved, original]) {
+        const editing = grid.getAssignment('axial').display;
+        for (const options of [undefined, fromMenu]) {
+          await grid.open('axial', id, options);
+          expect(['axial', 'sagittal'].map(drawnIn)).toEqual([[id], [copyId]]);
+          grid.closeReview('axial');
+          expect(grid.getAssignment('axial').display).toEqual(editing);
+        }
+        await grid.open('axial', id);
+        await expect(load()).resolves.toEqual({ status: 'loaded', editable: true });
+        expect(service.getWorkingCopies().map(copy => copy.id)).toEqual([copyId]);
+        expect(['axial', 'sagittal'].map(drawnIn)).toEqual([[copyId], [copyId]]);
+        expect(grid.getAssignment('axial').display.activeSegmentationId).toBe(copyId);
+      }
+    });
+
+    it.each(['another SEG under its id', 'the same instance in another archive'])(
+      'keeps %s apart from the copy',
+      async other => {
+        let id = saved;
+        if (other === 'another SEG under its id') {
+          Object.assign(displaySets.get(id), { SOPInstanceUID: 'other-sop' });
+        } else {
+          id = addSegDisplaySet('seg-elsewhere');
+          Object.assign(displaySets.get(id), identityOf(saved), { dataSourceName: 'archive-2' });
+        }
+        // Findings that are not the copy's own are compared with it in one pane.
+        await grid.open('axial', id);
+        expect(drawnIn('axial').sort()).toEqual([copyId, id].sort());
+        await load();
+        expect(service.getWorkingCopies().map(copy => copy.provenance.sourceId)).toEqual([
+          original,
+          id,
+        ]);
+      }
+    );
+
+    it('shows the copy again in place of the version that the pane reviews', async () => {
+      removeFromPane(services as never, 'axial', copyId);
+      await grid.open('axial', saved);
+      expect(showInPane(services as never, 'axial', copyId)).toBe(true);
+      expect(drawnIn('axial')).toEqual([copyId]);
+      expect(grid.getReview('axial')).toBeUndefined();
+      // An extension can invoke Add to Viewport directly, bypassing the menu.
+      expect(showInPane(services as never, 'axial', saved)).toBe(false);
+      expect(drawnIn('axial')).toEqual([copyId]);
+    });
   });
 
   it('does not draw both versions when a different tool enables editing in a review', async () => {

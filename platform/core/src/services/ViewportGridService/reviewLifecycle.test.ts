@@ -436,6 +436,41 @@ describe('closing a review', () => {
     expect(service.getViewportState('left').reviewId).toBe(reviewId);
   });
 
+  it('reviews the original from the overlay menu in place of its loaded copy', async () => {
+    const { service } = setup();
+    layout(service, { left: ['ct'], right: ['ct'] });
+    await service.open('left', 'seg');
+    editCopy(service, 'left', 'seg');
+    await service.open('left', 'rt', { source: 'ct', view: {}, add: true });
+    const before = shown(service, 'left');
+
+    await service.open('left', 'seg', { source: 'ct', view: {}, add: true });
+    expect(collectionsOf(service, 'left').sort()).toEqual(['rt', 'seg']);
+    expect(collectionsOf(service, 'right')).toEqual(['copy']);
+    expect(service.getReview('left')).toBe('seg');
+    expect(service.getAssignment('left').display).toMatchObject({ editing: false });
+    expect(service.getAssignment('left').display.activeSegmentationId).toBeUndefined();
+
+    service.closeReview('left');
+    expect(shown(service, 'left')).toEqual(before);
+  });
+
+  it('keeps a copy that another pane loads out of a review under added findings', async () => {
+    const { service } = setup();
+    layout(service, { left: ['ct'], right: ['ct'] });
+    await service.open('left', 'seg');
+    await service.open('left', 'rt', { source: 'ct', view: {}, add: true });
+    await service.open('right', 'seg');
+    editCopy(service, 'right', 'seg');
+    expect(collectionsOf(service, 'left')).toEqual(['seg', 'rt']);
+
+    // The copy comes once the pane has closed the original.
+    service.closeReview('left');
+    expect(collectionsOf(service, 'left')).toEqual(['seg']);
+    service.closeReview('left');
+    expect(collectionsOf(service, 'left')).toEqual(['copy']);
+  });
+
   it('does not leave the images of findings that were loaded', async () => {
     const { service } = setup();
     layout(service, { left: ['other'] });

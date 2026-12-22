@@ -198,7 +198,7 @@ export interface OpenOptions {
   /**
    * Adds an opened collection over the findings that the pane shows, as the
    * overlay menu does. By default it takes the place of the review that the
-   * pane is in.
+   * pane is in. Stored findings always take the place of their own working copy.
    */
   add?: boolean;
   /**

@@ -423,18 +423,18 @@ const commandsModule = (props: withAppTypes) => {
       const copy =
         segmentationService
           .getWorkingCopies({ kind: 'annotation' })
-          .filter(({ id }) => session.isCopyOf(id, displaySet))
+          .filter(({ id }) => segmentationService.isWorkingCopyOf(id, displaySet))
           .at(-1) ??
         segmentationService.createAnnotationWorkingCopy({
           sourceCollectionId: collectionId,
           provenance: {
             displaySetInstanceUID,
+            dataSourceName: displaySet.dataSourceName,
             StudyInstanceUID: displaySet.StudyInstanceUID,
             SeriesInstanceUID: displaySet.SeriesInstanceUID,
             SOPInstanceUID: displaySet.SOPInstanceUID,
           },
         });
-      session.linkCopy(copy.id, displaySet);
 
       const { references, StudyInstanceUID, SeriesInstanceUIDs } = referencedSeriesOf(displaySet);
       const shares = viewportGridService.getCollectionShares();
@@ -443,7 +443,7 @@ const commandsModule = (props: withAppTypes) => {
       viewportGridService.shareCollection({
         collectionId: copy.collectionId,
         replaces: collectionId,
-        isCopyOf: stored => session.isCopyOf(copy.id, stored),
+        isCopyOf: stored => segmentationService.isWorkingCopyOf(copy.id, stored),
         displaySetId: displaySetInstanceUID,
         // A resumed copy can have findings that this version was saved without.
         sourceDisplaySetIds: [
@@ -534,14 +534,14 @@ const commandsModule = (props: withAppTypes) => {
           'The report was stored, but the viewer does not hold its instance: the copy stays unsaved.'
         );
       }
+      // The copy and this report are the same findings: a pane shows one of them.
       confirm({
+        dataSourceName: stored.dataSourceName,
         SOPInstanceUID,
         SeriesInstanceUID,
         StudyInstanceUID,
         predecessorImageId: stored.predecessorImageId,
       });
-      // The copy and this report are the same findings: a pane shows one of them.
-      session.linkCopy(copy.id, stored);
       return { receipt, displaySetInstanceUID: stored.displaySetInstanceUID };
     },
   };

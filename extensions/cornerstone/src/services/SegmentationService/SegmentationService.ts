@@ -46,6 +46,7 @@ import { copyLabelmapData, releaseImages } from './copyLabelmap';
 import { cloneAnnotationFamilies } from './cloneAnnotations';
 import {
   WorkingCopyTracker,
+  type StoredInstance,
   type WorkingCopy,
   type WorkingCopyChange,
   type WorkingCopyKind,
@@ -119,6 +120,7 @@ export type SegmentationImport = Readonly<{
   Modality: 'SEG' | 'RTSTRUCT';
   displaySetInstanceUID: string;
   referencedDisplaySetInstanceUID?: string;
+  dataSourceName?: string;
   StudyInstanceUID?: string;
   SeriesInstanceUID?: string;
   SOPInstanceUID?: string;
@@ -1521,6 +1523,14 @@ class SegmentationService extends PubSubService {
       .filter(copy => !filter.sourceId || copy.provenance.sourceId === filter.sourceId);
   }
 
+  /**
+   * Whether a working copy was made from a stored object, or saved as it: the
+   * exact DICOM instance in its archive. A pane shows one of the two.
+   */
+  public isWorkingCopyOf(id: string, stored: StoredInstance | undefined): boolean {
+    return this._workingCopies.isCopyOf(id, stored);
+  }
+
   /** Capture the version being exported. Confirm only after an exact DICOM
    * store receipt. Local downloads and failures never confirm the export.
    */
@@ -1530,6 +1540,7 @@ class SegmentationService extends PubSubService {
       SOPInstanceUID: string;
       SeriesInstanceUID?: string;
       StudyInstanceUID?: string;
+      dataSourceName?: string;
       predecessorImageId?: string;
     }) => {
       const { predecessorImageId, ...instance } = saved;
@@ -1723,6 +1734,7 @@ class SegmentationService extends PubSubService {
       Modality,
       displaySetInstanceUID: displaySet.displaySetInstanceUID,
       referencedDisplaySetInstanceUID: displaySet.referencedDisplaySetInstanceUID ?? undefined,
+      dataSourceName: displaySet.dataSourceName,
       StudyInstanceUID: displaySet.StudyInstanceUID,
       SeriesInstanceUID: displaySet.SeriesInstanceUID,
       SOPInstanceUID: displaySet.SOPInstanceUID ?? displaySet.instance?.SOPInstanceUID,
@@ -1798,6 +1810,7 @@ class SegmentationService extends PubSubService {
       sourceId: source.segmentationId,
       sourceCollectionId: source.collectionId,
       displaySetInstanceUID: imported?.displaySetInstanceUID,
+      dataSourceName: imported?.dataSourceName,
       StudyInstanceUID: imported?.StudyInstanceUID ?? parentCopy?.saved?.StudyInstanceUID,
       SeriesInstanceUID: imported?.SeriesInstanceUID ?? parentCopy?.saved?.SeriesInstanceUID,
       SOPInstanceUID: imported?.SOPInstanceUID ?? parentCopy?.saved?.SOPInstanceUID,

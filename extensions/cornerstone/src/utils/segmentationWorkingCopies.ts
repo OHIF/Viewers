@@ -10,6 +10,7 @@ import {
 
 type Grid = AppTypes.ViewportGridService;
 type Segmentations = AppTypes.SegmentationService;
+type PaneCollections = AppTypes.ViewportGrid.PaneDisplay['collections'];
 
 export type WorkingCopyServices = {
   viewportGridService: Grid;
@@ -52,6 +53,7 @@ export function matchesSegmentationSource(copy: WorkingCopy, source?: Segmentati
   return (
     provenance.sourceId === source.segmentationId &&
     provenance.displaySetInstanceUID === source.displaySetInstanceUID &&
+    provenance.dataSourceName === source.dataSourceName &&
     provenance.StudyInstanceUID === source.StudyInstanceUID &&
     provenance.SeriesInstanceUID === source.SeriesInstanceUID &&
     provenance.SOPInstanceUID === source.SOPInstanceUID
@@ -162,13 +164,18 @@ export async function editCopy(
     }
     const target = viewportId && viewportGridService.getAssignment(viewportId);
     const source = target?.source;
-    // A double click or a return to the stored SEG resumes its editing
-    // session. The service's lower-level copy API still makes distinct copies.
+    // A double click or a return to the stored SEG, or to a revision that the
+    // copy was saved as, resumes its editing session. The service's lower-level
+    // copy API still makes distinct copies.
     const imported = segmentationService.getImport(originalId);
     const existing = imported
       ? segmentationService
-          .getWorkingCopies({ kind: 'segmentation', sourceId: originalId })
-          .filter(copy => matchesSegmentationSource(copy, imported))
+          .getWorkingCopies({ kind: 'segmentation' })
+          .filter(
+            copy =>
+              matchesSegmentationSource(copy, imported) ||
+              segmentationService.isWorkingCopyOf(copy.id, imported)
+          )
           .at(-1)
       : undefined;
     const copyId = await (existing?.id ??
@@ -205,6 +212,7 @@ export async function editCopy(
         collectionId: copy.collectionId,
         displaySetId: imported.displaySetInstanceUID,
         replaces: originalId,
+        isCopyOf: stored => segmentationService.isWorkingCopyOf(copyId, stored),
         sourceDisplaySetIds: unique(panes.map(id => viewportGridService.getAssignment(id)?.source)),
         access: 'edit',
       });
@@ -214,7 +222,7 @@ export async function editCopy(
           .getReviewViewportIds(viewportId)
           .filter(id => viewportGridService.isLocked(id))
       : [];
-    assignCopy(services, panes, copyId);
+    assignCopy(services, panes, copyId, originalId);
     for (const id of panes) {
       segmentationService.setActiveSegmentation(id, copyId);
     }
@@ -239,11 +247,20 @@ export async function editCopy(
  * unless the pane says otherwise, so that the original of a segmentation made
  * from scratch never makes the pane's default collection view-only.
  */
-function assignCopy(services: WorkingCopyServices, viewportIds: string[], copyId: string) {
+function assignCopy(
+  services: WorkingCopyServices,
+  viewportIds: string[],
+  copyId: string,
+  originalId: string
+) {
   const { viewportGridService, segmentationService } = services;
   updatePaneDisplays(viewportGridService, viewportIds, display => {
     // A `hide` of the pane is kept as it is: the copy display only adds.
-    const base = { default: 'edit' as const, ...display.collections };
+    const base: PaneCollections = { default: 'edit', ...display.collections };
+    // A resumed copy also takes the place of the revision that it was saved as.
+    if (originalId in base) {
+      base[originalId] = 'hide';
+    }
     return {
       ...display,
       ...segmentationService.getWorkingCopyDisplay(copyId, base),

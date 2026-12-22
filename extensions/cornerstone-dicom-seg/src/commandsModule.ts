@@ -1,5 +1,5 @@
 import dcmjs from 'dcmjs';
-import { Types, utils } from '@ohif/core';
+import { derivedDisplaySets, Types, utils } from '@ohif/core';
 import { cache, imageLoader, metaData } from '@cornerstonejs/core';
 import {
   annotation as cornerstoneToolsAnnotation,
@@ -420,7 +420,12 @@ const commandsModule = ({
         const result = (await storeFn(naturalizedReport)) as StoreResult;
         if (confirm && result?.kind === 'stored') {
           const { instance } = result;
+          const stored = derivedDisplaySets.findInstanceDisplaySet(
+            servicesManager.services.displaySetService,
+            instance
+          );
           confirm({
+            dataSourceName: stored?.dataSourceName,
             SOPInstanceUID: instance.SOPInstanceUID,
             SeriesInstanceUID: instance.SeriesInstanceUID,
             StudyInstanceUID: instance.StudyInstanceUID,
