@@ -347,6 +347,9 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
   });
 
   test('regenerates an evicted image in every pane that was displaying it', async ({ page }) => {
+    // A stale prefetch can throw after eviction even if every pane recovers.
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
     const fourD = new Preclinical4DPageObject(page);
     const pt = await getDisplaySetUID(page, { modality: 'PT' });
     const ct = await getDisplaySetUID(page, { modality: 'CT' });
@@ -425,6 +428,7 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
     }
     await fourD.panel.dynamicTab.click();
     await expect.poll(() => getPaneSources(page)).toMatchObject(expectedPanes(pt, true));
+    expect(pageErrors).toEqual([]);
   });
 
   test('computes an image, carries it through the steps, and charts a segmentation over every dimension group', async ({

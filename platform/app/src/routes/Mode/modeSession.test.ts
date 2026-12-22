@@ -5,7 +5,10 @@ jest.mock('@ohif/core', () => ({
   ExtensionManager: { MODULE_TYPES: { CONTEXT: 'contextModule' } },
   utils: { getSplitParam: (key, query) => query.getAll(key) },
 }));
-jest.mock('../../pluginImports', () => ({ __esModule: true, default: async () => [] }));
+// The viewer build generates pluginImports.js. Unit tests run before that build.
+jest.mock('../../pluginImports', () => ({ __esModule: true, default: async () => [] }), {
+  virtual: true,
+});
 jest.mock('../../runtimeExtensionLoader', () => ({
   surfaceRuntimeExtensionFailures: jest.fn(),
   recordRegistrationError: jest.fn(),

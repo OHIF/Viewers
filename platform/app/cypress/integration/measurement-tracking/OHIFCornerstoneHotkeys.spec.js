@@ -2,14 +2,6 @@ describe('OHIF Cornerstone Hotkeys', () => {
   beforeEach(() => {
     cy.checkStudyRouteInViewer('1.2.840.113619.2.5.1762583153.215519.978957063.78');
 
-    cy.window()
-      .its('cornerstone')
-      .then(cornerstone => {
-        // For debugging issues where tests pass locally but fail on CI
-        // - Sometimes Cypress orb seems to use CPU rendering pathway
-        cy.log(`Cornerstone using CPU Rendering?: ${cornerstone.getShouldUseCPURendering()}`);
-      });
-
     cy.expectMinimumThumbnails(3);
     cy.initCornerstoneToolsAliases();
     cy.initCommonElementsAliases();
@@ -26,7 +18,7 @@ describe('OHIF Cornerstone Hotkeys', () => {
     cy.get('@viewportInfoMidTop').should('contains.text', 'A');
   });
 
-  it('checks if hotkeys "ArrowUp" and "ArrowDown" can navigate in the stack', () => {
+  it('checks if hotkeys "ArrowUp" and "ArrowDown" can navigate between images', () => {
     // Hotkey ArrowDown
     cy.get('body').type('{downarrow}');
     cy.get('@viewportInfoBottomRight').should('contains.text', 'I:2 (2/26)');
