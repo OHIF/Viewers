@@ -12,7 +12,7 @@ import {
   getDisplaySetUID,
   getPaneFindings,
   getPaneView,
-  getWorkingCopies,
+  getStoredSegmentationIds,
   setPaneZoom,
 } from './utils/findings';
 
@@ -22,13 +22,13 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
   test.beforeEach(async ({ page, DOMOverlayPageObject, leftPanelPageObject }) => {
     await visitStudy(page, CT_STUDY_UID, 'segmentation', 2000);
     await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toBeVisible({
+    await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toBeVisible({
       timeout: 30_000,
     });
     await waitForViewportsRendered(page);
   });
 
-  test('Load keeps the view and makes the copied contours editable', async ({
+  test('Load keeps the view and unlocks the same contours', async ({
     rightPanelPageObject,
     page,
     DOMOverlayPageObject,
@@ -38,7 +38,7 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     await checkForViewportScreenshot({
       page,
       viewport: activeViewport,
-      screenshotPath: screenShotPaths.rtEditCopyKeepsTheView.beforeCopy,
+      screenshotPath: screenShotPaths.rtLoadKeepsTheView.beforeLoad,
     });
 
     const rtUID = await getDisplaySetUID(page, { modality: 'RTSTRUCT' });
@@ -50,18 +50,16 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     // A user zooms in on the contours before deciding to edit them.
     await setPaneZoom(page, 'default', 4);
     await waitForViewportsRendered(page);
-    const viewBeforeCopy = await getPaneView(page, 'default');
+    const viewBeforeLoad = await getPaneView(page, 'default');
 
-    await DOMOverlayPageObject.viewport.findingsBadge('default').load.click();
+    await DOMOverlayPageObject.viewport.openedBadge('default').load.click();
 
-    await expect(rightPanelPageObject.segmentationPanelStatus.workingCopyState).toHaveText(
-      'No changes'
-    );
-    const [copy] = await getWorkingCopies(page);
-    expect(copy).toMatchObject({ kind: 'segmentation', sourceId: original.segmentationId });
+    await expect(rightPanelPageObject.segmentationPanelStatus.readOnly).toHaveCount(0);
+    await expect(rightPanelPageObject.segmentationPanelStatus.saveState).toHaveCount(0);
+    expect(await getStoredSegmentationIds(page)).toEqual([original.segmentationId]);
     await expect
       .poll(async () => (await getPaneFindings(page, 'default')).activeSegmentationId)
-      .toBe(copy.id);
+      .toBe(original.segmentationId);
 
     const { segmentations, editing } = await getPaneFindings(page, 'default');
     expect(editing).toBe(true);
@@ -69,7 +67,7 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     expect(segmentations).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          segmentationId: copy.id,
+          segmentationId: original.segmentationId,
           mode: 'edit',
           readOnly: false,
           wouldDraw: true,
@@ -80,32 +78,20 @@ test.describe('an RTSTRUCT opened over the CT that it references', () => {
     expect(
       await checkPaint(page, {
         viewportId: 'default',
-        segmentationId: copy.id,
+        segmentationId: original.segmentationId,
         action: 'addContour',
       })
     ).toEqual({ allowed: true });
-    expect(
-      (
-        await checkPaint(page, {
-          viewportId: 'default',
-          segmentationId: original.segmentationId,
-          action: 'addContour',
-        })
-      ).allowed,
-      'The original stays read-only while its copy is edited'
-    ).toBe(false);
-    // The copy has contours of its own; the original keeps its contours.
-    expect(await countContours(page, copy.id)).toBe(originalContours);
     expect(await countContours(page, original.segmentationId)).toBe(originalContours);
 
     await waitForViewportsRendered(page);
     expect(await getPaneView(page, 'default'), 'Load keeps the zoom, pan and slice').toEqual(
-      viewBeforeCopy
+      viewBeforeLoad
     );
     await checkForViewportScreenshot({
       page,
       viewport: activeViewport,
-      screenshotPath: screenShotPaths.rtEditCopyKeepsTheView.editingCopy,
+      screenshotPath: screenShotPaths.rtLoadKeepsTheView.loaded,
     });
   });
 });

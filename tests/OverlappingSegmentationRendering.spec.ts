@@ -20,7 +20,7 @@ test('should render overlapping segments from SEG series 1004', async ({
 }) => {
   await leftPanelPageObject.loadSeriesBySeriesNumber(1004);
 
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
   await waitForViewportsRendered(page);

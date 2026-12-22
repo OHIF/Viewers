@@ -60,9 +60,7 @@ function setLayers(page: Page, layers: object[], viewportId = fusionId) {
   return page.evaluate(
     ({ id, layers }) => {
       const { viewportGridService } = (window as any).services;
-      return viewportGridService.setAssignments([
-        { ...viewportGridService.getAssignment(id), layers },
-      ]);
+      return viewportGridService.update(id, { layers });
     },
     { id: viewportId, layers }
   );
@@ -128,7 +126,7 @@ function displaySetOf(page: Page, seriesInstanceUID: string): Promise<string> {
 function waitForPane(page: Page, viewportId: string, displaySetId: string) {
   return page.waitForFunction(
     ({ viewportId, displaySetId }) => {
-      const state = (window as any).services?.cornerstoneViewportService?.getViewportState(
+      const state = (window as any).services?.cornerstoneViewportService?.getRenderState(
         viewportId
       );
       return state?.status === 'rendered' && state.committed?.displaySetIds.includes(displaySetId);
@@ -251,9 +249,9 @@ test.describe('the threshold bounds of a layer', () => {
 
     await page.evaluate(
       source =>
-        (window as any).services.viewportGridService.setAssignments([
-          { viewportId: 'default', source, view: { initialImageIdIndex: 24 } },
-        ]),
+        (window as any).services.viewportGridService.open('default', source, {
+          view: { initialImageIdIndex: 24 },
+        }),
       nac
     );
     await waitForPane(page, 'default', nac);
@@ -306,9 +304,9 @@ test.describe('the threshold bounds of a layer', () => {
           const source = displaySetService
             .getActiveDisplaySets()
             .find(displaySet => displaySet.SeriesInstanceUID === series).displaySetInstanceUID;
-          await viewportGridService.setAssignments([
-            { viewportId: 'default', source, view: orientation ? { orientation } : {} },
-          ]);
+          await viewportGridService.open('default', source, {
+            view: orientation ? { orientation } : {},
+          });
           return source;
         },
         { series: ac192Series, orientation }

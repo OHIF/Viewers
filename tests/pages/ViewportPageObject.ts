@@ -145,13 +145,13 @@ export interface IViewportPageObject {
   hideAnnotationText: () => Promise<void>;
   hideOrientationMarkerText: () => Promise<void>;
   hideViewportNotificationText: () => Promise<void>;
-  hideFindingsBadgeText: () => Promise<void>;
+  hideOpenedBadgeText: () => Promise<void>;
   hideAllText: () => Promise<void>;
   showViewportOverlayText: () => Promise<void>;
   showAnnotationText: () => Promise<void>;
   showOrientationMarkerText: () => Promise<void>;
   showViewportNotificationText: () => Promise<void>;
-  showFindingsBadgeText: () => Promise<void>;
+  showOpenedBadgeText: () => Promise<void>;
   showAllText: () => Promise<void>;
 }
 
@@ -161,13 +161,13 @@ const orientationMarkerSelector = '.ViewportOrientationMarkers';
 // Measurement tracking prompt shown over the viewport.
 const viewportNotificationSelector = '[data-cy="viewport-notification"]';
 // Access and editing status for the findings in this pane.
-const findingsBadgeSelector = '[data-cy^="FindingsBadge-"]';
+const openedBadgeSelector = '[data-cy^="OpenedBadge-"]';
 const allViewportTextSelector = [
   viewportOverlaySelector,
   annotationTextSelector,
   orientationMarkerSelector,
   viewportNotificationSelector,
-  findingsBadgeSelector,
+  openedBadgeSelector,
 ].join(', ');
 
 export class ViewportPageObject {
@@ -275,15 +275,15 @@ export class ViewportPageObject {
       hideViewportNotificationText: async () => {
         await this.hideLocatorElements(viewport.locator(viewportNotificationSelector));
       },
-      hideFindingsBadgeText: async () => {
-        await this.hideLocatorElements(viewport.locator(findingsBadgeSelector));
+      hideOpenedBadgeText: async () => {
+        await this.hideLocatorElements(viewport.locator(openedBadgeSelector));
       },
       hideAllText: async () => {
         await textVisibilityMethods.hideViewportOverlayText();
         await textVisibilityMethods.hideAnnotationText();
         await textVisibilityMethods.hideOrientationMarkerText();
         await textVisibilityMethods.hideViewportNotificationText();
-        await textVisibilityMethods.hideFindingsBadgeText();
+        await textVisibilityMethods.hideOpenedBadgeText();
       },
 
       showViewportOverlayText: async () => {
@@ -298,15 +298,15 @@ export class ViewportPageObject {
       showViewportNotificationText: async () => {
         await this.showLocatorElements(viewport.locator(viewportNotificationSelector));
       },
-      showFindingsBadgeText: async () => {
-        await this.showLocatorElements(viewport.locator(findingsBadgeSelector));
+      showOpenedBadgeText: async () => {
+        await this.showLocatorElements(viewport.locator(openedBadgeSelector));
       },
       showAllText: async () => {
         await textVisibilityMethods.showViewportOverlayText();
         await textVisibilityMethods.showAnnotationText();
         await textVisibilityMethods.showOrientationMarkerText();
         await textVisibilityMethods.showViewportNotificationText();
-        await textVisibilityMethods.showFindingsBadgeText();
+        await textVisibilityMethods.showOpenedBadgeText();
       },
     };
 
@@ -586,8 +586,8 @@ export class ViewportPageObject {
       const services = (window as any).services;
       const grid = services?.viewportGridService;
       const id = grid?.getActiveViewportId();
-      const source = id && grid.getAssignment(id)?.source;
-      const pane = id && services.cornerstoneViewportService?.getViewportState(id);
+      const source = id && grid.get(id)?.source;
+      const pane = id && services.cornerstoneViewportService?.getRenderState(id);
       return (
         !!source &&
         pane?.status === 'rendered' &&

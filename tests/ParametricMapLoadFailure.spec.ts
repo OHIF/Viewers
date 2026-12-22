@@ -48,7 +48,7 @@ test('shows a map that cannot be placed on its MR as failed, with Retry and Dism
   // The pane keeps the open for a retry, and draws the MR alone.
   expect(await getPaneLayers(page, 'default')).toMatchObject({
     source: mrId,
-    opened: mapId,
+    opened: undefined,
     layers: [{ displaySetId: mapId }],
     shown: [{ displaySetId: mrId, role: 'source' }],
   });

@@ -6,7 +6,7 @@ import {
   screenShotPaths,
 } from './utils';
 import {
-  editRTStructureSetCopy,
+  loadRTStructureSet,
   getStoredContours,
   openRTStructureSet,
 } from './utils/contourStructureSet';
@@ -20,7 +20,7 @@ const segments = {
 let originalId: string;
 let originalContours: Awaited<ReturnType<typeof getStoredContours>>;
 
-// Combining segments edits the RTSTRUCT, so each test edits a copy of it.
+// Each test starts with the stored structures.
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
     await openRTStructureSet({
@@ -29,21 +29,19 @@ test.beforeEach(
       DOMOverlayPageObject,
       rightPanelPageObject,
     });
-    ({ originalId } = await editRTStructureSetCopy({
+    originalId = await loadRTStructureSet({
       page,
       DOMOverlayPageObject,
       rightPanelPageObject,
-    }));
+    });
     originalContours = await getStoredContours(page, originalId);
   }
 );
 
-// The combined segment is added to the copy; the RTSTRUCT that was opened keeps its four.
+// Combining adds a segment to this RTSTRUCT and preserves all four input structures.
 test.afterEach(async ({ page }) => {
-  expect(
-    await getStoredContours(page, originalId),
-    'Expected the original RTSTRUCT to be unchanged'
-  ).toEqual(originalContours);
+  const current = await getStoredContours(page, originalId);
+  expect(current).toMatchObject(originalContours);
 });
 
 test.describe('Intersect operation', () => {

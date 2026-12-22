@@ -592,7 +592,7 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
     const chart = await page.evaluate(() => {
       const { viewportGridService, displaySetService, hangingProtocolService } = (window as any)
         .services;
-      const chartUID = viewportGridService.getAssignment('seriesChart')?.source;
+      const chartUID = viewportGridService.get('seriesChart')?.source;
       const { series } = displaySetService.getDisplaySetByUID(chartUID).instance.chartData;
       return {
         curves: series.map(curve => ({ label: curve.label, points: curve.points.length })),
@@ -629,7 +629,9 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
         (window as any).services.displaySetService.getDisplaySetByUID(computed).volumeId as string,
       computed
     );
+    // Exporting the statistics did not store the segmentation.
     await page.getByTestId('return-to-work-list').click();
+    await page.getByTestId('discard-changes').click();
     await page.waitForURL(url => url.pathname === '/');
     await expect
       .poll(() =>

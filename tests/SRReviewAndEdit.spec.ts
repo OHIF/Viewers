@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   await visitStudy(page, studyInstanceUID, mode, 2000);
 });
 
-test('displays stored measurements and navigates in a separate editable copy', async ({
+test('displays stored measurements and navigates the same measurements after Load', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
@@ -61,17 +61,19 @@ test('displays stored measurements and navigates in a separate editable copy', a
   });
   await setPaneZoom(page, 'default', 4);
   await waitForViewportsRendered(page);
-  const copy = await report.load();
-  await assertLength(copy[0].annotationUID);
+  const loaded = await report.load();
+  await assertLength(loaded[0].annotationUID);
   await checkForViewportScreenshot({
     page,
     viewport: activeViewport,
-    screenshotPath: screenShotPaths.srReviewAndEdit.editingCopy,
+    screenshotPath: screenShotPaths.srReviewAndEdit.loaded,
   });
   await activeViewport.sliceNavigation.scrollBy(20);
-  await expect(activeViewport.getSvgAnnotationStatTextLines(copy[0].annotationUID)).toHaveCount(0);
+  await expect(activeViewport.getSvgAnnotationStatTextLines(loaded[0].annotationUID)).toHaveCount(
+    0
+  );
   await waitForRenderCycleForAction(page, () => panel.nthMeasurement(0).click());
-  await assertLength(copy[0].annotationUID);
+  await assertLength(loaded[0].annotationUID);
   await checkForViewportScreenshot({
     page,
     viewport: activeViewport,

@@ -87,7 +87,7 @@ test.describe('a SEG opened in 3D four up', () => {
     });
 
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toContainText('SEG · Read only', {
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toContainText('SEG · Read only', {
       timeout: 60_000,
     });
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
@@ -101,8 +101,8 @@ test.describe('a SEG opened in 3D four up', () => {
     for (const { viewportId, segmentations } of panes) {
       expect(segmentations).toHaveLength(viewportId === review.viewportId ? 1 : 0);
     }
-    await DOMOverlayPageObject.viewport.findingsBadge(review.viewportId).load.click();
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+    await DOMOverlayPageObject.viewport.openedBadge(review.viewportId).load.click();
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
     await expectSEGReadOnlyOnSource(page, ctUID, segUID);
     const [threeD] = (await panesOfSource(page, ctUID)).filter(
       pane => pane.viewportType === 'volume3d'
@@ -153,10 +153,10 @@ test.describe('a SEG opened in one viewport of a 3x2 grid made from 3D four up',
     await expect(viewportPageObject.getNthLocator(2)).toHaveAttribute('data-is-active', 'true');
 
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    const badge = DOMOverlayPageObject.viewport.findingsBadge(target);
+    const badge = DOMOverlayPageObject.viewport.openedBadge(target);
     await expect(badge.locator).toContainText('SEG · Read only', { timeout: 60_000 });
     // Only the pane that opened the SEG shows a badge.
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(1);
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(1);
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
     const segUID = await getDisplaySetUID(page, { modality: 'SEG' });
@@ -169,7 +169,7 @@ test.describe('a SEG opened in one viewport of a 3x2 grid made from 3D four up',
       expect(segmentations).toHaveLength(viewportId === target ? 1 : 0);
     }
     await badge.load.click();
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
     await expectSEGReadOnlyOnSource(page, ctUID, segUID);
     await waitForViewportsRendered(page, { timeout: RENDER_TIMEOUT });
 

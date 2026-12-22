@@ -24,7 +24,7 @@ test.beforeEach(
     await rightPanelPageObject.toggle();
     await leftPanelPageObject.loadSeriesByModality('SEG');
     // The badge shows once the SEG is loaded and drawn in the pane that opened it.
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toBeVisible({
+    await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toBeVisible({
       timeout: 30_000,
     });
     await waitForViewportsRendered(page);
@@ -37,7 +37,7 @@ test('shows a SEG read-only over the CT it references, with no prompt', async ({
   rightPanelPageObject,
   viewportPageObject,
 }) => {
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SEG · Read only');
   await expect(badge.load.button).toBeVisible();
   await expect(badge.close.button).toBeVisible();

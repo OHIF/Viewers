@@ -23,7 +23,7 @@ test('removes a read-only SEG from the viewport and shows it again when reopened
   viewportPageObject,
 }) => {
   const activeViewport = await viewportPageObject.active;
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   const { panel } = rightPanelPageObject.labelMapSegmentationPanel;
 
   const expectSEGShown = async (segUID: string) => {

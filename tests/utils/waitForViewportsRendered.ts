@@ -205,9 +205,7 @@ function notReadyReasons({
       continue;
     }
 
-    const state = (window as any).services?.cornerstoneViewportService?.getViewportState(
-      viewport.id
-    );
+    const state = (window as any).services?.cornerstoneViewportService?.getRenderState(viewport.id);
     if (state && state.status !== 'rendered' && state.status !== 'committed') {
       reasons.push('Pane ' + name + ' is ' + state.status);
       continue;

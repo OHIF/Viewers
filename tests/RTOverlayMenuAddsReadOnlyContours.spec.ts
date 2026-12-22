@@ -35,7 +35,7 @@ test.describe('an RTSTRUCT of a CT', () => {
     await expect(dataOverlay.menu).not.toBeVisible();
 
     const rtUID = await getDisplaySetUID(page, { modality: 'RTSTRUCT' });
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+    await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
       'RTSTRUCT · Read only',
       { timeout: 30_000 }
     );
@@ -111,7 +111,7 @@ test.describe('an RTSTRUCT of a CT', () => {
     await expect(dataOverlay.menu).not.toBeVisible();
 
     const rtUID = await getDisplaySetUID(page, { modality: 'RTSTRUCT' });
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('mpr-sagittal').locator).toContainText(
+    await expect(DOMOverlayPageObject.viewport.openedBadge('mpr-sagittal').locator).toContainText(
       'RTSTRUCT · Read only',
       { timeout: 30_000 }
     );
@@ -125,8 +125,8 @@ test.describe('an RTSTRUCT of a CT', () => {
       await expect((await viewportPageObject.getById(viewportId)).svg('path')).toHaveCount(0);
     }
 
-    await DOMOverlayPageObject.viewport.findingsBadge('mpr-sagittal').load.click();
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+    await DOMOverlayPageObject.viewport.openedBadge('mpr-sagittal').load.click();
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
     for (const viewportId of ['mpr-axial', 'mpr-coronal']) {
       await expect
         .poll(async () => (await getPaneFindings(page, viewportId)).segmentations)
@@ -161,7 +161,7 @@ test.describe('an RTSTRUCT drawn on a PET', () => {
     await expect(dataOverlay.menu).not.toBeVisible();
 
     const rtUID = await getDisplaySetUID(page, { modality: 'RTSTRUCT' });
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+    await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
       'RTSTRUCT · Read only',
       { timeout: 30_000 }
     );

@@ -156,7 +156,7 @@ test('opens the tags of the SEG chosen for review and still offers its source CT
     2000
   );
   await leftPanelPageObject.loadSeriesByModality('SEG');
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+  await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
     'SEG · Read only',
     { timeout: 30000 }
   );

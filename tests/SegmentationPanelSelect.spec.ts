@@ -16,7 +16,7 @@ test('checks that segmentations created from series with no series description a
   await segmentationPanel.click();
 
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 

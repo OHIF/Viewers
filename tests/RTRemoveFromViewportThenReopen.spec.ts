@@ -28,7 +28,7 @@ test('removes a read-only RTSTRUCT from the viewport, keeps its images, and show
   viewportPageObject,
 }) => {
   const activeViewport = await viewportPageObject.active;
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   const { panel } = rightPanelPageObject.noToolsSegmentationPanel;
   const petUID = await getDisplaySetUID(page, { modality: 'PT', description: 'AC192' });
 

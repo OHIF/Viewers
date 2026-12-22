@@ -55,7 +55,7 @@ function readPet(page: Page): Promise<PetState> {
   return page.evaluate(viewportIds => {
     const { services, cornerstone } = window as any;
     const { viewportGridService, displaySetService, cornerstoneViewportService } = services;
-    const ptId = viewportGridService.getAssignment('ptAXIAL')?.source;
+    const ptId = viewportGridService.get('ptAXIAL')?.source;
     const { imageIds, volumeId } = displaySetService.getDisplaySetByUID(ptId);
     // The scalingModule that the image loader decodes with, from the whole metadata chain
     const scaling: (Record<'suvbw' | 'suvlbm' | 'suvbsa', number | undefined> | undefined)[] =

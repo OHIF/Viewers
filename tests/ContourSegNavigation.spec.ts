@@ -9,7 +9,7 @@ import { expectRowSelected } from './utils/assertions';
 import { openRTStructureSet } from './utils/contourStructureSet';
 
 // Navigating the structures of an RTSTRUCT is review, not editing: these tests
-// navigate the read-only RTSTRUCT that was opened, with no copy.
+// navigate the read-only RTSTRUCT before Load.
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
     await openRTStructureSet({
@@ -143,7 +143,10 @@ test('should navigate the segmentations using the Viewport arrow buttons', async
     svgInnerElement: 'path',
     attributeName: 'd',
   });
-  expect(secondSvgPath, 'Segment at index 1: expected a different SVG path from segment 0').not.toBe(initialSvgPath);
+  expect(
+    secondSvgPath,
+    'Segment at index 1: expected a different SVG path from segment 0'
+  ).not.toBe(initialSvgPath);
   await expectRowSelected(getSegment(1));
 
   await navigate('next');
@@ -152,7 +155,9 @@ test('should navigate the segmentations using the Viewport arrow buttons', async
     svgInnerElement: 'path',
     attributeName: 'd',
   });
-  expect(thirdSvgPath, 'Segment at index 2: expected a different SVG path from segment 1').not.toBe(secondSvgPath);
+  expect(thirdSvgPath, 'Segment at index 2: expected a different SVG path from segment 1').not.toBe(
+    secondSvgPath
+  );
   await expectRowSelected(getSegment(2));
 
   await navigate('next');
@@ -161,7 +166,10 @@ test('should navigate the segmentations using the Viewport arrow buttons', async
     svgInnerElement: 'path',
     attributeName: 'd',
   });
-  expect(fourthSvgPath, 'Segment at index 3: expected a different SVG path from segment 2').not.toBe(thirdSvgPath);
+  expect(
+    fourthSvgPath,
+    'Segment at index 3: expected a different SVG path from segment 2'
+  ).not.toBe(thirdSvgPath);
   await expectRowSelected(getSegment(3));
 
   // Wraparound test — next from last should return to first segment
@@ -196,7 +204,10 @@ test('should navigate the segmentations using the Viewport arrow buttons', async
     svgInnerElement: 'path',
     attributeName: 'd',
   });
-  expect(backToThirdSvgPath, 'Expected path to match third segment after going prev from fourth').toBe(thirdSvgPath);
+  expect(
+    backToThirdSvgPath,
+    'Expected path to match third segment after going prev from fourth'
+  ).toBe(thirdSvgPath);
   await expectRowSelected(getSegment(2));
 
   await navigate('prev');
@@ -205,7 +216,10 @@ test('should navigate the segmentations using the Viewport arrow buttons', async
     svgInnerElement: 'path',
     attributeName: 'd',
   });
-  expect(backToSecondSvgPath, 'Expected path to match second segment after going prev from third').toBe(secondSvgPath);
+  expect(
+    backToSecondSvgPath,
+    'Expected path to match second segment after going prev from third'
+  ).toBe(secondSvgPath);
   await expectRowSelected(getSegment(1));
 
   await navigate('prev');
@@ -214,6 +228,9 @@ test('should navigate the segmentations using the Viewport arrow buttons', async
     svgInnerElement: 'path',
     attributeName: 'd',
   });
-  expect(backToFirstSvgPath, 'Expected path to match first segment after going prev from second').toBe(initialSvgPath);
+  expect(
+    backToFirstSvgPath,
+    'Expected path to match first segment after going prev from second'
+  ).toBe(initialSvgPath);
   await expectRowSelected(getSegment(0));
 });

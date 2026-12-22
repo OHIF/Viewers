@@ -15,7 +15,7 @@ import {
   getDisplaySetUID,
   getPaneFindings,
   getPaneIds,
-  getWorkingCopies,
+  getStoredSegmentationIds,
 } from './utils/findings';
 
 const MR_STUDY_UID = '1.3.12.2.1107.5.2.32.35162.30000015050317233592200000046';
@@ -59,7 +59,7 @@ test.describe('a SEG of an MR', () => {
     viewportPageObject,
   }) => {
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+    await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
       'SEG · Read only',
       { timeout: 30_000 }
     );
@@ -101,10 +101,10 @@ test.describe('a SEG of an MR', () => {
     });
 
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(1, {
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(1, {
       timeout: 30_000,
     });
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toContainText('SEG · Read only');
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toContainText('SEG · Read only');
     const segUID = await getDisplaySetUID(page, { modality: 'SEG' });
     await waitForViewportsRendered(page, { timeout: VOLUME_TIMEOUT });
     const planes = await Promise.all((await getPaneIds(page)).map(id => getPaneFindings(page, id)));
@@ -121,9 +121,9 @@ test.describe('a SEG of an MR', () => {
     }
 
     // Basic viewer: Load keeps the stored SEG, locked, and the badge goes.
-    await DOMOverlayPageObject.viewport.findingsBadge(review.viewportId).load.click();
-    await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
-    expect(await getWorkingCopies(page)).toEqual([]);
+    await DOMOverlayPageObject.viewport.openedBadge(review.viewportId).load.click();
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
+    expect(await getStoredSegmentationIds(page)).toEqual([segUID]);
     await expectSEGReadOnlyInEveryPane(page, segUID, 3);
     await waitForViewportsRendered(page, { timeout: VOLUME_TIMEOUT });
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
@@ -142,7 +142,7 @@ test.describe('a SEG of a CT', () => {
       await visitStudy(page, CT_STUDY_UID, 'viewer', 2000);
       await rightPanelPageObject.toggle();
       await leftPanelPageObject.loadSeriesByModality('SEG');
-      await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toBeVisible({
+      await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toBeVisible({
         timeout: 30_000,
       });
     }

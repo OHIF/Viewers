@@ -5,10 +5,10 @@ import dcmjs from 'dcmjs';
 import type { Page } from '@playwright/test';
 
 import { expect, test, visitStudy, waitForViewportsRendered } from './utils';
-import { getWorkingCopies } from './utils/findings';
+import { confirmStoreLocally, getStoredSegmentationIds, getPaneFindings } from './utils/findings';
 
 /**
- * Saving an RTSTRUCT, or an edited copy of it, as DICOM RTSS writes what the
+ * Saving an RTSTRUCT, including edits, as DICOM RTSS writes what the
  * stored structure set says: every ROI under its own number with its name,
  * generation algorithm and observations (interpreted type, label, codes),
  * every contour nobody changed with its own image reference, and the image
@@ -133,14 +133,14 @@ test.describe('an RTSTRUCT saved again as DICOM RTSS', () => {
   test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
     await visitStudy(page, CT_STUDY_UID, 'segmentation', 2000);
     await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-    await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+    await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
       'RTSTRUCT · Read only',
       { timeout: 30_000 }
     );
     await waitForViewportsRendered(page);
   });
 
-  test('an edited copy keeps the stored ROIs and contours, and adds what the user drew', async ({
+  test('an edit keeps the stored ROIs and contours, and adds what the user drew', async ({
     page,
     rightPanelPageObject,
     viewportPageObject,
@@ -154,10 +154,12 @@ test.describe('an RTSTRUCT saved again as DICOM RTSS', () => {
     expect(contourCount).toBe(2265);
 
     const status = rightPanelPageObject.segmentationPanelStatus;
+    const originals = await getStoredSegmentationIds(page);
+    expect(originals).toHaveLength(1);
     await status.load.click();
-    await expect(status.workingCopyState).toHaveText('No changes');
-    const [copy] = await getWorkingCopies(page);
-    expect(copy).toMatchObject({ kind: 'segmentation' });
+    await expect(status.readOnly).toHaveCount(0);
+    await expect(status.saveState).toHaveCount(0);
+    expect(await getStoredSegmentationIds(page)).toEqual(originals);
     await waitForViewportsRendered(page);
 
     const contourPanel = rightPanelPageObject.contourSegmentationPanel;
@@ -169,7 +171,7 @@ test.describe('an RTSTRUCT saved again as DICOM RTSS', () => {
     const bodyDrawnOn = await getShownImage(page);
     await contourPanel.tools.freehandContour.click();
     await viewport.normalizedPathDragAt({ path: square(0.15, 0.15, 0.1) });
-    await expect(status.workingCopyState).not.toHaveText('No changes');
+    await expect(status.saveState).toHaveText('Unsaved changes');
 
     // A new structure with a contour of its own.
     await contourPanel.addSegmentButton.click();
@@ -182,6 +184,7 @@ test.describe('an RTSTRUCT saved again as DICOM RTSS', () => {
     expect(await getShownImage(page), 'Drawing does not change the shown image').toBe(newDrawnOn);
 
     const saved = describe(await saveAsRTSSAndRead(page, rightPanelPageObject));
+    await expect(status.saveState).toHaveText('Unsaved changes');
 
     // Every stored ROI, in order and under its own number, then the new one.
     expect(saved.rois.slice(0, 32)).toEqual(stored.rois);
@@ -221,6 +224,30 @@ test.describe('an RTSTRUCT saved again as DICOM RTSS', () => {
       [...stored.frameOfReferenceImages].sort()
     );
     expect(saved.frameOfReferenceImages).toEqual(expect.arrayContaining([bodyDrawnOn, newDrawnOn]));
+
+    const savedRow = await confirmStoreLocally(page, originals[0]);
+    await contourPanel.panel.moreMenu.click();
+    await page.getByRole('menuitem', { name: 'Save' }).click();
+    await page.getByRole('menuitem', { name: 'DICOM RTSS' }).click();
+    await page.getByTestId('input-dialog-save-button').click();
+    await expect(status.saveState).toHaveText('Saved', { timeout: 30000 });
+    const savedId = await savedRow('RTSTRUCT');
+    await page.locator(`[id="thumbnail-${savedId}"]`).dblclick();
+    await waitForViewportsRendered(page);
+    expect(await getStoredSegmentationIds(page)).toEqual(originals);
+    const shown = await getPaneFindings(page, 'default');
+    expect(shown.openedDisplaySetUID).toBeUndefined();
+    expect(shown.activeSegmentationId).toBe(originals[0]);
+    expect(shown.segmentations).toEqual([
+      expect.objectContaining({
+        segmentationId: originals[0],
+        mode: 'edit',
+        readOnly: false,
+        wouldDraw: true,
+      }),
+    ]);
+    await expect(contourPanel.panel.rows).toHaveCount(33);
+    await expect(status.saveState).toHaveText('Saved');
   });
 
   test('the stored RTSTRUCT saves again as stored', async ({ page, rightPanelPageObject }) => {

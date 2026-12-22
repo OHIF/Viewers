@@ -1,6 +1,6 @@
 import { expect, test, visitStudy } from './utils';
 import { openReport } from './utils/structuredReport';
-import { getWorkingCopies } from './utils/findings';
+import { blocksUnload, getStoredAnnotations } from './utils/findings';
 
 test('history navigation leaves an edited SR in place until discard is confirmed', async ({
   page,
@@ -34,20 +34,22 @@ test('history navigation leaves an edited SR in place until discard is confirmed
     2
   );
   await report.load();
-  const [copy] = await getWorkingCopies(page);
+  expect(await blocksUnload(page)).toBe(false);
   const row = rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0);
   await row.actions.rename('Unsaved length');
   await expect(row.title).toHaveText('Unsaved length');
-  await expect.poll(() => getWorkingCopies(page)).toMatchObject([{ id: copy.id, dirty: true }]);
+  await expect.poll(() => blocksUnload(page)).toBe(true);
 
   await page.evaluate(() => history.forward());
   await page.getByTestId('keep-editing').click();
   await expect(page).toHaveURL(viewer);
   await expect(row.title).toHaveText('Unsaved length');
-  expect(await getWorkingCopies(page)).toMatchObject([{ id: copy.id, dirty: true }]);
+  expect(await getStoredAnnotations(page, report.reportId)).toEqual(report.originals);
+  expect(await blocksUnload(page)).toBe(true);
 
   await page.evaluate(() => history.forward());
   await page.getByTestId('discard-changes').click();
   await expect(page).toHaveURL(list);
-  await expect.poll(() => getWorkingCopies(page)).toEqual([]);
+  await expect.poll(() => getStoredAnnotations(page, report.reportId)).toEqual([]);
+  expect(await blocksUnload(page)).toBe(false);
 });

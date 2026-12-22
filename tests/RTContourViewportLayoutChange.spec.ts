@@ -13,7 +13,7 @@ test('should keep RT contours correctly positioned after maximizing and restorin
 }) => {
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
 
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 

@@ -238,8 +238,7 @@ test.describe('the layer menus of a PET/CT fusion pane', () => {
       page.evaluate(
         ({ id, layers }) => {
           const { viewportGridService } = (window as any).services;
-          const pane = viewportGridService.getAssignment(id);
-          return viewportGridService.setAssignments([{ ...pane, layers }]);
+          return viewportGridService.update(id, { layers });
         },
         { id: fusionId, layers }
       );

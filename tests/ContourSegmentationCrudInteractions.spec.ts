@@ -90,7 +90,7 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
   }) => {
     const { panel, segmentationSelect } = rightPanelPageObject.contourSegmentationPanel;
 
-    // Only the editable RTSTRUCT copy segmentation exists at first.
+    // Only the loaded RTSTRUCT segmentation exists at first.
     await expectSegmentationLabels(segmentationSelect, ['Contours on PET']);
 
     await panel.moreMenu.createNewSegmentation();
@@ -109,7 +109,7 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
   }) => {
     const { panel, segmentationSelect } = rightPanelPageObject.contourSegmentationPanel;
 
-    // Create two more segmentations alongside the editable RTSTRUCT copy one, so the
+    // Create two more segmentations alongside the loaded RTSTRUCT, so the
     // selector lists: [0] Contours on PET, [1] Segmentation 2, [2] Segmentation 3.
     await panel.moreMenu.createNewSegmentation();
     await panel.moreMenu.createNewSegmentation();
@@ -188,21 +188,19 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
     await expectSegmentationLabels(segmentationSelect, ['Contours on PET']);
   });
 
-  test('deletes drafts, discards the copy and removes the read-only original', async ({
+  test('deletes new and loaded segmentations through the same menu', async ({
     rightPanelPageObject,
   }) => {
     const { panel, addSegmentationButton, segmentationSelect } =
       rightPanelPageObject.contourSegmentationPanel;
 
-    // Start with the editable RTSTRUCT copy plus two created segmentations.
+    // Start with the loaded RTSTRUCT plus two created segmentations.
     await panel.moreMenu.createNewSegmentation();
     await panel.moreMenu.createNewSegmentation();
 
     await panel.moreMenu.delete();
     await expect(segmentationSelect.selectedValue).toHaveText('Contours on PET');
-    await panel.moreMenu.discardCopy();
-    await expect(segmentationSelect.selectedValue).toHaveText('Contours on PET');
-    await panel.moreMenu.removeFromViewport();
+    await panel.moreMenu.delete();
     await expect(segmentationSelect.selectedValue).toHaveText('Segmentation 2');
     await panel.moreMenu.delete();
 
@@ -233,7 +231,7 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
   test('should remove every segmentation from the viewport', async ({ rightPanelPageObject }) => {
     const { panel, addSegmentationButton } = rightPanelPageObject.contourSegmentationPanel;
 
-    // Start with the editable RTSTRUCT copy plus two created segmentations.
+    // Start with the loaded RTSTRUCT plus two created segmentations.
     await panel.moreMenu.createNewSegmentation();
     await panel.moreMenu.createNewSegmentation();
 

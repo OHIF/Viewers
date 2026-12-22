@@ -41,7 +41,7 @@ test('adds a SEG read-only to the viewport from the data overlay menu, keeps it 
   await expect(dataOverlay.menu).not.toBeVisible();
 
   const segUID = await getDisplaySetUID(page, { modality: 'SEG' });
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+  await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
     'SEG · Read only',
     { timeout: 30_000 }
   );
@@ -115,7 +115,7 @@ test('in MPR, adds a SEG from the data overlay menu to that plane alone', async 
   await expect(dataOverlay.menu).not.toBeVisible();
 
   const segUID = await getDisplaySetUID(page, { modality: 'SEG' });
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('mpr-axial').locator).toContainText(
+  await expect(DOMOverlayPageObject.viewport.openedBadge('mpr-axial').locator).toContainText(
     'SEG · Read only',
     { timeout: 30_000 }
   );
@@ -131,8 +131,8 @@ test('in MPR, adds a SEG from the data overlay menu to that plane alone', async 
     expect(await getColoredPixelRatio(page, viewportId)).toBe(0);
   }
 
-  await DOMOverlayPageObject.viewport.findingsBadge('mpr-axial').load.click();
-  await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+  await DOMOverlayPageObject.viewport.openedBadge('mpr-axial').load.click();
+  await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
   for (const viewportId of ['mpr-axial', 'mpr-sagittal', 'mpr-coronal']) {
     await expect
       .poll(async () => (await getPaneFindings(page, viewportId)).segmentations)

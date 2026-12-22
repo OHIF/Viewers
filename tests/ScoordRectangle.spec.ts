@@ -75,7 +75,7 @@ for (const edit of [false, true]) {
         page,
         viewport: activeViewport,
         screenshotPath: edit
-          ? screenShotPaths.scoordRectangle.editingCopy
+          ? screenShotPaths.scoordRectangle.loaded
           : screenShotPaths.scoordRectangle.openedReadOnly,
       });
       if (!edit) {

@@ -29,7 +29,7 @@ test('should prevent editing of label map segmentations when panelSegmentation.d
   await rightPanelPageObject.labelMapSegmentationPanel.select();
 
   await leftPanelPageObject.loadSeriesByModality('SEG');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
   // Loading ends the review. It does not make the segments editable.
@@ -91,7 +91,7 @@ test('should allow editing of label map segmentations when panelSegmentation.dis
   await rightPanelPageObject.labelMapSegmentationPanel.select();
 
   await leftPanelPageObject.loadSeriesByModality('SEG');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
   await badge.load.click();

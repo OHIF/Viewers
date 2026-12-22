@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await visitStudy(page, studyInstanceUID, mode, 2000);
 });
 
-test('should navigate SR measurements with next/prev arrows in a working copy of a 3D SR', async ({
+test('should navigate SR measurements with next/prev arrows in a loaded 3D SR', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,

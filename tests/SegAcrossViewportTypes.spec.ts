@@ -80,7 +80,7 @@ test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
     await visitStudy(page, STUDY_UID, 'segmentation', 2000);
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+    const badge = DOMOverlayPageObject.viewport.openedBadge('default');
     await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
     await badge.load.click();
     await expect(badge.locator).toHaveCount(0);
@@ -100,8 +100,8 @@ test('keeps the labelmap drawn in the acquisition plane through MPR and back to 
   viewportPageObject,
 }) => {
   const acquisition = await viewportPageObject.active;
-  const workingCopy = (await getPaneFindings(page, 'default')).activeSegmentationId;
-  expect(workingCopy).toBeTruthy();
+  const loadedId = (await getPaneFindings(page, 'default')).activeSegmentationId;
+  expect(loadedId).toBeTruthy();
   await expect.poll(() => acquisition.getViewportType()).toBe('planar');
   await checkForViewportScreenshot({
     page,
@@ -126,7 +126,7 @@ test('keeps the labelmap drawn in the acquisition plane through MPR and back to 
   const [id] = await getPaneIds(page);
   await expect
     .poll(async () => (await getPaneFindings(page, id))?.activeSegmentationId)
-    .toBe(workingCopy);
+    .toBe(loadedId);
   // Reloading the same CT keeps the MPR slice. Return to the first image to
   // compare the original acquisition and its segmentation at the same location.
   await (await viewportPageObject.active).sliceNavigation.toFirstSlice();
@@ -212,7 +212,7 @@ test('keeps the selected segment selected across viewport types', async ({
   await expect(spleen.title).toHaveText('Spleen');
   await expect(liver.title).toHaveText('Liver');
 
-  // The new working copy starts with the first segment active.
+  // The loaded segmentation starts with the first segment active.
   await expectRowSelected(spleen);
   await expectRowNotSelected(liver);
 

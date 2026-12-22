@@ -7,7 +7,12 @@ import {
   visitStudy,
   waitForViewportsRendered,
 } from './utils';
-import { getDisplaySetUID, getPaneFindings, getPaneIds, getWorkingCopies } from './utils/findings';
+import {
+  getDisplaySetUID,
+  getPaneFindings,
+  getPaneIds,
+  getStoredSegmentationIds,
+} from './utils/findings';
 
 const studyUID = '1.3.6.1.4.1.5962.99.1.2968617883.1314880426.1493322302363.3.0';
 const timeout = 60_000;
@@ -49,8 +54,8 @@ for (const fromMPR of [false, true]) {
         });
       }
       await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-      await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(1, { timeout });
-      await expect(DOMOverlayPageObject.viewport.findingsBadges).toContainText(
+      await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(1, { timeout });
+      await expect(DOMOverlayPageObject.viewport.openedBadges).toContainText(
         'RTSTRUCT · Read only'
       );
       await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
@@ -69,7 +74,7 @@ for (const fromMPR of [false, true]) {
               }),
             ]);
         }
-        expect(await getWorkingCopies(page)).toHaveLength(0);
+        expect(await getStoredSegmentationIds(page)).toEqual([id]);
       };
       if (fromMPR) {
         // Only the plane that opened the structure set shows it, until Load.
@@ -79,8 +84,8 @@ for (const fromMPR of [false, true]) {
         expect(planes.map(plane => plane.segmentations.length).sort()).toEqual([0, 0, 1]);
         const review = planes.find(plane => plane.openedDisplaySetUID === id);
         expect(review.segmentations).toHaveLength(1);
-        await DOMOverlayPageObject.viewport.findingsBadge(review.viewportId).load.click();
-        await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
+        await DOMOverlayPageObject.viewport.openedBadge(review.viewportId).load.click();
+        await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
       } else {
         await assertReview();
         await waitForViewportsRendered(page);

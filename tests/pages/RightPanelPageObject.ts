@@ -109,10 +109,6 @@ export class RightPanelPageObject {
         await button.click();
         await page.getByRole('menuitem', { name: 'Delete' }).click();
       },
-      discardCopy: async () => {
-        await button.click();
-        await page.getByRole('menuitem', { name: 'Discard Copy' }).click();
-      },
       removeFromViewport: async () => {
         await button.click();
         await page.getByRole('menuitem', { name: 'Remove from Viewport' }).click();
@@ -449,8 +445,7 @@ export class RightPanelPageObject {
           await loadButton.click();
         },
       },
-      workingCopy: page.getByTestId('segmentation-working-copy'),
-      workingCopyState: page.getByTestId('segmentation-working-copy-state'),
+      saveState: page.getByTestId('segmentation-save-state'),
     };
   }
 

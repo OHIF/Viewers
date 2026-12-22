@@ -22,7 +22,7 @@ test('the same annotation is protected in a review pane and editable in the draw
   // A layout can apply different access to a shared collection.
   await page.evaluate(() => {
     const grid = (window as any).services.viewportGridService;
-    const { source } = grid.getAssignment('default');
+    const { source } = grid.get('default');
     grid.setLayout({
       numRows: 1,
       numCols: 2,

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from 'playwright-test-coverage';
 import type { DOMOverlayPageObject, LeftPanelPageObject, RightPanelPageObject } from '../pages';
-import { getPaneFindings, getPaneView, getStoredAnnotations, getWorkingCopies } from './findings';
+import { getPaneFindings, getPaneView, getStoredAnnotations, blocksUnload } from './findings';
 import { waitForViewportsRendered } from './waitForViewportsRendered';
 
 /** Opening a report makes all its measurements available without a prompt or an import step. */
@@ -15,7 +15,7 @@ export async function openReport(
   await right.toggle();
   await right.measurementsPanel.select();
   await left.loadSeriesByModality('SR');
-  const badge = overlay.viewport.findingsBadge('default');
+  const badge = overlay.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SR · Read only', { timeout: 30_000 });
   await expect(overlay.viewport.notifications).toHaveCount(0);
   await expect(right.measurementsPanel.panel.rows).toHaveCount(count);
@@ -31,7 +31,7 @@ export async function openReport(
   for (const row of review.annotations) {
     expect(row).toMatchObject({ collectionId: reportId, mode: 'view', readOnly: true });
   }
-  expect(await getWorkingCopies(page)).toEqual([]);
+  expect(await blocksUnload(page)).toBe(false);
 
   /** Load makes the findings editable measurements of the viewer, and the badge goes. */
   async function load() {
@@ -41,23 +41,19 @@ export async function openReport(
     await expect(right.measurementsPanel.panel.rows).toHaveCount(count);
     await waitForViewportsRendered(page);
     expect(await getPaneView(page, 'default')).toEqual(before);
-    const [copy] = await getWorkingCopies(page);
-    expect(copy).toMatchObject({ kind: 'annotation', sourceId: reportId, dirty: false });
-    const annotations = await getStoredAnnotations(page, copy.collectionId);
-    expect(annotations).toHaveLength(count);
-    const seen = new Set(originals.map(row => row.annotationUID));
-    expect(annotations.some(row => seen.has(row.annotationUID))).toBe(false);
-    expect(await getStoredAnnotations(page, reportId)).toEqual(originals);
+    const annotations = await getStoredAnnotations(page, reportId);
+    expect(annotations).toEqual(originals);
+    expect(await blocksUnload(page)).toBe(false);
     const pane = await getPaneFindings(page, 'default');
     expect(pane.editing).toBe(true);
-    const editable = pane.annotations.filter(row => row.collectionId === copy.collectionId);
+    expect(pane.openedDisplaySetUID).toBeUndefined();
+    expect(pane.annotations).toHaveLength(count);
+    const editable = pane.annotations.filter(row => row.collectionId === reportId);
     expect(editable).toHaveLength(count);
     for (const row of editable) {
       expect(row).toMatchObject({ mode: 'edit', readOnly: false });
     }
-    expect(pane.annotations.some(row => row.collectionId === reportId && row.wouldDraw)).toBe(
-      false
-    );
+    expect(editable.some(row => row.wouldDraw)).toBe(true);
     return annotations;
   }
 

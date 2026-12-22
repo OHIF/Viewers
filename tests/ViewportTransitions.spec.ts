@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { expect, test, visitStudy, waitForViewportsRendered } from './utils';
+import { expect, test, visitRenderedStudy, visitStudy, waitForViewportsRendered } from './utils';
 import { getPaneIds, getPaneView, setPaneZoom } from './utils/findings';
 import {
   buildParametricMapStudy,
@@ -57,7 +57,7 @@ function getPaneState(page: Page, viewportId: string) {
     const { cornerstoneViewportService, viewportGridService } = (window as unknown as W).services;
     const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
     return {
-      status: cornerstoneViewportService.getViewportState(viewportId)?.status as string,
+      status: cornerstoneViewportService.getRenderState(viewportId)?.status as string,
       shown: (viewport?.getDisplaySets?.() ?? []).map(entry => entry.displaySetId) as string[],
       isReady: viewportGridService.getViewportState(viewportId)?.isReady as boolean,
       positionPresentationId: viewportGridService.getViewportState(viewportId)?.viewportOptions
@@ -103,7 +103,7 @@ function getPlane(page: Page, viewportId: string) {
     const reference = viewport.getViewReference();
     return {
       live: viewport.getViewState().orientation,
-      grid: viewportGridService.getAssignment(viewportId)?.view?.orientation,
+      grid: viewportGridService.get(viewportId)?.view?.orientation,
       normal: round(reference.viewPlaneNormal),
       focalPoint: round(reference.cameraFocalPoint),
     };
@@ -129,6 +129,80 @@ function orientationMenu(
     },
   };
 }
+
+test('changing orientation preserves the source chooser and a pending SEG load', async ({
+  page,
+  viewportPageObject,
+  DOMOverlayPageObject,
+}) => {
+  await visitRenderedStudy(
+    page,
+    '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785'
+  );
+  const viewportId = 'default';
+  // This SEG references Recon 3. Include the matching Recon 2 as a second candidate
+  // and hold the real decoder so both parts of the open can be exercised deterministically.
+  const { id, selected } = await page.evaluate(async viewportId => {
+    const { displaySetService: catalog, viewportGridService: grid } = (window as unknown as W)
+      .services;
+    const series = (name: string) =>
+      catalog.getActiveDisplaySets().find(row => row.SeriesDescription === name)
+        .displaySetInstanceUID;
+    const id = series('Segmentation');
+    const choices = [series('Recon 2: LIVER 3 PHASE (AP)'), series('Recon 3: LIVER 3 PHASE (AP)')];
+    await grid.open(viewportId, series('PRE LIVER'));
+    const resolve = catalog.resolveReferences.bind(catalog);
+    catalog.resolveReferences = (uid: string, ...options) =>
+      uid === id ? Promise.resolve(choices) : resolve(uid, ...options);
+    const record = catalog.getDisplaySetByUID(id);
+    const decode = record.load.bind(record);
+    const pending = new Promise<void>(release => {
+      window.addEventListener('resume-seg', () => release(), { once: true });
+    });
+    record.load = async (...args) => {
+      await pending;
+      return decode(...args);
+    };
+    return { id, selected: choices[1] };
+  }, viewportId);
+  await viewportPageObject.waitForActiveDisplaySet();
+  const result = await page.evaluate(
+    ({ viewportId, id }) =>
+      (window as unknown as W).services.viewportGridService
+        .open(viewportId, id)
+        .then(result => result.status),
+    { viewportId, id }
+  );
+  expect(result).toBe('ambiguous');
+  const options = page.getByTestId('viewport-pane-source');
+  await expect(options).toHaveCount(2);
+  const menu = orientationMenu(page, await viewportPageObject.getById(viewportId));
+  await menu.choose('sagittal');
+  await expect.poll(async () => (await getPlane(page, viewportId)).grid).toBe('sagittal');
+  await expect(options).toHaveCount(2);
+
+  await options.filter({ hasText: 'Recon 3' }).click();
+  const status = page.getByTestId('viewport-pane-status');
+  await expect(status).toHaveAttribute('data-status', 'loading');
+  await viewportPageObject.waitForActiveDisplaySet();
+  await menu.choose('coronal');
+  await expect.poll(async () => (await getPlane(page, viewportId)).grid).toBe('coronal');
+  await expect(status).toHaveAttribute('data-status', 'loading');
+  await page.evaluate(() => window.dispatchEvent(new Event('resume-seg')));
+  await expect(DOMOverlayPageObject.viewport.openedBadge(viewportId).load.button).toBeVisible({
+    timeout: 30000,
+  });
+  await expect(status).toHaveCount(0);
+  expect(
+    await page.evaluate(viewportId => {
+      const { source, opened, view } = (window as unknown as W).services.viewportGridService.get(
+        viewportId
+      );
+      return { source, opened, orientation: view.orientation };
+    }, viewportId)
+  ).toEqual({ source: selected, opened: id, orientation: 'coronal' });
+  await expect.poll(async () => Math.abs((await getPlane(page, viewportId)).normal[1])).toBe(1);
+});
 
 test('a layer added and taken off through the overlay menu keeps the slice, the zoom and the window the reader has', async ({
   page,
@@ -292,7 +366,7 @@ test('a mount that failed waits for its Retry, and the pane is ready once the Re
     .toMatch(/committed|rendered/);
   const other = await page.evaluate(right => {
     const { services } = window as unknown as W;
-    const shown = services.viewportGridService.getAssignment(right).source;
+    const shown = services.viewportGridService.get(right).source;
     return services.displaySetService
       .getActiveDisplaySets()
       .find(
@@ -338,15 +412,10 @@ test('a mount that failed waits for its Retry, and the pane is ready once the Re
       const grid = (window as unknown as W).services.viewportGridService;
       grid.setActiveViewportId(left);
       grid.setActiveViewportId(right);
-      grid.setSyncGroups([
-        {
-          viewportId: right,
-          syncGroups: [{ type: 'zoompan', id: 'transitions', source: true, target: true }],
-        },
-      ]);
-      grid.setDisplays([
-        { viewportId: right, display: { ...grid.getAssignment(right).display, editing: false } },
-      ]);
+      grid.update(right, {
+        syncGroups: [{ type: 'zoompan', id: 'transitions', source: true, target: true }],
+      });
+      grid.update(right, { display: { editing: false } });
     },
     { left, right }
   );
@@ -377,7 +446,7 @@ test('a metadata change updates the overlay while retaining the current slice an
   const before = await getPaneView(page, viewportId);
   await page.evaluate(id => {
     const { displaySetService, cornerstoneViewportService } = (window as unknown as W).services;
-    const { sourceDisplaySetId } = cornerstoneViewportService.getViewportState(id).committed;
+    const { sourceDisplaySetId } = cornerstoneViewportService.getRenderState(id).committed;
     const row = displaySetService.getDisplaySetByUID(sourceDisplaySetId);
     row.SeriesDescription = 'Recomputed series';
     displaySetService.notifyDisplaySetUpdated(sourceDisplaySetId, 'metadata');
@@ -525,7 +594,7 @@ test('a new series with a reused ID cannot inherit the old pane or its cached vo
       displaySetService.addDisplaySets(replacement);
       return {
         hadComputedVolume: !!previous,
-        stillAssigned: !!viewportGridService.getAssignment(viewportId),
+        stillAssigned: !!viewportGridService.get(viewportId),
         stillUsesOldVolume:
           !!previous && cornerstone.cache.getVolume(replacement.volumeId) === previous,
         registered: cornerstone.displaySetRegistry.get(ctId) === replacement,

@@ -96,7 +96,7 @@ test('opens a parametric map from its thumbnail as a layer of its real-world val
 
   expect(await getPaneLayers(page, 'default')).toEqual({
     source: mrId,
-    opened: mapId,
+    opened: undefined,
     layers: [{ displaySetId: mapId }],
     shown: [
       { displaySetId: mrId, role: 'source' },
@@ -250,7 +250,7 @@ test('keeps the layer through a layout change, shares the loaded map with a seco
   await waitForPaneDisplaySets(page, secondId, [mrId, mapId]);
   expect(await getPaneLayers(page, secondId)).toMatchObject({
     source: mrId,
-    opened: mapId,
+    opened: undefined,
     layers: [{ displaySetId: mapId }],
   });
   await expect.poll(async () => (await readQuadrantPixels(page, secondId)).pixels).toEqual(drawn);

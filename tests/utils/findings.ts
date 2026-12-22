@@ -3,15 +3,8 @@ import { expect } from 'playwright-test-coverage';
 import type { Page } from '@playwright/test';
 
 /**
- * Reads what a pane shows of the findings that open in it: loaded SEG,
- * RTSTRUCT and SR display sets, and working copies made from them.
- *
- * A finding display set opens over the images that it references
- * (`viewportGridService.open`) as a read-only collection of that pane. Load
- * shows it in every pane whose source it fits. These helpers read
- * Cornerstone's own display of a pane (`cornerstoneTools.context.forViewport`)
- * and its stored data, so a spec can tell a read-only review from an editable
- * copy and check that the data a user edits is the copy's, not the original's.
+ * Read the native display context and records so tests can compare the
+ * exact IDs, permissions and visibility before and after Load.
  * They are not a substitute for a render check: pair them with a viewport
  * screenshot, the SVG of drawn annotations and contours, or
  * {@link getColoredPixelRatio}.
@@ -300,24 +293,10 @@ export async function getStoredAnnotations(
   }, collectionId);
 }
 
-/** The working copies that Load made, with what they were made from. */
-export async function getWorkingCopies(page: Page): Promise<
-  {
-    id: string;
-    kind: 'segmentation' | 'annotation';
-    collectionId: string;
-    sourceId: string;
-    dirty: boolean;
-  }[]
-> {
-  return page.evaluate(() =>
-    (window as any).services.segmentationService.getWorkingCopies().map(copy => ({
-      id: copy.id,
-      kind: copy.kind,
-      collectionId: copy.collectionId,
-      sourceId: copy.provenance?.sourceId,
-      dirty: !!copy.dirty,
-    }))
+/** The same cancellation the browser observes on reload, without a navigation. */
+export function blocksUnload(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
   );
 }
 
@@ -484,4 +463,36 @@ export async function expectLabelmapOnThreePlanes(page: Page, segmentationId: st
     expect(matched, viewportId).toBe(checked);
     expect(stray, viewportId).toBe(0);
   }
+}
+
+/** Run the viewer's real writer and catalog paths without sending a DICOM file to a server. */
+export async function confirmStoreLocally(page: Page, displaySetId: string) {
+  const predecessor = await page.evaluate(id => {
+    const { extensionManager, services } = window as any;
+    const [archive] = extensionManager.getActiveDataSource();
+    archive.store.dicom = async ({ SOPInstanceUID }) => ({ SOPInstanceUID });
+    const original = services.displaySetService.getDisplaySetByUID(id);
+    return original.instance?.SOPInstanceUID ?? original.SOPInstanceUID;
+  }, displaySetId);
+  expect(predecessor).toBeTruthy();
+  return async (modality: 'SEG' | 'RTSTRUCT' | 'SR') => {
+    const revision = await page.evaluate(
+      ({ displaySetId, modality }) => {
+        const row = (window as any).services.displaySetService
+          .getActiveDisplaySets()
+          .find(item => item.Modality === modality && item.displaySetInstanceUID !== displaySetId);
+        const { SOPInstanceUID, PredecessorDocumentsSequence } = row.instance;
+        return {
+          id: row.displaySetInstanceUID,
+          SOPInstanceUID,
+          predecessors: JSON.stringify(PredecessorDocumentsSequence),
+        };
+      },
+      { displaySetId, modality }
+    );
+    expect(revision.SOPInstanceUID).toBeTruthy();
+    expect(revision.SOPInstanceUID).not.toBe(predecessor);
+    expect(revision.predecessors).toContain(predecessor);
+    return revision.id as string;
+  };
 }

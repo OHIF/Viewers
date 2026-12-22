@@ -1,5 +1,5 @@
 import { test, visitStudy, expect } from './utils';
-import { getPaneFindings, getPaneIds, getWorkingCopies } from './utils/findings';
+import { getPaneFindings, getPaneIds } from './utils/findings';
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.12201.1091.126683095609223531686845324113579088978';
@@ -71,9 +71,11 @@ test('should show a segmentation in its viewport, and once loaded in those with 
   // Opening C's menu made C active. Return to A to use its review controls.
   const [idA, idB, idC] = await getPaneIds(page);
   await viewportA.pane.click();
-  await DOMOverlayPageObject.viewport.findingsBadge(idA).load.click();
-  await expect.poll(() => getWorkingCopies(page)).toHaveLength(1);
-  const [{ id: loadedId }] = await getWorkingCopies(page);
+  const loadedId = (await getPaneFindings(page, idA)).openedDisplaySetUID;
+  expect(loadedId).toBeTruthy();
+  const badge = DOMOverlayPageObject.viewport.openedBadge(idA);
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
   for (const [viewportId, expected] of [
     [idA, [loadedId]],
     [idB, [loadedId]],

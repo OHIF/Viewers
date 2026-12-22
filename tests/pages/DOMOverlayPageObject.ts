@@ -173,8 +173,8 @@ export class DOMOverlayPageObject {
           },
         };
       },
-      get findingsBadges() {
-        return page.locator('css=div[data-cy^="FindingsBadge-"]');
+      get openedBadges() {
+        return page.locator('css=div[data-cy^="OpenedBadge-"]');
       },
       /**
        * Every prompt shown over a viewport. Opening a SEG, RTSTRUCT or SR shows
@@ -187,8 +187,8 @@ export class DOMOverlayPageObject {
        * The badge of the findings that a pane reviews ("SEG · Read only"), with
        * Load and Close. Either ends the review, and the badge goes with it.
        */
-      findingsBadge(viewportId: string) {
-        const locator = page.getByTestId(`FindingsBadge-${viewportId}`);
+      openedBadge(viewportId: string) {
+        const locator = page.getByTestId(`OpenedBadge-${viewportId}`);
         const loadButton = locator.getByRole('button', { name: 'Load' });
         const closeButton = locator.getByRole('button', { name: 'Close' });
         return {

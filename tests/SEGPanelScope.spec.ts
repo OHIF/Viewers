@@ -28,7 +28,7 @@ test('reviewing a SEG also prevents panel edits of a user mask visible in the sa
     .toMatchObject({ allowed: true });
 
   await leftPanelPageObject.loadSeriesByModality('SEG');
-  await expect(DOMOverlayPageObject.viewport.findingsBadge(viewportId).locator).toBeVisible({
+  await expect(DOMOverlayPageObject.viewport.openedBadge(viewportId).locator).toBeVisible({
     timeout: 30_000,
   });
   await expect

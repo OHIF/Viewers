@@ -10,12 +10,13 @@ import {
   waitForViewportsRendered,
 } from './utils';
 import {
+  blocksUnload,
   checkPaint,
   getColoredPixelRatio,
   getPaneFindings,
   getPaneIds,
   getPaneView,
-  getWorkingCopies,
+  getStoredSegmentationIds,
   setPaneZoom,
 } from './utils/findings';
 
@@ -90,7 +91,7 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
       const beside = await getPaneView(page, right);
 
       await leftPanelPageObject.loadSeriesByDescription(description);
-      const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+      const badge = DOMOverlayPageObject.viewport.openedBadge(left);
       await expect(badge.locator).toContainText(`${modality} · Read only`, { timeout: 30_000 });
       await expect(badge.load.button).toBeVisible();
       await expect(badge.close.button).toBeVisible();
@@ -100,7 +101,7 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
       expect((await getPaneFindings(page, left)).sourceDisplaySetUID).toBe(images);
       // The PET is in the frame of reference of the findings. It did not open them.
       expect(await drawn(page, right)).toEqual([]);
-      await expect(DOMOverlayPageObject.viewport.findingsBadge(right).locator).toHaveCount(0);
+      await expect(DOMOverlayPageObject.viewport.openedBadge(right).locator).toHaveCount(0);
 
       // Close, from the keyboard, returns the series and the view that the pane had.
       await badge.close.button.focus();
@@ -118,32 +119,29 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
       await leftPanelPageObject.loadSeriesByDescription(description);
       await expect(badge.locator).toBeVisible();
       await badge.load.click();
-      await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
-      const copies = await getWorkingCopies(page);
+      await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
       const editable = mode === 'segmentation';
-      expect(copies).toHaveLength(editable ? 1 : 0);
+      expect(await getStoredSegmentationIds(page)).toEqual([findings]);
       const loaded = editable
-        ? [{ collectionId: copies[0].collectionId, mode: 'edit', readOnly: false }]
+        ? [{ collectionId: findings, mode: 'edit', readOnly: false }]
         : stored;
       await expect.poll(() => drawn(page, left)).toEqual(loaded);
       await expect.poll(() => drawn(page, right)).toEqual(loaded);
       expect((await getPaneFindings(page, left)).sourceDisplaySetUID).toBe(images);
       const action = modality === 'SEG' ? 'paint' : 'addContour';
-      for (const [segmentationId, allowed] of [
-        [findings, false],
-        ...(editable ? [[copies[0].id, true] as const] : []),
-      ] as const) {
-        const permissions = await Promise.all(
-          [left, right].map(viewportId => checkPaint(page, { viewportId, segmentationId, action }))
-        );
-        expect(
-          permissions.map(result => result.allowed),
-          `${segmentationId} on CT and PET in ${mode} mode`
-        ).toEqual([allowed, allowed]);
-      }
+      const permissions = await Promise.all(
+        [left, right].map(viewportId =>
+          checkPaint(page, { viewportId, segmentationId: findings, action })
+        )
+      );
+      expect(
+        permissions.map(result => result.allowed),
+        `${findings} on CT and PET in ${mode}`
+      ).toEqual([editable, editable]);
       const status = rightPanelPageObject.segmentationPanelStatus;
       if (editable) {
-        await expect(status.workingCopyState).toHaveText('No changes');
+        await expect(status.readOnly).toHaveCount(0);
+        await expect(status.saveState).toHaveCount(0);
       }
       await expect(status.load.button).toHaveCount(0);
     });
@@ -167,7 +165,7 @@ test('Load draws the liver SEG on both reconstructions at slice 41', async ({
   const peer = await seriesUID(page, 'Recon 2: LIVER 3 PHASE (AP)');
   const [left, right] = await showSideBySide(page, source, peer);
   await leftPanelPageObject.loadSeriesByDescription('Segmentation');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+  const badge = DOMOverlayPageObject.viewport.openedBadge(left);
   await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
   for (const id of [left, right]) {
     await (await viewportPageObject.getById(id)).sliceNavigation.toSlice(40);
@@ -232,15 +230,14 @@ test('Load tracks the same SR finding on CT and PET immediately and across focus
   await rightPanelPageObject.toggle();
   await rightPanelPageObject.measurementsPanel.select();
   await leftPanelPageObject.loadSeriesByDescription('CT SR');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+  const badge = DOMOverlayPageObject.viewport.openedBadge(left);
   await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
   await expect(ctPane.bidirectionalAxes).toHaveCount(2);
   await expect(petPane.bidirectionalAxes).toHaveCount(0);
   expect(await drawn(page, right)).toEqual([]);
-
+  const [before] = (await getPaneFindings(page, left)).annotations;
   await badge.load.click();
   await expect(badge.locator).toHaveCount(0);
-  const [copy] = await getWorkingCopies(page);
   const rows = rightPanelPageObject.measurementsPanel.panel.rows;
   const tracked = async () => {
     await expect(rows).toHaveCount(1);
@@ -254,7 +251,8 @@ test('Load tracks the same SR finding on CT and PET immediately and across focus
   await expect(page.getByTestId('save-measurements')).toBeVisible();
   const [finding] = (await getPaneFindings(page, left)).annotations;
   expect(finding).toMatchObject({
-    collectionId: copy.collectionId,
+    collectionId: before.collectionId,
+    annotationUID: before.annotationUID,
     wouldDraw: true,
     readOnly: false,
   });
@@ -297,7 +295,7 @@ test('RTSTRUCT review controls leave the top orientation marker clear in narrow 
   await expect.poll(() => getPaneIds(page)).toHaveLength(2);
   const [left] = await getPaneIds(page);
   await leftPanelPageObject.loadSeriesByDescription(FINDINGS.RTSTRUCT);
-  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+  const badge = DOMOverlayPageObject.viewport.openedBadge(left);
   await expect(badge.locator).toBeVisible({ timeout: 30_000 });
   const marker = (await viewportPageObject.getById(left)).orientationMarkers.topMid;
 
@@ -319,62 +317,64 @@ test('RTSTRUCT review controls leave the top orientation marker clear in narrow 
   await expect(badge.locator).toHaveCount(0);
 });
 
-test('a report is reviewed in its own pane, closed at the slice it was opened from, and loaded', async ({
-  page,
-  DOMOverlayPageObject,
-  leftPanelPageObject,
-  mainToolbarPageObject,
-  rightPanelPageObject,
-}) => {
-  await visitRenderedStudy(page, SR_STUDY_UID);
-  await rightPanelPageObject.toggle();
-  await rightPanelPageObject.measurementsPanel.select();
-  await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
-  await expect.poll(() => getPaneIds(page)).toHaveLength(2);
-  const images = await seriesUID(page, '5MM HELICAL');
-  const [left, right] = await showSideBySide(page, images, images);
-  await scrollViewport(page, left, 3);
-  await waitForViewportsRendered(page);
-  const before = await getPaneView(page, left);
-  const beside = await getPaneView(page, right);
+for (const mode of ['viewer', 'segmentation']) {
+  test(`a report opens in one viewport, closes to its previous slice and loads in ${mode}`, async ({
+    page,
+    DOMOverlayPageObject,
+    leftPanelPageObject,
+    mainToolbarPageObject,
+    rightPanelPageObject,
+  }) => {
+    await visitRenderedStudy(page, SR_STUDY_UID, mode);
+    if (mode === 'viewer') {
+      await rightPanelPageObject.toggle();
+      await rightPanelPageObject.measurementsPanel.select();
+    }
+    await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
+    await expect.poll(() => getPaneIds(page)).toHaveLength(2);
+    const images = await seriesUID(page, '5MM HELICAL');
+    const [left, right] = await showSideBySide(page, images, images);
+    await scrollViewport(page, left, 3);
+    await waitForViewportsRendered(page);
+    const before = await getPaneView(page, left);
+    const beside = await getPaneView(page, right);
 
-  await leftPanelPageObject.loadSeriesByModality('SR');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
-  await expect(badge.locator).toContainText('SR · Read only', { timeout: 30_000 });
-  await waitForViewportsRendered(page);
-  const { annotations: stored } = await getPaneFindings(page, left);
-  expect(stored).toHaveLength(2);
-  // The pane went to the first finding, and only this pane has the report.
-  expect((await getPaneView(page, left)).sliceIndex).not.toBe(before.sliceIndex);
-  expect((await getPaneFindings(page, right)).annotations).toEqual([]);
-  expect(await getPaneView(page, right)).toEqual(beside);
+    await leftPanelPageObject.loadSeriesByModality('SR');
+    const badge = DOMOverlayPageObject.viewport.openedBadge(left);
+    await expect(badge.locator).toContainText('SR · Read only', { timeout: 30_000 });
+    await waitForViewportsRendered(page);
+    const { annotations: stored } = await getPaneFindings(page, left);
+    expect(stored).toHaveLength(2);
+    // The pane went to the first finding, and only this pane has the report.
+    expect((await getPaneView(page, left)).sliceIndex).not.toBe(before.sliceIndex);
+    expect((await getPaneFindings(page, right)).annotations).toEqual([]);
+    expect(await getPaneView(page, right)).toEqual(beside);
 
-  await badge.close.click();
-  await expect(badge.locator).toHaveCount(0);
-  await expect.poll(() => getPaneView(page, left)).toEqual(before);
-  expect((await getPaneFindings(page, left)).annotations).toEqual([]);
+    await badge.close.click();
+    await expect(badge.locator).toHaveCount(0);
+    await expect.poll(() => getPaneView(page, left)).toEqual(before);
+    expect((await getPaneFindings(page, left)).annotations).toEqual([]);
 
-  await leftPanelPageObject.loadSeriesByModality('SR');
-  await badge.load.click();
-  await expect(DOMOverlayPageObject.viewport.findingsBadges).toHaveCount(0);
-  await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(2);
-  const [copy] = await getWorkingCopies(page);
-  expect(copy).toMatchObject({ kind: 'annotation', sourceId: stored[0].collectionId });
-  for (const viewportId of [left, right]) {
-    await expect
-      .poll(async () =>
-        (await getPaneFindings(page, viewportId)).annotations.map(row => [
-          row.collectionId,
-          row.mode,
-          row.readOnly,
-        ])
-      )
-      .toEqual([
-        [copy.collectionId, 'edit', false],
-        [copy.collectionId, 'edit', false],
-      ]);
-  }
-});
+    await leftPanelPageObject.loadSeriesByModality('SR');
+    await badge.load.click();
+    await expect(DOMOverlayPageObject.viewport.openedBadges).toHaveCount(0);
+    if (mode === 'viewer') {
+      await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(2);
+    }
+    for (const viewportId of [left, right]) {
+      await expect
+        .poll(async () =>
+          (await getPaneFindings(page, viewportId)).annotations.map(row => [
+            row.collectionId,
+            row.annotationUID,
+            row.mode,
+            row.readOnly,
+          ])
+        )
+        .toEqual(stored.map(row => [row.collectionId, row.annotationUID, 'edit', false]));
+    }
+  });
+}
 
 test('Load leaves a view-only pane view-only, and lists the findings of its report', async ({
   page,
@@ -387,15 +387,15 @@ test('Load leaves a view-only pane view-only, and lists the findings of its repo
   await rightPanelPageObject.measurementsPanel.select();
   await page.evaluate(() => {
     const { viewportGridService: grid } = (window as unknown as W).services;
-    return grid.setAssignments([{ ...grid.getAssignment('default'), display: { editing: false } }]);
+    return grid.update('default', { display: { editing: false } });
   });
   await leftPanelPageObject.loadSeriesByModality('SR');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SR · Read only', { timeout: 30_000 });
   await badge.load.click();
   await expect(badge.locator).toHaveCount(0);
 
-  expect(await getWorkingCopies(page)).toEqual([]);
+  expect(await blocksUnload(page)).toBe(false);
   const pane = await getPaneFindings(page, 'default');
   expect(pane.editing).toBe(false);
   expect(pane.annotations).toHaveLength(2);

@@ -1,5 +1,10 @@
 import { openReport } from './utils/structuredReport';
-import { getPaneFindings, getStoredAnnotations, getWorkingCopies } from './utils/findings';
+import {
+  getPaneFindings,
+  getStoredAnnotations,
+  blocksUnload,
+  confirmStoreLocally,
+} from './utils/findings';
 import {
   addLengthMeasurement,
   addOHIFConfiguration,
@@ -10,7 +15,7 @@ import {
 
 const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.7310.5101.860473186348887719777907797922';
 
-test('reopening an SR or its saved revision resumes one copy without duplicate findings', async ({
+test('reopening an SR or its saved revision shows the same edited measurements once', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
@@ -25,68 +30,45 @@ test('reopening an SR or its saved revision resumes one copy without duplicate f
     rightPanelPageObject,
     2
   );
-  const copy = await report.load();
+  const loaded = await report.load();
   const panel = rightPanelPageObject.measurementsPanel.panel;
   await panel.nthMeasurement(1).click();
-  await leftPanelPageObject.loadSeriesByModality('SR');
-  await expect(report.badge.locator).toContainText('SR · Read only');
-  await expect(panel.rows).toHaveCount(2);
-  expect(await getStoredAnnotations(page, report.reportId)).toEqual(report.originals);
-  expect(await report.load()).toEqual(copy);
-  const working = await getWorkingCopies(page);
-  expect(working).toHaveLength(1);
   await panel.nthMeasurement(0).actions.rename('Revised finding');
-  await expect.poll(() => getWorkingCopies(page)).toMatchObject([{ dirty: true }]);
-
-  // Simulate only the archive receipt. OHIF still writes and reads the DICOM report.
-  const savedId = await page.evaluate(async workingCopyId => {
-    const { commandsManager, extensionManager, services } = window as any;
-    const [archive] = extensionManager.getDataSources('ohif');
-    const { dicom } = archive.store;
-    archive.store.dicom = async ({ SOPInstanceUID }) => ({ SOPInstanceUID });
-    try {
-      const { displaySetInstanceUID } = await commandsManager.runCommand(
-        'saveStructuredReportCopy',
-        { workingCopyId, dataSource: 'ohif' }
-      );
-      await services.viewportGridService.open('default', displaySetInstanceUID);
-      return displaySetInstanceUID;
-    } finally {
-      archive.store.dicom = dicom;
+  await expect.poll(() => blocksUnload(page)).toBe(true);
+  const expectLoaded = async () => {
+    await expect(report.badge.locator).toHaveCount(0);
+    await expect(panel.rows).toHaveCount(2);
+    await expect(panel.rows.filter({ hasText: 'Revised finding' })).toHaveCount(1);
+    const current = await getPaneFindings(page, 'default');
+    expect(current.editing).toBe(true);
+    expect(current.openedDisplaySetUID).toBeUndefined();
+    expect(current.annotations.map(ann => ann.annotationUID).sort()).toEqual(
+      loaded.map(ann => ann.annotationUID).sort()
+    );
+    for (const row of current.annotations) {
+      expect(row).toMatchObject({ collectionId: report.reportId, mode: 'edit', readOnly: false });
     }
-  }, working[0].id);
-  expect(savedId).toBeTruthy();
-  expect(savedId).not.toBe(report.reportId);
-
-  // The read-only report and the editable copy each draw once, in turn.
-  const drawn = async () => {
-    const { annotations } = await getPaneFindings(page, 'default');
-    return [...new Set(annotations.filter(row => row.wouldDraw).map(row => row.collectionId))];
+    expect(current.annotations.some(row => row.wouldDraw)).toBe(true);
   };
-  await expect(report.badge.locator).toContainText('SR · Read only');
-  await expect.poll(drawn).toEqual([savedId]);
-  await expect(panel.rows.filter({ hasText: 'Revised finding' })).toHaveCount(1);
-  await report.badge.load.click();
-  await expect(report.badge.locator).toHaveCount(0);
-  await expect.poll(drawn).toEqual([working[0].collectionId]);
-  await expect(panel.rows.filter({ hasText: 'Revised finding' })).toHaveCount(1);
-  expect(await getWorkingCopies(page)).toEqual(working);
+  await leftPanelPageObject.loadSeriesByModality('SR');
+  await expectLoaded();
+  expect(await blocksUnload(page)).toBe(true);
 
-  // The overlay menu shows a stored version in place of the copy, and Close returns the copy.
+  const savedRow = await confirmStoreLocally(page, report.reportId);
+  await panel.save();
+  await page.getByTestId('input-dialog-save-button').click();
+  await expect.poll(() => blocksUnload(page), { timeout: 30000 }).toBe(false);
+  const savedId = await savedRow('SR');
+  await page.locator(`[id="thumbnail-${savedId}"]`).dblclick();
+  await expectLoaded();
+  expect(await blocksUnload(page)).toBe(false);
+
   const { dataOverlay } = (await viewportPageObject.getById('default')).overlayMenu;
   await dataOverlay.toggle();
   await dataOverlay.openAddSegmentationDropdown();
   await page.getByRole('option').first().click();
-  await expect(report.badge.locator).toContainText('SR · Read only');
   await dataOverlay.toggle();
-  await expect(panel.rows).toHaveCount(2);
-  const [added, ...others] = await drawn();
-  expect(others).toEqual([]);
-  expect([report.reportId, savedId]).toContain(added);
-  await report.badge.close.click();
-  await expect.poll(drawn).toEqual([working[0].collectionId]);
-  await expect(panel.rows).toHaveCount(2);
-  expect((await getPaneFindings(page, 'default')).editing).toBe(true);
+  await expectLoaded();
 });
 
 test('simplified tracking keeps and protects unsaved measurements while a report is reviewed, edited and discarded', async ({
@@ -115,7 +97,7 @@ test('simplified tracking keeps and protects unsaved measurements while a report
   });
 
   await leftPanelPageObject.loadSeriesByModality('SR');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('SR · Read only');
   const review = await getPaneFindings(page, 'default');
   expect(review.editing).toBe(false);
@@ -124,7 +106,7 @@ test('simplified tracking keeps and protects unsaved measurements while a report
     { annotationUID: originals[0], toolName: 'Length' },
   ]);
   expect(await dirty()).toEqual(originals);
-  expect(await getWorkingCopies(page)).toEqual([]);
+  expect(await blocksUnload(page)).toBe(true);
 
   // Load edits the two findings of the report. The drawing is listed apart from them.
   const { panel } = rightPanelPageObject.measurementsPanel;
@@ -140,7 +122,8 @@ test('simplified tracking keeps and protects unsaved measurements while a report
 
   // Deleting the report leaves the drawing in the viewer, and leaving still asks.
   await panel.deleteAll();
-  await expect.poll(() => getWorkingCopies(page)).toEqual([]);
+  await expect.poll(() => getStoredAnnotations(page, review.openedDisplaySetUID)).toEqual([]);
+  expect(await blocksUnload(page)).toBe(true);
   expect(await dirty()).toEqual(originals);
   await page.getByTestId('return-to-work-list').click();
   await page.getByTestId('discard-changes').click();

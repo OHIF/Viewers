@@ -27,7 +27,7 @@ test('should not allow contours to be edited in basic viewer mode', async ({
 
   await rightPanelPageObject.toggle();
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
   // Loading ends the review. It does not make the contours editable.
@@ -78,7 +78,7 @@ test('should not allow contours to be edited when panelSegmentation.disableEditi
     'panelSegmentation.disableEditing': true,
   });
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
   // Loading ends the review. It does not make the contours editable.
@@ -129,7 +129,7 @@ test('should allow contours to be edited when panelSegmentation.disableEditing i
     'panelSegmentation.disableEditing': false,
   });
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
   await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
   await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
   await badge.load.click();

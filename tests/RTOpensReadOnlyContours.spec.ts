@@ -18,7 +18,7 @@ test.describe('an RTSTRUCT opened over the PET that it was drawn on', () => {
       await leftPanelPageObject.loadSeriesByDescription('AC192');
       await waitForViewportsRendered(page);
       await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-      await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toBeVisible({
+      await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toBeVisible({
         timeout: 30_000,
       });
       await waitForViewportsRendered(page);
@@ -31,7 +31,7 @@ test.describe('an RTSTRUCT opened over the PET that it was drawn on', () => {
     rightPanelPageObject,
     viewportPageObject,
   }) => {
-    const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+    const badge = DOMOverlayPageObject.viewport.openedBadge('default');
     await expect(badge.locator).toContainText('RTSTRUCT · Read only');
     await expect(badge.load.button).toBeVisible();
     await expect(badge.close.button).toBeVisible();

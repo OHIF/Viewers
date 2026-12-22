@@ -200,9 +200,7 @@ test.describe('Ultrasound pleura B-line annotation', () => {
       await page.evaluate(
         ({ id, editing }) => {
           const grid = (window as any).services.viewportGridService;
-          grid.setDisplays([
-            { viewportId: id, display: { collections: { default: 'edit' }, editing } },
-          ]);
+          grid.update(id, { display: { collections: { default: 'edit' }, editing } });
         },
         { id, editing }
       );

@@ -85,9 +85,9 @@ const screenShotPaths = {
   rectangle: {
     rectangleDisplayedCorrectly: 'rectangleDisplayedCorrectly.png',
   },
-  rtEditCopyKeepsTheView: {
-    beforeCopy: 'rtEditCopyKeepsTheView-beforeCopy.png',
-    editingCopy: 'rtEditCopyKeepsTheView-editingCopy.png',
+  rtLoadKeepsTheView: {
+    beforeLoad: 'rtLoadKeepsTheView-beforeLoad.png',
+    loaded: 'rtLoadKeepsTheView-loaded.png',
   },
   rtOpensReadOnlyContours: {
     openedReadOnly: 'rtOpensReadOnlyContours-openedReadOnly.png',
@@ -131,11 +131,11 @@ const screenShotPaths = {
   },
   srReviewAndEdit: {
     openedReadOnly: 'srReviewAndEdit-openedReadOnly.png',
-    editingCopy: 'srReviewAndEdit-editingCopy.png',
+    loaded: 'srReviewAndEdit-loaded.png',
     jumpToMeasurement: 'srReviewAndEdit-jumpToMeasurement.png',
   },
   scoordRectangle: {
-    editingCopy: 'scoordRectangle-editingCopy.png',
+    loaded: 'scoordRectangle-loaded.png',
     openedReadOnly: 'scoordRectangle-openedReadOnly.png',
     jumpToMeasurement: 'scoordRectangle-jumpToMeasurement.png',
   },

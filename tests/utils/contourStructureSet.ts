@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect } from 'playwright-test-coverage';
 
 import type { DOMOverlayPageObject, LeftPanelPageObject, RightPanelPageObject } from '../pages';
-import { getPaneFindings, getWorkingCopies } from './findings';
+import { getPaneFindings, getStoredSegmentationIds } from './findings';
 import { visitStudy } from './visitStudy';
 import { waitForViewportsRendered } from './waitForViewportsRendered';
 
@@ -11,9 +11,7 @@ import { waitForViewportsRendered } from './waitForViewportsRendered';
  * four structures drawn on the PET.
  *
  * Opening an RTSTRUCT shows it read-only, over the images that it references,
- * with no prompt. Editing its contours takes an explicit Load, which puts an
- * editable working copy in the pane in place of the original; the original
- * stays read-only and unchanged.
+ * with no prompt. Load makes the same four structures editable.
  *
  * Not re-exported from `./utils`; import it from `./utils/contourStructureSet`.
  */
@@ -52,7 +50,7 @@ export async function openRTStructureSet({
   await beforeOpen?.();
 
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+  await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toContainText(
     'RTSTRUCT · Read only',
     { timeout: 30_000 }
   );
@@ -72,13 +70,8 @@ export async function openRTStructureSet({
   await waitForViewportsRendered(page);
 }
 
-/**
- * Load of the opened RTSTRUCT, from the contour panel. The copy takes
- * the original's place in the pane as the pane's editable segmentation, with
- * the original's label and structures, and nothing changed yet. Returns the
- * ids of the original and of its copy.
- */
-export async function editRTStructureSetCopy({
+/** Load the displayed RTSTRUCT and verify its identity and initial state. */
+export async function loadRTStructureSet({
   page,
   DOMOverlayPageObject,
   rightPanelPageObject,
@@ -86,34 +79,41 @@ export async function editRTStructureSetCopy({
   page: Page;
   DOMOverlayPageObject: DOMOverlayPageObject;
   rightPanelPageObject: RightPanelPageObject;
-}): Promise<{ originalId: string; copyId: string }> {
+}): Promise<string> {
   const status = rightPanelPageObject.segmentationPanelStatus;
+  const [record] = (await getPaneFindings(page, 'default')).segmentations;
+  expect(record.readOnly).toBe(true);
   await status.load.click();
-
-  await expect(status.workingCopyState).toHaveText('No changes');
-  await expect(status.readOnly, 'Expected the copy to be editable').toHaveCount(0);
-  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toHaveCount(0);
-
-  const copies = await getWorkingCopies(page);
-  expect(copies, 'Expected Load to make one working copy').toHaveLength(1);
-  const [{ id: copyId, sourceId: originalId }] = copies;
+  await expect(status.readOnly).toHaveCount(0);
+  await expect(status.saveState).toHaveCount(0);
+  await expect(DOMOverlayPageObject.viewport.openedBadge('default').locator).toHaveCount(0);
+  expect(await getStoredSegmentationIds(page)).toEqual([record.segmentationId]);
   await expect
-    .poll(async () => (await getPaneFindings(page, 'default'))?.activeSegmentationId)
-    .toBe(copyId);
+    .poll(() => getPaneFindings(page, 'default'))
+    .toMatchObject({
+      activeSegmentationId: record.segmentationId,
+      segmentations: [
+        expect.objectContaining({
+          segmentationId: record.segmentationId,
+          readOnly: false,
+          mode: 'edit',
+        }),
+      ],
+    });
 
   const { panel, segmentationSelect } = rightPanelPageObject.contourSegmentationPanel;
   await expect(segmentationSelect.selectedValue).toHaveText(RTSTRUCT_LABEL);
   await expect(panel.getSegmentLabels()).toHaveText(RTSTRUCT_SEGMENT_LABELS);
   await waitForViewportsRendered(page);
-  return { originalId, copyId };
+  return record.segmentationId;
 }
 
-/** Open the PET phantom in contour editing mode and keep the stored RTSTRUCT intact. */
+/** Open the PET phantom in contour editing mode and load its RTSTRUCT. */
 export async function openEditableContours(
   options: OpenRTStructureSetOptions & { rightPanelPageObject: RightPanelPageObject }
 ) {
   await openRTStructureSet(options);
-  return editRTStructureSetCopy(options);
+  return loadRTStructureSet(options);
 }
 
 /** What is stored of one segment's contours. */
@@ -127,8 +127,7 @@ export type StoredSegmentContours = {
 
 /**
  * The segments of a contour segmentation and their contours as Cornerstone
- * stores them, by segment index. A spec compares the original's before and
- * after an edit of its copy, to check that the edit changed the copy only.
+ * stores them, by segment index.
  */
 export async function getStoredContours(
   page: Page,

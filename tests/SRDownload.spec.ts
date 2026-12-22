@@ -3,7 +3,7 @@ import dcmjs from 'dcmjs';
 import { expect, test, visitRenderedStudy } from './utils';
 import { downloadAsString } from './utils/download';
 import { openReport } from './utils/structuredReport';
-import { getPaneFindings, getStoredAnnotations, getWorkingCopies } from './utils/findings';
+import { getPaneFindings, getStoredAnnotations, blocksUnload } from './utils/findings';
 
 const sequence = value => (!value ? [] : Array.isArray(value) ? value : [value]);
 const concept = item => sequence(item.ConceptNameCodeSequence)[0]?.CodeValue;
@@ -51,7 +51,7 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
     return imageUIDs;
   }, report.reportId);
   expect(sourceImages).toHaveLength(2);
-  const copy = await report.load();
+  const loaded = await report.load();
   const panel = rightPanelPageObject.measurementsPanel.panel;
   const first = panel.nthMeasurement(0);
   const second = panel.nthMeasurement(1);
@@ -61,11 +61,11 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
   await expect
     .poll(async () => {
       const pane = await getPaneFindings(page, 'default');
-      return pane.annotations.find(row => row.annotationUID === copy[1].annotationUID)?.visible;
+      return pane.annotations.find(row => row.annotationUID === loaded[1].annotationUID)?.visible;
     })
     .toBe(false);
 
-  // The CSV has the two findings of the panel, the hidden one too, not the stored originals.
+  // The CSV has the two findings of the panel, including the hidden one.
   const csvDownload = page.waitForEvent('download');
   await panel.locator.getByRole('button', { name: 'CSV' }).click();
   const [, ...csvRows] = (await downloadAsString(await csvDownload)).split('\n');
@@ -108,7 +108,7 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
   expect(sequence(dataset.PredecessorDocumentsSequence)).not.toHaveLength(0);
 
   // A download does not confirm persistence in an archive.
-  expect(await getWorkingCopies(page)).toMatchObject([{ dirty: true }]);
+  expect(await blocksUnload(page)).toBe(true);
   expect(await getStoredAnnotations(page, report.reportId)).toEqual(report.originals);
 
   await panel.deleteAll();
@@ -116,7 +116,12 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
   await expect(first.title).toHaveText('Revised length');
   await panel.deleteAll();
   await page.getByTestId('discard-changes').click();
-  await expect.poll(() => getWorkingCopies(page)).toEqual([]);
+  await expect.poll(() => getStoredAnnotations(page, report.reportId)).toEqual([]);
+  await expect(panel.rows).toHaveCount(0);
+  await expect.poll(() => blocksUnload(page)).toBe(false);
+  await leftPanelPageObject.loadSeriesByModality('SR');
+  await expect(report.badge.locator).toContainText('SR · Read only');
+  await expect(panel.rows).toHaveCount(2);
   await expect(first.title).toHaveText('Label1');
-  expect(await getStoredAnnotations(page, report.reportId)).toEqual(report.originals);
+  expect(await getStoredAnnotations(page, report.reportId)).toHaveLength(report.originals.length);
 });

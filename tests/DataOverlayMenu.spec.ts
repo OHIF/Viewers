@@ -1,5 +1,5 @@
 import { expect, test, visitStudy, waitForViewportsRendered } from './utils';
-import { getColoredPixelRatio, getPaneFindings, getWorkingCopies } from './utils/findings';
+import { getColoredPixelRatio, getPaneFindings } from './utils/findings';
 
 test('adds, replaces and removes the selected segmentation without replacing the image', async ({
   page,
@@ -54,5 +54,7 @@ test('adds, replaces and removes the selected segmentation without replacing the
   await waitForViewportsRendered(page);
   await expect.poll(() => getColoredPixelRatio(page, 'default')).toBe(0);
   expect((await getPaneFindings(page, 'default')).sourceDisplaySetUID).toBe(source);
-  expect(await getWorkingCopies(page)).toEqual([]);
+  const result = await getPaneFindings(page, 'default');
+  expect(result.openedDisplaySetUID).toBeUndefined();
+  expect(result.segmentations.filter(row => row.wouldDraw)).toEqual([]);
 });
