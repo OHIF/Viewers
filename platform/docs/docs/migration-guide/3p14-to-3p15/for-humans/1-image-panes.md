@@ -2,27 +2,38 @@
 id: image-panes
 sidebar_position: 1
 title: One viewport for images
-summary: Why OHIF 3.15 replaces the stack, volume, SEG, RTSTRUCT, parametric map and tracking viewports with one Cornerstone host, what a pane is made of, and which content keeps a viewport of its own.
+summary: Why OHIF 3.15 replaces the stack, volume, SEG, RTSTRUCT, parametric map, and tracking viewports with one Cornerstone host, how viewport panes are structured, and which content still uses dedicated viewports.
 ---
 
 # One viewport for images
 
-In 3.14 the content of a pane decided which component drew it. A CT opened in a
-stack viewport and its MPR in a volume viewport. A SEG had its own viewport, and
-so did an RTSTRUCT, a parametric map and a tracked series. Moving between them
-meant replacing one viewport with another, then updating every piece of code
-that still held the old one.
+In OHIF 3.14, the kind of DICOM object you opened dictated which React viewport
+component rendered it. A CT opened in a stack viewport, switching to MPR
+swapped it out for a volume viewport, and opening a SEG, RTSTRUCT, parametric
+map, or tracked series each brought in its own specialized viewport module.
+Moving between views meant tearing down one viewport and mounting another, then
+patching every listener and service that still held a reference to the old one.
 
-In 3.15 a single Cornerstone host draws all of these. Its planar viewport shows
-the acquired images or cuts any other plane from them. Turning a series into an
-MPR keeps the pane, its tools and its findings.
+In OHIF 3.15, a single Cornerstone viewport host handles all of those cases.
+Its **planar** viewport renders acquired slices and cuts arbitrary reformats
+(axial, sagittal, coronal, or oblique) from the same viewport instance. When a
+user turns a series into an MPR, the viewport stays in place along with its
+tools, overlays, and findings.
 
-## What this removes from a mode
+:::note Viewport vs. pane in 3.15
+In the 3.15 APIs, you will see `ViewportGridService` refer to each slot in the
+layout as a **pane** (`PaneAssignment`, `PaneDisplay`, `getPaneLoadState`).
+A pane is the grid's declaration of *what* should be shown in that slot; the
+Cornerstone **viewport** is the live rendering instance mounted inside it.
+:::
 
-The longitudinal mode shows the effect. It used to register the tracking
-viewport for the same images that the basic mode already handled. Tracking now
-belongs to the mode and its panels, so the whole list goes away and the mode
-inherits the layout of the basic mode.
+## What this deletes from custom modes
+
+The built-in longitudinal mode shows how much boilerplate disappears. In 3.14,
+it had to register a separate `cornerstone-tracked` viewport module for the
+exact same image types the basic mode already handled. In 3.15, tracking lives
+in the mode and its panels rather than in a special viewport, so the extra
+viewport wiring goes away and the mode inherits the basic layout directly:
 
 ```diff title="modes/longitudinal/src/index.ts"
  export const tracked = {
@@ -48,56 +59,69 @@ inherits the layout of the basic mode.
  };
 ```
 
-The basic mode lost its SEG, RTSTRUCT and parametric map entries for the same
-reason. The mode still lists their SOP class handlers, because the viewer has to
-decode those objects before it can draw them.
+The basic mode drops its dedicated SEG, RTSTRUCT, and parametric map viewport
+entries for the exact same reason. Keep their **SOP class handlers** registered
+in your mode, though—OHIF still needs those handlers to decode the DICOM
+objects before the image viewport can display them.
 
 ## What a pane is made of
 
-A pane has one **source**, the images it draws. Everything else is placed on
-top of the source in one of two roles.
+Instead of treating a SEG or a PET fusion as a different kind of viewport,
+OHIF 3.15 models every viewport pane as one **source** with optional overlays
+in two roles:
 
-| Role | What it is | Examples |
+| Role | What it represents | Examples |
 | --- | --- | --- |
-| Source | The images of the pane. They choose which viewport hosts it. | CT, MR, PET, a video, a whole slide |
-| Layer | Pixel values drawn over the source with their own colormap and opacity | The PET of a fusion, a parametric map |
-| Collection | Findings with their own access, either view or edit | SEG, RTSTRUCT, a measurement SR, the reader's own drawings |
+| **Source** | The primary data rendered in the pane. The source determines which viewport host mounts. | CT, MR, PET, video, whole-slide image |
+| **Layer** | Scalar pixel data rendered on top of the source with its own colormap and opacity. | The PET overlay in a PET/CT fusion, a parametric map |
+| **Collection** | Findings overlaid on the source, each with its own view or edit access. | SEG, RTSTRUCT, measurement SR, annotations drawn during the session |
 
-This explains why a SEG no longer needs a viewport. It is a collection of
-findings, and the pane that shows it is an ordinary image pane. It also
-explains why hiding a finding in one pane leaves the others alone, because
-access belongs to the pane and not to the stored object.
+Viewed this way, a SEG doesn't need its own viewport—it's just a collection of
+findings displayed over an ordinary image pane. Because access rules live on
+the pane rather than on the stored object, hiding or locking a collection in
+one viewport leaves every other viewport unaffected.
 
-## Content with a viewport of its own
+## What still has its own viewport
+
+Not everything fits in a 2D planar image viewport:
 
 - **3D rendering** uses the `volume3d` viewport type inside the Cornerstone
-  host. It needs WebGL and shows segmentations as surfaces.
-- **Video, whole slide and ECG** open in the Cornerstone host with their own
-  native viewport and controls.
-- **PDF, text reports and charts** keep separate viewports. A structured report
-  without measurements is a text report.
-- **Your own content** can still register a viewport. The way it receives its
-  data and reports that it is ready has changed, as described in
+  host. It still requires WebGL and renders segmentations as 3D surfaces.
+- **Video, whole-slide imaging, and ECG** also open inside the Cornerstone host,
+  using their own native viewport types and playback or navigation controls.
+- **PDFs, non-measurement text SRs, and charts** keep their own dedicated
+  viewports. (A structured report with no measurements is treated as a text
+  report rather than a findings collection.)
+- **Custom viewports** are still supported if you render proprietary content.
+  The props they receive and how they signal readiness have changed—see
   [Update a custom viewport](../for-agents/3-modes-and-protocols.md#update-a-custom-viewport).
 
-## Drawing without a GPU
+## Rendering without a GPU
 
-`useCPURendering` was an all-or-nothing switch, and the fallback notice warned
-that MPR and segmentation overlays might be missing. The replacement is
-`renderBackend`. With `'auto'` a planar pane uses the GPU when it can and
-otherwise draws the same content on the CPU, including MPR, fusion and
-labelmaps. A 3D pane still needs WebGL.
+In 3.14, `useCPURendering` was an all-or-nothing boolean, and falling back to
+CPU meant warning users that MPR and segmentation overlays might disappear.
 
-Keep `showCPUFallbackMessage` on if your readers should know that a workstation
-is slower than expected. An explicit `renderBackend: 'cpu'` skips the notice
-because the choice was yours.
+3.15 replaces it with `renderBackend`:
 
-## Comparing pictures with 3.14
+- Set `renderBackend: 'auto'` (the default) to use WebGL when available and
+  automatically fall back to CPU rendering on planar viewports when it isn't.
+  Unlike 3.14, the CPU path renders MPR, fusion, and labelmaps too. Only 3D
+  viewports still require WebGL.
+- Keep `showCPUFallbackMessage` enabled if you want users notified when a
+  workstation drops to CPU rendering and feels slower than expected. If you
+  explicitly configure `renderBackend: 'cpu'`, OHIF suppresses that banner
+  since CPU rendering was intentional.
 
-Expect small differences in the pixels. Cornerstone 6 applies opacity as
-configured, starts some reformats on a different slice and picks a default
-window from the decoded data. Compare the same series, plane, slice and window
-before you report a difference, and replace screenshot baselines only after a
-reader has looked at them. The
+## Expect small visual differences from 3.14
+
+When you compare screenshots side by side against 3.14, expect minor pixel
+differences. Cornerstone 6 applies layer and fill opacity accurately (3.14
+volume viewports dimmed some layers), may land on a different default slice for
+certain reformats, and picks initial window/level settings directly from the
+decoded pixel data.
+
+Before filing a visual regression, make sure you are comparing the exact same
+series, orientation, slice, and window/level—and only update visual test
+baselines after a clinician or QA reviewer has verified them. The
 [Cornerstone rendering notes](https://github.com/cornerstonejs/cornerstone3D/blob/ba5b5eac93fe235c1791f69636d754750724eb30/packages/docs/docs/migration-guides/6x/for-agents/2-rendering-changes.md)
-describe each one.
+catalogue every intentional rendering change in detail.

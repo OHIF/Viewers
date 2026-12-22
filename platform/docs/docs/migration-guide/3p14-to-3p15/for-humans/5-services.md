@@ -3,55 +3,73 @@ id: services
 sidebar_position: 5
 sidebar_label: Service API changes
 title: Which services changed in OHIF 3.15?
-summary: Find each OHIF 3.14 service, see what replaced cornerstoneCacheService and compare old and new calls for viewports, display sets, measurements, segmentations and layouts.
+summary: Which OHIF 3.14 services were removed or updated in 3.15, what replaced cornerstoneCacheService, why each API changed, and side-by-side before-and-after examples.
 ---
 
 # Which services changed in OHIF 3.15?
 
-**OHIF 3.15 removes one registered service, `cornerstoneCacheService`.**
-The viewport grid, the display set service and Cornerstone 6 now share its
-responsibilities. All other built-in services keep their names on
-`servicesManager.services`. There is no new service to register.
+The short version: **only one registered service was removed in OHIF 3.15 —
+`cornerstoneCacheService`.** You don't have to register any brand-new services
+either.
 
-If your extension built viewport data, [start with the CT example](#replace-cornerstonecacheservice).
-Even if the extension compiles, [check the calls whose behavior changed](#same-name-new-behavior).
+Every other built-in service keeps its name on `servicesManager.services`. Ten
+of them changed how you call them as viewport rendering, display-set loading,
+and annotation state moved onto cleaner boundaries with Cornerstone 6; the
+other fourteen keep their existing roles.
 
-## Find your service
+- If your extension manually built viewport data in 3.14, start with
+  [Replacing `cornerstoneCacheService`](#replacing-cornerstonecacheservice).
+- Even if your TypeScript compiles cleanly after upgrading, read
+  [Same name, new behavior](#same-name-new-behavior) so silent contract changes
+  don't surprise you at runtime.
 
-| Service in 3.14 | What to use in 3.15 | Why it changed |
+## Service-by-service overview
+
+### Removed or updated services
+
+| Service in 3.14 | What to do in 3.15 | Why it changed |
 | --- | --- | --- |
-| `cornerstoneCacheService` | [Remove it](#replace-cornerstonecacheservice). Use the grid for panes, `displaySetService` for data and Cornerstone's `cache` for memory. | One planar viewport handles both stacks and volumes. |
-| `viewportGridService` | [Replace the display set setters](#show-something-in-a-pane) with `open` or `setAssignments`. | A pane can name its source, layers and findings explicitly. |
-| `cornerstoneViewportService` | [Replace `getViewportInfo`](#ask-what-a-pane-shows) with `getAssignment` on the grid or `getViewportState` here. | The requested series can differ from the one still on screen. |
-| `displaySetService` | [Use `load` and `notifyDisplaySetUpdated`](#load-data-and-announce-a-change). | Panes can share one load and respond to the specific change. |
-| `measurementService` | [Read by UID and update selected fields](#read-and-change-measurements). | Cornerstone keeps the annotation and its undo history. |
-| `segmentationService` | [Create masks and contours](#create-and-edit-segmentations) here. [Review imports](#open-load-and-edit-a-stored-finding) through the grid. | Two panes can have different permissions for the same findings. |
-| `hangingProtocolService` | [Use `setProtocol` and `toggleProtocol`](#change-the-layout-or-the-stage). | The service remembers the reader's stage and layout across switches. |
-| `syncGroupService` | [Set membership on the grid](#synchronize-and-play) with `setSyncGroups`. | The layout can restore groups when panes remount. |
-| `cineService` | [Keep the playback calls](#synchronize-and-play). | The service tracks playback separately for each pane. |
-| `toolGroupService` | [Get the tool group](#what-cornerstone-took-over) and configure its tools directly. | The Cornerstone tool group already exposes these methods. |
-| `microscopyService` | [Use `getAnnotationsForDisplaySet`](../for-agents/2-api-map.md#other-services). | One series can contain several display sets. |
+| `cornerstoneCacheService` | **Removed.** [Delete it](#replacing-cornerstonecacheservice) and use `viewportGridService` for panes, `displaySetService` for data, and Cornerstone's `cache` for memory stats. | One planar viewport handles both stacks and volumes, so OHIF no longer builds separate stack/volume viewport payloads. |
+| `viewportGridService` | [Replace `setDisplaySetsForViewport(s)`](#showing-something-in-a-viewport) with `open` or `setAssignments`. | Panes now explicitly separate their primary source, scalar layers, and findings collections. |
+| `cornerstoneViewportService` | [Replace `getViewportInfo`](#checking-what-a-viewport-shows) with `viewportGridService.getAssignment` or `getViewportState`. | What the grid requested and what Cornerstone currently has mounted on screen can differ while a series loads. |
+| `displaySetService` | [Use `load` and `notifyDisplaySetUpdated`](#loading-data-and-announcing-updates). | Multiple viewports share a single in-flight load, and listeners can react to specific metadata vs. pixel updates. |
+| `measurementService` | [Look up by UID and pass only changed fields](#reading-and-updating-measurements). | Cornerstone owns annotations and undo history directly instead of OHIF mirroring a second copy. |
+| `segmentationService` | [Create and edit masks/contours here](#creating-and-editing-segmentations); [review stored imports](#opening-loading-and-editing-stored-findings) through the grid. | Different viewports can now have different view/edit permissions for the same segmentation. |
+| `hangingProtocolService` | [Switch protocols with `setProtocol` and `toggleProtocol`](#changing-layouts-and-protocol-stages). | The service tracks stage and layout history itself instead of relying on separate UI stores. |
+| `syncGroupService` | [Declare sync groups on the grid](#synchronizers-and-cine-playback) via `setSyncGroups`. | Storing membership on the grid lets sync groups survive viewport remounts and layout switches. |
+| `cineService` | [Keep your existing playback calls](#synchronizers-and-cine-playback). | Playback state is now stored directly per viewport instead of being shared across panes. |
+| `toolGroupService` | [Fetch the tool group](#what-cornerstone-took-over) and configure tools on it directly. | Cornerstone's `ToolGroup` already exposes those configuration methods natively. |
+| `microscopyService` | [Switch to `getAnnotationsForDisplaySet`](../for-agents/2-api-map.md#other-services). | A single series can now split into multiple display sets. |
 
-**Keep the other service names.** Dialogs, notifications and authentication
-still use `uiDialogService`, `uiModalService`, `uiViewportDialogService`,
-`uiNotificationService` and `userAuthenticationService`. If you supply a
-provider, [return its release function](../for-agents/3-modes-and-protocols.md#a-custom-application-shell).
+### Services that kept their names and roles
 
-You can also keep `colorbarService`, `customizationService`, `multiMonitorService`,
-`panelService`, `studyPrefetcherService`, `toolbarService`,
-`trackedMeasurementsService`, `viewedDataService` and `workflowStepsService`.
-Check the [API map](../for-agents/2-api-map.md) for individual toolbar and
-customization keys.
+You can keep using these UI and authentication services as before:
+`uiDialogService`, `uiModalService`, `uiViewportDialogService`,
+`uiNotificationService`, and `userAuthenticationService`. (If you supply a
+custom React provider for one of them, make sure it
+[returns a release function](../for-agents/3-modes-and-protocols.md#a-custom-application-shell).)
 
-## Replace cornerstoneCacheService
+These remaining services also stay in place: `colorbarService`,
+`customizationService`, `multiMonitorService`, `panelService`,
+`studyPrefetcherService`, `toolbarService`, `trackedMeasurementsService`,
+`viewedDataService`, and `workflowStepsService`. Check the
+[3.14 API map](../for-agents/2-api-map.md) if you reference specific toolbar
+command names or customization keys.
 
-In 3.14 a mode could build the data for a stack and pass it to a live
-viewport. In 3.15 the grid takes a display set ID. Cornerstone looks up the
-images in `displaySetRegistry` and draws the requested view.
+## Replacing `cornerstoneCacheService`
 
-Each pair of examples shows 3.14 first and 3.15 second. The services come
-from `servicesManager.services`. Here `ctId` is `ctDisplaySet.displaySetInstanceUID`.
-Both examples open the CT at image 41, using a zero-based index of 40.
+In 3.14, opening a series programmatically often meant asking
+`cornerstoneCacheService` to construct either stack or volume viewport data and
+then handing that payload straight to `cornerstoneViewportService`.
+
+In 3.15, you simply tell `viewportGridService` which display set ID belongs in
+which viewport. Cornerstone looks up the display set in `displaySetRegistry`
+and renders whatever plane you ask for—no stack-vs.-volume branching required.
+
+Each example below shows 3.14 first and 3.15 second, assuming services are
+destructured from `servicesManager.services` and
+`ctId = ctDisplaySet.displaySetInstanceUID`. Both open the CT at image 41
+(zero-based index `40`):
 
 ```ts title="3.14"
 const viewportOptions = { viewportType: 'stack' };
@@ -75,21 +93,26 @@ await viewportGridService.setAssignments([
 ]);
 ```
 
-| Old cache method | Replacement |
+Here is where the rest of `cornerstoneCacheService` moved:
+
+| Old `cornerstoneCacheService` method | 3.15 replacement |
 | --- | --- |
-| `createViewportData` | Pass the source ID to the grid as above. Delete the stack and volume branches. |
-| `invalidateViewportData` | Call `displaySetService.notifyDisplaySetUpdated(id, 'reload')` when the source needs to be read again. |
-| `getCacheSize` | `cache.getCacheSize()` |
-| `getCacheFreeSpace` | `cache.getBytesAvailable()` |
+| `createViewportData` | Pass the source ID to `viewportGridService` (as shown above) and delete stack/volume branching. |
+| `invalidateViewportData` | Call `displaySetService.notifyDisplaySetUpdated(id, 'reload')` when the source needs to be re-read. |
+| `getCacheSize` | `cache.getCacheSize()` (import `{ cache }` from `@cornerstonejs/core`) |
+| `getCacheFreeSpace` | `cache.getBytesAvailable()` (import `{ cache }` from `@cornerstonejs/core`) |
 
-For the last two calls, import `{ cache }` from `@cornerstonejs/core`.
+## Showing something in a viewport
 
-## Show something in a pane
+`viewportGridService` now separates two common intents:
 
-Use `viewportGridService.open(viewportId, displaySetId)` for a reader's
-selection. It resolves references, so selecting a SEG, RTSTRUCT or measurement
-SR opens the correct images for review. The pane handles progress, retries
-and ambiguous references. Report a rejected request to the reader.
+- **User-driven opens (`open`):** Use
+  `viewportGridService.open(viewportId, displaySetId)` when a user picks an
+  item from the study browser, drops a thumbnail, or triggers an open action.
+  `open` automatically resolves references (so opening a SEG, RTSTRUCT, or
+  measurement SR brings up its referenced images for read-only review) and
+  handles progress, retries, and ambiguous-series prompts. Always check for a
+  rejected result and notify the user:
 
 ```ts title="3.15"
 const result = await viewportGridService.open(viewportId, displaySetId);
@@ -98,9 +121,11 @@ if (result.status === 'rejected') {
 }
 ```
 
-Use `setAssignments` when you know the layout. For example, a fusion pane
-used to take an ordered list of IDs. Now the CT is the source and the PET
-is a [layer](./1-image-panes.md#what-a-pane-is-made-of) with its own opacity.
+- **Declarative layouts (`setAssignments`):** Use `setAssignments` when your
+  code already knows the exact composition of one or more viewports. In 3.14, a
+  fusion viewport took an ordered array of display set UIDs; in 3.15, the CT is
+  explicitly the `source` and the PET is a
+  [layer](./1-image-panes.md#what-a-pane-is-made-of) with its own appearance:
 
 ```ts title="3.14"
 await viewportGridService.setDisplaySetsForViewports([
@@ -123,20 +148,23 @@ await viewportGridService.setAssignments([
 ]);
 ```
 
-The old `setDisplaySetsForViewport` and `setDisplaySetsForViewports` methods
-are gone. This also applies to the second item returned by `useViewportGrid()`,
-which is now the grid service itself.
+Both `setDisplaySetsForViewport` and `setDisplaySetsForViewports` have been
+removed—including on the second value returned by `useViewportGrid()`, which is
+now the `viewportGridService` instance itself.
 
-`open` waits for a finding or layer to load and [returns a status](../for-agents/5-panes-and-findings.md#when-a-reader-picks-something).
-`setAssignments` commits the layout without waiting for data. It rejects a
-missing pane or source. Neither call waits for the first frame.
+One subtle timing detail: `open` waits for any derived finding or layer to load
+before [returning a status](../for-agents/5-panes-and-findings.md#when-a-reader-picks-something),
+whereas `setAssignments` commits the layout immediately without waiting for
+pixel data (it only rejects if the viewport or source ID is missing). Neither
+method waits for the first frame to finish rendering on screen.
 
-## Ask what a pane shows
+## Checking what a viewport shows
 
-A reader selects a new series while the previous image is still visible.
-A toolbar needs the new selection, but an annotation tool needs the image
-on screen. In 3.14 both might have used `getViewportInfo`. Choose the answer
-you need.
+While a newly selected series is still loading, the previous image may still be
+visible on screen. A toolbar usually wants to know what the user *requested*;
+an annotation tool needs to know what is actually *mounted*. In 3.14, callers
+tended to reach for `getViewportInfo` for both. In 3.15, ask for the specific
+state you need:
 
 ```ts title="3.15"
 const requested = viewportGridService.getAssignment(viewportId)?.source;
@@ -144,30 +172,33 @@ const state = cornerstoneViewportService.getViewportState(viewportId);
 const mounted = state?.committed?.sourceDisplaySetId;
 ```
 
-| Question | Where to look |
+| What you want to know | Where to read it |
 | --- | --- |
-| Is the grid still resolving a reference or loading data? | `viewportGridService.getPaneLoadState(viewportId)` |
-| Which source and layers did Cornerstone accept? | Call `getViewportDisplaySets(viewportId)` on `cornerstoneViewportService`. The source comes first. |
-| Which slice and plane am I viewing? | Use `getCornerstoneViewport(viewportId)` on `cornerstoneViewportService`, then call `getViewReference()` on the live viewport. |
-| Has my image been drawn? | Listen for `VIEWPORT_STATE_CHANGED` on `cornerstoneViewportService`. Match the viewport and request IDs and wait for `status === 'rendered'`. |
+| Is the grid still resolving references or loading data? | `viewportGridService.getPaneLoadState(viewportId)` |
+| Which source and layers has Cornerstone mounted? | `cornerstoneViewportService.getViewportDisplaySets(viewportId)` (the source is first) |
+| Which slice and plane is the user currently looking at? | `cornerstoneViewportService.getCornerstoneViewport(viewportId)?.getViewReference()` |
+| Has my requested image finished drawing on screen? | Subscribe to `VIEWPORT_STATE_CHANGED` on `cornerstoneViewportService`, match the viewport and request IDs, and wait for `status === 'rendered'`. |
 
-If you maintain a [custom Cornerstone host](../../../platform/services/data/CornerstoneViewportService.md#mounting-an-assignment),
+If you maintain a
+[custom Cornerstone viewport host](../../../platform/services/data/CornerstoneViewportService.md#mounting-an-assignment),
 replace `enableViewport` and `disableElement` with `attachElement` and
-`detachElement`. Use `setViewportAssignment` to apply the grid's request.
-Call the component's `onViewportReady` prop in place of `setViewportIsReady`
-and `publishViewportsReady`.
+`detachElement`, apply the grid's request with `setViewportAssignment`, and
+invoke the component's `onViewportReady` prop instead of calling
+`setViewportIsReady` and `publishViewportsReady`.
 
-## Load data and announce a change
+## Loading data and announcing updates
 
-`displaySetService` registers each display set with Cornerstone using its
-`imageIds` or `volumeId`. The service shares an in-flight load across panes
-and calls the handler's `release` when the display set leaves the study.
-Use `getActiveDisplaySets()` or `getDisplaySetByUID(id)` in place of
-`getDisplaySetCache()`.
+`displaySetService` registers every display set with Cornerstone (by `imageIds`
+or `volumeId`), deduplicates concurrent loads across viewports, and runs the
+handler's `release` hook when the display set leaves the study. Replace
+`getDisplaySetCache()` with `getActiveDisplaySets()` or
+`getDisplaySetByUID(id)`.
 
-Opening a pane normally handles loading. Call `load` yourself when, for
-example, a calculation needs a SEG that no pane shows. For a regular image
-series the call ensures registration. It does not prefetch the pixels.
+Most of the time, opening a viewport takes care of loading automatically. Call
+`displaySetService.load` directly only when background logic—such as a
+calculation—needs a derived object like a SEG that isn't open in any viewport.
+(For ordinary image series, `load` ensures registration; it doesn't prefetch
+pixel data.)
 
 ```ts title="3.14"
 const headers = userAuthenticationService.getAuthorizationHeader();
@@ -178,24 +209,28 @@ await segDisplaySet.load({ headers });
 await displaySetService.load(segId, { signal });
 ```
 
-Here `signal` is an optional `AbortSignal` from the caller. The display set's
-own data source supplies the credentials. For whole DICOM files, replace
-the old extension helper `dicomLoaderService` with
-`derivedDisplaySets.retrievePart10` from `@ohif/core`. That keeps a request
-on [the server that owns the data](./2-display-sets.md#data-sources-own-their-data),
-even when the viewer combines studies from several servers.
+Here `signal` is an optional `AbortSignal`. You no longer pass auth headers by
+hand—each display set fetches through its originating data source. Similarly,
+if your code used `dicomLoaderService` to pull full DICOM Part 10 files, switch
+to `derivedDisplaySets.retrievePart10` from `@ohif/core` so requests stay pinned
+to [the server that owns the data](./2-display-sets.md#data-sources-own-their-data)
+even in multi-source studies.
 
-Replace `setDisplaySetMetadataInvalidated` with
-`displaySetService.notifyDisplaySetUpdated(id, change)`. Use `'metadata'` for
-a label change, `'pixels'` for an in-place edit, `'remount'` for new buffers
-and `'reload'` to read the source again. A label change now leaves the
-pixels alone.
+Finally, replace `setDisplaySetMetadataInvalidated` with
+`displaySetService.notifyDisplaySetUpdated(id, change)` and specify *what*
+changed:
 
-## Read and change measurements
+- `'metadata'` — label or metadata update only (leaves pixels alone)
+- `'pixels'` — in-place pixel update
+- `'remount'` — new underlying image buffers
+- `'reload'` — re-read the display set from its source
 
-In 3.14 the measurement service synchronized a second copy of each
-annotation. In 3.15 it reads the Cornerstone annotation on demand.
-Keep its `uid` and pass just the fields you want to change.
+## Reading and updating measurements
+
+In 3.14, `measurementService` maintained its own mirror of every Cornerstone
+annotation. In 3.15, Cornerstone is the single source of truth and
+`measurementService` reads annotations on demand. Keep the annotation's `uid`
+and pass only the fields you want to update:
 
 ```ts title="3.14"
 const measurement = measurementService.getMeasurement(uid);
@@ -206,26 +241,30 @@ measurementService.update(uid, { ...measurement, label: 'Target lesion' }, true)
 const changed = measurementService.update(uid, { label: 'Target lesion' });
 ```
 
-`update` accepts `label`, `finding` and `findingSites`. It returns `false` if
-nothing changed, including when the annotation is locked or missing.
-`getMeasurements()` includes hidden measurements. Use
-`getViewportMeasurements(viewportId)` for the list in one pane.
+`update` accepts `label`, `finding`, and `findingSites`, and returns `false` if
+nothing changed (for example, if the annotation is locked or no longer exists).
+Note that `getMeasurements()` includes hidden annotations; call
+`getViewportMeasurements(viewportId)` when you only want measurements visible
+in a specific viewport.
 
-For direct annotation access, import `{ annotation }` from `@cornerstonejs/tools`.
+For lower-level annotation operations, import `{ annotation }` directly from
+`@cornerstonejs/tools`:
 
-| 3.14 | 3.15 |
+| 3.14 `measurementService` call | 3.15 replacement |
 | --- | --- |
-| `addRawMeasurement`, `annotationToMeasurement` | [Add annotations to a collection](../for-agents/5-panes-and-findings.md#add-measurements-from-your-server) with `annotation.state.addAnnotations(records, options)`. |
+| `addRawMeasurement`, `annotationToMeasurement` | [Add annotations to a collection](../for-agents/5-panes-and-findings.md#add-measurements-from-your-server) with `annotation.state.addAnnotations(records, options)` |
 | `getAnnotation(source, type, uid)` | `annotation.get(uid)` |
-| `updateColorMeasurement(uid, color)` | `annotation.get(uid)?.display.setStyle({ color })` with a CSS color |
-| `addMeasurementSchemaKeys` | Delete the call. A [custom mapping](../for-agents/5-panes-and-findings.md#map-a-custom-tool) can return extra fields. |
+| `updateColorMeasurement(uid, color)` | `annotation.get(uid)?.display.setStyle({ color })` (using a CSS color string) |
+| `addMeasurementSchemaKeys` | Delete it—a [custom mapping](../for-agents/5-panes-and-findings.md#map-a-custom-tool) can return extra fields directly. |
 
-## Create and edit segmentations
+## Creating and editing segmentations
 
-Cornerstone stores the masks and contours. `segmentationService` creates and
-imports them, checks edit permissions and tracks unsaved revisions. A new
-mask in the default collection appears in compatible panes that show that
-collection. Choose the pane where the brush should paint.
+Cornerstone now owns labelmap and contour storage. `segmentationService`
+handles creation, import, edit-permission checks, and unsaved revision
+tracking. When you create a new segmentation in the default collection, it
+shows up automatically in compatible viewports displaying that collection—you
+no longer need to wire a representation onto every viewport manually. Just tell
+OHIF which viewport should actively edit it:
 
 ```ts title="3.14"
 const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
@@ -244,71 +283,77 @@ const segmentationId = await segmentationService.createLabelmapForDisplaySet(dis
 commandsManager.runCommand('setActiveSegmentation', { viewportId, segmentationId });
 ```
 
-The command records the edit target in the pane assignment so it survives a
-layout change. Calling the service's `setActiveSegmentation` directly affects
-only the live viewport. Pass the pane ID to edits such as `setSegmentLabel`.
-If an edit returns `false`, use `checkAccess('edit', target, viewportId)`
-to see whether the pane allows it.
+Running the `setActiveSegmentation` command records the active target in the
+grid assignment so it survives layout changes; calling
+`segmentationService.setActiveSegmentation` directly only updates the live
+viewport. For edit calls like `setSegmentLabel`, pass `viewportId` as well. If
+an edit returns `false`, call `checkAccess('edit', target, viewportId)` to find
+out why the viewport blocked it.
 
 | 3.14 | 3.15 on `segmentationService` |
 | --- | --- |
-| `addOrUpdateSegmentation` | Create with `createLabelmapForDisplaySet` or `createContourForDisplaySet`. Edit with `addSegment`, `setSegmentLabel` and related methods. |
+| `addOrUpdateSegmentation` | Create with `createLabelmapForDisplaySet` or `createContourForDisplaySet`, then mutate with `addSegment`, `setSegmentLabel`, and related methods. |
 | `highlightSegment`, `jumpToSegmentCenter`, `jumpToSegmentNext` | `jumpToSegment(id, index, { viewportId, direction, highlight })` |
 | `getSegmentationGroupStats`, `setSegmentationGroupStats` | Compute on demand with `await computeSegmentStatistics(id, index, viewportId)`. |
 | `timePointScope`, zero-based `timePointIndex` | `dimensionGroupScope`, one-based `dimensionGroupNumber` |
 
-## Open, load and edit a stored finding
+## Opening, loading, and editing stored findings
 
-A SEG, RTSTRUCT or measurement SR can be under review in just one pane.
-A single `displaySet.isHydrated` flag cannot describe that. The grid now
-stores the review and collection access for each pane.
+Because a SEG, RTSTRUCT, or measurement SR can be under read-only review in one
+viewport while untouched in another, a single global `displaySet.isHydrated`
+boolean can no longer describe its state. Instead, `viewportGridService` tracks
+review state and collection permissions per viewport:
 
 ```ts title="3.14"
 await commandsManager.runCommand('hydrateSecondaryDisplaySet', { displaySet, viewportId });
 ```
 
 ```ts title="3.15"
-// When the reader opens the SEG, review it in this pane.
+// When the user opens the SEG, show it read-only in this viewport.
 await viewportGridService.open(viewportId, segId);
 
-// Run this separately when the reader chooses Load.
+// Run this separately when the user clicks Load.
 async function onLoad() {
   return commandsManager.runCommand('loadFindings', { viewportId });
 }
 ```
 
-**Close** calls `viewportGridService.closeReview(viewportId)` to restore the
-previous images. When **Load** returns `status: 'loaded'`, the review ends
-and compatible panes share the findings. If `editable` is true, edits apply
-to a working copy. A locked pane stays locked. The stored object stays
-unchanged.
+Clicking **Close** calls `viewportGridService.closeReview(viewportId)` to
+restore the viewport's previous series. When **Load** resolves with
+`status: 'loaded'`, the review banner clears and compatible viewports share the
+findings. If `editable` is `true`, further edits go to a working copy while
+locked viewports stay locked and the stored object remains untouched.
 
-| Old approach | Now on `viewportGridService` |
+| 3.14 pattern | 3.15 replacement on `viewportGridService` |
 | --- | --- |
-| Read `isHydrated` to decide whether to show review controls | Check `getReview(viewportId)`. Read `getAssignment(viewportId)?.display` for collection access. |
-| Use a `hydrateseg` sync group | To share **during review**, opt in with `open(viewportId, id, { share: 'compatible' })`. |
-| Clear all representations to hide one import | `setCollectionAccess(viewportId, collectionId, 'hide')` |
-| Lock every segment to prevent edits | Set `display: { editing: false }` in that pane's viewport options. |
+| Read `displaySet.isHydrated` to toggle review controls | Check `getReview(viewportId)`, or read `getAssignment(viewportId)?.display` for collection access. |
+| Add a `hydrateseg` sync group | To share findings across matching viewports **during review**, call `open(viewportId, id, { share: 'compatible' })`. |
+| Clear every representation just to hide one import | `setCollectionAccess(viewportId, collectionId, 'hide')` |
+| Lock every individual segment to block edits | Set `display: { editing: false }` in that viewport's options. |
 
-See [Review, load and save](./3-review-and-save.md) for the reader's workflow
+See [Review, load and save](./3-review-and-save.md) for the full user workflow
 and [Edit and save an import](../for-agents/5-panes-and-findings.md#edit-and-save-an-import)
-for revision and save commands.
+for revision and storage commands.
 
-## Change the layout or the stage
+## Changing layouts and protocol stages
 
-The grid keeps the pane layout. The hanging protocol service remembers the
-reader's stage and series selections. In 3.14 commands kept that history
-in separate stores, so calling the service directly bypassed it.
+In 3.14, layout and protocol history were scattered across React/Zustand stores
+that commands updated manually, so calling service methods directly could get
+out of sync. In 3.15, `viewportGridService` owns layout state and
+`hangingProtocolService` remembers the user's stage and series choices
+directly:
 
 | 3.14 | 3.15 |
 | --- | --- |
-| `viewportGridService.set(state)` | `captureLayout()` and `restoreLayout(snapshot)` on the grid |
+| `viewportGridService.set(state)` | `captureLayout()` and `restoreLayout(snapshot)` on `viewportGridService` |
 | `useToggleOneUpViewportGridStore` | `viewportGridService.toggleOneUp()` |
 | `useViewportsByPositionStore`, `useViewportGridStore` | `viewportGridService.resizeLayout(options)` |
 | `useToggleHangingProtocolStore` | `hangingProtocolService.toggleProtocol(id, stageIndex)` |
 | `useHangingProtocolStageIndexStore`, `useDisplaySetSelectorStore` | `hangingProtocolService.setProtocol(id)` |
 
-To resize and fill new cells, replace `getMissingViewport` with a matcher.
+When resizing a grid and populating the newly added viewports, pass
+`hangingProtocolService.createViewportMatcher()` instead of calling the removed
+`getMissingViewport`:
 
 ```ts title="3.15"
 viewportGridService.resizeLayout({
@@ -318,11 +363,13 @@ viewportGridService.resizeLayout({
 });
 ```
 
-## Synchronize and play
+## Synchronizers and cine playback
 
-Calling `syncGroupService.addViewportToSyncGroup` changes a live viewport.
-Put membership in the grid to preserve it across layout changes. The grid
-replaces the whole list, so include the groups you want to keep.
+Calling `syncGroupService.addViewportToSyncGroup` only mutates the live
+Cornerstone viewport, so membership disappears if the viewport remounts. To
+make sync groups stick across layout changes, update them on
+`viewportGridService` instead. Because `setSyncGroups` replaces the full list
+for that viewport, spread any existing groups you want to preserve:
 
 ```ts title="3.14"
 syncGroupService.addViewportToSyncGroup(viewportId, renderingEngineId, {
@@ -341,55 +388,68 @@ if (pane) {
 }
 ```
 
-Replace `stackimage` with `imageSlice`. For a custom synchronizer, capture
-`servicesManager` when you register the factory. OHIF no longer injects it
-into the options.
+Two additional synchronizer updates: rename the `stackimage` sync type to
+`imageSlice`, and if you register a custom synchronizer factory, capture
+`servicesManager` in a closure—OHIF no longer injects it into the factory
+options.
 
-`cineService` now holds playback state directly. Keep `setCine`,
-`setIsCineEnabled` and `getState`. You can read the updated state immediately.
-See [Calibration and playback](./4-pet-4d-and-playback.md#calibration-and-playback)
-for frame rates and 4D series.
+`cineService` now stores playback state directly per viewport. Keep using
+`setCine`, `setIsCineEnabled`, and `getState`—updates take effect immediately
+and can be read back right away. See
+[Calibration and playback](./4-pet-4d-and-playback.md#calibration-and-playback)
+for frame-rate and 4D playback details.
 
 ## Same name, new behavior
 
-Review these calls by hand when you [run the codemod](../for-agents/index.md#ohif-codemods).
-A call can still compile even though its effect has changed.
+:::caution TypeScript won't flag these
+When you [run the codemod](../for-agents/index.md#ohif-codemods), audit every
+call to the methods below by hand. They still compile with the same name, but
+their runtime behavior changed in 3.15.
+:::
 
-| Call | What to check |
+| Method | What changed |
 | --- | --- |
-| `measurementService.update` | Check the boolean result. Only `label`, `finding` and `findingSites` can change. |
-| `measurementService.remove`, `clearMeasurements` | Locked and protected measurements remain. |
-| `hangingProtocolService.setProtocol(id)` | Returning to a protocol restores the previous stage and layout. Pass `{ reset: true }` to start over. An unknown ID now throws. |
-| `displaySetService.getDisplaySetForSOPInstanceUID` | Multiple matches return `undefined`. Supply a series UID or frame number to narrow the search. |
-| `syncGroupService.addViewportToSyncGroup` | Use the grid's `setSyncGroups` for membership that survives remounting. |
-| `cineService.isViewportCineClosed(viewportId)` | The result is specific to that pane. 3.14 ignored the ID. |
+| `measurementService.update` | Check the boolean return value—only `label`, `finding`, and `findingSites` can be updated here. |
+| `measurementService.remove`, `clearMeasurements` | Locked and protected measurements are left intact instead of being wiped. |
+| `hangingProtocolService.setProtocol(id)` | Switching back to a protocol restores its previous stage and layout. Pass `{ reset: true }` to start fresh. Unknown protocol IDs now throw. |
+| `displaySetService.getDisplaySetForSOPInstanceUID` | Returns `undefined` when multiple display sets match. Pass a series UID or frame number to disambiguate. |
+| `syncGroupService.addViewportToSyncGroup` | Only affects the live viewport; use `viewportGridService.setSyncGroups` for membership that survives remounts. |
+| `cineService.isViewportCineClosed(viewportId)` | Now checks the specific viewport you pass—3.14 ignored the `viewportId` argument. |
 
-## Update event subscriptions
+## Updated event subscriptions
 
-| 3.14 | 3.15 |
+| 3.14 event | 3.15 replacement |
 | --- | --- |
-| `DISPLAY_SET_SERIES_METADATA_INVALIDATED` | `DISPLAY_SET_UPDATED` carries `change` in place of `invalidateData`. |
-| `VIEWPORT_VOLUMES_CHANGED` | `VIEWPORT_DATA_CHANGED` carries `sourceDisplaySetId`, `displaySetIds`, `displaySets` and the live `viewport`. |
+| `DISPLAY_SET_SERIES_METADATA_INVALIDATED` | `DISPLAY_SET_UPDATED` (carries `change` instead of `invalidateData`) |
+| `VIEWPORT_VOLUMES_CHANGED` | `VIEWPORT_DATA_CHANGED` (carries `sourceDisplaySetId`, `displaySetIds`, `displaySets`, and the live `viewport`) |
 | `INTERNAL_MEASUREMENT_UPDATED` | `MEASUREMENT_UPDATED` |
-| `NEW_LAYOUT` | Listen for `LAYOUT_CHANGED` on the grid, or `PROTOCOL_CHANGED` and `PROTOCOL_RESTORED` on the hanging protocol service. |
+| `NEW_LAYOUT` | Subscribe to `LAYOUT_CHANGED` on `viewportGridService`, or `PROTOCOL_CHANGED` / `PROTOCOL_RESTORED` on `hangingProtocolService`. |
 
 ## What Cornerstone took over
 
-| Remove from your OHIF code | What happens in 3.15 |
+Several helper wrappers that lived in OHIF in 3.14 are now handled directly by
+Cornerstone 6 and can be removed from your code:
+
+| Remove from your OHIF code | How 3.15 handles it |
 | --- | --- |
-| Stack-to-volume conversion and `determineTargetViewportType` | Cornerstone decides how to draw a planar view. Keep `volume3d` for 3D rendering. |
-| `registerImageLoadStrategy` and `runImageLoadStrategy` | Cornerstone orders image requests. Configure `volumeRetrieveOptions` on the data source. |
-| `createSegmentIndexMemo` and `triggerCreateAnnotationMemo` | The segmentation service records undo steps. For direct Cornerstone edits, pass `recordHistory: true`. |
-| `unRegisterSpatialRegistration` | Cornerstone releases the registration when the pane changes. |
-| `getToolConfiguration` and `setToolConfiguration` on `toolGroupService` | Call the same methods on the group returned by `toolGroupService.getToolGroup(id)`. |
+| Stack-to-volume conversion and `determineTargetViewportType` | Cornerstone's planar viewport chooses how to render each plane automatically. Keep `volume3d` only for 3D rendering. |
+| `registerImageLoadStrategy` and `runImageLoadStrategy` | Cornerstone schedules image requests directly; configure `volumeRetrieveOptions` on your data source instead. |
+| `createSegmentIndexMemo` and `triggerCreateAnnotationMemo` | `segmentationService` records undo history automatically. For direct Cornerstone edits, pass `recordHistory: true`. |
+| `unRegisterSpatialRegistration` | Cornerstone cleans up spatial registrations automatically when a viewport changes. |
+| `getToolConfiguration` and `setToolConfiguration` on `toolGroupService` | Call those same methods directly on the group returned by `toolGroupService.getToolGroup(id)`. |
 
-## Leave a mode
+## Cleaning up when leaving a mode
 
-Services clear their own state when a mode closes. Remove calls to
-`destroy()`, `hideAll()`, `hide()` and `clearMeasurements()` that only cleaned
-up built-in services. Early cleanup can discard data before an extension
-has a chance to save it. [Keep cleanup for your own subscriptions and timers](../for-agents/3-modes-and-protocols.md#drop-the-cleanup-that-services-now-do).
+:::warning Don't tear down built-in services in `onModeExit`
+Built-in services now clean up their own state when a mode closes. Delete calls
+to `destroy()`, `hideAll()`, `hide()`, and `clearMeasurements()` that were only
+resetting built-in services—running them early can wipe data before another
+extension has a chance to save it.
+:::
 
-Register a custom service as before. Give it an `onModeExit()` that clears
-its state. If it holds unsaved work, implement `hasUnsavedChanges()` so
-the viewer can warn the reader before leaving.
+Keep your `onModeExit` cleanup strictly for your own subscriptions, timers, and
+custom state (see
+[Drop the cleanup that services now do](../for-agents/3-modes-and-protocols.md#drop-the-cleanup-that-services-now-do)).
+If you register a custom service, give it an `onModeExit()` to reset its own
+state—and implement `hasUnsavedChanges()` if it holds edits that the viewer
+should warn about before leaving.

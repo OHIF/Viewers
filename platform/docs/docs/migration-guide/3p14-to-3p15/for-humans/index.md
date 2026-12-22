@@ -3,101 +3,140 @@ id: index
 sidebar_position: 1
 sidebar_label: For humans
 title: What changes in OHIF 3.15
-summary: What readers will notice in OHIF 3.15, which services changed and why, and how to plan the upgrade from 3.14.
+summary: What users and developers will notice in OHIF 3.15, why the core architecture changed, and which decisions to make before upgrading from 3.14.
 ---
 
 import DocCardList from '@theme/DocCardList';
 
 # What changes in OHIF 3.15
 
-OHIF 3.15 uses Cornerstone 6 to draw images and findings. This guide explains
-what readers will see and which decisions to make before rollout.
+OHIF 3.15 moves the viewer onto Cornerstone 6. Beyond the rendering upgrade,
+this release cleans up several long-standing architectural knots: multiple
+incompatible image viewports, competing display-set splitters, and hydration
+prompts that mutated imported objects in place.
 
-If you maintain a mode or extension, [compare the 3.14 and 3.15 service APIs](./5-services.md)
-to see which calls to replace, which to delete and why. The
-[guide for coding agents](../for-agents/index.md) walks through the codemods
-and the rest of the upgrade.
+This guide is for the engineers, product owners, and clinical leads planning
+the upgrade. It explains what your users will actually see on screen, why the
+underlying services changed, and which product decisions you need to settle
+before changing code.
 
-## What your readers will notice
+- Maintaining a mode, extension, or plugin? Jump to the
+  [3.14 vs. 3.15 service API guide](./5-services.md) to see what was removed,
+  what replaced it, and why.
+- Ready to execute the upgrade? Hand the
+  [coding-agent guide](../for-agents/index.md) (plus your decisions from below)
+  to your migration workflow.
 
-| When a reader | In 3.14 | In 3.15 |
+## What your users will notice
+
+Even if you ship only the built-in modes, clinicians and reviewers will see a
+few workflow changes right away:
+
+| When a user... | In OHIF 3.14 | In OHIF 3.15 |
 | --- | --- | --- |
-| Opens a SEG or RTSTRUCT | The pane switched to a dedicated viewport and asked whether to open the segmentation | The findings draw on the images they reference, read-only, in the pane where they were opened. **Close** brings back the series that was there before. |
-| Wants to go on working with an imported finding | Answering the prompt turned the loaded object into the editable one | **Load** keeps the findings in the session and shows them in every pane with matching images. Where the mode allows editing the reader can change them, and the stored original stays as it was. |
-| Opens a measurement SR | A preview asked whether to continue tracking the measurements | The findings open read-only on their images. The reader steps through them, and presses **Load** to continue from them. |
-| Turns a series into an MPR | A stack viewport was replaced by volume viewports | The same planar viewport draws the new plane |
-| Leaves with unsaved edits | Only the measurement tracking workflow asked about them | The viewer asks before it discards edits to imported findings |
-| Downloads a report or segmentation | The object also appeared in the study browser | The file is downloaded and nothing else changes. The edits still count as unsaved. |
-| Reads PET in the TMTV mode | A fixed window applied when SUV was available | Cornerstone picks the first window from the units of the decoded data |
-| Exports a 4D report | Columns were named `Time Point 0`, `Time Point 1` and so on | Columns are named `Dimension Group 1`, `Dimension Group 2` and so on |
+| Opens a SEG or RTSTRUCT | The viewport switched to a dedicated SEG/RT viewport and prompted whether to hydrate it. | The findings open read-only on top of their referenced images in the current viewport. Clicking **Close** restores whatever series was there before. |
+| Wants to keep working with an imported finding | Accepting the prompt hydrated the object and immediately turned it editable. | Clicking **Load** brings the findings into the session across every viewport showing matching images. Modes that allow editing let users modify a working copy while leaving the stored original untouched. |
+| Opens a measurement SR | A preview banner asked whether to track the measurements. | Measurements open read-only on their referenced images so the user can step through them first, then click **Load** to carry them into the session. |
+| Switches a series into MPR | The stack viewport was torn down and replaced by volume viewports. | The same planar viewport switches planes in place without replacing the viewport. |
+| Leaves the viewer with unsaved edits | Only the measurement-tracking workflow warned before discarding work. | The viewer warns before discarding unsaved edits to imported findings as well. |
+| Downloads a report or segmentation | The downloaded object also showed up in the study browser. | The file downloads cleanly and nothing is added to the study browser. Any in-session edits still count as unsaved. |
+| Views PET in TMTV mode | A fixed window/level preset was applied whenever SUV was available. | Cornerstone chooses the initial window from the decoded data's actual units. |
+| Exports a 4D CSV report | Columns were labeled `Time Point 0`, `Time Point 1`, and so on. | Columns are labeled `Dimension Group 1`, `Dimension Group 2`, and so on. |
 
-Show readers who work with imported segmentations or reports how to close a
-review, load findings and reopen a saved revision.
+:::tip Brief your clinical users ahead of rollout
+If your team regularly opens saved segmentations, RTSTRUCTs, or measurement
+SRs, give them a quick walkthrough of the new **Review → Close / Load** flow
+and how saved revisions appear alongside originals in the study browser.
+:::
 
-## Why the pieces moved
+## Why the architecture changed
 
-**One viewport for images.** A CT in 3.14 could sit in a stack viewport, a
-volume viewport, a SEG viewport or the tracking viewport, and each one had its
-own loading and cleanup. Now the Cornerstone host draws acquired images, MPR,
-fusion and findings. See [One viewport for images](./1-image-panes.md).
+Four shifts drive almost every breaking change in 3.15:
 
-**One way to make display sets.** Extensions used to build display sets
-themselves, so two extensions could disagree about a series. In 3.15 the split
-rules make every display set and an extension only adds its own fields. See
-[Display sets and their owners](./2-display-sets.md).
-
-**Findings with an original and a revision.** An imported object is a record.
-Editing it creates a revision with its own identity and its own save state. See
-[Review, load and save](./3-review-and-save.md).
-
-**Numbers with explicit units.** PET windows, thresholds and exports state
-which units they use, and the viewer refuses to guess. See
-[PET, 4D and playback](./4-pet-4d-and-playback.md).
+- **One viewport for images.** In 3.14, the same CT could end up in a stack
+  viewport, a volume viewport, a SEG viewport, or a tracked viewport—each with
+  its own lifecycle and cleanup logic. In 3.15, a single Cornerstone host
+  renders acquired slices, MPR, fusion, and overlaid findings. See
+  [One viewport for images](./1-image-panes.md).
+- **One source of truth for display sets.** Previously, SOP class handlers
+  grouped series into display sets themselves, so two extensions could disagree
+  on how to split the same series—and a backend couldn't reproduce the grouping.
+  In 3.15, declarative split rules create every display set, and extensions only
+  attach their own metadata and loaders. See
+  [Display sets and their owners](./2-display-sets.md).
+- **Non-destructive review and revisions.** Imported segmentations, contours,
+  and reports are treated as immutable records. Reviewing them doesn't alter
+  them, and editing creates a separate working revision with its own identity
+  and save state. See [Review, load and save](./3-review-and-save.md).
+- **Explicit units for quantitative tools.** PET windowing, TMTV thresholds,
+  and 4D exports now declare their units explicitly instead of silently guessing
+  or applying SUV scaling to incompatible decay-correction modes. See
+  [PET, 4D and playback](./4-pet-4d-and-playback.md).
 
 ## Decisions to settle first
 
-A coding agent can rename settings and replace calls. It cannot decide the
-following for your site. Write the answers down before the work starts, because
-the agent guide asks for them.
+Codemods and coding agents can rename imports and rewrite service calls, but
+they can't make product calls for your deployment. Write down your answers to
+these seven questions before starting the code migration—the agent guide will
+ask for them.
 
-1. **Who may edit imported findings?** The Basic Viewer turns segmentation
-   editing off with `panelSegmentation.disableEditing`. A SEG or RTSTRUCT can
-   still be loaded there, and it stays locked. The Segmentation mode allows
-   editing. Measurement reports can be edited unless you set
-   `panelMeasurement.disableEditing`. A reading-only mode should also set
-   `editing: false` on its panes, because hiding a button does not stop a
-   command.
-2. **Where should an opened SEG, RTSTRUCT or SR appear?** During the review it
-   shows in the pane where it was opened, and after **Load** in every pane with
-   matching images. Code that opens findings can ask for `share: 'compatible'` to
-   show them everywhere from the start. Decide which of your workflows want that.
-3. **Should a measurement cross series?** A Length drawn on the CT belongs to
-   the CT. The TMTV layout widens this so the same annotation appears on the
-   PET. A custom fusion layout has to ask for it.
-4. **Where do saved revisions go?** A save counts only after the server
-   confirms the stored instance. Choose the destination, and decide whether a
-   revision joins the original series or starts a new one.
-5. **What should happen without a GPU?** `renderBackend: 'auto'` falls back to
-   the CPU for planar panes, and `showCPUFallbackMessage` tells the reader.
-   3D panes still need WebGL.
-6. **Who reads your exports?** The 4D columns were renamed, and CSV cells are
-   now quoted and escaped. Find the scripts and spreadsheets that parse them.
-7. **When do plugins switch?** A plugin built for 3.14 will not work in 3.15.
-   Rebuild every plugin and release it together with the viewer.
+1. **Who is allowed to edit imported findings?**
+   Basic Viewer turns segmentation editing off via
+   `panelSegmentation.disableEditing`, so a loaded SEG or RTSTRUCT can be
+   inspected but stays locked. Segmentation mode allows editing, and measurement
+   reports are editable unless you set `panelMeasurement.disableEditing`. For a
+   strictly read-only mode, also set `editing: false` on its viewport panes so
+   keyboard shortcuts and commands are blocked too—not just panel buttons.
 
-## Plan the rollout
+2. **Should an opened SEG, RTSTRUCT, or SR stay in one viewport or appear everywhere?**
+   By default, a review shows only in the viewport where the user opened it, and
+   clicking **Load** shares it across all viewports displaying compatible
+   images. If a custom workflow expects findings to show across every matching
+   viewport immediately on open, call `open` with `share: 'compatible'`.
 
-1. List the modes, extensions, data sources, configuration files and
-   customization modules that your deployment loads. The agent guide starts
-   with an [inventory](../for-agents/index.md#1-take-an-inventory) you can
-   review.
-2. Migrate on a branch. Keep the 3.14 build and its configuration available
-   for a rollback.
-3. Compare both versions on copies of representative studies. Include one PET/CT,
-   one 4D series, one study with several SEG revisions, one RTSTRUCT and one
-   measurement report.
-4. Ask a reader from each workflow to check the result. Saving and reopening
-   deserves the most attention.
-5. Release the viewer and the rebuilt plugins in one step.
+3. **Should new measurements cross series (for example, CT onto PET)?**
+   By default, a Length drawn on a CT belongs only to that CT series. The TMTV
+   hanging protocol explicitly widens its annotation scope so the same
+   measurement appears on the PET too. If you have a custom fusion layout, decide
+   whether to opt into that wider scope or keep drawings per-series.
+
+4. **Where should saved revisions live?**
+   In 3.15, a save only counts as saved once the server confirms the stored
+   instance. Decide which server receives saves and whether new revisions should
+   append to the original series or create a new one.
+
+5. **How should the viewer behave on machines without a GPU?**
+   With `renderBackend: 'auto'`, planar viewports automatically fall back to CPU
+   rendering (including MPR, fusion, and labelmaps), while 3D viewports still
+   require WebGL. Decide whether to keep `showCPUFallbackMessage` enabled so
+   users know why a workstation feels slower than usual.
+
+6. **Do external scripts or pipelines parse your CSV exports?**
+   4D report columns were renamed to 1-based `Dimension Group` labels, and CSV
+   cells are now properly quoted and escaped. Track down any spreadsheets,
+   scripts, or downstream tools that parse OHIF exports so they aren't broken by
+   the format cleanup.
+
+7. **How will you coordinate plugin releases?**
+   Extensions and modes built for OHIF 3.14 are not binary-compatible with 3.15.
+   Plan to rebuild every runtime plugin and deploy them alongside the upgraded
+   viewer in a single release.
+
+## Planning the rollout
+
+1. **Take an inventory.** List every mode, extension, data source, config file,
+   and customization module your deployment loads. The agent guide starts with
+   an [inventory step](../for-agents/index.md#1-take-an-inventory) you can
+   review first.
+2. **Migrate on a branch and keep a rollback path.** Keep your working 3.14
+   build and configuration ready while you validate 3.15.
+3. **Test on copies of real studies.** Compare 3.14 and 3.15 side by side on
+   representative data: a PET/CT study, a 4D series, a study with multiple SEG
+   revisions, an RTSTRUCT, and a measurement SR.
+4. **Have real users sign off on save/reopen.** Ask someone from each clinical
+   workflow to test saving a revision and reopening it—that's where subtle
+   expectations show up fastest.
+5. **Ship viewer and plugins together.** Roll out the 3.15 host and all rebuilt
+   plugins in one coordinated step.
 
 <DocCardList />
