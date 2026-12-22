@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { ViewportPageObject } from './pages';
 
 import {
   checkForGridScreenshot,
@@ -6,9 +7,10 @@ import {
   getViewportCanvasStats,
   screenShotPaths,
   test,
-  visitStudy,
+  visitStudyOptions,
+  waitForViewportsRendered,
 } from './utils';
-import { getPaneView } from './utils/findings';
+import { getPaneView, setPaneZoom } from './utils/findings';
 
 const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const mipId = 'mipSagittal';
@@ -63,22 +65,7 @@ function readMipError(page: Page) {
   }, mipId);
 }
 
-test('renders the TMTV grid and rotates the PET maximum intensity projection', async ({
-  page,
-  viewportPageObject,
-}) => {
-  await visitStudy(page, studyInstanceUID, 'tmtv');
-
-  // CT, PT and fusion, each as axial, sagittal and coronal, plus the MIP
-  await expect(viewportPageObject.panes).toHaveCount(10);
-
-  await checkForGridScreenshot({
-    page,
-    viewportPageObject,
-    screenshotPath: screenShotPaths.tmtvRendering.tmtvDisplayedCorrectly,
-  });
-
-  // The MIP occupies less of the grid than the screenshot's tolerance.
+async function checkMipRotation(page: Page, viewportPageObject: ViewportPageObject) {
   await expect.poll(() => readMipError(page)).toBeLessThan(mipTolerance);
 
   // A notch of the wheel turns the MIP by 5 degrees around the patient, and draws it from there.
@@ -93,5 +80,59 @@ test('renders the TMTV grid and rotates the PET maximum intensity projection', a
     })
     .toBe(5);
   await expect.poll(digest).not.toBe(front);
+  // The CPU preview can already look right while the viewport still reports a pending slab.
+  await waitForViewportsRendered(page, { settle: false });
+  await expect.poll(() => readMipError(page)).toBeLessThan(mipTolerance);
+}
+
+test('renders the TMTV grid and rotates the PET maximum intensity projection', async ({
+  page,
+  viewportPageObject,
+}) => {
+  await visitStudyOptions(page, studyInstanceUID, { mode: 'tmtv', waitForNetworkIdle: false });
+
+  // CT, PT and fusion, each as axial, sagittal and coronal, plus the MIP
+  await expect(viewportPageObject.panes).toHaveCount(10);
+  await checkForGridScreenshot({
+    page,
+    viewportPageObject,
+    screenshotPath: screenShotPaths.tmtvRendering.tmtvDisplayedCorrectly,
+  });
+
+  // The MIP occupies less of the grid than the screenshot's tolerance.
+  await checkMipRotation(page, viewportPageObject);
+});
+
+test('finishes the rotated PET projection on CPU even in a tall pane', async ({
+  page,
+  viewportPageObject,
+}) => {
+  await page.route('**/app-config.js*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: (await response.text()) + '\nwindow.config.renderBackend = "cpu";',
+    });
+  });
+  await visitStudyOptions(page, studyInstanceUID, { mode: 'tmtv', waitForNetworkIdle: false });
+  await expect(viewportPageObject.panes).toHaveCount(10);
+  await waitForViewportsRendered(page, { settle: false });
+  expect(await page.evaluate(() => (window as any).cornerstone.getRenderBackend())).toBe('cpu');
+  await checkMipRotation(page, viewportPageObject);
+
+  // With the PET filling the tall pane, the full slab really does exceed the CPU budget.
+  // The warning must explain a standing limit, and clear when the projection fits again.
+  const indicator = (await viewportPageObject.getById(mipId)).pane.getByTestId(
+    'fidelity-indicator'
+  );
+  const { zoom } = await getPaneView(page, mipId);
+  await setPaneZoom(page, mipId, 20);
+  await expect(indicator).toHaveAccessibleName('Image fidelity: reduced');
+  await indicator.hover();
+  await expect(page.getByRole('tooltip')).toContainText(
+    'Detail is reduced to keep rendering responsive'
+  );
+  await setPaneZoom(page, mipId, zoom);
+  await expect(indicator).toHaveAccessibleName('Image fidelity: full resolution');
   await expect.poll(() => readMipError(page)).toBeLessThan(mipTolerance);
 });

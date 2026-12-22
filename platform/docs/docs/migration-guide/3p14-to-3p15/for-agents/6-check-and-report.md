@@ -120,6 +120,7 @@ and compare each result with what you recorded in 3.14.
 | Failed save | Repeat with a server that refuses the instance, then leave the study | An error, a copy that is still unsaved, and a warning before the edits are lost |
 | Missing data | Open a finding whose images are not in the study | A clear message in the pane, and a retry that works once the images arrive |
 | PET | Open a scaled and an unscaled PET. Read a value and export a report. | The units are named, and the numbers match the baseline for the scaled series |
+| TMTV | Rotate the PET MIP by one wheel step and let it settle. Repeat on CPU. | The view turns 5°. A projection that fits reaches `done`. Above the CPU limit, expect `lossy` with `transient: false` until the view fits again. |
 | 4D and video | Play, seek, change the dimension group, then leave during a load | Playback follows, and nothing from the first study shows up in the next one |
 | Calibration | Calibrate a directly displayed image, then measure on it | The Length uses the new spacing |
 | Custom viewport | Open its content, then switch to another item before it has loaded | The second item shows, and the layout finishes loading |
@@ -140,6 +141,11 @@ and good to copy from.
 - `tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts` paints on a copy and checks the
   original.
 - `tests/SRReviewAndEdit.spec.ts` steps through a report and edits it.
+- `tests/SRReopen.spec.ts` checks that a saved revision resumes one working copy.
+- `tests/SRDownload.spec.ts` checks which measurements go into CSV and DICOM SR.
+- `tests/Crosshairs.spec.ts` checks the projection and rotation of linked planes.
+- `tests/TMTVRendering.spec.ts` compares the rendered PET pixels with maxima
+  along the corresponding rays and checks the CPU warning after zooming.
 - `tests/ViewportTransitions.spec.ts` changes orientation, layout and content.
 
 Assert what is drawn as well as the state of a service. A pane can have the right

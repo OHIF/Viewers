@@ -57,17 +57,23 @@ leaving the underlying CT and viewport position untouched.
 
 ## Projections and MIP rotation in TMTV
 
-- **Crosshair slabs:** Dragging a crosshair slab handle now defaults to
+- **Crosshair slabs.** Dragging a crosshair slab handle now defaults to
   maximum intensity projection (MIP). If your hanging protocol explicitly picked
   a different blend mode (such as average intensity), dragging preserves that
   choice. In a TMTV fusion viewport, adjusting the slab updates the CT layer and
-  keeps the PET overlay on its selected slice.
-- **Tall PET MIP rotation:** Each mouse-wheel step rotates the PET MIP by 5°.
+  keeps the PET overlay on its selected slice. Each MPR plane keeps its own
+  thickness and projection mode when you leave MPR and return.
+- **Tall PET MIP rotation.** Each mouse-wheel step rotates the PET MIP by 5°.
   During continuous scrolling, the GPU renders oblique views with fewer ray
   samples to keep interaction responsive, then automatically redraws the final
   angle at full quality as soon as you pause (no extra click or scroll needed).
   Test both the scrolling smoothness and the resting image quality on your
   clinical monitors.
+- **CPU rendering.** Empty margins around the PET no longer count toward the
+  sampling limit. At high magnification the projection itself can still exceed
+  that limit. The warning then says that detail is reduced. Waiting longer
+  won't improve this view. Zoom out or make the pane smaller to bring the
+  projection back within the limit.
 
 ## Stricter SUV calculation
 
