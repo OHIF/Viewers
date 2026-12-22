@@ -40,9 +40,10 @@ function getEnabledTools(toolGroupId: string) {
   );
 }
 
-/** Runs the command of a switch while `activeTool` is the active tool. */
-function toggle(buttonId: string, activeTool: string, value: boolean) {
-  const { actions } = commandsModule({
+const refreshToolbarState = jest.fn();
+
+function getActions(activeTool: string) {
+  return commandsModule({
     servicesManager: {
       services: {
         viewportGridService: { getActiveViewportId: () => 'viewport' },
@@ -50,16 +51,30 @@ function toggle(buttonId: string, activeTool: string, value: boolean) {
           getActiveToolForViewport: () => activeTool,
           getToolGroupForViewport: () => ToolGroupManager.getToolGroup('default'),
           getToolGroup: ToolGroupManager.getToolGroup,
-          getToolGroupIds: () => TOOL_GROUP_IDS,
+          getToolGroupIds: () => ToolGroupManager.getAllToolGroups().map(({ id }) => id),
         },
+        toolbarService: { refreshToolbarState },
       },
     },
     commandsManager: {},
     extensionManager: {},
-  } as never);
+  } as never).actions;
+}
+
+/** Runs the command of a switch while `activeTool` is the active tool. */
+function toggle(buttonId: string, activeTool: string, value: boolean) {
   const { commands } = getInterpolateSwitch(buttonId).option;
 
-  actions[commands.commandName]({ ...commands.commandOptions, value });
+  getActions(activeTool)[commands.commandName]({ ...commands.commandOptions, value });
+}
+
+function createToolGroup(toolGroupId: string) {
+  const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
+  toolGroup.addTool(PlanarFreehandContourSegmentationTool.toolName);
+  toolGroup.addTool(LivewireContourSegmentationTool.toolName);
+  SPLINE_TOOLS.forEach(toolName =>
+    toolGroup.addToolInstance(toolName, SplineContourSegmentationTool.toolName)
+  );
 }
 
 describe('setInterpolationToolConfiguration', () => {
@@ -70,14 +85,8 @@ describe('setInterpolationToolConfiguration', () => {
   });
 
   beforeEach(() => {
-    TOOL_GROUP_IDS.forEach(toolGroupId => {
-      const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
-      toolGroup.addTool(PlanarFreehandContourSegmentationTool.toolName);
-      toolGroup.addTool(LivewireContourSegmentationTool.toolName);
-      SPLINE_TOOLS.forEach(toolName =>
-        toolGroup.addToolInstance(toolName, SplineContourSegmentationTool.toolName)
-      );
-    });
+    refreshToolbarState.mockClear();
+    TOOL_GROUP_IDS.forEach(createToolGroup);
   });
 
   afterEach(() => {
@@ -114,22 +123,33 @@ describe('setInterpolationToolConfiguration', () => {
     expect(CONTOUR_TOOLS).toContain(evaluator.toolName);
   });
 
-  it.each([
-    'PlanarFreehandContourSegmentationTool',
-    'LivewireContourSegmentationTool',
-    'SplineContourSegmentationTool',
-  ])('keeps the setting when %s is selected', buttonId => {
-    const { props } = segmentationToolbarButtons.find(({ id }) => id === buttonId);
-    const run = jest.fn();
+  it('refreshes the switches after it set the tools', () => {
+    refreshToolbarState.mockImplementationOnce(() => {
+      expect(getEnabledTools('default')).toEqual(CONTOUR_TOOLS);
+    });
 
-    buildButtonCommands(props as never, {}, { commandsManager: { run } } as never).forEach(
+    toggle('LivewireContourSegmentationTool', 'LivewireContourSegmentationTool', true);
+
+    expect(refreshToolbarState).toHaveBeenCalledWith({ viewportId: 'viewport' });
+  });
+
+  it('sets a tool group that was created later when a tool is selected', () => {
+    const buttonId = 'PlanarFreehandContourSegmentationTool';
+    const { props } = segmentationToolbarButtons.find(({ id }) => id === buttonId);
+    const actions = getActions(buttonId);
+    const commandsManager = {
+      run: ({ commandName, commandOptions }, options) =>
+        commandName === 'setInterpolationToolConfiguration' &&
+        actions[commandName]({ ...commandOptions, ...options }),
+    };
+    createToolGroup('late');
+
+    // The refresh of the toolbar gives every switch the value of the setting.
+    const options = props.options.map(option => ({ ...option, value: true }));
+    buildButtonCommands({ ...props, options } as never, {}, { commandsManager } as never).forEach(
       command => command()
     );
 
-    expect(run).toHaveBeenCalled();
-    expect(run).not.toHaveBeenCalledWith(
-      expect.objectContaining({ commandName: 'setInterpolationToolConfiguration' }),
-      expect.anything()
-    );
+    expect(getEnabledTools('late')).toEqual(CONTOUR_TOOLS);
   });
 });

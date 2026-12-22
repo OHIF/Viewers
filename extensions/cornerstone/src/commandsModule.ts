@@ -2599,6 +2599,10 @@ function commandsModule({
           }
         });
       });
+
+      // Selecting a tool sends the value of its switch again, so the switches of
+      // the other tools must show the new setting before one of them is selected.
+      toolbarService.refreshToolbarState({ viewportId });
     },
     setSimplifiedSplineForSplineContourSegmentationTool: ({ value: simplifiedSpline }) => {
       const viewportId = viewportGridService.getActiveViewportId();
