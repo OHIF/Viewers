@@ -1,4 +1,5 @@
 ---
+sidebar_position: 11.2
 sidebar_label: 'De-forking (fork → workspace)'
 title: 'De-forking: move customizations out of a Viewers fork'
 summary: The recipe for teams whose customizations live inside a fork of the Viewers repo — inventory the additive changes, scaffold a workspace pinned to the fork's base tag, move each plugin in and migrate it, port config, parity-check, and retire the fork. States plainly what a workspace cannot hold.
@@ -132,7 +133,7 @@ rewrites).
 
 `migrate` changes a plugin's packaging and build only; it never edits source. A
 plugin written for an older OHIF usually needs code changes too, for the
-version the workspace runs. Work through the [migration guides](./index.md)
+version the workspace runs. Work through the [migration guides](../index.md)
 from the version the plugin was written for up to the pinned one. Anything you
 miss shows up in the parity check (Step 5).
 
@@ -209,6 +210,6 @@ Once parity holds:
 
 - **[CLI-era extension → 2026 contract](./cli-era-extensions.md)** — the
   per-plugin rewrite reference this guide sends each moved plugin through.
-- **[Extension installation](../platform/extensions/installation.md)** and
-  **[`pluginConfig.json` reference](../platform/extensions/pluginConfig.md)** —
+- **[Extension installation](../../platform/extensions/installation.md)** and
+  **[`pluginConfig.json` reference](../../platform/extensions/pluginConfig.md)** —
   how plugins are declared once they live in the workspace.

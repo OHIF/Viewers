@@ -125,6 +125,13 @@ This guide covers changes when upgrading from OHIF version 3.13 to version 3.14.
   scaffold, `pnpm run plugin` or `platform/app/pluginConfig.json` to add, link or
   remove plugins, and `create-ohif migrate` to port a CLI-era package.
 
+- **[CLI-era extensions → 2026 contract](./cli-era-extensions.md)** — explains
+  each change that `create-ohif migrate` makes to an extension or mode generated
+  by the old OHIF CLI.
+
+- **[De-forking](./deforking.md)** — how to move extensions, modes and
+  configuration out of a fork of the Viewers repository into a workspace.
+
 - **[Published packages](./published-packages.md)** — npm releases narrow to
   `@ohif/core`, `@ohif/ui-next`, `@ohif/i18n`, `@ohif/extension-default`,
   `@ohif/extension-cornerstone`, `create-ohif` and `@ohif/app`. The

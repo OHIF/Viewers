@@ -200,7 +200,7 @@ feature and the structure of the final report.
 
 Upgrading from a release earlier than 3.14? Work through the
 [earlier migration guides](../../index.md) first. Plugins originally scaffolded
-with the old OHIF CLI also need the [packaging updates](../../cli-era-extensions.md).
+with the old OHIF CLI also need the [packaging updates](../../3p13-to-3p14/cli-era-extensions.md).
 
 ## Find a topic
 

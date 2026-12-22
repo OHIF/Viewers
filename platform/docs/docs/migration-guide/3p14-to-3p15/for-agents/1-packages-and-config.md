@@ -68,7 +68,7 @@ every built-in mode.
 Run [`create-ohif migrate`](./index.md#ohif-codemods) on the package. For a plugin
 on the CLI-era layout it replaces the webpack configuration, fixes `main` and
 `files`, and moves shared packages to `peerDependencies`. The
-[packaging guide](../../cli-era-extensions.md) explains each packaging line of the
+[packaging guide](../../3p13-to-3p14/cli-era-extensions.md) explains each packaging line of the
 report. A plugin that already follows the `create-ohif` template usually needs only
 the version changes above.
 
