@@ -602,26 +602,6 @@ export class ViewportPageObject {
 
     const crosshairHoverTimeout = 20000;
 
-    async function getSlabHandleLocator(locator: Locator) {
-      const startTime = Date.now();
-      const rectLocator = locator.locator('rect').first();
-      const circleLocator = locator.locator('circle').first();
-
-      while (Date.now() - startTime < crosshairHoverTimeout) {
-        if ((await rectLocator.count()) > 0) {
-          return rectLocator;
-        }
-
-        if ((await circleLocator.count()) > 0) {
-          return circleLocator;
-        }
-
-        await page.waitForTimeout(250);
-      }
-
-      throw new Error('Could not find slab thickness handle for crosshairs interaction');
-    }
-
     // Drive the drag from the handle's own bounding-box center rather than the
     // async window.mouseX/Y tracker: the tracker can lag behind the hover, which
     // makes the drag start from a stale point and rotate/resize nothing. Stepped
@@ -647,9 +627,20 @@ export class ViewportPageObject {
     async function increaseSlabThickness(locator: Locator, lineNumber: number, axis: string) {
       const lineLocator = locator.locator('line').nth(lineNumber);
       await lineLocator.click({ force: true });
-      await lineLocator.hover({ force: true, timeout: crosshairHoverTimeout });
 
-      const slabHandleLocator = await getSlabHandleLocator(locator);
+      // Hover a quarter of the way along the line to expose the rectangular
+      // slab handles. The midpoint is reserved for rotation.
+      const bounds = await lineLocator.boundingBox();
+      if (!bounds) {
+        throw new Error('Could not locate the crosshair line for a slab drag');
+      }
+      await lineLocator.hover({
+        force: true,
+        position: { x: bounds.width / 4, y: bounds.height / 4 },
+        timeout: crosshairHoverTimeout,
+      });
+
+      const slabHandleLocator = locator.locator('rect').first();
       await slabHandleLocator.hover({ force: true, timeout: crosshairHoverTimeout });
 
       const dx = axis === 'x' ? DRAG_DISTANCE : 0;

@@ -6,6 +6,7 @@ import { usePositionPresentationStore } from '../../stores/usePositionPresentati
 import type {
   DisplaySetAppearance,
   LutPresentation,
+  LutPresentationProperties,
   PositionPresentation,
   Presentations,
 } from '../../types/Presentation';
@@ -75,7 +76,12 @@ export function capturePresentation(
   };
 }
 
-/** Keeps a pane's presentation under its presentation ids. */
+/**
+ * Keeps a pane's presentation under its presentation ids. The panes of a
+ * display set share its look, so a window set in one plane shows in the next.
+ * A slab is a projection along the normal of its plane, so each plane keeps
+ * its own.
+ */
 export function writePresentation(
   presentationIds: AppTypes.PresentationIds | undefined,
   presentations: Presentations
@@ -89,10 +95,42 @@ export function writePresentation(
   }
 
   if (lutPresentationId && presentations.lutPresentation) {
-    useLutPresentationStore
-      .getState()
-      .setLutPresentation(lutPresentationId, presentations.lutPresentation as LutPresentation);
+    const { lutPresentationStore, setLutPresentation } = useLutPresentationStore.getState();
+    const { shared, projection } = splitProjections(presentations.lutPresentation.properties);
+    const projections = { ...lutPresentationStore[lutPresentationId]?.projections };
+    if (positionPresentationId) {
+      if (Object.keys(projection).length) {
+        projections[positionPresentationId] = projection;
+      } else {
+        // Reset clears this plane's slab even if a different plane is saved next.
+        delete projections[positionPresentationId];
+      }
+    }
+    setLutPresentation(lutPresentationId, {
+      ...presentations.lutPresentation,
+      properties: shared,
+      projections,
+    });
   }
+}
+
+/** The window and color settings follow the display set. The projection follows the plane. */
+function splitProjections(properties: LutPresentationProperties) {
+  const shared: LutPresentationProperties = {};
+  const projection: LutPresentationProperties = {};
+  for (const [displaySetId, appearance] of Object.entries(properties)) {
+    const { slabThickness, blendMode, ...rest } = appearance;
+    if (Object.keys(rest).length) {
+      shared[displaySetId] = rest;
+    }
+    if (slabThickness !== undefined || blendMode !== undefined) {
+      projection[displaySetId] = {
+        ...(slabThickness !== undefined && { slabThickness }),
+        ...(blendMode !== undefined && { blendMode }),
+      };
+    }
+  }
+  return { shared, projection };
 }
 
 /** The presentation that a pane with these ids kept, if any. */
@@ -111,11 +149,17 @@ export function readPresentation(
     return undefined;
   }
 
+  const appearances = { ...lut?.properties };
+  const projections = lut?.projections?.[positionPresentationId] ?? {};
+  for (const [displaySetId, projection] of Object.entries(projections)) {
+    appearances[displaySetId] = { ...appearances[displaySetId], ...projection };
+  }
+
   return {
     viewReference: position?.viewReference,
     framing: position?.viewPresentation,
     viewportType: position?.viewportType,
-    appearances: lut?.properties ?? {},
+    appearances,
     petUnits: lut?.petUnits,
   };
 }

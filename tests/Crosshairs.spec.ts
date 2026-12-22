@@ -1,8 +1,10 @@
 import {
+  getViewportCanvasStats,
   initializeMousePositionTracker,
   expect,
   test,
   visitStudy,
+  waitForViewportsRendered,
 } from './utils/index.js';
 
 /** Slower than default actionTimeout (10s); MPR crosshair SVG can lag on busy CI workers. */
@@ -89,11 +91,30 @@ async function areLayerLinesAxisAligned(page, layerId: string) {
 }
 
 async function expectCrosshairsReady(page) {
-  for (const layerId of ['svg-layer-mpr-axial', 'svg-layer-mpr-sagittal', 'svg-layer-mpr-coronal']) {
+  for (const layerId of [
+    'svg-layer-mpr-axial',
+    'svg-layer-mpr-sagittal',
+    'svg-layer-mpr-coronal',
+  ]) {
     const locator = page.locator(`#${layerId}`);
     await locator.waitFor({ state: 'visible' });
     await expect(locator.locator('line')).toHaveCount(4);
   }
+}
+
+/** Draws the slab of a pane with a named blend mode: a reference for what the crosshairs drew. */
+async function drawSlabAs(page, viewportId: string, blendMode: string) {
+  await page.evaluate(
+    ({ viewportId, blendMode }) => {
+      const { cornerstone, services } = window as any;
+      const viewport = services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      viewport.setDisplaySetAppearance(viewport.getSourceDisplaySetId(), {
+        blendMode: cornerstone.Enums.BlendModes[blendMode],
+      });
+      viewport.render();
+    },
+    { viewportId, blendMode }
+  );
 }
 
 test.beforeEach(async ({ page, leftPanelPageObject }) => {
@@ -140,13 +161,35 @@ test.describe('Crosshairs Test', async () => {
     await mainToolbarPageObject.crosshairs.click();
     await expectCrosshairsReady(page);
     const beforeIncrease = await getLayerSignature(page, 'svg-layer-mpr-axial');
+    const sagittal = () => getViewportCanvasStats({ page, viewportId: 'mpr-sagittal' });
+    await waitForViewportsRendered(page);
+    const slice = await sagittal();
 
+    // The handles in the axial pane set the slab of the sagittal pane. It draws the maximum of the
+    // slab: brighter than the slice, brighter than the average of the same slab, and the same
+    // pixels as an explicit maximum.
     await viewportPageObject.crosshairs.axial.increase();
+    await waitForViewportsRendered(page);
+    const slab = await sagittal();
+    expect(slab.nonBlackRatio).toBeGreaterThan(slice.nonBlackRatio);
+    await drawSlabAs(page, 'mpr-sagittal', 'AVERAGE_INTENSITY_BLEND');
+    await expect
+      .poll(async () => (await sagittal()).nonBlackRatio)
+      .toBeLessThan(slab.nonBlackRatio);
+    await drawSlabAs(page, 'mpr-sagittal', 'MAXIMUM_INTENSITY_BLEND');
+    await expect.poll(sagittal).toEqual(slab);
+
     await viewportPageObject.crosshairs.sagittal.increase();
     await viewportPageObject.crosshairs.coronal.increase();
     await expect
-      .poll(() => getLayerSignature(page, 'svg-layer-mpr-axial'), { timeout: CROSSHAIRS_DOM_TIMEOUT_MS })
+      .poll(() => getLayerSignature(page, 'svg-layer-mpr-axial'), {
+        timeout: CROSSHAIRS_DOM_TIMEOUT_MS,
+      })
       .not.toEqual(beforeIncrease);
+
+    // Reset takes the slab back.
+    await mainToolbarPageObject.moreTools.reset.click();
+    await expect.poll(sagittal).toEqual(slice);
   });
 
   test('should reset the crosshairs to the initial position when reset is clicked', async ({

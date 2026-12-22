@@ -1042,6 +1042,44 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     expect(viewport().framing).toEqual({ zoom: 2.5 });
   });
 
+  it('mounts another plane with the window but not the slab of the plane before, and gives each plane its own slab back', async () => {
+    const { service, assign, lastCall, viewport, element } = setup();
+    const { MAXIMUM_INTENSITY_BLEND, AVERAGE_INTENSITY_BLEND } = Enums.BlendModes;
+    const window = { voiRange: { lower: 0, upper: 80 } };
+    const slab = { slabThickness: 200, blendMode: MAXIMUM_INTENSITY_BLEND };
+    /** Shows the CT in a new layout, in a plane, and gives what the pane mounts it with. */
+    const show = async (plane: string, protocol?: Record<string, unknown>) => {
+      service.detachElement('vp');
+      service.attachElement('vp', element);
+      const layers = protocol && [{ displaySetId: 'ct', appearance: protocol }];
+      const mounted = assign(
+        { source: 'ct', layers },
+        {
+          orientation: plane,
+          presentationIds: {
+            positionPresentationId: `${plane}&ct&0`,
+            lutPresentationId: 'default&ct&0',
+          },
+        }
+      );
+      const { appearance } = lastCall().entries[0].options;
+      lastCall().commit();
+      await mounted;
+      return appearance;
+    };
+
+    await show('coronal');
+    viewport().setDisplaySetAppearance('ct', { ...window, ...slab });
+    expect(await show('acquisition')).toEqual(window);
+    expect(await show('coronal')).toEqual({ ...window, ...slab });
+
+    // A projection that a protocol names is its own, and stays with its plane too.
+    const protocol = { slabThickness: 30, blendMode: AVERAGE_INTENSITY_BLEND };
+    expect(await show('sagittal', protocol)).toEqual({ ...window, ...protocol });
+    expect(await show('acquisition')).toEqual(window);
+    expect(await show('sagittal', protocol)).toEqual({ ...window, ...protocol });
+  });
+
   it('follows a change another caller makes on the viewport', async () => {
     const { service, assign, lastCall, viewport, dataChanged } = setup();
 

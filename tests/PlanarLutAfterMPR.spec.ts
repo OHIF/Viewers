@@ -1,4 +1,10 @@
-import { expect, test, visitStudy, waitForViewportsRendered } from './utils';
+import {
+  expect,
+  getViewportCanvasStats,
+  test,
+  visitStudy,
+  waitForViewportsRendered,
+} from './utils';
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785';
@@ -37,6 +43,17 @@ test('a planar pane keeps its invert and window level after 1x1 -> MPR -> 1x1', 
   await expect
     .poll(async () => (await viewportPageObject.getNth(1)).getViewportType())
     .toBe('planar');
+
+  // The handles in the sagittal pane thicken the coronal plane, whose pane leaves last. Its slab
+  // stays with that plane.
+  const { sagittal } = viewportPageObject.crosshairs;
+  const coronal = async () =>
+    (await getViewportCanvasStats({ page, viewportId: 'mpr-coronal' })).digest;
+  await mainToolbarPageObject.crosshairs.click();
+  await expect(sagittal.locator.locator('line')).toHaveCount(4);
+  const coronalSlice = await coronal();
+  await sagittal.increase();
+  await expect.poll(coronal).not.toBe(coronalSlice);
   await toggleMPR(page);
 
   await expect(page.getByTestId('viewport-pane')).toHaveCount(1);

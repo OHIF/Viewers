@@ -34,6 +34,12 @@ export type LutPresentationProperties = Record<string, DisplaySetAppearance>;
 export interface LutPresentation {
   viewportType?: string;
   properties: LutPresentationProperties;
+  /**
+   * In the store, the slab of each display set and its blend mode, which
+   * belong to one plane: by the position presentation id of the pane. The
+   * presentation of a live pane has them in `properties`.
+   */
+  projections?: Record<string, LutPresentationProperties>;
   /** PET windows only apply in the units in which the reader set them. */
   petUnits?: Record<string, 'SUV' | 'native'>;
 }
