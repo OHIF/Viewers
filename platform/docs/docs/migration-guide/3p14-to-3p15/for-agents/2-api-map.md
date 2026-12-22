@@ -27,7 +27,7 @@ Search this page for the 3.14 name. Each table pairs it with what to use in 3.15
 | `@ohif/extension-cornerstone.utilityModule.volumeLoader` | `utilities.getDynamicVolumeInfo` of `@cornerstonejs/core` |
 | `getEnabledElement`, `dicomLoaderService` of `@ohif/extension-cornerstone.utilityModule.common` | `getCornerstoneViewport(id)` of `cornerstoneViewportService`, and `derivedDisplaySets.retrievePart10`. `getCornerstoneLibraries` stays. |
 | `isNextViewportsEnabled` of `@ohif/extension-cornerstone.utilityModule.tools` | Remove it. The module now also has `getReferenceLineColor`. |
-| `@ohif/extension-cornerstone-dicom-sr.utilityModule.tools` | Remove it. It held the names of the SR tools, which are gone. |
+| `@ohif/extension-cornerstone-dicom-sr.utilityModule.tools` | Keep it if you use `toolNames.DICOMSRDisplay`, `toolNames.SRRectangleROI` or `toolNames.SRPoint`. Remove the old `SRToolGroup` setup. |
 | `@ohif/seg`, `@ohif/sr` protocols | An image protocol. Open the finding on it with `grid.open(viewportId, id, { share })`. |
 
 ## Hanging protocols

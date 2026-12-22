@@ -85,10 +85,12 @@ lists public studies for measurements, MPR, SEG, RTSTRUCT, TMTV and SR review.
 
 ### OHIF codemods
 
-`create-ohif` has two commands for an upgrade. Use the CLI from the target
-release. In a 3.15 checkout replace `pnpm create ohif` in the examples with
-`node platform/create-ohif/bin/create-ohif.mjs` so you run the version in
-the checkout. Check that `--help` lists `codemod` before proceeding.
+`create-ohif` has two commands for an upgrade. The examples use the CLI in
+an installed OHIF 3.15 checkout. If you run them from another project, use
+the absolute path to the checkout's `create-ohif.mjs`. To use a published
+3.15 beta, first verify that `pnpm create ohif@beta --help` lists `codemod`.
+You can then replace `node platform/create-ohif/bin/create-ohif.mjs` with
+`pnpm create ohif@beta`.
 
 | Command | What it changes | Use it on |
 | --- | --- | --- |
@@ -99,8 +101,8 @@ Commit first, then preview. With `--dry-run` both commands print the full report
 and write nothing.
 
 ```sh
-pnpm create ohif codemod ./extensions ./modes ./config/app-config.js --dry-run
-pnpm create ohif migrate ./path-to-your-plugin --dry-run
+node platform/create-ohif/bin/create-ohif.mjs codemod ./extensions ./modes ./config/app-config.js --dry-run
+node platform/create-ohif/bin/create-ohif.mjs migrate ./path-to-your-plugin --dry-run
 ```
 
 - A `[rewrite]` line has one right answer. It is applied when you run the command

@@ -267,6 +267,10 @@ acquired images when the series was already scanned in it. The old values
 `'stack'` and `'volume'` still draw a planar pane, so nothing on the screen tells
 you that you missed one. Keep `'volume3d'`.
 
+Check panes that set `orientation` and omit `viewportType`. In 3.14 the default
+stack ignored that orientation. In 3.15 the planar viewport applies it. Remove
+`orientation` if the reader should always see the acquired images.
+
 Before you delete a `hydrateseg` group, note which panes it connected. It made
 an opened segmentation appear in all of them. If the owner wants to keep that,
 open the finding with [`share: 'compatible'`](./5-panes-and-findings.md#open-and-assign-panes).

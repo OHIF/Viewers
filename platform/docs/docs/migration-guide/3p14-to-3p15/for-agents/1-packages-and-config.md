@@ -93,6 +93,11 @@ protocol fields inside them.
 | `?viewportRendering=cpu` | `?renderBackend=cpu` | Ignored without a message |
 | `?customization=split/enableNewSplit` | Remove it. The split rules are always on. | Skipped with a console warning |
 
+Check sites that omitted the old spacing setting. In 3.14 the viewer allowed
+Cornerstone to fall back to metadata when image positions gave no usable slice
+spacing. In 3.15 `strictSliceSpacing` defaults to `true`. To keep the old
+fallback, set it to `false` and test a series that needs it.
+
 If a file has both `useCPURendering` and `genericViewports.viewportRendering`, carry
 over the second one, because it won in 3.14. It could also name a different backend
 for each viewport type. `renderBackend` is one value for all planar panes, so ask

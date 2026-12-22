@@ -52,5 +52,10 @@
     "modes/**/src/**/*",
     "tests/**/*"
   ],
-  "exclude": ["node_modules", "dist", "platform/create-ohif/test/fixtures/cli-era"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "platform/create-ohif/test/fixtures/cli-era",
+    "platform/create-ohif/test/fixtures/ohif-3.14/before"
+  ]
 }

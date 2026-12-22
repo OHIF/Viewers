@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// create-ohif: scaffolds OHIF workspaces, extensions, modes, and deployment configs.
+// create-ohif: scaffolds OHIF workspaces, extensions, modes, and deployment configs,
+// and migrates existing ones to the current release.
 //
-// Single-file ESM bin. Imports only node builtins plus @clack/prompts, which is
-// loaded lazily and ONLY for the interactive prompt flow, so fully-flagged
-// (non-interactive) invocations work even before dependencies are installed.
+// The scaffolder is this file. It imports only node builtins plus
+// @clack/prompts, which is loaded lazily and ONLY for the interactive prompt
+// flow, so fully-flagged (non-interactive) invocations work even before
+// dependencies are installed. `migrate` and `codemod` load ../codemods/, which
+// parses source files with @babel/parser.
 //
 // Template trees live in ../templates/<template>/. Dotfiles cannot ship inside
 // an npm tarball (npm pack always excludes .npmrc and consumes nested
@@ -80,10 +83,13 @@ const MODULES = {
 };
 const MODULE_KEYS = Object.keys(MODULES);
 
+const GUIDE_URL = 'https://docs.ohif.org/migration-guide/3p14-to-3p15/';
+
 const USAGE = `create-ohif ${selfVersion}
 
 Usage: create-ohif [name] [options]
        create-ohif migrate <path> [--dry-run]
+       create-ohif codemod <path...> [--dry-run]
 
   -t, --template <workspace|extension|mode|deployment>
       --scope <@scope>   prepended when the positional name is unscoped; quote it ('@acme')
@@ -96,11 +102,21 @@ Usage: create-ohif [name] [options]
       --help             print this message
       --version          print the create-ohif version
 
-migrate: ports a CLI-era (ohif-cli) standalone extension or mode at <path> to the
-current plugin contract. --dry-run prints the full migration report without
-touching any file; that report is the migration checklist.
+migrate: brings the extension or mode at <path> to this release. It ports a
+CLI-era (ohif-cli) package to the current plugin contract, then runs codemod on
+the package. --dry-run prints the full migration report without touching any
+file; that report is the migration checklist.
 Inside an OHIF checkout (<path> directly in its extensions/ or modes/), it
 leaves the plugin the way --in-tree scaffolds one.
+
+codemod: changes only source. It applies the OHIF 3.15 (Cornerstone 6) changes
+that have one right answer, and lists the uses of removed APIs that need a
+person. <path...> are files or folders: plugins, a workspace, an app config
+(app-config.js) or JSONC customizations. node_modules, dist, build, coverage and
+dot folders are left out. Commit first, preview with --dry-run, and read the
+diff. For calls into @cornerstonejs/*, also run cornerstone-migrate of
+@cornerstonejs/codemods.
+Guide: ${GUIDE_URL}
 `;
 
 function fail(message) {
@@ -484,7 +500,8 @@ function printSummary({ context, template, name, dirName, targetDir, checkoutRoo
 
 // ---------------------------------------------------------------------------
 // migrate subcommand: port a CLI-era standalone extension/mode to the
-// current plugin contract. Two report categories:
+// current plugin contract, and its source to the current release (../codemods/).
+// Two report categories:
 //   [rewrite] / [ok] — items migrate owns and applies automatically
 //   [flag]           — items migrate must never rewrite (manual follow-up)
 // --dry-run computes everything and prints the same report without writing;
@@ -669,124 +686,82 @@ function scanSourceImports(targetDir, flags) {
   }
 }
 
-// OHIF APIs that OHIF 3.15 (Cornerstone 6) removed or renamed and that a
-// plugin's source names directly. Flag-only, like the import scan. Comment
-// lines are skipped: the CLI templates describe getDisplaySetsFromSeries in one.
-const REMOVED_APIS = [
-  {
-    pattern: /\bgetDisplaySetsFromSeries\b/,
-    message:
-      'uses getDisplaySetsFromSeries, which the display set service no longer calls (split rules make every display set) — give the SOP class handler handlerNames and an extendDisplaySet, and add a split rule that names the handler',
-  },
-  {
-    pattern: /\bsopClassHandlerModule\.stack\b/,
-    message:
-      'names the "stack" SOP class handler, which is "@ohif/extension-default.sopClassHandlerModule.image" now — update sopClassHandlers and every displaySetsToDisplay',
-  },
-  {
-    pattern: /\bsetDisplaySetsForViewports?\b/,
-    message:
-      'calls setDisplaySetsForViewport(s), which ViewportGridService no longer has — use viewportGridService.open(viewportId, displaySetInstanceUID), or setAssignments for whole pane assignments',
-  },
-  {
-    pattern: /@ohif\/extension-cornerstone-dicom-(?:seg|rt|pmap)\.viewportModule\./,
-    message:
-      'names a SEG, RTSTRUCT or parametric map viewport, which no longer exists (they open in the Cornerstone viewport) — remove it from the layout; a missing viewport module stops the layout',
-  },
-  {
-    pattern: /@ohif\/extension-measurement-tracking\.viewportModule\./,
-    message:
-      'names the retired tracking viewport. Use @ohif/extension-cornerstone.viewportModule.cornerstone and keep tracking in the mode',
-  },
-  {
-    pattern:
-      /\bgetViewportInfo\b|\bcornerstoneViewportService\??\.(?:getViewportOptions|getOrientation|findViewport\w*)\b/,
-    message:
-      'reads the old viewport record. Use getViewportState(id) for the assignment or getViewportDisplaySets(id) for mounted display sets',
-  },
-  {
-    pattern:
-      /\b(?:setViewportData|setVolumesForViewport)\b|\bcornerstoneViewportService\??\.(?:updateViewport|enableViewport|disableElement)\b/,
-    message:
-      'directly configures a viewport. Use viewportGridService.open or setAssignments and let the viewport host manage its lifetime',
-  },
-  {
-    pattern:
-      /\bcornerstoneCacheService\b|@ohif\/extension-cornerstone\.utilityModule\.volumeLoader\b/,
-    message:
-      'uses the removed Cornerstone cache service or volume loader. Use displaySetService.load(id) for derived data and assign image display sets by id',
-  },
-  {
-    pattern:
-      /\b(?:getViewportAdapter|isNextViewport|isNextViewportsEnabled|PublicViewportOptions)\b/,
-    message:
-      'uses the removed viewport adapter. Use cornerstoneViewportService.getCornerstoneViewport(id) for the native viewport and pane assignments for layout',
-  },
-  {
-    pattern: /\b(?:getDisplaySetCache|_addDisplaySetsToCache)\b/,
-    message:
-      'uses the former display set cache. Read getActiveDisplaySets(), getDisplaySetsBy(predicate) or getDisplaySetByUID(id), and register generated rows with addDisplaySets',
-  },
-  {
-    pattern: /\b(?:onElementEnabled|setViewportIsReady|publishViewportsReady)\b/,
-    message:
-      'uses the old viewport readiness API. Call the host prop onViewportReady when the current assignment is ready',
-  },
-  {
-    pattern: /\buseToggleOneUpViewportGridStore\b/,
-    message: 'uses the former one-up store. Use viewportGridService.toggleOneUp instead',
-  },
-  {
-    pattern:
-      /\b(?:addRawMeasurement|annotationToMeasurement|addMeasurementSchemaKeys|updateColorMeasurement)\b|\bmeasurementService\??\.getAnnotation\b/,
-    message:
-      'uses the old measurement store. Register a mapper and create or read the native annotation in its collection. MeasurementService projects that state',
-  },
-  {
-    pattern:
-      /\b(?:jumpToSegmentCenter|jumpToSegmentNext)\b|\bsegmentationService\??\.highlightSegment\b/,
-    message:
-      'uses the old segment navigation API. Use segmentationService.jumpToSegment(id, index, { viewportId, direction, highlight })',
-  },
-  {
-    pattern: /\baddOrUpdateSegmentation\b/,
-    message:
-      'uses the old segmentation mirror. Use createLabelmapForDisplaySet or createContourForDisplaySet for new segmentations, and native segmentation state for edits',
-  },
-  {
-    pattern:
-      /\b(?:viewportNotification\.hydrate(?:SEG|RT|SR)?Message|measurement\.promptHydrateStructuredReport|cornerstone\.segmentation\.autoHydrateViewportTypes|onBeforeSRHydration|hydrateSecondaryDisplaySet|hydrateStructuredReport)\b/,
-    message:
-      'uses a retired hydration hook or prompt. Open the original read-only and make an editable copy explicitly',
-  },
-  {
-    pattern: /['"]@ohif\/(?:seg|sr)['"]/,
-    message:
-      'uses a removed hanging protocol. Assign the derived display set with viewportGridService.open in the image pane',
-  },
-];
+// The codemods, or the reason they cannot run. They need @babel/parser, which a
+// checkout has only after an install.
+async function loadCodemods() {
+  try {
+    return await import('../codemods/index.mjs');
+  } catch (error) {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') {
+      throw error;
+    }
+    fail(
+      'migrate and codemod read source files with @babel/parser, which is not installed.\n' +
+        'Install dependencies first (pnpm install), then re-run. No file was changed.'
+    );
+  }
+}
 
-function scanRemovedApis(targetDir, flags) {
-  const srcDir = path.join(targetDir, 'src');
-  if (!fs.existsSync(srcDir)) {
-    return;
+/** The report lines of the codemods, with paths relative to `root` where that is shorter. */
+function codemodLines(entries, root, kind) {
+  return entries
+    .filter(entry => entry.kind === kind)
+    .map(({ file, line, message }) => {
+      const relative = path.relative(root, file);
+      const shown = relative.startsWith('..') ? file : relative;
+      // Forward slashes regardless of platform, as in the import scan.
+      return `${shown.split(path.sep).join('/')}:${line} ${message}`;
+    });
+}
+
+async function runCodemod(targets, dryRun) {
+  for (const target of targets) {
+    if (!fs.existsSync(target)) {
+      fail(`codemod: ${target} does not exist`);
+    }
   }
-  const files = listFiles(srcDir).filter(file => /\.(js|jsx|ts|tsx|mjs|cjs)$/.test(file));
-  for (const file of files) {
-    const rel = path.relative(targetDir, file).split(path.sep).join('/');
-    fs.readFileSync(file, 'utf8')
-      .split('\n')
-      .forEach((line, index) => {
-        if (/^\s*(\/\/|\/\*|\*)/.test(line)) {
-          return;
-        }
-        for (const { pattern, message } of REMOVED_APIS) {
-          if (pattern.test(line)) {
-            flags.push(`${rel}:${index + 1} ${message}`);
-          }
-        }
-      });
+  const { runCodemods, SOURCE_FILE, TARGET } = await loadCodemods();
+  const other = targets.find(target => fs.statSync(target).isFile() && !SOURCE_FILE.test(target));
+  if (other) {
+    fail(`codemod: ${other} is not a JavaScript, TypeScript or JSONC file`);
   }
+  const { entries, filesRead, filesChanged, usesCornerstone } = runCodemods(targets, { dryRun });
+  const root = fs.realpathSync(process.cwd());
+  const rewrites = codemodLines(entries, root, 'rewrite');
+  const flags = codemodLines(entries, root, 'flag');
+  const section = (lines, tag) =>
+    lines.length > 0 ? lines.map(line => `  ${tag} ${line}`) : ['  (none)'];
+  console.log(
+    [
+      `create-ohif codemod: source changes for OHIF ${TARGET}`,
+      dryRun
+        ? 'Mode: dry-run — no files were changed. Re-run without --dry-run to apply the [rewrite] items.'
+        : 'Mode: applied.',
+      '',
+      'Automated rewrites:',
+      ...section(rewrites, '[rewrite]'),
+      '',
+      'Manual follow-ups (flag-only, never rewritten automatically):',
+      ...section(flags, '[flag]   '),
+      '',
+      `${rewrites.length} rewrite(s) ${dryRun ? 'pending' : 'applied'} in ${filesChanged} file(s), ${flags.length} manual follow-up(s). ${filesRead} file(s) read.`,
+      ...sourceNotes(rewrites, usesCornerstone),
+    ].join('\n')
+  );
+}
+
+function sourceNotes(rewrites, usesCornerstone) {
+  return [
+    ...(rewrites.some(line => line.includes('. Check: '))
+      ? ['', 'Note: "Check:" marks a rewrite whose result needs a look in the viewer.']
+      : []),
+    ...(usesCornerstone
+      ? [
+          '',
+          `Note: the source imports @cornerstonejs/*. Its own calls have codemods in @cornerstonejs/codemods (cornerstone-migrate); see ${GUIDE_URL}`,
+        ]
+      : []),
+  ];
 }
 
 function readTemplateFile(kind, rel) {
@@ -1738,9 +1713,14 @@ async function runMigrate(targetDir, dryRun) {
     }
   }
 
-  // -- flag-only source scan --------------------------------------------------
+  // -- source: the import scan (flag-only) and the codemods -------------------
   scanSourceImports(targetDir, flags);
-  scanRemovedApis(targetDir, flags);
+  const { runCodemods } = await loadCodemods();
+  const { entries, usesCornerstone } = runCodemods([targetDir], { dryRun });
+  const packageRoot = fs.realpathSync(targetDir);
+  const sourceRewrites = codemodLines(entries, packageRoot, 'rewrite');
+  sourceRewrites.forEach(line => note(true, line));
+  flags.push(...codemodLines(entries, packageRoot, 'flag'));
 
   // -- apply -------------------------------------------------------------------
   const pkgChanged = JSON.stringify(next) !== JSON.stringify(pkg);
@@ -1776,6 +1756,7 @@ async function runMigrate(targetDir, dryRun) {
           `Note: the versions of ${[...versionRewrites].join(', ')} ${dryRun ? 'will be' : 'were'} set to the host's. If your code was written for an older major version of any of them, check that package's breaking changes; the [rewrite] lines above show the old and new ranges.`,
         ]
       : []),
+    ...sourceNotes(sourceRewrites, usesCornerstone),
   ];
   console.log(lines.join('\n'));
 }
@@ -1824,8 +1805,15 @@ async function main() {
     await runMigrate(positionals[1], values['dry-run'] === true);
     return;
   }
+  if (positionals[0] === 'codemod') {
+    if (positionals.length < 2) {
+      fail(`Usage: create-ohif codemod <path...> [--dry-run]`);
+    }
+    await runCodemod(positionals.slice(1), values['dry-run'] === true);
+    return;
+  }
   if (values['dry-run']) {
-    fail('--dry-run is only valid with the migrate subcommand');
+    fail('--dry-run is only valid with the migrate and codemod subcommands');
   }
 
   if (positionals.length > 1) {
