@@ -182,6 +182,10 @@ class CornerstoneCacheService {
     // TODO - handle overlays and secondary display sets, but for now assume
     // the 1st display set is the one of interest
     const [displaySet] = displaySets;
+
+    // A video registers its playable URL here, which the viewport reads once.
+    await loadDisplaySetData(displaySet, this.servicesManager);
+
     if (!displaySet.imageIds) {
       displaySet.imagesIds = this._getCornerstoneStackImageIds(displaySet, dataSource);
     }

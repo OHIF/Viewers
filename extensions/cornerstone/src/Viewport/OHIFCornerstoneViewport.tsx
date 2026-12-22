@@ -275,6 +275,8 @@ const OHIFCornerstoneViewport = React.memo(
         viewportOptions.viewportType = STACK;
       }
 
+      let isObsolete = false;
+
       const loadViewportData = async () => {
         const viewportData = await cornerstoneCacheService.createViewportData(
           displaySets,
@@ -282,6 +284,12 @@ const OHIFCornerstoneViewport = React.memo(
           dataSource,
           initialImageIndex
         );
+
+        // The data can take long, e.g. the download of a video. It must not
+        // replace the data of display sets that were selected in the meantime.
+        if (isObsolete) {
+          return;
+        }
 
         // displaySets is this viewport's new state; the segmentation
         // presentation needs it to decide which hydrated segmentations are
@@ -313,6 +321,10 @@ const OHIFCornerstoneViewport = React.memo(
       };
 
       loadViewportData();
+
+      return () => {
+        isObsolete = true;
+      };
     }, [viewportOptions, displaySets, dataSource]);
 
     const Notification = customizationService.getCustomization('ui.notificationComponent');
