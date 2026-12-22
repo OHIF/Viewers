@@ -56,6 +56,8 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { readWorkspacePackages } from './workspace-packages.mjs';
+
 const scriptRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Where a package's declarations go, relative to the package. */
@@ -322,6 +324,9 @@ export function buildDeclarations({ repoRoot, packageDir, ts, sdkPackages }) {
   }
 
   const relToRepo = file => toPosix(path.relative(repoRoot, file));
+  const workspaceDirs = readWorkspacePackages(repoRoot).map(
+    ({ dir }) => realpath(path.join(repoRoot, dir)) + path.sep
+  );
   const ownerOf = file => packages.find(candidate => file.startsWith(candidate.src + path.sep));
   const outputRel = (owner, file) => toPosix(stripExtension(path.relative(owner.src, file)));
   const keyOf = (owner, rel) => `${owner.name}:${rel}`;
@@ -473,7 +478,11 @@ export function buildDeclarations({ repoRoot, packageDir, ts, sdkPackages }) {
       }
       return { specifier: published, ref: { owner: target, rel } };
     }
-    if (file.split(path.sep).includes('node_modules')) {
+    // TypeScript remembers a package lookup even when a symlink resolves
+    // outside node_modules. Workspace links still need an SDK owner above.
+    const linkedDependency =
+      resolved.isExternalLibraryImport && !workspaceDirs.some(dir => file.startsWith(dir));
+    if (file.split(path.sep).includes('node_modules') || linkedDependency) {
       if (isRelative(specifier) || path.isAbsolute(specifier)) {
         return { error: `'${specifier}' is a path into node_modules` };
       }

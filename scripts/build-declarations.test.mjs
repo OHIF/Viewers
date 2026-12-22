@@ -141,6 +141,42 @@ test('one declaration per source file, tests left out, the style import dropped'
   assert.match(result.files.get('types/index.d.ts'), /export type \* from '\.\/AppTypes'/);
 });
 
+function linkFakeLib(root, dir) {
+  const installed = path.join(root, 'node_modules/fake-lib');
+  const checkout = path.join(root, dir);
+  fs.mkdirSync(path.dirname(checkout), { recursive: true });
+  fs.renameSync(installed, checkout);
+  fs.symlinkSync(checkout, installed, process.platform === 'win32' ? 'junction' : 'dir');
+}
+
+test('a dependency linked from a checkout emits the same declarations as an install', t => {
+  const root = makeRepo(t);
+  const installed = build(root, 'pkgs/core');
+  linkFakeLib(root, 'libs/vendor/packages/fake-lib');
+  const linked = build(root, 'pkgs/core');
+
+  assert.deepEqual(linked.problems, []);
+  assert.deepEqual(linked.files, installed.files);
+});
+
+test('a link to a workspace outside the SDK cannot expose its types', t => {
+  const root = makeRepo(t);
+  linkFakeLib(root, 'extensions/internal');
+  const result = build(root, 'pkgs/core');
+
+  assert.match(result.problems.join('\n'), /extensions\/internal\/index\.d\.ts.*no published SDK/);
+});
+
+test('a path into a linked dependency cannot appear in public types', t => {
+  const root = makeRepo(t, {
+    'pkgs/core/src/index.ts': "export type { Thing } from '../../../node_modules/fake-lib';\n",
+  });
+  linkFakeLib(root, 'libs/vendor/packages/fake-lib');
+  const result = build(root, 'pkgs/core');
+
+  assert.match(result.problems.join('\n'), /'\.\.\/\.\.\/\.\.\/node_modules\/fake-lib'/);
+});
+
 test('a file of another SDK package is reached through that package', t => {
   const root = makeRepo(t);
   const result = build(root, 'pkgs/ext');
