@@ -166,6 +166,30 @@ window.config = {
 
 export const viewportScrollbarCustomizations = [
   {
+    id: 'viewportScrollbar.hidden',
+    description: (
+      <>
+        Hides the scrollbar on every viewport. Scrolling with the mouse wheel or keys still works,
+        and the slice number and orientation markers still update. To hide it on one viewport only,
+        set <code>customViewportProps.hideScrollbar: true</code> in that viewport's{' '}
+        <code>viewportOptions</code> in the hanging protocol.
+      </>
+    ),
+    default: false,
+    configuration: `
+window.config = {
+  // rest of window config
+  customizationService: [
+    {
+      'viewportScrollbar.hidden': {
+        $set: true,
+      },
+    },
+  ],
+};
+  `,
+  },
+  {
     id: 'viewportScrollbar.variant',
     description: (
       <>

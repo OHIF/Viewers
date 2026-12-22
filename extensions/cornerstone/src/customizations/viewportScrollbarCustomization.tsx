@@ -4,6 +4,7 @@
  * acquisition-plane orthographic viewports.
  * Otherwise, viewports using the `progress` scrollbar show only the indicator.
  *
+ * - `viewportScrollbar.hidden`: hide the scrollbar on every viewport (default: `false`)
  * - `viewportScrollbar.variant`: `'progress' | 'legacy'` (default: `'progress'`)
  * - `viewportScrollbar.showLoadedEndpoints`: show loaded-range endpoint caps in full mode
  * - `viewportScrollbar.showLoadedFill`: show loaded/cached fill in full mode
@@ -15,6 +16,7 @@
  */
 export default function getViewportScrollbarCustomization() {
   return {
+    'viewportScrollbar.hidden': false,
     'viewportScrollbar.variant': 'progress',
     'viewportScrollbar.showLoadedEndpoints': true,
     'viewportScrollbar.showLoadedFill': true,
