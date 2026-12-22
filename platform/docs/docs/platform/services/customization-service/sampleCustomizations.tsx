@@ -1109,7 +1109,7 @@ window.config = {
   {
     id: 'viewportGrid.openRoles',
     description:
-      'Changes how the display sets of a split-rule handler name open in a pane: as the source of the pane (source), as a scalar layer over the images that they reference (layer), or as a collection of findings on those images (collection). The value maps handler names to roles, over the default roles. See the Viewport Grid Service.',
+      'Changes how the display sets of a split-rule handler name open in a viewport. A source shows by itself. A layer draws over the images that it references. A collection is a set of segmentations or measurements that shows on those images. The value maps handler names to roles, over the default roles. See the Viewport Grid Service.',
     default: {
       segmentation: 'collection',
       rtStructureSet: 'collection',
@@ -1133,7 +1133,7 @@ window.config = {
   {
     id: 'viewportGrid.isEligible',
     description:
-      'Replaces the rule that decides whether a collection or a layer can show on a source: the opening of a display set, the panes of a shared collection, and the ohifEligible scope of Cornerstone. A function of { displaySet, sourceDisplaySet, references, servicesManager, isEligibleByMetadata } that returns a boolean, or undefined to keep the default rule (the referenced display sets, or a shared frame of reference when both reconstruct).',
+      'Replaces the rule that decides whether a SEG, RTSTRUCT, SR or layer can show on a series. The grid uses it when a display set opens, when a loaded object shows in other viewports, and for the ohifEligible scope. It is a function of { displaySet, sourceDisplaySet, references, servicesManager, isEligibleByMetadata } that returns a boolean, or undefined to keep the default rule (the referenced display sets, or a shared frame of reference when both reconstruct).',
     default: 'undefined (the default rule)',
     configuration: `
 window.config = {
@@ -1683,7 +1683,7 @@ window.config = {
   {
     id: 'panelSegmentation.disableEditing',
     description:
-      'Determines whether editing of segmentations is disabled: the editing tools of the panel, and the editable working copy of a loaded SEG or RTSTRUCT (the editCopy command).',
+      'Turns off the editing of segmentations. The panel hides its editing tools, and a SEG or RTSTRUCT stays locked after Load (the loadOpened command).',
     default: false,
     image: [segDisplayEditingTrue, segDisplayEditingFalse],
     configuration: `
@@ -1752,7 +1752,7 @@ export const measurementsCustomizations = [
   {
     id: 'panelMeasurement.disableEditing',
     description:
-      'Determines whether a loaded measurement report can be edited: its Edit action, and the editStructuredReport command that makes its editable working copy.',
+      'Turns off the editing of measurements. A measurement report stays locked after Load (the loadOpened command), and the editStructuredReport command refuses to edit it.',
     default: false,
     configuration: `
 window.config = {

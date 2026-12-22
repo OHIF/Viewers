@@ -132,7 +132,7 @@ the top level [`extensions/`][ext-source] directory.
                 <a href="">cornerstone-dicom-sr</a>
             </td>
             <td>
-                Maintained extensions for cornerstone and visualization of DICOM Structured Reports. A measurement report opens on its images in the cornerstone viewport; the viewport of this extension shows the reports without measurements
+                Maintained extensions for cornerstone and visualization of DICOM Structured Reports. A measurement report opens on its images in the cornerstone viewport. The viewport of this extension shows the reports without measurements
             </td>
            <td>ViewportModule, CommandsModule, SOPClassHandlerModule, UtilityModule</td>
         </tr>
@@ -300,7 +300,7 @@ differently.
           Viewport
         </a>
       </td>
-      <td align="left">Adds a component that hosts a pane of the viewport grid and renders its "DisplaySets"</td>
+      <td align="left">Adds a component that hosts a viewport of the grid and renders its "DisplaySets"</td>
     </tr>
     <tr>
       <td align="left">
@@ -349,9 +349,9 @@ differently.
 with abridged descriptions and examples. Each module links to a dedicated
 documentation page.</span>
 
-### From an instance to a pane
+### From an instance to a viewport
 
-The modules and the services work together as follows:
+The modules and the services work together in this order.
 
 1. The split rules of the `useMetadataDisplaySet` customization group the
    instances of a series into display sets. A rule's handler name chooses the
@@ -362,17 +362,17 @@ The modules and the services work together as follows:
    loads a derived object once for every caller (`load`) and names the display
    sets that it references (`resolveReferences`).
 3. The [Viewport Grid Service](../services/ui/viewport-grid-service.md) decides
-   what each pane shows: a hanging protocol, a drop or
-   `viewportGridService.open` gives the pane an assignment with its source, its
-   layers and its findings policy. A loaded SEG, RTSTRUCT or measurement SR
-   opens read-only; its working copy is editable.
-4. The [viewport host](./modules/viewport.md) of the pane, chosen by the
-   source's SOP class handler, shows the assignment and reports when it is
-   ready. The Cornerstone host mounts it with the
+   what each viewport shows. A hanging protocol, a drop or
+   `viewportGridService.open` gives the viewport its content, with a source, layers
+   and display settings. A SEG, an RTSTRUCT or a measurement SR opens read-only.
+   **Load** makes the same object editable.
+4. The [viewport host](./modules/viewport.md), chosen by the SOP class handler of
+   the source, shows the content and reports when it is ready. The Cornerstone host
+   mounts it with the
    [Cornerstone Viewport Service](../services/data/CornerstoneViewportService.md).
 5. The [Segmentation Service](../services/data/SegmentationService.md) and the
    [Measurement Service](../services/data/MeasurementService.md) read the
-   findings from Cornerstone, where they live in collections.
+   segmentations and measurements from Cornerstone, where they live in collections.
 
 ### Contexts
 

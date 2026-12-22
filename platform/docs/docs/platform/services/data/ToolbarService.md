@@ -167,7 +167,7 @@ which should set its source of reference upon active viewport change
 
 Currently you can subscribe to the following events:
 - `ViewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED`: when the active viewport changes
-- `ViewportGridService.EVENTS.VIEWPORTS_READY`: when every pane of a new layout has committed its content
+- `ViewportGridService.EVENTS.VIEWPORTS_READY`: when every viewport of a new layout shows its content
 
 
 ```js title="extensions/cornerstone/src/customizations/toolbarButtonsCustomization.ts (simplified)"

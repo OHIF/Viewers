@@ -35,19 +35,19 @@ When two handlers of a mode declare the same name, the first one in the mode's
 
 `DisplaySetService` builds the display set of a rule with its identity
 (`displaySetInstanceUID`, `StudyInstanceUID`, `SeriesInstanceUID`, `splitKey`,
-`splitRuleId`, `handler`) and its `instances`. The handler then adds:
+`splitRuleId`, `handler`) and its `instances`. The handler adds the rest.
 
-- the fields that the viewer shows and matches on, such as `Modality`,
-  `SeriesDescription`, `SeriesNumber`, `SeriesDate`, `SeriesTime` and `label`;
-- `SOPClassHandlerId`, which chooses the viewport host of the display set (see
-  [Viewport module](./viewport.md#choosing-the-host-of-a-pane));
-- for a derived object:
-  - `isOverlayDisplaySet` and `isDerivedDisplaySet`;
-  - `load({ signal, onProgress, headers })`, which loads its data;
-    `DisplaySetService.load` runs it once for all callers;
-  - `resolveReferences()`, which names the display sets that it references;
-  - `getInitialView(source)`, the view to open the source at, for example the
-    first image with a finding.
+- The fields that the viewer shows and matches on, such as `Modality`,
+  `SeriesDescription`, `SeriesNumber`, `SeriesDate`, `SeriesTime` and `label`.
+- `SOPClassHandlerId`, which chooses the viewport host of the display set. See
+  [Choosing the host of a viewport](./viewport.md#choosing-the-host-of-a-viewport).
+- For a derived object, these fields too.
+  - `isOverlayDisplaySet` and `isDerivedDisplaySet`.
+  - `load({ signal, onProgress })`, which loads its data. `DisplaySetService.load`
+    runs it once for all callers.
+  - `resolveReferences()`, which names the display sets that it references.
+  - `getInitialView(source)`, which returns the view to open the source at, for
+    example the first image with a segment.
 
 `addedInstances` is undefined when the display set is new, and lists the new
 instances (already in `displaySet.instances`) when the display set grows.

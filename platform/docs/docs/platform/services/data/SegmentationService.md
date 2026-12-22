@@ -2,38 +2,31 @@
 sidebar_position: 7
 sidebar_label: Segmentation Service
 title: Segmentation Service
-summary: Documentation for OHIF's SegmentationService, which creates and imports segmentations from display sets on Cornerstone 6, keeps loaded SEG and RTSTRUCT objects read-only, makes editable working copies of them, and reads and changes how each viewport shows segments.
+summary: Documentation for OHIF's SegmentationService, which creates segmentations and imports SEG and RTSTRUCT objects on Cornerstone 6, tracks which segmentations have unsaved changes, and reads and changes how each viewport shows segments.
 ---
 
 # Segmentation Service
 
-Cornerstone 6 owns the segmentation data, its collections, locks, read-only
-protection, history and the presentation in every viewport. The OHIF service
-adds the OHIF pieces: it creates and imports segmentations from display sets,
-makes working copies of loaded objects with their provenance and saved state,
-and releases the frames it allocated.
+Cornerstone 6 owns the segmentation data, its collections, locks, history and the
+way each viewport draws it. `segmentationService` adds what OHIF needs on top. It
+creates and imports segmentations from display sets, knows where an import came
+from, tracks unsaved changes, and releases the frames that it allocated.
 
-What a pane shows is part of the pane's assignment in the
-[Viewport Grid Service](../ui/viewport-grid-service.md): the collections it
-shows and edits, and its edit target (`display.activeSegmentationId`). A
-service call such as `setActiveSegmentation(viewportId, segmentationId)`
-changes the live viewport only. To keep a choice when the pane mounts again,
-after a layout change or a one-up toggle, run the commands of the Cornerstone
-extension, which also write the pane's assignment, for example
-`commandsManager.run('setActiveSegmentation', { viewportId, segmentationId })`.
+The [Viewport Grid Service](../ui/viewport-grid-service.md) decides which
+segmentations a viewport shows and which one it edits.
 
 ## Events
 
 ```typescript
 SEGMENTATION_MODIFIED                               // When a segmentation is updated
 SEGMENTATION_DATA_MODIFIED                          // When segmentation data changes
-SEGMENTATION_ADDED                                  // When new segmentation is added
-SEGMENTATION_REMOVED                                // When segmentation is removed
+SEGMENTATION_ADDED                                  // When a segmentation is added
+SEGMENTATION_REMOVED                                // When a segmentation is removed
 SEGMENTATION_REPRESENTATION_MODIFIED                // When a viewport's display of segmentations changes (eye, style, scope, edit target)
 SEGMENTATION_REPRESENTATION_REMOVED                 // When a segmentation is left out of a viewport
-SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED // When a segmentation's annotation cut merge process is completed.
-SEGMENTATION_STYLE_MODIFIED                         // When a segmentation style is modified.
-WORKING_COPY_MODIFIED                               // When a working copy is created, edited, saved or removed: { workingCopy, change }
+SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED // When the contours of a segmentation were cut or merged
+SEGMENTATION_STYLE_MODIFIED                         // When a segmentation style is modified
+SAVE_STATE_CHANGED                                  // When a segmentation is edited or saved: { segmentationId, saveState }
 ```
 
 ## Core APIs
@@ -77,71 +70,94 @@ createContourForDisplaySet(
 ```
 
 Both resolve with the segmentation ID. A new segmentation in the default
-collection appears in compatible panes that show that collection. The
+collection appears in every compatible viewport that shows that collection. The
 `createLabelmapForViewport` and `createContourForViewport` commands also
-select the new segmentation as the edit target in the requested pane.
+select the new segmentation as the edit target of the requested viewport.
 
-### Read-only imports and working copies
+### SEG and RTSTRUCT
 
-The `load` that the SOP class handlers of `@ohif/extension-cornerstone-dicom-seg`
-and `@ohif/extension-cornerstone-dicom-rt` give a SEG or an RTSTRUCT display set,
-which `displaySetService.load` runs, registers the object with:
+Open a SEG or an RTSTRUCT with the grid. It shows read-only on its images. The
+`loadOpened` command then puts it into the viewer.
+
+```js
+await viewportGridService.open(viewportId, displaySetInstanceUID);
+
+// What the Load button does
+const { status, editable } = await commandsManager.runCommand('loadOpened', { viewportId });
+```
+
+**Load** unlocks the same segmentation. It keeps its id, shows in every viewport
+whose images it fits, and can be edited like a segmentation that was drawn in the
+viewer. In a mode that turns editing off with
+`panelSegmentation.disableEditing`, such as the Basic Viewer, it stays locked.
+
+Opening its row again shows the loaded segmentation with its edits. To get the
+stored object back, delete the loaded one and open the row. See
+[how the grid opens, loads and closes](../ui/viewport-grid-service.md#open-load-and-close).
+
+`getImport(segmentationId)` says which object a segmentation was loaded from. It
+returns `{ segmentationId, collectionId, Modality, displaySetInstanceUID, ... }`,
+also after edits and saves, and `undefined` for a segmentation that was drawn in
+the viewer.
+
+The SOP class handlers of `@ohif/extension-cornerstone-dicom-seg` and
+`@ohif/extension-cornerstone-dicom-rt` register the decoded object when
+`displaySetService.load` runs. A custom loader can call the same methods.
 
 ```typescript
 createSegmentationForSEGDisplaySet(segDisplaySet, { segmentationId?, collectionId?, readOnly?, visible? })
 createSegmentationForRTDisplaySet(rtDisplaySet, { segmentationId?, collectionId?, readOnly?, visible? })
-getImport(segmentationId) // { segmentationId, collectionId, Modality, displaySetInstanceUID, ... } or undefined
 ```
 
-An import is read-only by default. Its segmentation id and its collection id
-are the display set UID, and its source is the display set that it references.
-Open it with `viewportGridService.open` to review it in one pane. **Close**
-restores the previous series. **Load** shares the findings across compatible
-panes and removes the review controls. In the Basic Viewer, the segmentation stays locked. See
-[how the grid manages a review](../ui/viewport-grid-service.md#read-only-and-editable-findings).
+An import is read-only unless `readOnly` is `false`. Its segmentation id and its
+collection id are the display set UID.
 
-To edit a loaded object, make a **working copy**: an editable segmentation with
-its own id, its own collection and its own frames, next to the original. The
-original stays read-only and listed.
+### Unsaved changes and saving
+
+The service tracks unsaved changes for every segmentation, also for one that was
+drawn from scratch. A new segmentation that nobody drew in has nothing to save.
 
 ```typescript
-createWorkingCopy(segmentationId, { segmentationId?, collectionId?, label? }): Promise<string>
-createAnnotationWorkingCopy({ annotationUIDs?, sourceCollectionId?, collectionId?, provenance? })
-getWorkingCopy(id)
-getWorkingCopies({ kind?: 'segmentation' | 'annotation', sourceId? })
-getWorkingCopyDisplay(id, baseCollections?) // the `display` of a pane that edits the copy
-beginWorkingCopySave(id) // returns confirm(storedInstance), called after a confirmed store
-isWorkingCopyOf(id, displaySet) // made from this stored object, or saved as it
-discardWorkingCopy(id)
-hasUnsavedChanges()
+getSaveState(segmentationId) // { dirty, saved? }, or undefined for an unknown id
+hasUnsavedChanges()          // whether any segmentation is dirty
 ```
 
-A working copy records its provenance, whether it changed since it was made or
-saved (`dirty`), and the instance that it was last stored as (`saved`). Opening
-and loading a revision that it was saved as resumes the same copy. A revision is
-the exact SOP instance, in the same archive, study and series. Only a
-confirmed store marks it saved. A download leaves the copy dirty. The viewer
-calls `hasUnsavedChanges()` before leaving a mode. The check includes edited
-annotation collections as well as SEG and RTSTRUCT working copies.
+`saved` is the DICOM instance that the segmentation was last stored as in this
+session. The viewer asks before the user leaves with unsaved changes.
 
-In an extension, run the commands, which also update the panes:
+Run the `saveSegmentation` command to store a segmentation. It asks for a name and
+a destination, writes a new DICOM instance that names its predecessor, and marks
+the segmentation as saved once the archive confirms it.
 
 ```js
-// Create or resume an editable SEG or RTSTRUCT in the active pane
-const result = await commandsManager.run('editCopy', { displaySetInstanceUID });
-// or of any loaded segmentation
-await commandsManager.run('editCopy', { segmentationId });
-
-// Discard it; asks first when the copy has unsaved changes
-await commandsManager.run('discardCopy', { id: result.id });
+await commandsManager.runCommand('saveSegmentation', {
+  segmentationId,
+  modality: 'SEG', // or 'RTSTRUCT'
+});
 ```
 
-`editCopy` resolves with `{ status: 'created' | 'resumed', id, viewportIds }`,
-or with `ambiguous`, `aborted` or `rejected`. It edits the copy in the given
-pane and in other panes on the same source that have no separate review,
-hidden original or other edit target. It shares the copy of a SEG or an
-RTSTRUCT so that eligible panes made later show it.
-The `panelSegmentation.disableEditing` customization turns it off.
+If your extension writes the object to its own store, call `beginSave` just before
+the export and `confirm` once the store has accepted that exact instance.
+
+```js
+const save = segmentationService.beginSave(segmentationId);
+const stored = await exportAndStore(segmentationId);
+
+save.confirm({
+  SOPInstanceUID: stored.SOPInstanceUID,
+  SeriesInstanceUID: stored.SeriesInstanceUID,
+  StudyInstanceUID: stored.StudyInstanceUID,
+  dataSourceName: stored.dataSourceName,
+  imageId: stored.imageId, // makes the instance the predecessor of the next save
+});
+```
+
+`exportAndStore` stands for your own code. It has to throw when the store refuses
+the instance. Skip `confirm` for a download, which leaves the changes unsaved. An
+edit that was made during the save also stays unsaved.
+
+The row of the stored instance opens the segmentation that it was saved from, with
+the edits made since.
 
 ### Segmentation Management
 
@@ -159,13 +175,18 @@ remove(segmentationId, viewportId?)
 jumpToSegment(segmentationId, segmentIndex, { viewportId?, direction?, highlight? })
 ```
 
-`getSegmentationRepresentations` computes, from the viewport's display list,
-the segmentations that a viewport lists, with their per-viewport eye, colors,
-access (`mode`, `readOnly`) and locks. OHIF stores none of it.
+`setActiveSegmentation` chooses the segmentation that a viewport edits. The grid
+keeps the choice, so it holds after a layout change and for a viewport that has
+not mounted yet. Pass `undefined` to clear it.
 
-`remove` deletes a user segmentation, unless a lock refuses it. A loaded SEG or
-RTSTRUCT is closed instead, and a working copy is discarded; neither is an
-edit of the data.
+`getSegmentationRepresentations` lists the segmentations of a viewport, with
+their eye, colors, access (`mode`, `readOnly`) and locks in that viewport. It
+reads them from Cornerstone. OHIF stores none of it.
+
+`remove` deletes a segmentation from the viewer, in every viewport. It returns
+`false` when a lock refuses it. The archive keeps a stored SEG or RTSTRUCT, and its
+row opens it again as stored. The `deleteSegmentation` command does the same and
+asks first when there are unsaved changes.
 
 ### Segment Operations
 
@@ -186,11 +207,12 @@ setSegmentVisibility(viewportId, segmentationId, segmentIndex, visibility)
 setSegmentLocked(segmentationId, segmentIndex, isLocked, viewportId?)
 ```
 
-Each edit checks the display scope of the requested pane, defaulting to the
-active pane. Use `checkAccess('edit', { segmentationId, segmentIndex }, viewportId)`
-to see the decision and reason. The other actions are `delete` and `lock`.
-A refused edit returns `false`. If the session has no grid, the service checks
-the underlying data permissions. A missing viewport in an active grid cannot
+Each edit checks what the requested viewport may edit, or the active viewport when
+you leave `viewportId` out. Use
+`checkAccess('edit', { segmentationId, segmentIndex }, viewportId)` to see the
+decision and its reason. The other actions are `delete` and `lock`. A refused
+edit returns `false`. If the session has no grid, the service checks the
+permissions of the data alone. A viewport that is missing from the grid cannot
 authorize edits.
 
 Editable labelmaps use 16-bit labels. Index zero represents background.
@@ -198,15 +220,15 @@ Editable labelmaps use 16-bit labels. Index zero represents background.
 index. Automatic allocation continues after the highest index and reuses
 gaps when it reaches the limit. A full labelmap cannot accept a new segment.
 
-`setSegmentColor` updates editable data and records history. In a read-only
-pane it changes the display style for that pane. The stored color survives
-export.
+`setSegmentColor` updates editable data and records history. For a segmentation
+that the viewport cannot edit, it changes the color in that viewport only. The
+stored color survives export.
 
 ## Data Structures
 
 ### Segmentation Object
 
-`getSegmentation` returns the Cornerstone segmentation:
+`getSegmentation` returns the Cornerstone segmentation.
 
 ```typescript
 interface Segmentation {
@@ -268,11 +290,10 @@ const segmentationId = await segmentationService.createContourForDisplaySet(
 );
 ```
 
-### Editing in a pane
+### Choosing what a viewport edits
 
 ```typescript
-// The pane edits the segmentation, now and after it mounts again
-commandsManager.run('setActiveSegmentation', { viewportId: 'viewport-1', segmentationId });
+segmentationService.setActiveSegmentation('viewport-1', segmentationId);
 ```
 
 ### Adding Segments
@@ -314,8 +335,8 @@ segmentationService.setSegmentColor(
 
 ### Navigation
 
-`jumpToSegment` visits a segment in the requested pane. Omit `viewportId` to
-visit it in every pane where it is visible. If the segment has a known center,
+`jumpToSegment` visits a segment in the requested viewport. Omit `viewportId` to
+visit it in every viewport where it is visible. If the segment has a known center,
 the service navigates to its world position. For a contour without a center,
 `direction` chooses the next (1) or previous (-1) contour slice and wraps at
 either end.
@@ -329,6 +350,6 @@ segmentationService.jumpToSegment(segmentationId, segmentIndex, {
 ```
 
 The animation changes the labelmap fill opacity or the contour outline width
-in that pane. Use `highlight: { enabled: false }` to skip it. Configure panel
+in that viewport. Use `highlight: { enabled: false }` to skip it. Configure panel
 selection with `panelSegmentation.segmentHighlight`, which accepts the same
 options and an optional `easing` function name. The default is `ease-in-out`.

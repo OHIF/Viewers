@@ -36,7 +36,7 @@ playback. Reset restores the view and keeps the selected speed.
   `frameRate`, `isPlaying` and `owner`. Entries are absent until configured.
 - `subscribeToState(notify)` returns an unsubscribe function. For an
   aggregate signal, `CINE_STATE_CHANGED` carries `isCineEnabled` and
-  `isPlaying`. The latter is true if any pane is playing.
+  `isPlaying`. The latter is true if any viewport is playing.
 
 Inside a viewer component, `useCine` from `@ohif/ui-next` subscribes to the
 same snapshot.
@@ -53,20 +53,20 @@ return (
 
 ## Dynamic volumes and synchronization
 
-Panes following the same dynamic volume share a timer. Its owner advances
-the dimension group and the other panes reflect that change. A pane with
+Viewports following the same dynamic volume share a timer. Its owner advances
+the dimension group and the other viewports reflect that change. A viewport with
 an independent dimension group can play separately. Changing the dynamic
 slider changes `dimensionGroupNumber`, starting at 1, while retaining the
 slice. The 4D workflow waits for all groups to load before starting automatic
 playback.
 
-The viewport host releases playback when the pane unmounts. Removing an
+The viewport host releases playback when the viewport unmounts. Removing an
 owner stops its followers. Leaving the mode stops all clips.
 
 ## Customization
 
 The `autoCineModalities` customization defaults to `['OT', 'US']`. It selects
-the modalities for which the active pane opens the controls automatically.
+the modalities for which the active viewport opens the controls automatically.
 Dynamic sources also open them. The site setting `autoPlayCine` controls
 automatic playback for an image source with a positive `FrameTime` when
 controls are enabled. A custom `cinePlayer` component receives the current

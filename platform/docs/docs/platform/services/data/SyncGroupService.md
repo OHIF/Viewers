@@ -11,15 +11,12 @@ summary: Documentation for OHIF's SyncGroupService, which manages synchronizatio
 
 The `SyncGroupService` is responsible for managing synchronization groups in the OHIF Viewer. Synchronization groups allow multiple viewports to be synchronized based on various criteria, such as camera position, window level, zoom/pan, and image slice position. This service provides a centralized way to create, update, and manage synchronization groups.
 
-The membership of a pane belongs to the layout: the `viewportOptions.syncGroups`
-of the pane, from a hanging protocol or from
-`viewportGridService.setSyncGroups`. When the Cornerstone viewport service
-mounts a pane, it adds the pane to its groups, and it removes the pane when the
-groups change or the pane goes. A membership survives a change of the pane's
-source.
-
-
-
+The grid keeps the groups of each viewport in `viewportOptions.syncGroups`. They
+come from the hanging protocol, from `addViewportToSyncGroup`, or from
+[`viewportGridService.update`](../ui/viewport-grid-service.md#change-how-it-is-shown).
+A viewport stays in its groups when it shows another series, after a layout change
+and after a one-up toggle. The Cornerstone viewport service connects a viewport to
+its groups when it mounts, and disconnects it when it goes.
 
 ## API
 
@@ -28,11 +25,11 @@ source.
 - `getSynchronizer(id)`: Retrieves a synchronizer by its ID.
 - `registerCustomSynchronizer(id, createFunction)`: Adds a synchronizer type with a custom creator function.
 - `getSynchronizersOfType(type)`: Retrieves an array of synchronizers of the specified type.
-- `addViewportToSyncGroup(viewportId, renderingEngineId, syncGroups)`: Adds a viewport to one or more synchronization groups.
+- `addViewportToSyncGroup(viewportId, renderingEngineId, syncGroups)`: Adds a viewport to one or more synchronization groups, and keeps its other groups. The change lasts. A viewport that is not in the grid stays in the group until it is disabled.
 - `destroy()`: Destroys all synchronizers.
 - `getSynchronizersForViewport(viewportId)`: Retrieves an array of synchronizers associated with the specified viewport.
 - `getSynchronizerType(synchronizer)`: The type of a synchronizer that the service created.
-- `removeViewportFromSyncGroup(viewportId, renderingEngineId, syncGroupId?)`: Removes a viewport from a specific synchronization group or all synchronization groups if no group ID is provided.
+- `removeViewportFromSyncGroup(viewportId, renderingEngineId, syncGroupId?)`: Removes a viewport from one synchronization group, or from all of them when no group ID is given. The change lasts.
 
 ## Usage
 ### Via hanging protocols
@@ -72,7 +69,7 @@ const ptAXIAL = {
 
 
 
-In this example, the `ptAXIAL` viewport is part of three synchronization groups:
+In this example, the `ptAXIAL` viewport is part of three synchronization groups.
 
 1. `cameraPosition` group with the ID `'axialSync'`: This group synchronizes the camera position across viewports that are both source and target.
 2. `voi` (Window Level) group with the ID `'ptWLSync'`: This group synchronizes the window level settings across viewports that are both source and target.
@@ -81,23 +78,40 @@ In this example, the `ptAXIAL` viewport is part of three synchronization groups:
 
 :::tip
 A sync group entry can set `groupBy: 'modality'`, so that the group keeps its
-membership when the pane's source changes and never shares the VOI between
-panes of different modalities.
+membership when the viewport shows another series, and never shares the VOI
+between viewports of different modalities.
 :::
+
+### From an extension
+
+Add a viewport to a group with one call.
+
+```ts
+const { syncGroupService, cornerstoneViewportService } = servicesManager.services;
+
+syncGroupService.addViewportToSyncGroup(
+  viewportId,
+  cornerstoneViewportService.getRenderingEngine().id,
+  { type: 'voi', id: 'ctWindow' }
+);
+```
+
+`viewportGridService.update(viewportId, { syncGroups })` sets the whole list of a
+viewport instead, and needs no rendering engine.
 
 ### Manually through a button
 The `toggleSynchronizer` command of the Cornerstone extension takes
 `{ type, syncId?, viewportIds? }`, with `type` `imageSlice` or `voi`. It adds
-the group to the `syncGroups` of the planar panes of the grid (or of
-`viewportIds`), or removes it when the panes have it, with
-`viewportGridService.setSyncGroups`. No live viewport is needed.
+the group to the planar viewports of the grid (or to `viewportIds`), and removes
+it when they have it already.
 
 :::note
-Without `viewportIds`, the group applies to all applicable panes.
+Without `viewportIds`, the group applies to all applicable viewports.
 :::
 
-For instance look at the `ImageSliceSync` button of the Cornerstone extension
-(`extensions/cornerstone/src/customizations/toolbarButtonsCustomization.ts`) and how it runs a command
+The `ImageSliceSync` button of the Cornerstone extension
+(`extensions/cornerstone/src/customizations/toolbarButtonsCustomization.ts`) runs
+this command.
 
 ```js
 {
@@ -118,8 +132,8 @@ For instance look at the `ImageSliceSync` button of the Cornerstone extension
 ```
 
 You can create another button to toggle 'voi' synchronization. The command
-groups the panes by modality (`groupBy: 'modality'`), so the VOI is shared only
-between panes of the same modality.
+groups the viewports by modality (`groupBy: 'modality'`), so the VOI is shared only
+between viewports of the same modality.
 
 ```js
 {

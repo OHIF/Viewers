@@ -10,16 +10,16 @@ now, and its live Cornerstone viewport.
 
 ## Overview
 
-The hook reads the committed content of the pane from the
-[Cornerstone Viewport Service](../services/data/CornerstoneViewportService.md),
-not the pane's assignment in the grid. A pending assignment can belong to
-another series, or still wait for a layer to load, so controls that act on the
-viewport, such as the layer and window level menus, read this hook. The hook
-updates when the pane's lifecycle state changes.
+The hook reads what is drawn from the
+[Cornerstone Viewport Service](../services/data/CornerstoneViewportService.md). The
+grid can already ask for another series, or still wait for a layer to load. Controls
+that act on the picture, such as the layer and window level menus, therefore read
+this hook and not `viewportGridService.get`. The hook updates on
+`RENDER_STATE_CHANGED`.
 
-To list the display sets that could be added to a pane, use
-`viewportGridService.getOpenRole` and `viewportGridService.isEligible` (see
-[Viewport Grid Service](../services/ui/viewport-grid-service.md)).
+To list the display sets that could be added to a viewport, use
+`viewportGridService.getOpenRole` and `viewportGridService.isEligible`. See the
+[Viewport Grid Service](../services/ui/viewport-grid-service.md#eligibility-and-scope).
 
 ## Import
 
@@ -57,11 +57,11 @@ function ViewportLayerList({ viewportId }) {
 
 ## Returns
 
-- `viewport`: The live Cornerstone viewport of the pane, or null before it commits
+- `viewport`: The live Cornerstone viewport, or null before it commits
 - `viewportDisplaySets`: The display sets that the viewport shows, source first
 - `backgroundDisplaySet`: The source display set of the viewport
 - `foregroundDisplaySets`: The scalar layers drawn over the source
 
-A SEG, an RTSTRUCT or a measurement SR is a collection of findings on the
-source, not a display set of the viewport: it is not in these lists. Read the
-segmentations of a pane with `useViewportSegmentations`.
+A SEG, an RTSTRUCT or a measurement SR shows on the source and is not in these
+lists. Read the segmentations of a viewport with
+[`useViewportSegmentations`](./useViewportSegmentations.md).

@@ -58,7 +58,7 @@ An object containing the following properties:
 - `isTracked`: Boolean indicating if the series in the viewport is currently tracked
 - `isLocked`: Boolean indicating if tracking is enabled (locked) globally
 - `seriesInstanceUID`: The Series Instance UID of the background display set in the viewport
-- `trackedMeasurementUIDs`: Array of measurement UIDs that are associated with the tracked series in the viewport: the measurements of that series that the pane lists, hidden ones included. A reformat that shows no acquired image is not tracked
+- `trackedMeasurementUIDs`: Array of the measurement UIDs of the tracked series that the viewport lists, hidden ones included. A reformat that shows no acquired image is not tracked
 
 ## Events
 

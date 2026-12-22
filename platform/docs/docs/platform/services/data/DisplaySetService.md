@@ -21,7 +21,7 @@ view and laterality so a hanging protocol can place each group separately.
 
 Use `useDisplaySets()` from `@ohif/core` to read all active rows in default
 order. `useActiveViewportDisplaySets()` reads only the layers mounted in the
-active pane, in rendering order. Both read existing rows on mount and follow
+active viewport, in rendering order. Both read existing rows on mount and follow
 additions, replacements, removals and metadata changes.
 
 `getActiveDisplaySets()` returns the current list. The service publishes a new
@@ -51,7 +51,18 @@ set.
 The identity of a display set made by the rules is its data source, study,
 series and `splitKey`, plus the `SOPInstanceUID` of a derived object kept per
 SOP instance. `splitNumber` is a position in the group list and is not an
-identity. `getDisplaySetByIdentity` finds a display set by its identity.
+identity. The `displaySetInstanceUID` is new in each session, so save the identity
+to find the same display set later.
+
+```ts
+const [displaySet] = displaySetService.getDisplaySetsBy(
+  row =>
+    row.dataSourceName === saved.dataSourceName &&
+    row.StudyInstanceUID === saved.StudyInstanceUID &&
+    row.SeriesInstanceUID === saved.SeriesInstanceUID &&
+    row.splitKey === saved.splitKey
+);
+```
 
 NOTE: An instance that no rule claims gets no display set. The default rule
 order ends with the catch-all `unsupported` rule, which shows such instances as
@@ -90,10 +101,9 @@ row and add it through `addDisplaySets`, or set the fields in the handler's
 `load` function. The service updates the registry and its image index. Do
 not register a second descriptor in the handler.
 
-The viewport service calls `requireRegisteredDisplaySet(id)` immediately
-before binding each source and layer. It returns the row, restoring a missing
-registration if necessary. It throws if the row is gone, has no mountable
-data or another object owns the ID.
+The viewport service checks the registration just before it mounts each source and
+layer, and restores a missing one. The mount fails when the row is gone, when it
+has no mountable data, or when another object owns the ID.
 
 A handler can attach `release()` to free private volumes, images or metadata.
 When the row is deleted, replaced by another object or the session ends,
@@ -139,10 +149,10 @@ await displaySetService.load(displaySetInstanceUID, {
   aborted and its callers get an `AbortError`.
 - A display set with no `load` (an image display set) resolves at once.
 
-A load takes no viewport. Showing the loaded data is the job of the viewport
-grid: `viewportGridService.open(viewportId, displaySetInstanceUID)` resolves the
-source, starts the load and shows the result (see
-[Viewport Grid Service](../ui/viewport-grid-service.md)).
+A load takes no viewport and shows nothing. To show the data, call
+`viewportGridService.open(viewportId, displaySetInstanceUID)`. It finds the images,
+starts the load and shows the result. See the
+[Viewport Grid Service](../ui/viewport-grid-service.md#open-a-display-set).
 
 ## Resolving references
 
@@ -212,15 +222,13 @@ Let's find out about the public API for `DisplaySetService`.
 
 - `getDisplaySetByUID`: Returns the displaySet based on the DisplaySetUID.
 
-- `getDisplaySetByIdentity(identity)`: Returns the display set of a split rule identity.
-
 - `getDisplaySetForSOPInstanceUID(sopInstanceUID, seriesInstanceUID?, frameNumber?)`: Returns the one displaySet that includes the instance (and the frame), or undefined when there is none or more than one
 
 - `getDisplaySetsForSeries(seriesInstanceUID)` and `getDisplaySetsForReferences(referencedSeriesSequence)`: Return the display sets of a series, or the display sets that hold the referenced instances
 
 - `getActiveDisplaySets`: Returns the active displaySets in the default order. Use `getDisplaySets({ order: 'thumbnailTray' })` for the order of the thumbnail tray
 
-- `getDisplaySetsBy(comparator)`: Returns the active display sets that match a function
+- `getDisplaySetsBy(predicate)`: Returns the active display sets for which the function returns true
 
 - `deleteDisplaySet`: Removes a display set from the catalog and aborts its load
 
@@ -232,8 +240,8 @@ Let's find out about the public API for `DisplaySetService`.
   | --- | --- | --- |
   | `'metadata'` | A label or reference changed. | Refreshes the catalog and display metadata. |
   | `'pixels'` | A computation wrote new values into the current buffer. | Redraws in place and recalculates segment statistics. |
-  | `'remount'` | A computation replaced its buffer. | Binds the new buffer in every affected pane and recalculates statistics. |
-  | `'reload'` | New instances arrived or an input to decoding changed. | Reloads source data, keeps each pane's view, and recomputes statistics when the data is ready. |
+  | `'remount'` | A computation replaced its buffer. | Binds the new buffer in every affected viewport and recalculates statistics. |
+  | `'reload'` | New instances arrived or an input to decoding changed. | Reloads source data, keeps each viewport's view, and recomputes statistics when the data is ready. |
 
   A client-created display set owns its computed pixels. The viewport service
   preserves these buffers even on a reload. The creating extension can provide

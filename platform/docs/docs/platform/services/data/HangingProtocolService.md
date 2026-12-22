@@ -27,23 +27,22 @@ what you can do with it.
 The service applies a stage through the viewport grid: it calls
 `viewportGridService.setLayout` with the stage's layout, and gives each position
 the display sets, the `viewportOptions` and the `displaySetOptions` that the
-protocol matched. The grid turns each match into a pane assignment (see
-[Viewport Grid Service](../ui/viewport-grid-service.md)): an image display set
-is the source of the pane, a parametric map a layer over it, and a SEG, an
-RTSTRUCT or a measurement SR a collection on it. A pane that matched only a
-derived object opens it as `viewportGridService.open` does: the grid finds the
-images that it references and loads it.
+protocol matched. The grid turns each match into the
+[content of a viewport](../ui/viewport-grid-service.md#what-a-viewport-shows). An
+image display set is the source, a parametric map is a layer over it, and a SEG,
+an RTSTRUCT or a measurement SR shows on it, read-only until it is loaded. A
+viewport that matched only a derived object opens it as `viewportGridService.open`
+does. The grid finds the images that it references and loads it.
 
-`viewportOptions.display` gives a pane its findings policy (the collections it
-shows and edits, and its `scope`). The commands of
-`callbacks.onViewportDataInitialized` run once every pane of the stage is ready.
+`viewportOptions.display` says which segmentations and measurements a viewport
+shows and edits. The commands of `callbacks.onViewportDataInitialized` run once every
+viewport of the stage is ready.
 
-A display set dropped on a pane opens through `viewportGridService.open`, which
+A display set dropped on a viewport opens through `viewportGridService.open`, which
 asks `getViewportsRequireUpdate(viewportId, displaySetInstanceUID)` for the
-other panes of the protocol that show the same display set selector (the
+other viewports of the protocol that show the same display set selector (the
 planes of an MPR). In a hanging protocol layout, a display set that does not
-satisfy the required matching rules of the pane's protocol viewport is
-rejected.
+satisfy the required matching rules of the viewport is rejected.
 
 ## Protocols
 
@@ -232,20 +231,20 @@ init.
 
 - `run({ studies, activeStudy }, protocolId)` opens a study. Omit the protocol
   ID to choose the best match from the registered protocols. Each explicit
-  stage change or grid expansion uses the current display set catalog, including
+  stage change or larger grid uses the current display set catalog, including
   series that arrived after the first image. Arrival alone does not rearrange
   the grid. Pass `displaySets` to restrict matching to a fixed list instead.
   Set `excludeFromHangingProtocol` on a display set such as a generated chart
-  that should only open by explicit assignment.
+  that should only show when someone opens it.
 
 - `addCustomAttribute`: adding a custom attribute for matching. (see below)
 
 - `setProtocol(protocolId, options)` applies a protocol to a loaded study.
   Select a stage with `stageIndex` or `stageId` and a study with
   `activeStudyUID`. The service remembers each study's last stage and series
-  choices. A matched cell keeps its review, edit target, and manually added
-  layers when it shows the same source again. A custom grid also preserves
-  cells hidden by resizing or by one-up. The `activeDisplaySet` selector
+  choices. A matched viewport that shows the same source again keeps what is
+  open in it, its edit target and the layers that the user added. A custom grid
+  also keeps the viewports that a resize or a one-up hid. The `activeDisplaySet` selector
   uses the active source and its access policy. Declare extra scalar layers
   explicitly in the destination protocol. Set `restoreCachedLayout` to
   `false` to use the stage's layout, or `reset` to `true` to match afresh.
@@ -257,21 +256,8 @@ init.
 
 - `getStageIndex(protocolId, { stageId })` looks up a stage by ID.
 
-- `createViewportMatcher()` returns a function that fills extra grid cells
-  using the default protocol. Pass `{ useActiveProtocol: true }` to use
-  the active stage's template. Each resize gets its own ranking. Filling
-  a cell leaves the active protocol and its matches intact.
-
-```ts
-viewportGridService.resizeLayout({
-  numRows: 2,
-  numCols: 2,
-  createViewport: hangingProtocolService.createViewportMatcher(),
-});
-```
-
 - `getViewportsRequireUpdate(viewportId, displaySetInstanceUID, isHangingProtocolLayout)`:
-  Returns the panes of the protocol that a new display set in `viewportId`
+  Returns the viewports of the protocol that a new display set in `viewportId`
   updates, with their options. Throws when the display set does not satisfy
   the required matching rules. `viewportGridService.open` calls it.
 
@@ -325,6 +311,11 @@ are allowed in, and which display set is used to fill them.  In the above case,
 the display set is the same as the other viewports, but the
 `matchedDisplaySetsIndex=-1`, so that means find the next matching display set
 from the display set selector which isn't already filling a view.
+
+`viewportGridService.resizeLayout({ numRows, numCols })` uses this template for each
+new viewport. It takes the template of the default protocol, or of the active one
+with `isHangingProtocolLayout: true`. The active protocol and its matches stay as
+they are.
 
 ## Custom Attribute
 In some situations, you might want to match based on a custom

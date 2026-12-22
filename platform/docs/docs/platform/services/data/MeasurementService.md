@@ -22,12 +22,56 @@ mapping for each of its tools, and connects the provider
 (`extensions/cornerstone/src/initMeasurementService.ts`). Another extension adds
 the mappings of its own tools to the same source.
 
-Measurements from a DICOM SR are annotations in a read-only collection.
-Opening the report starts a [review in the selected pane](../ui/viewport-grid-service.md#read-only-and-editable-findings).
-**Close** restores the previous series. **Load** keeps the measurements in the
-session and removes the review controls. For editable reports, the
-`editStructuredReport` command of `@ohif/extension-cornerstone-dicom-sr`
-creates or resumes an [annotation working copy](./SegmentationService.md#read-only-imports-and-working-copies).
+## Measurements from a DICOM SR
+
+The measurements of an SR are annotations in a collection of their own. The id of
+the collection is the display set UID of the report. The report
+[opens read-only](../ui/viewport-grid-service.md#open-load-and-close) in one
+viewport. **Load** makes the same annotations editable, and they then show in every
+viewport whose images they fit.
+
+`@ohif/extension-cornerstone-dicom-sr` has a command for each step.
+
+```js
+// Open the report if needed, and load it for editing
+const { collectionId } = await commandsManager.runCommand('editStructuredReport', {
+  displaySetInstanceUID: reportId,
+  viewportId,
+});
+
+// Store all its measurements as a new instance that names its predecessor
+const { receipt, displaySetInstanceUID } = await commandsManager.runCommand(
+  'saveStructuredReport',
+  {
+    displaySetInstanceUID: collectionId,
+    dataSource: 'dicomweb',
+    options: { SeriesDescription: 'Follow-up measurements' },
+  }
+);
+
+// Remove the loaded report from the viewer
+await commandsManager.runCommand('deleteStructuredReport', {
+  displaySetInstanceUID: collectionId,
+});
+```
+
+- `editStructuredReport` throws when the report cannot be edited, for example in a
+  view-only viewport or with `panelMeasurement.disableEditing`. It returns
+  `{ collectionId, StudyInstanceUID, SeriesInstanceUIDs }`. Pass this
+  `collectionId` to the other two commands. It is the id of the loaded report,
+  also when you opened a version that was saved from it.
+- `saveStructuredReport` writes the whole report, hidden measurements included.
+  `measurementData` adds other measurements of the viewer to it. With
+  `receipt.kind` `'stored'`, the changes are saved and `displaySetInstanceUID` names
+  the new report. A download leaves them unsaved, and so does an edit that was made
+  during the save.
+- `deleteStructuredReport` asks first when there are unsaved changes, and returns
+  `false` when the user keeps the report. The archive keeps the report either way,
+  and its row opens it again as stored.
+
+Opening the row of a loaded report, or of a version that was saved from it, shows
+the loaded one with its edits. The viewer asks before the user leaves with unsaved
+changes.
 
 ## Events
 
@@ -46,16 +90,17 @@ service.
 
 ## API
 
-- `getMeasurements(filter?)`: returns array of measurements of every
-  collection, hidden ones included. A new object on each read; changing it
+- `getMeasurements(filter?)`: returns the measurements of every collection,
+  hidden ones included. Each read returns new objects, so changing one of them
   changes nothing.
 
 - `getMeasurement(id)`: returns the corresponding measurement based on the
   provided Id.
 
 - `getViewportMeasurements(viewportId, filter?)`: returns the measurements that
-  a pane lists, each with `viewport`: how the pane shows it (`eligible`, `eye`,
-  `visible`, `wouldDraw`, `mode`). The pane's collections and scope decide.
+  a viewport lists. Each has `viewport`, which says how the viewport shows it
+  (`eligible`, `eye`, `visible`, `wouldDraw`, `mode`). The collections and the scope
+  of the viewport decide.
 
 - `update(id, { label, finding, findingSites })`: changes the label or the
   finding of a measurement, with undo. Returns `false` when nothing changed or
@@ -76,10 +121,9 @@ service.
   and version, made on first use. `getSource(name, version)` returns an
   existing one.
 
-- `addMapping(source, annotationType, matchingCriteria, toAnnotationSchema, toMeasurementSchema)`:
-  maps an annotation type of a source to measurements. The newest mapping of a
-  type wins, so an extension can replace a mapping of another. We will learn
-  more about [source/mappers below](#source--mappers)
+- `addMapping(source, toolName, toMeasurement)`: turns the annotations of a tool
+  into measurements. The newest mapping of a tool wins, so an extension can replace
+  a mapping of another. See [Source / Mappers](#source--mappers).
 
 - `connectSource(source, provider)`: connects the store of a source. Returns the
   function that disconnects it.
@@ -89,21 +133,24 @@ service.
 
 ## Source / Mappers
 
-For each annotation type, a mapping provides:
+A mapping is one function for one tool. `toMeasurement` gets the stored annotation
+as `{ annotation }` and returns the measurement that the panels show. It runs on
+every read, so it must not change anything. The service adds what the source knows,
+such as the `uid`, the label, the lock and the eye. Return `null` or `undefined` to
+leave an annotation out.
 
-- `matchingCriteria`: criteria used for finding the correct mapper for the drawn
-  tool.
-- `toAnnotation`: the Cornerstone annotation store is the truth, so the
-  Cornerstone mappings never write an annotation back.
-- `toMeasurement`: a function that converts the stored annotation, given as
-  `{ annotation }`, to the measurement the panels show. A null or undefined
-  result leaves the annotation out.
+```js
+measurementService.addMapping(source, 'MyTool', ({ annotation }) => ({
+  displaySetInstanceUID: annotation.metadata.displaySetId,
+  displayText: { primary: [`${annotation.data.score} points`], secondary: [] },
+}));
+```
 
 `@ohif/extension-cornerstone` exports `createMeasurementMapping`, which builds
 a mapping that reads the annotation and its current results from Cornerstone
 each time, and `roiSpec` for an ROI with intensity statistics. The TMTV
 extension adds the mappings of its threshold ROI tools to the source of the
-Cornerstone tools:
+Cornerstone tools.
 
 ```js title="extensions/tmtv/src/init.ts (simplified)"
 import { MeasurementService } from '@ohif/core';
@@ -130,12 +177,8 @@ export default function init({ servicesManager }) {
     ])
   );
 
-  measurementService.addMapping(
-    source,
-    'RectangleROIStartEndThreshold',
-    [{ valueType }],
-    mapping.toAnnotation,
-    detail => mapping.toMeasurement(detail, displaySetService, undefined, () => valueType)
+  measurementService.addMapping(source, 'RectangleROIStartEndThreshold', detail =>
+    mapping.toMeasurement(detail, displaySetService, undefined, () => valueType)
   );
 }
 ```

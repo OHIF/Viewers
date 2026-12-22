@@ -3,7 +3,7 @@
 > **Historical behavior through OHIF 3.14.** OHIF 3.15 replaces the hydration
 > and viewport rules below. The current [grid and collection behavior](../platform/docs/docs/platform/services/ui/viewport-grid-service.md)
 > and [migration guide](../platform/docs/docs/migration-guide/3p14-to-3p15/index.md)
-> describe read-only review, eligibility, editing a copy and removing a collection.
+> describe opening, loading, editing and removing a segmentation.
 
 **Baseline:** `origin/master` (3.14.0-beta.18, commit `179f04da02`)
 **Scope:** How DICOM SEG (labelmaps) and RTSTRUCT (contours) get onto the screen, when their data is
@@ -95,7 +95,7 @@ destroys the segmentation everywhere — it is removed from every viewport that 
 was created in the client (a labelmap or contour the user drew) its display set is deleted too, so
 it disappears from the study panel and is genuinely gone unless it was exported first. A segmentation
 that came from the server survives its own deletion in one respect: the SEG series is still in the
-study panel and can simply be loaded again, since deleting only discards the decoded working copy.
+study panel and can simply be loaded again, since deletion only removes the decoded data from the viewer.
 
 ---
 

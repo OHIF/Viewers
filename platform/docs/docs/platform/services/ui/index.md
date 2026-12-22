@@ -16,9 +16,10 @@ component. Each viewer has its own service instances.
 | Show a transient message or report progress | [Notification](ui-notification-service.md) |
 | Ask for input in a single centered window | [Modal](ui-modal-service.md) |
 | Keep several independently movable windows open | [Dialog](ui-dialog-service.md) |
-| Ask a question in a particular image pane | [Viewport dialog](ui-viewport-dialog-service.md) |
+| Ask a question in a particular viewport | [Viewport dialog](ui-viewport-dialog-service.md) |
 | Control playback | [Cine](cine-service.md) |
-| Open data, change layouts or set pane access | [Viewport grid](viewport-grid-service.md) |
+| Open data, change layouts or set what a viewport can edit | [Viewport grid](viewport-grid-service.md) |
+| Put a control in the corner of a viewport | [Viewport action corners](viewport-action-menu.md) |
 
 ## Providers for UI services
 
@@ -50,7 +51,7 @@ A separately registered `customComponent` keeps its own lifetime.
 
 - Show dialogs from handlers or effects. Avoid registering a provider during render.
 - A mode should unsubscribe from its own listeners on exit. The services close
-  dialogs, the modal and the current pane prompt when the mode ends.
-- A layout change within a mode can replace a pane. Use the current
-  `viewportId` and check that the intended source is still assigned before
-  applying an asynchronous result.
+  dialogs, the modal and the current viewport prompt when the mode ends.
+- A layout change within a mode can replace a viewport. Before you apply an
+  asynchronous result, check with `viewportGridService.get(viewportId)?.source`
+  that the viewport still shows the series that you mean.

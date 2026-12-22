@@ -9,7 +9,7 @@ summary: Documentation for OHIF's ToolGroupService, which manages tool groups an
 
 A mode creates its Cornerstone tool groups through `toolGroupService`. The
 [Cornerstone viewport service](./CornerstoneViewportService.md) attaches
-a pane to `viewportOptions.toolGroupId`, or `default` when omitted.
+a viewport to `viewportOptions.toolGroupId`, or `default` when omitted.
 
 On entry the service listens for tool activation. On exit it removes that
 listener, releases its own groups through Cornerstone's `ToolGroupManager`
@@ -59,7 +59,7 @@ const { toolNames, Enums } = extensionManager.getModuleEntry(
   '@ohif/extension-cornerstone.utilityModule.tools'
 ).exports;
 
-const group = toolGroupService.createToolGroupAndAddTools('review', {
+const group = toolGroupService.createToolGroupAndAddTools('reading', {
   active: [
     { toolName: toolNames.WindowLevel, bindings: [{ mouseButton: Enums.MouseBindings.Primary }] },
     { toolName: toolNames.Pan, bindings: [{ mouseButton: Enums.MouseBindings.Auxiliary }] },
@@ -73,7 +73,7 @@ const current = group.getToolConfiguration(toolNames.Length);
 ```
 
 Use `toolGroupService.getToolGroupForViewport(viewportId)` for an existing
-pane. The returned group exposes the native `getToolConfiguration` and
+viewport. The returned group exposes the native `getToolConfiguration` and
 `setToolConfiguration` methods. Bindings and activation determine which
 tool handles input. Access to an annotation or segmentation also depends on
-the pane's collection settings.
+[what the viewport can edit](../ui/viewport-grid-service.md#access-in-one-viewport).

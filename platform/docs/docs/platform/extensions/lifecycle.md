@@ -88,7 +88,7 @@ new mode is enters, or a mode's data or datasource is switched.
 The display sets, the measurements and the segmentations of the previous mode
 are gone by then: each mode starts a new viewer session. For instance, in DICOM
 structured report extension (`dicom-sr`), we are using `onModeEnter` to start
-the session in which the reports load their findings, and to add the report
+the session in which the reports load their measurements, and to add the report
 display tools to each planar tool group, also to the tool groups that a
 hanging protocol makes later.
 
@@ -123,7 +123,7 @@ service instance even if it has aliases. Register dependencies before their
 consumers so that they stay available during cleanup. For example, tool
 groups disable their widgets before the rendering engine is destroyed.
 
-The `dicom-sr` extension ends its session there: the findings of the reports
+The `dicom-sr` extension ends its session there. The measurements of the reports
 that the route loaded leave the annotation store. The Cornerstone extension
 unloads every collection of annotations and segmentations, the protected ones
 included, and clears the undo history.

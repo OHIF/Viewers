@@ -8,7 +8,7 @@ summary: Documentation for OHIF's UI Dialog Service, which provides streamlined 
 # UI Dialog Service
 
 Use `uiDialogService` when a reader needs to move a window or keep multiple
-windows open. To display a question over a particular pane, use the
+windows open. To display a question over a particular viewport, use the
 [viewport dialog service](ui-viewport-dialog-service.md).
 
 ## Interface

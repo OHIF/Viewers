@@ -8,8 +8,8 @@ summary: Overview of OHIF's services architecture, which provides modular, conce
 # Services
 
 Upgrading from OHIF 3.14? [Compare the old and new service APIs](../../migration-guide/3p14-to-3p15/for-humans/5-services.md)
-to see where the work of `cornerstoneCacheService` moved and how to update
-your extension.
+to see how to update your extension. OHIF 3.15 removed one service, the
+[`cornerstoneCacheService`](#cornerstonecacheservice).
 
 ## Overview
 
@@ -84,7 +84,7 @@ The following services is available in the `OHIF-v3`.
             </td>
             <td>Data Service</td>
             <td>
-                Mounts the pane assignments on the Cornerstone rendering engine
+                Draws the content of each viewport with Cornerstone
             </td>
         </tr>
         <tr>
@@ -139,7 +139,7 @@ The following services is available in the `OHIF-v3`.
             </td>
             <td>UI Service</td>
             <td>
-                ViewportGridService
+                Decides the layout and what each viewport shows
             </td>
         </tr>
         <tr>
@@ -210,6 +210,22 @@ The following services is available in the `OHIF-v3`.
         </tr>
     </tbody>
 </table>
+
+## cornerstoneCacheService
+
+`cornerstoneCacheService` never cached images. It prepared stack or volume data
+for a viewport. Cornerstone's `cache` holds the images and volumes, before and
+after. OHIF 3.15 removed the service because one planar viewport now handles both
+stacks and volumes, so there is nothing left to prepare.
+
+| Before | After |
+| --- | --- |
+| `cornerstoneCacheService.createViewportData` | [`viewportGridService.open(viewportId, displaySetInstanceUID)`](./ui/viewport-grid-service.md#open-a-display-set) |
+| `cornerstoneCacheService.invalidateViewportData` | [`displaySetService.notifyDisplaySetUpdated(displaySetInstanceUID, 'reload')`](./data/DisplaySetService.md#api) |
+| `cornerstoneCacheService.getCacheSize` | `cache.getCacheSize()` |
+| `cornerstoneCacheService.getCacheFreeSpace` | `cache.getBytesAvailable()` |
+
+Import `cache` from `@cornerstonejs/core`.
 
 <!--
   LINKS

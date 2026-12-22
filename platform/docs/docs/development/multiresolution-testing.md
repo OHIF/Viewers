@@ -108,15 +108,18 @@ sequenceDiagram
     Ext->>CS: setGpuSettingsPreset('low-tablet'), setLossyDownsampling({ final: true })
     Note over Ext,CS: CS3D 1. A later customization change applies the preset again,<br/>but only a viewport that adds an actor after the change reads it.
     DSS->>CS: displaySetRegistry.add(displaySetInstanceUID, { imageIds, volumeId })
-    Note over Grid: hangingProtocolId=mpr gives three planar panes,<br/>axial, sagittal and coronal, of one display set
-    Grid->>Host: the pane assignment of each pane
-    Host->>CVS: setViewportAssignment(viewportId, { assignment, displaySets, ... })
+    Note over Grid: hangingProtocolId=mpr gives three planar viewports,<br/>axial, sagittal and coronal, of one display set
+    Grid->>Host: the content of each viewport
+    Host->>CVS: mount(viewportId, { content, displaySets, ... })
     CVS->>CS: viewport.setDisplaySets({ displaySetId, ... })
     Note over CVS,CS: Cornerstone decides how the pane draws the data.<br/>CS3D 2, 3 and 4: the volume texture, the stages, the fill of dirty slices.
     opt the user opens a SEG display set
         Grid->>DSS: load(segDisplaySetInstanceUID)
         DSS->>CS: createSegmentationForSEGDisplaySet: a read-only segmentation
-        Grid->>CVS: the panes show its collection (display.collections)
+        Grid->>CVS: show its collection in the selected viewport (display.collections)
+        opt the user selects Load
+            Grid->>CVS: show the same segmentation in each compatible viewport
+        end
         Note over CVS,CS: CS3D 6. The labelmap gets its own texture set,<br/>reduced by foreground majority.
     end
 ```

@@ -10,7 +10,7 @@ summary: Documentation for OHIF's UI Viewport Dialog Service, which creates moda
 ## Overview
 
 `uiViewportDialogService` owns one active prompt per viewer. The standard
-viewport dialog appears in the pane named by `viewportId`. Calling `show`
+dialog appears in the viewport named by `viewportId`. Calling `show`
 replaces the entire prompt, including its actions and keyboard handlers.
 
 ```ts

@@ -2,7 +2,7 @@
 sidebar_position: 8
 sidebar_label: Cornerstone Viewport Service
 title: Cornerstone Viewport Service
-summary: Documentation for the CornerstoneViewportService of the Cornerstone extension, which owns the Cornerstone 6 rendering engine of the viewer and the lifecycle of each pane on it - mounting the pane's assignment, keeping the requested and the committed content apart, the tool and sync groups, presentations and navigation.
+summary: Documentation for the CornerstoneViewportService of the Cornerstone extension, which owns the Cornerstone 6 rendering engine of the viewer and draws the content that the grid gives each viewport. Covers mount, the render state, tool and sync groups, presentations and navigation.
 ---
 
 # Cornerstone Viewport Service
@@ -10,99 +10,123 @@ summary: Documentation for the CornerstoneViewportService of the Cornerstone ext
 ## Overview
 
 `cornerstoneViewportService` is registered by `@ohif/extension-cornerstone`. It
-owns the Cornerstone rendering engine of the viewer and the lifecycle of each
-pane on it: it attaches the pane element, applies the pane's assignment to its
-live viewport, keeps the requested and the committed content apart, and tears
-the pane down.
+owns the Cornerstone rendering engine of the viewer and draws what the grid gives
+each viewport.
 
-The [Viewport Grid Service](../ui/viewport-grid-service.md) decides what a pane
-shows. This service only mounts it. Cornerstone 6 decides how a planar pane
-draws its data: the service never picks a stack or a volume. The viewport
-family comes from the source display set and the pane's `viewportType`:
-`planar` (acquired images, reformats, fusion, projections), `volume3d`,
-`video`, `wholeSlide` and `ecg`.
+The two viewport services answer different questions. The
+[Viewport Grid Service](../ui/viewport-grid-service.md) knows what a viewport was
+asked to show. This service knows what is drawn. They can differ while a series
+loads or after a load failed.
 
-The OHIF Cornerstone viewport host (`OHIFCornerstoneViewport`) uses the service;
-an extension rarely calls the mount methods itself. See the
+```ts
+const asked = viewportGridService.get(viewportId)?.source;
+const drawn = cornerstoneViewportService.getRenderState(viewportId)?.committed?.sourceDisplaySetId;
+```
+
+Cornerstone 6 decides how a planar viewport draws its data. The service never
+picks a stack or a volume. The viewport family comes from the source display set
+and the `viewportType` of the viewport. It is `planar` (acquired images,
+reformats, fusion, projections), `volume3d`, `video`, `wholeSlide` or `ecg`.
+
+To show something in a viewport, call `viewportGridService.open`. The OHIF
+Cornerstone viewport host (`OHIFCornerstoneViewport`) passes the content of the
+grid on to this service. Only an extension with a host of its own calls the
+mount methods. See the
 [Viewport module](../../extensions/modules/viewport.md).
 
-## Mounting an assignment
+## Mounting content
 
 ```js
-const result = await cornerstoneViewportService.setViewportAssignment(viewportId, {
-  assignment,          // the pane assignment of the grid
+const result = await cornerstoneViewportService.mount(viewportId, {
+  content,             // the content of the viewport, from the grid
   displaySets,         // the source and the loaded layers, source first
-  viewportOptions,     // the pane's viewport options
+  viewportOptions,     // the viewport options of the viewport
   displaySetOptions,   // the protocol options, aligned with displaySets
 });
 ```
 
-- A source with a `load` handler can prepare data before mounting. The host
+- A source with a `load` handler can prepare data before it mounts. The service
   calls `displaySetService.load(sourceId, { signal })` when `isLoaded` is false
-  or absent. Changing the source or detaching the pane cancels its request.
-  Another pane waiting for the same data keeps its request.
-- The newest request of a pane wins. An older request resolves `superseded`,
-  and nothing of it is applied after.
-- Only the parts that changed are applied: a new findings policy, orientation
-  or edit target does not remount or reset the view, and new layers keep the
+  or absent. Changing the source or detaching the viewport cancels its request.
+  Another viewport that waits for the same data keeps its request.
+- The newest request of a viewport wins. An older one resolves `superseded`, and
+  nothing of it is applied afterwards.
+- Only the parts that changed are applied. New access settings, another
+  orientation or another edit target do not reset the view. New layers keep the
   slice, the framing and the windows.
-- The promise never rejects. It resolves with `{ viewportId, requestId, status, error? }`,
-  `status` being `committed`, `unchanged`, `superseded`, `cancelled`, `failed`
-  or `detached`.
-- A failed or stopped mount is mounted again only by
-  `retryViewportAssignment(viewportId)` or by a request for something else.
+- The promise never rejects. It resolves with
+  `{ viewportId, requestId, status, error? }`. The `status` is `committed`,
+  `unchanged`, `superseded`, `cancelled`, `failed` or `detached`.
+- A failed or stopped mount runs again only with `retryMount(viewportId)` or a
+  request for something else.
 
-The service applies the groups of the request: it adds the pane to the tool
-group of `viewportOptions.toolGroupId` (`default` when unset) and to the sync
-groups of `viewportOptions.syncGroups`. It applies `assignment.display` to
-Cornerstone's display context of the viewport: the collections and their
-access, `editing`, `drawTo`, the scope, and the edit target.
+The service adds the viewport to the tool group of `viewportOptions.toolGroupId`
+(`default` when unset) and to the groups of `viewportOptions.syncGroups`. It
+applies `content.display` to the viewport in Cornerstone, with the access of each
+collection, `editing`, `drawTo`, the scope and the edit target.
 
-## Lifecycle
+## Render state
 
-`getViewportState(viewportId)` returns a snapshot of the pane:
+`getRenderState(viewportId)` returns a snapshot of the viewport with
 `{ viewportId, status, requestId, family, requested, committed, error }`.
+`requested` is the newest content that was asked for. `committed` is what
+Cornerstone shows.
 
 | Status | Meaning |
 | ------ | ------- |
-| `empty` | The pane has no content, or was torn down |
+| `empty` | The viewport has no content, or was torn down |
 | `requested` | A mount was asked for and has not committed |
 | `committed` | The Cornerstone viewport shows the requested display sets |
 | `rendered` | It drew them at least once |
 | `failed` | The mount rejected, and the previous content stays |
 | `cancelled` | The mount stopped without a newer request of this service |
 
-What a pane shows is read from Cornerstone's `DISPLAY_SETS_CHANGED`, not from a
-resolved promise, since Cornerstone resolves a stopped mount without committing
-it. `getViewportDisplaySets(viewportId)` returns the OHIF display sets that a
-pane shows now, source first.
+`getViewportDisplaySets(viewportId)` returns the OHIF display sets that a
+viewport shows now, source first.
+
+The grid has a method with a similar name. `viewportGridService.getViewportState`
+returns the position and the options of a viewport in the layout.
 
 ## Events
 
-| Event                   | Description                                       |
-| ----------------------- | ------------------------------------------------- |
-| VIEWPORT_STATE_CHANGED  | A pane moved in its lifecycle: `{ viewportId, requestId, status, previousStatus, state }` |
-| VIEWPORT_DATA_CHANGED   | The display sets a pane shows changed: `{ viewportId, requestId, viewport, displaySetIds, sourceDisplaySetId, displaySets }`. `requestId` is undefined for a change that another caller made |
+| Event | Description |
+| ----- | ----------- |
+| `RENDER_STATE_CHANGED` | A viewport moved to another status. The payload is `{ viewportId, requestId, status, previousStatus, state }`. |
+| `VIEWPORT_DATA_CHANGED` | The display sets that a viewport shows changed. The payload is `{ viewportId, requestId, viewport, displaySetIds, sourceDisplaySetId, displaySets }`. `requestId` is undefined for a change that another caller made. |
+
+To act once an image is on the screen, wait for the `rendered` status.
+
+```ts
+const { unsubscribe } = cornerstoneViewportService.subscribe(
+  cornerstoneViewportService.EVENTS.RENDER_STATE_CHANGED,
+  ({ viewportId: changedId, status }) => {
+    if (changedId === viewportId && status === 'rendered') {
+      unsubscribe();
+      captureImage(viewportId);
+    }
+  }
+);
+```
 
 ## API
 
-- `getRenderingEngine()`: the viewer's rendering engine, made on first use.
-- `getCornerstoneViewport(viewportId)`: the live Cornerstone viewport of a pane, or null.
-- `getViewportIds()`: the ids of the panes that have an element.
+- `getRenderingEngine()`: the rendering engine of the viewer, made on first use.
+- `getCornerstoneViewport(viewportId)`: the live Cornerstone viewport, or null.
+- `getViewportIds()`: the ids of the viewports that have an element.
 - `attachElement(viewportId, element)` and `detachElement(viewportId)`: give a
-  pane its element, and tear it down. The host calls them.
-- `setViewportAssignment(viewportId, input)` and `retryViewportAssignment(viewportId)`: see above.
-- `reloadDisplaySet(displaySetInstanceUID, { evictCache })`: mounts a display set
-  again in every pane that shows it, keeping each pane's slice, framing and
-  appearance. A reload can evict data from an external source. It preserves
-  client-created buffers. When a display set changes, prefer
-  `displaySetService.notifyDisplaySetUpdated(id, change)` so the catalog,
-  segment statistics and all affected panes update together.
+  viewport its element, and tear it down. The host calls them.
+- `mount(viewportId, input)` and `retryMount(viewportId)`: see
+  [Mounting content](#mounting-content).
 - `storePresentation({ viewportId })`, `getPresentations(viewportId)` and
   `setPresentations(viewportId, presentations)`: keep and apply the slice,
-  framing and appearance of a pane.
-- `findNavigationCompatibleViewportId(activeViewportId, viewReference)`: the pane
-  that can show a reference with the least change, or null.
-- `getViewportAlignmentData(viewReference)`: the panes ordered by how well
+  framing and appearance of a viewport.
+- `findNavigationCompatibleViewportId(activeViewportId, viewReference)`: the
+  viewport that can show a reference with the least change, or null.
+- `getViewportAlignmentData(viewReference)`: the viewports ordered by how well
   their plane fits a reference.
-- `resize({ immediate })`: takes the new size of the pane elements.
+- `resize({ immediate })`: takes the new size of the viewport elements.
+
+When the data of a display set changes, call
+[`displaySetService.notifyDisplaySetUpdated(id, change)`](./DisplaySetService.md#api).
+The catalog, the segment statistics and every viewport that shows it then update
+together.

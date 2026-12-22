@@ -175,9 +175,9 @@ various `events` that you can subscribe to and add your custom logic. **point to
 events**
 
 For instance, to show the measurements that a server keeps for a series, put
-them in the Cornerstone annotation store. The measurement service reads them
-from there (see [Measurement Service](../services/data/MeasurementService.md)),
-and the viewport grid shows their collection in the panes of the series:
+them in the Cornerstone annotation store. The
+[Measurement Service](../services/data/MeasurementService.md) reads them from there,
+and every viewport that shows the images draws them.
 
 ```jsx
 init: async ({
@@ -188,7 +188,7 @@ init: async ({
   studyInstanceUIDs,
 }) => {
   // import { annotation } from '@cornerstonejs/tools';
-  const { displaySetService, viewportGridService } = servicesManager.services;
+  const { displaySetService } = servicesManager.services;
 
   /**
   ...
@@ -205,16 +205,8 @@ init: async ({
       return;
     }
 
-    // A read-only collection of their own; a working copy edits them
-    const collectionId = `server:${displaySet.displaySetInstanceUID}`;
-    annotation.state.addAnnotations(annotations, { collectionId, readOnly: true });
-
-    // Show the collection in the panes that draw this display set
-    viewportGridService.shareCollection({
-      collectionId,
-      displaySetId: displaySet.displaySetInstanceUID,
-      access: 'view',
-    });
+    // The user can see them but not edit or delete them
+    annotation.state.addAnnotations(annotations, { readOnly: true });
   };
 
   // subscription to the DISPLAY_SETS_ADDED
@@ -230,6 +222,12 @@ init: async ({
   return unsubscriptions;
 };
 ```
+
+Without a `collectionId`, the annotations join the `default` collection, which
+viewports show unless their layout says otherwise. To keep them apart, pass a
+`collectionId` of your own and name it in the layout, for example with
+`viewportOptions.display.collections: { server: 'view' }`. See
+[access in one viewport](../services/ui/viewport-grid-service.md#access-in-one-viewport).
 
 ### Route: layoutTemplate
 

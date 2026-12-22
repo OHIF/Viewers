@@ -111,12 +111,13 @@ The viewer no longer reads `useNorm16Texture`, `preferSizeOverAccuracy` or
 `useSharedArrayBuffer`. Remove those entries and use the standard viewer
 configuration in place of `default_16bit.js`.
 
-## How do I show stored measurements in a pane?
+## How do I show stored measurements in a viewport?
 
 Open a DICOM SR through the grid. Its handler resolves the referenced images
-and imports the measurements into a read-only collection. Use the explicit
-edit action to create an independent working copy. The original remains
-available for comparison.
+and opens the measurements read-only in that viewport. **Load** shares the
+same measurements with compatible viewports and unlocks them where editing
+is allowed. Opening the same row again shows your edits. To read the stored
+report again, delete the loaded report and reopen its row.
 
 ```ts
 const { viewportGridService, measurementService } = servicesManager.services;
@@ -125,7 +126,7 @@ await viewportGridService.open(viewportId, reportDisplaySetId);
 ```
 
 After the viewport has committed its source and collections, read the
-measurements and their access in that pane.
+measurements and their access in that viewport.
 
 ```ts
 const rows = measurementService.getViewportMeasurements(viewportId);
@@ -133,10 +134,9 @@ const stored = rows.map(row => ({ uid: row.uid, display: row.viewport }));
 ```
 
 For application annotations that already have Cornerstone geometry and
-image references, add them to a named collection and share that collection
-with matching panes. See the [route example](../platform/modes/routes.md).
+image references, add them to the default collection as read-only. See the [route example](../platform/modes/routes.md).
 The tracking panel follows the tracking workflow. A panel that should list
-all measurements in the pane can use `getViewportMeasurements` directly.
+all measurements in the viewport can use `getViewportMeasurements` directly.
 
 ## How do I sort the series in the study panel by a specific value
 

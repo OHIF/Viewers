@@ -123,7 +123,7 @@ const steps = [
 
 ## Integration
 
-Declare `const unsubscriptions = []` in the mode factory and register the steps in `onSetupRouteComplete`. The `showSegmentationsChart` command opens a chart in the pane created by the kinetic analysis stage. Running it from the step's `onEnter` would target the previous layout.
+Declare `const unsubscriptions = []` in the mode factory and register the steps in `onSetupRouteComplete`. The `showSegmentationsChart` command opens a chart in the viewport created by the kinetic analysis stage. Running it from the step's `onEnter` would target the previous layout.
 
 ```js
 // Inside the mode definition. The mode keeps its unsubscribe callbacks.

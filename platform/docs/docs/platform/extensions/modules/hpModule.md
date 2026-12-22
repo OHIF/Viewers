@@ -224,7 +224,7 @@ The image load strategy named a function containing logic to re-order the image
 load requests. The Cornerstone extension of OHIF 3.15 runs no image load
 strategy: the `interleaveTopToBottom`, `interleaveCenter` and `nth` strategies
 are removed, and a protocol's `imageLoadStrategy` has no effect. Cornerstone 6
-loads the data of each pane.
+loads the data of each viewport.
 
 Each volume loads with the volume retrieve configuration that the cornerstone
 extension sets: the Cornerstone3D `coarseInterleavedRetrieveStages`. That
@@ -482,7 +482,7 @@ As you can see in the hanging protocol we defined three viewports (but only show
    - `toolGroupId`: tool group that will be used for the viewport (optional)
    - `initialImageOptions`: initial image options (optional - can be specific imageIndex number or preset (first, middle, last))
    - `syncGroups`: sync groups for the viewport (optional)
-   - `display`: the findings policy of the pane (optional): the access of each collection of findings (`collections`), `editing`, `drawTo`, `activeSegmentationId` and `scope`. See [Viewport Grid Service](../../services/ui/viewport-grid-service.md#read-only-and-editable-findings)
+   - `display`: which segmentations and measurements the viewport shows and edits (optional). It takes `collections`, `editing`, `drawTo`, `activeSegmentationId` and `scope`. Set `editing: false` for a [view-only viewport](../../services/ui/viewport-grid-service.md#view-only-viewports)
    -The `displayArea` parameter refers to the designated area within the viewport where a specific portion of the image can be displayed. This parameter is optional and allows you to choose the location of the image within the viewport. For example, in mammography images, you can display the left breast on the left side of the viewport and the right breast on the right side, with the chest wall positioned in the middle. To understand how to define the display area, you can refer to the live example provided by CornerstoneJS [here](https://www.cornerstonejs.org/live-examples/programaticpanzoom).
 
 
