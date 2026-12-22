@@ -72,19 +72,18 @@ const getVideoFields = (instance, dataSource) => {
     tag: 'PixelData',
     url,
   };
-  const videoUrl = dataSource.retrieve.directURL(videoUrlParams);
-  // Bulk data gives a promise. A rejected one is dropped, so that the next call
-  // retrieves the bulk data again.
-  let directUrl = videoUrl;
-  const getDirectUrl = async () => {
-    directUrl ??= dataSource.retrieve.directURL(videoUrlParams);
-    try {
-      return await directUrl;
-    } catch (error) {
+  let directUrl;
+  const retrieveDirectUrl = () => {
+    directUrl = dataSource.retrieve.directURL(videoUrlParams);
+    // Bulk data gives a promise. It is dropped as soon as it fails, so that the
+    // next load retrieves the bulk data again.
+    directUrl?.catch?.(() => {
       directUrl = undefined;
-      throw error;
-    }
+    });
+    return directUrl;
   };
+  const videoUrl = retrieveDirectUrl();
+  const getDirectUrl = async () => directUrl ?? retrieveDirectUrl();
   const getVideoUrl = dataSource.retrieve.renderedURL
     ? async options =>
         dataSource.retrieve.renderedURL({ ...videoUrlParams, url: await getDirectUrl() }, options)

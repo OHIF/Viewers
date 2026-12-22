@@ -71,6 +71,21 @@ describe('dicom-video load', () => {
     expect(directURL).toHaveBeenCalledTimes(2);
   });
 
+  it('retrieves bulk data again when it failed before the first load', async () => {
+    const directURL = jest
+      .fn()
+      .mockImplementationOnce(() => Promise.reject(new Error('offline')))
+      .mockImplementationOnce(async () => 'blob:bulkdata');
+    const displaySet = createDisplaySet({ directURL });
+    // Let the request that the display set started fail.
+    await new Promise(resolve => setTimeout(resolve));
+
+    await displaySet.load();
+
+    expect(getViewportUrl(displaySet)).toBe('blob:bulkdata');
+    expect(directURL).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a video that cannot be retrieved, and retries it', async () => {
     const renderedURL = jest
       .fn()
