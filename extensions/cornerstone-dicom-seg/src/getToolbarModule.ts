@@ -139,5 +139,24 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         }
       },
     },
+    {
+      // Each contour tool button has its own "Interpolate Contours" switch, but
+      // they all show the one setting that the contour tools share.
+      name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+      evaluate: ({ button, interpolateOptionId, toolName }) => {
+        const toolGroup = toolGroupService
+          .getToolGroupIds()
+          .map(toolGroupId => toolGroupService.getToolGroup(toolGroupId))
+          .find(toolGroup => toolGroup?.hasTool(toolName));
+        const option = toolbarService.getOptionById(button, interpolateOptionId);
+
+        if (!toolGroup || !option) {
+          return;
+        }
+
+        const { interpolation } = toolGroup.getToolInstance(toolName).configuration;
+        option.value = !!interpolation?.enabled;
+      },
+    },
   ];
 }

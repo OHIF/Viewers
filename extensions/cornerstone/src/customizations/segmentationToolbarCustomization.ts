@@ -86,6 +86,11 @@ const segmentationToolbarButtons: Button[] = [
           name: 'evaluate.cornerstone.hasSegmentationOfType',
           segmentationRepresentationType: 'Contour',
         },
+        {
+          name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+          interpolateOptionId: 'planarFreehandInterpolateContours',
+          toolName: 'PlanarFreehandContourSegmentationTool',
+        },
       ],
       commands: [
         {
@@ -115,6 +120,8 @@ const segmentationToolbarButtons: Button[] = [
           type: 'switch',
           id: 'planarFreehandInterpolateContours',
           value: false,
+          // Selecting the tool must not send this value again over the shared setting.
+          explicitRunOnly: true,
           commands: {
             commandName: 'setInterpolationToolConfiguration',
           },
@@ -138,6 +145,11 @@ const segmentationToolbarButtons: Button[] = [
         {
           name: 'evaluate.cornerstone.hasSegmentationOfType',
           segmentationRepresentationType: 'Contour',
+        },
+        {
+          name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+          interpolateOptionId: 'livewireInterpolateContours',
+          toolName: 'LivewireContourSegmentationTool',
         },
       ],
       commands: [
@@ -168,6 +180,8 @@ const segmentationToolbarButtons: Button[] = [
           type: 'switch',
           id: 'livewireInterpolateContours',
           value: false,
+          // Selecting the tool must not send this value again over the shared setting.
+          explicitRunOnly: true,
           commands: {
             commandName: 'setInterpolationToolConfiguration',
           },
@@ -191,6 +205,11 @@ const segmentationToolbarButtons: Button[] = [
         {
           name: 'evaluate.cornerstone.hasSegmentationOfType',
           segmentationRepresentationType: 'Contour',
+        },
+        {
+          name: 'evaluate.cornerstone.segmentation.synchronizeInterpolateContours',
+          interpolateOptionId: 'splineInterpolateContours',
+          toolName: 'CatmullRomSplineROI',
         },
       ],
       commands: [
@@ -249,11 +268,10 @@ const segmentationToolbarButtons: Button[] = [
           type: 'switch',
           id: 'splineInterpolateContours',
           value: false,
+          // Selecting the tool must not send this value again over the shared setting.
+          explicitRunOnly: true,
           commands: {
             commandName: 'setInterpolationToolConfiguration',
-            commandOptions: {
-              toolNames: ['CatmullRomSplineROI', 'LinearSplineROI', 'BSplineROI'],
-            },
           },
         },
       ],
