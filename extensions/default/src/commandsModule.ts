@@ -8,6 +8,7 @@ import { NavigateHistory } from './types/commandModuleTypes';
 import { history } from '@ohif/app';
 import requestDisplaySetCreationForStudy from './Panels/requestDisplaySetCreationForStudy';
 import promptSaveReport from './utils/promptSaveReport';
+import clearMeasurements from './utils/clearMeasurements';
 
 export type HangingProtocolParams = {
   protocolId?: string;
@@ -190,9 +191,8 @@ const commandsModule = ({
       });
     },
 
-    clearMeasurements: options => {
-      measurementService.clearMeasurements(options.measurementFilter);
-    },
+    clearMeasurements: options =>
+      clearMeasurements({ servicesManager, commandsManager }, options.measurementFilter),
 
     setHangingProtocol: ({
       protocolId,

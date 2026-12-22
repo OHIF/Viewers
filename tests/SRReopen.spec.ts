@@ -80,6 +80,46 @@ test('reopening an SR or its saved revision shows the same edited measurements o
   await expectLoaded();
 });
 
+test('Segmentation mode saves a report and deletes it without leaving a pending edit', async ({
+  page,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+}) => {
+  await visitRenderedStudy(page, studyInstanceUID, 'segmentation');
+  await leftPanelPageObject.loadSeriesByModality('SR');
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
+  await expect(badge.load.button).toBeVisible({ timeout: 30_000 });
+  const report = await getPaneFindings(page, 'default');
+  const reportId = report.openedDisplaySetUID;
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+
+  // This mode uses the plain measurement panel, not the tracking workflow.
+  await page.getByTestId('panelMeasurement-btn').click();
+  const rows = page.locator('[data-cy^="measurement-table-row-"]');
+  await expect(rows).toHaveCount(2);
+  await rows.first().getByTestId('actionsMenuTrigger').click();
+  await page.getByTestId('Rename').click();
+  await DOMOverlayPageObject.dialog.input.fillAndSave('Report edit');
+  await expect.poll(() => blocksUnload(page)).toBe(true);
+
+  const savedRow = await confirmStoreLocally(page, reportId);
+  await page.getByTestId('save-measurements').click();
+  await page.getByTestId('input-dialog-save-button').click();
+  await expect.poll(() => blocksUnload(page)).toBe(false);
+  const savedId = await savedRow('SR');
+  await page.locator(`[id="thumbnail-${savedId}"]`).dblclick();
+  await expect(rows.filter({ hasText: 'Report edit' })).toHaveCount(1);
+  expect(await getStoredAnnotations(page, reportId)).toHaveLength(2);
+  await expect(badge.locator).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(rows).toHaveCount(0);
+  await expect.poll(() => getStoredAnnotations(page, reportId)).toEqual([]);
+  expect((await getPaneFindings(page, 'default')).collections[reportId]).toBeUndefined();
+  expect(await blocksUnload(page)).toBe(false);
+});
+
 test('a report loaded in a locked viewport can be unlocked in an editable viewport', async ({
   page,
   DOMOverlayPageObject,

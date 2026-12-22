@@ -73,6 +73,11 @@ Opening the row of a loaded report, or of a version that was saved from it, show
 the loaded one with its edits. The viewer asks before the user leaves with unsaved
 changes.
 
+The plain measurement panel saves one loaded report at a time. If the selection
+contains several reports, the user chooses one. Deleting a whole report uses
+`deleteStructuredReport` so the viewer also releases the report. Clearing just
+some of its measurements counts as an edit.
+
 ## Events
 
 These events get published in `MeasurementService`. They tell what changed,

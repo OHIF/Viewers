@@ -138,9 +138,17 @@ not show the stored version and the edited one side by side.
 
 ### Tracked measurements beside a report
 
-A Length that the user tracked before loading an SR is not part of that report. The panel
-lists it under **Measurements not in this report**. The **Save**, **Delete** and **CSV**
-buttons of the report leave it alone, so it has to be saved on its own.
+In Basic Viewer, a length tracked before loading an SR stays under **Measurements not in
+this report**. The report’s **Save**, **Delete** and **CSV** buttons leave it alone.
+Save it separately.
+
+In Segmentation mode, open the **Measurement** tab to save or delete a report. With
+one loaded report, **Save** includes the other drawings in the selection. With several
+reports, choose a report or **Other measurements**. The others keep their unsaved
+changes. A drawing already saved with a report stays with it.
+
+**Delete** also asks what to remove if there are several reports, or a report and
+other drawings. Removing a report leaves the stored file in the archive.
 
 :::note Contours that the viewer cannot draw
 OHIF does not draw the `POINT` and `OPEN_NONPLANAR` contours of an RTSTRUCT. It tells the

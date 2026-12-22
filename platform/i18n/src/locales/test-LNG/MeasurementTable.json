@@ -1,6 +1,10 @@
 {
   "Delete report?": "Test Delete report?",
   "Unsaved changes to this report will be lost.": "Test Unsaved changes to this report will be lost.",
+  "Unsaved changes": "Test Unsaved changes",
+  "What do you want to save?": "Test What do you want to save?",
+  "What do you want to delete?": "Test What do you want to delete?",
+  "Other measurements": "Test Other measurements",
   "Measurements": "Test Measurements",
   "No tracked measurements": "Test No tracked measurements",
   "Create Report": "Test Create Report",

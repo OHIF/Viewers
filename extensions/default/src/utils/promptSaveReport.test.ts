@@ -12,6 +12,9 @@ jest.mock('../Actions/createReportAsync', () => ({
   default: (...args) => mockCreateReportAsync(...args),
 }));
 
+// Every report here is the only loaded one: a question would find no dialog service.
+jest.mock('@ohif/ui-next', () => ({ Button: () => null }));
+
 import promptSaveReport from './promptSaveReport';
 
 const DRAWINGS = [

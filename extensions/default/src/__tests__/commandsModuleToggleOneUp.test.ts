@@ -24,6 +24,7 @@ jest.mock('../Panels/requestDisplaySetCreationForStudy', () => ({
   default: jest.fn(),
 }));
 jest.mock('../utils/promptSaveReport', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('../utils/clearMeasurements', () => ({ __esModule: true, default: jest.fn() }));
 
 import { DicomMetadataStore } from '@ohif/core';
 import commandsModule from '../commandsModule';

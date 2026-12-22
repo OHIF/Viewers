@@ -298,6 +298,14 @@ In a tracking panel, keep drawings from the default collection separate from
 the report. Use the rows of the selected group for CSV export, including
 hidden rows. A study UID alone also matches the stored originals.
 
+The plain measurement panel in Segmentation mode includes the selected drawings
+with a single loaded report. With several loaded reports, save one report at a
+time, including drawings that share its predecessor. The **Other measurements**
+option saves the remaining drawings separately. **Delete** also asks which set
+to remove when there is more than one.
+Use `deleteStructuredReport` to remove a whole report. Clearing its measurements
+alone leaves an empty report with unsaved changes.
+
 ### Find out what is unsaved
 
 The viewer asks before the user leaves with unsaved changes. This covers every

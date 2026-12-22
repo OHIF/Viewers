@@ -1,6 +1,10 @@
 {
   "Delete report?": "Delete report?",
   "Unsaved changes to this report will be lost.": "Unsaved changes to this report will be lost.",
+  "Unsaved changes": "Unsaved changes",
+  "What do you want to save?": "What do you want to save?",
+  "What do you want to delete?": "What do you want to delete?",
+  "Other measurements": "Other measurements",
   "Criteria nonconformities": "Criteria nonconformities",
   "Delete": "Delete",
   "Description": "Description",
