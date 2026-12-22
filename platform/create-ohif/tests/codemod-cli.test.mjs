@@ -10,7 +10,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { runCodemods } from '../codemods/index.mjs';
+import { runCodemods, sourceFiles } from '../codemods/index.mjs';
+import { definedCommands } from '../codemods/ohif-3.15/removed.mjs';
+import { keyName, Source } from '../codemods/source.mjs';
 
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -159,7 +161,7 @@ test('a file that does not parse is reported and the others are migrated', t => 
   assert.equal(fs.readFileSync(path.join(dir, 'broken.ts'), 'utf8'), 'const viewportType = {;\n');
   assert.equal(
     fs.readFileSync(path.join(dir, 'fine.ts'), 'utf8'),
-    "const id = 'ohif.findingsBadge';\n"
+    "const id = 'ohif.openedBadge';\n"
   );
 });
 
@@ -248,4 +250,74 @@ test("the viewer's own modes, extensions and configurations need no change", () 
       .map(({ file, line, message }) => `${path.relative(repoRoot, file)}:${line} ${message}`),
     []
   );
+});
+
+const parse = file => new Source(file, fs.readFileSync(file, 'utf8'));
+
+/** The members of each OHIF service that plugins may use, by the name of the service. */
+function publicMembers() {
+  const folders = ['platform/core/src/services', 'extensions/cornerstone/src/services'];
+  const services = new Map();
+  for (const file of folders.flatMap(folder => sourceFiles(path.join(repoRoot, folder)))) {
+    const source = parse(file);
+    const members = source.all('ClassMethod', 'ClassProperty');
+    const registration = members.find(member => keyName(member) === 'REGISTRATION')?.value;
+    if (registration?.type === 'ObjectExpression') {
+      const isPublic = ({ accessibility = 'public', leadingComments }) =>
+        accessibility === 'public' &&
+        !leadingComments?.some(({ value }) => value.includes('@internal'));
+      services.set(
+        source.string(source.property(registration, 'name').value),
+        new Set(members.filter(isPublic).map(keyName))
+      );
+    }
+  }
+  return services;
+}
+
+// The report is all that a plugin author has to go by. A line that names a method
+// which OHIF renamed, dropped or keeps for itself sends them to a dead end.
+test('the codemods write and recommend only what the viewer gives to plugins', () => {
+  const messages = sourceFiles(path.join(packageDir, 'codemods/ohif-3.15'))
+    .map(parse)
+    .flatMap(source => [
+      ...source.all('StringLiteral').map(({ value }) => value),
+      ...source.all('TemplateElement').map(({ value }) => value.cooked),
+    ])
+    // The code of 3.14 that a rule compares with has several lines.
+    .filter(text => !text.includes('\n'));
+  const find = pattern => messages.flatMap(text => [...text.matchAll(pattern)]);
+
+  const services = publicMembers();
+  const members = find(/\b(\w+Service)\.(\w+)/g);
+  assert.ok(members.length > 30, `finds the members in the messages (${members.length})`);
+  for (const [member, service, name] of members) {
+    assert.ok(services.get(service)?.has(name), `${member} is not a public member`);
+  }
+  // A second method of the same service goes without its name: `open(…) or update(…)`.
+  const isKnown = name => [...services.values()].some(names => names.has(name));
+  const others = ['rgb', 'setToolConfiguration']; // A color, and a method of Cornerstone.
+  for (const [, name] of find(/(?<![\w.])([a-z]\w+)\(/g)) {
+    assert.ok(isKnown(name) || others.includes(name), `${name}() is not a public method`);
+  }
+
+  const folder = path.join(repoRoot, 'extensions/cornerstone/src');
+  const commands = sourceFiles(path.join(folder, 'commands')).flatMap(file =>
+    definedCommands(parse(file))
+  );
+  const named = find(/\b[a-z]+[A-Z]\w+(?= (?:or \w+ )?command\b)/g).map(([name]) => name);
+  assert.ok(named.includes('loadOpened'), `finds the commands in the messages (${named})`);
+  for (const name of named) {
+    assert.ok(commands.includes(name), `${name} is not a command`);
+  }
+
+  const toolbar = parse(path.join(folder, 'getToolbarModule.tsx')).literals();
+  const badge = after['modes/acme-reading/src/toolbarButtons.ts'].match(/\w+\.\w+Badge/g);
+  assert.equal(badge.length, 2, 'the button and its evaluator');
+  for (const id of badge) {
+    assert.ok(
+      toolbar.some(([, value]) => value === id),
+      `${id} is not in the toolbar module`
+    );
+  }
 });

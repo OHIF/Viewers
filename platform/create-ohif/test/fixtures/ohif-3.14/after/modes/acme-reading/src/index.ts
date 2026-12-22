@@ -27,7 +27,7 @@ function modeFactory() {
       initToolGroups({ extensionManager, toolGroupService, commandsManager });
       toolbarService.register(toolbarButtons);
       toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, [
-        'findingsBadge',
+        'openedBadge',
         'trackingStatus',
       ]);
     },

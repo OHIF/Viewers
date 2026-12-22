@@ -76,7 +76,7 @@ rewrites and will list any flags that still need attention.
 
 | Area | Examples of changes |
 | --- | --- |
-| Module IDs and buttons | Rename the `stack` SOP class handler to `image`, replace the tracked viewport with the Cornerstone viewport and rename `modalityLoadBadge` to `findingsBadge`. |
+| Module IDs and buttons | Rename the `stack` SOP class handler to `image`, replace the tracked viewport with the Cornerstone viewport and rename `modalityLoadBadge` to `openedBadge`. |
 | Modes | Remove dedicated SEG, RTSTRUCT and parametric map layout entries. Remove unused `SRToolGroup` setup and replace unmodified copies of `getReferenceLineColor`. |
 | Protocols and JSONC customizations | Set `viewportType` to `'planar'` for stacks and volumes. Remove `hydrateseg` groups, rename `stackImage` to `imageSlice` and remove `imageLoadStrategy`. Move a numeric `opacity` to the layer or rename an array to `colormap.opacityMapping`. |
 | Site configuration | Convert `useCPURendering` and `genericViewports` settings to `renderBackend`. Rename `strictZSpacingForVolumeViewport` to `strictSliceSpacing`. |
@@ -86,7 +86,7 @@ rewrites and will list any flags that still need attention.
 
 - **Ambiguous code.** Spreads, computed keys, duplicate keys and values only
   known at runtime can change the meaning of a rewrite. The CLI flags changes
-  it cannot resolve safely. Review pane assignments, readiness, hydration,
+  it cannot resolve safely. Review viewport content, readiness, loading,
   custom SOP class handlers and measurement storage.
 - **Files and external IDs.** The CLI reads JavaScript, TypeScript, JSX, TSX
   (including their module variants) and JSONC. Check plain JSON, HTML, URLs,

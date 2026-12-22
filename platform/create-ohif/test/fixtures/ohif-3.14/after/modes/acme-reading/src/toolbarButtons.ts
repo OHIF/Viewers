@@ -2,10 +2,10 @@ import { EVENTS } from '@cornerstonejs/core';
 
 export default [
   {
-    id: 'findingsBadge',
-    uiType: 'ohif.findingsBadge',
+    id: 'openedBadge',
+    uiType: 'ohif.openedBadge',
     props: {
-      evaluate: { name: 'evaluate.findingsBadge', hideWhenDisabled: true },
+      evaluate: { name: 'evaluate.openedBadge', hideWhenDisabled: true },
     },
   },
   {

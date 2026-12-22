@@ -89,7 +89,7 @@ function unreadable(error) {
   };
 }
 
-// The grid waits for every pane, so one viewport component that never calls
+// The grid waits for every viewport, so one component that never calls
 // onViewportReady holds back a protocol's commands without an error. A wrapper
 // around the Cornerstone viewport passes the prop on.
 function flagSilentViewports(files, sources) {
@@ -105,7 +105,7 @@ function flagSilentViewports(files, sources) {
       if (keyName(property) === 'component' && getter) {
         source.flag(
           property,
-          'this package registers a viewport and never calls onViewportReady. The component must call that prop once it shows the current assignment, or a layout is never ready'
+          'this package registers a viewport and never calls onViewportReady. The component must call that prop once it shows its display sets, or a layout is never ready'
         );
       }
     }

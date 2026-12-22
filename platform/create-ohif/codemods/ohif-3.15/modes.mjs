@@ -32,9 +32,9 @@ const RENAMED_IDS = new Map([
     '@ohif/extension-default.sopClassHandlerModule.image',
   ],
   [TRACKED_VIEWPORT, IMAGE_VIEWPORT],
-  ['modalityLoadBadge', 'findingsBadge'],
-  ['ohif.modalityLoadBadge', 'ohif.findingsBadge'],
-  ['evaluate.modalityLoadBadge', 'evaluate.findingsBadge'],
+  ['modalityLoadBadge', 'openedBadge'],
+  ['ohif.modalityLoadBadge', 'ohif.openedBadge'],
+  ['evaluate.modalityLoadBadge', 'evaluate.openedBadge'],
   // The name of the command had a typo.
   ['setVolumeRenderingQulaity', 'setVolumeRenderingQuality'],
 ]);
@@ -176,7 +176,7 @@ function srToolGroup(source) {
     ) {
       source.rewrote(
         setup,
-        `remove ${setup.id.name}() and its call (no pane has the '${SR_TOOL_GROUP}' of the old SR viewport: a reported finding is drawn with the tools of its pane)`
+        `remove ${setup.id.name}() and its call (no viewport has the '${SR_TOOL_GROUP}' of the old SR viewport: a reported finding is drawn with the tools of its viewport)`
       );
     }
   }
@@ -330,7 +330,7 @@ function sliceSyncListener(source) {
       gone.forEach(property =>
         source.rewrote(
           property,
-          "remove the 'toggleImageSliceSync' listener (no such command; a pane keeps its sync groups when its series changes)"
+          "remove the 'toggleImageSliceSync' listener (no such command; a viewport keeps its sync groups when its series changes)"
         )
       );
     }

@@ -171,7 +171,7 @@ function clearedRepresentations(source) {
     ) {
       source.rewrote(
         name,
-        'clearSegmentationRepresentations -> removeRepresentationsFromViewport. Check: the findings stay out of that pane until addSegmentationRepresentation brings them back'
+        'clearSegmentationRepresentations -> removeRepresentationsFromViewport. Check: the segmentations stay out of that viewport until addSegmentationRepresentation brings them back'
       );
     }
   }

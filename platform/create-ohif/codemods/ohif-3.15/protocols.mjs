@@ -42,7 +42,7 @@ function viewportTypes(source) {
     if (mayBeStack && value.type === 'ConditionalExpression') {
       source.flag(
         value,
-        "chooses between viewport types that are one type now. Use 'planar', and set orientation only where the pane reformats the volume"
+        "chooses between viewport types that are one type now. Use 'planar', and set orientation only where the viewport reformats the volume"
       );
       continue;
     }
@@ -129,9 +129,9 @@ function syncType(source, element) {
   return type?.toLowerCase();
 }
 
-// 3.15 has no 'hydrateseg' synchronizer: a finding opens in its own pane, and
-// the grid manages the collections that code shares or loads. 'stackImage' was a
-// second name of 'imageSlice'.
+// 3.15 has no 'hydrateseg' synchronizer: a SEG, RTSTRUCT or SR opens in one
+// viewport, and the grid shows it in every matching one once it is loaded.
+// 'stackImage' was a second name of 'imageSlice'.
 function syncGroups(source) {
   for (const list of source.all('ArrayExpression')) {
     if (source.holderName(list) !== 'syncGroups') {
@@ -142,7 +142,7 @@ function syncGroups(source) {
       gone.forEach(element => {
         source.rewrote(
           element,
-          "remove the 'hydrateseg' sync group (the type is gone). Check: a finding that every matching pane should show opens with share: 'compatible'"
+          "remove the 'hydrateseg' sync group (the type is gone). Check: a loaded SEG, RTSTRUCT or SR shows in every matching viewport, and one that is only open does with share: 'compatible'"
         );
         const constant = unwrap(element);
         if (constant.type === 'Identifier') {

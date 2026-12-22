@@ -90,8 +90,8 @@ test('renamed ids change wherever they are a whole string', () => {
     [
       "const handler = '@ohif/extension-default.sopClassHandlerModule.image';",
       'const viewport = `@ohif/extension-cornerstone.viewportModule.cornerstone`;',
-      'section(["findingsBadge"]);',
-      "const button = { uiType: 'ohif.findingsBadge', evaluate: 'evaluate.findingsBadge' };",
+      'section(["openedBadge"]);',
+      "const button = { uiType: 'ohif.openedBadge', evaluate: 'evaluate.openedBadge' };",
       "run('setVolumeRenderingQuality', { viewportId, volumeQuality: 3 });",
     ].join('\n')
   );
@@ -999,8 +999,12 @@ test('removed names are flagged as members, props, imports, globals and types', 
 
 test('a removed name is reported with its replacement', () => {
   for (const [code, replacement] of [
-    ['cornerstoneViewportService.getViewportInfo(id);', 'getViewportState'],
-    ['cornerstoneViewportService?.setViewportData(id, data);', 'setAssignments'],
+    ['cornerstoneViewportService.getViewportInfo(id);', 'viewportGridService.get(viewportId)'],
+    ['cornerstoneViewportService?.setViewportData(id, data);', 'viewportGridService.open('],
+    ['viewportGridService.setDisplaySetsForViewports(updated);', '{ view, layers, display }'],
+    ['grid.getActiveViewportOptionByKey("toolGroupId");', 'getViewportState'],
+    ['segDisplaySet.isHydrated;', '?.opened'],
+    ['hangingProtocolService.getMissingViewport(id, 0, {});', 'resizeLayout({ numRows, numCols })'],
     ['const { cornerstoneCacheService } = services;', 'displaySetService'],
     ['const adapter = getViewportAdapter(viewport);', 'getCornerstoneViewport'],
     ['const cache = service.getDisplaySetCache();', 'getActiveDisplaySets'],
@@ -1008,11 +1012,14 @@ test('a removed name is reported with its replacement', () => {
     ['viewportGridService.setViewportIsReady(id, true);', 'onViewportReady'],
     ['useToggleOneUpViewportGridStore.getState();', 'toggleOneUp'],
     ['measurementService.addRawMeasurement(source, data);', 'annotation'],
+    ['if (service.getIsMeasurementDeletedIndividually()) {}', 'hasUnsavedChanges()'],
+    ['const { setIsMeasurementDeletedIndividually } = service;', 'hasUnsavedChanges()'],
     ['segmentationService.addOrUpdateSegmentation(data);', 'createLabelmapForDisplaySet'],
     ["getCustomization('viewportNotification.hydrateSEGMessage');", 'read-only'],
     ["getCustomization('measurement.promptHydrateStructuredReport');", 'read-only'],
+    ["run('hydrateRTSDisplaySet', { displaySet, viewportId });", 'loadOpened command'],
     ["const id = '@ohif/seg';", 'hanging protocol'],
-    ['const tools = [{ toolName: SRToolNames.SRLength }];', 'the normal tools of its pane'],
+    ['const tools = [{ toolName: SRToolNames.SRLength }];', 'the normal tools of its viewport'],
     ['const toolGroupAdditions = { SRToolGroup: [tools] };', 'these tools are not added'],
     ["import 'split/enableNewSplit';", 'the split rules always make the display sets'],
   ]) {
@@ -1030,6 +1037,26 @@ test('a removed name is reported with its replacement', () => {
   );
 });
 
+test('addMapping is flagged for the arguments of 3.14, and only on the measurement service', () => {
+  for (const code of [
+    "measurementService.addMapping(source, 'Length', [{ points: 2 }], () => null, toMeasurement);",
+    "MeasurementService.addMapping(source, 'Length', criteria, toAnnotation, toMeasurement);",
+    "services.measurementService?.addMapping(source, 'Length', ...mapping);",
+    "const { measurementService: service } = services;\nservice.addMapping(source, 'Length', a, b, c);",
+  ]) {
+    stays(code, { flags: ['addMapping takes (source, toolName, toMeasurement) now'] });
+  }
+  stays(
+    [
+      "measurementService.addMapping(source, 'Length', toMeasurement);",
+      "keyboard.addMapping(source, 'Length', criteria, toAnnotation, toMeasurement);",
+      'this.addMapping(a, b, c, d, e);',
+      'addMapping(a, b, c, d, e);',
+      'expect(measurementService.addMapping).toHaveBeenCalledWith(a, b, c, d, e);',
+    ].join('\n')
+  );
+});
+
 test("names of the plugin itself, of Cornerstone and of other objects aren't flagged", () => {
   stays(
     [
@@ -1042,6 +1069,8 @@ test("names of the plugin itself, of Cornerstone and of other objects aren't fla
       'api.getViewportInfo();',
       'helpers.getViewportInfo();',
       'class Own { getViewportInfo() {} read() { return this.getViewportInfo(); } }',
+      'const own = { getIsMeasurementDeletedIndividually: () => true };',
+      'own.getIsMeasurementDeletedIndividually();',
       'function getViewportAdapter() {}',
       'getViewportAdapter();',
       'annotationState.getAnnotation(uid);',
@@ -1078,7 +1107,7 @@ test('a file that does not parse is reported and the others still change', () =>
     'src/broken.ts': 'const viewportType = {;',
     'src/fine.ts': "const id = 'ohif.modalityLoadBadge';",
   });
-  assert.equal(texts['/plugin/src/fine.ts'], "const id = 'ohif.findingsBadge';");
+  assert.equal(texts['/plugin/src/fine.ts'], "const id = 'ohif.openedBadge';");
   assertFlags(flags, ['could not be read'], 'broken');
 });
 

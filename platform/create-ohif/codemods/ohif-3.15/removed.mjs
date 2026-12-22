@@ -1,5 +1,5 @@
 // The OHIF 3.14 names that 3.15 no longer has and whose replacement depends on
-// what the code is for: which pane, whose findings, what to do when it fails.
+// what the code is for: which viewport, which series, what to do when it fails.
 // They are reported with the replacement and never rewritten.
 //
 // Each group gives its `advice` to a name in the places where it can only be
@@ -59,7 +59,7 @@ const REMOVED = [
   {
     on: { '*displaySet': ['isHydrated', 'isRehydratable'] },
     advice:
-      'is gone. Whether a finding shows belongs to each pane: viewportGridService.getAssignment(id)?.display',
+      'is gone. Each viewport has its own answer: viewportGridService.get(viewportId)?.opened is the SEG, RTSTRUCT or SR that is open in it and not loaded yet',
   },
   {
     names: ['dicomLoaderService', 'findDicomDataPromise'],
@@ -67,12 +67,12 @@ const REMOVED = [
       'is gone. Use derivedDisplaySets.retrievePart10(source, instance, signal) of @ohif/core, with retrieve.part10 on a custom data source',
   },
 
-  // Panes and layouts
+  // Viewports and layouts
   {
     names: ['setDisplaySetsForViewport', 'setDisplaySetsForViewports'],
     strings: ['setDisplaySetsForViewports'],
     advice:
-      'is gone. Use viewportGridService.open(viewportId, displaySetInstanceUID) for an item that the user opens, or setAssignments([...]) for a known layout',
+      'is gone. Use viewportGridService.open(viewportId, displaySetInstanceUID, { layers, view }) to choose what a viewport shows; it updates the other viewports of a hanging protocol too. Use viewportGridService.update(viewportId, { view, layers, display }) to change how a viewport shows it',
   },
   {
     names: ['getNumViewportPanes'],
@@ -85,13 +85,18 @@ const REMOVED = [
   {
     on: { viewportGridService: ['set'] },
     advice:
-      'is gone from the viewport grid. Use setLayout(options), setAssignments([...]) or restoreLayout(state)',
+      'is gone from the viewport grid. Use setLayout(options) for a new layout, restoreLayout(state) for a saved one, or update(viewportId, changes) for one viewport',
+  },
+  {
+    names: ['getActiveViewportOptionByKey'],
+    advice:
+      'is gone. Use viewportGridService.getViewportState(viewportId)?.viewportOptions, with the id from viewportGridService.getActiveViewportId()',
   },
   {
     keys: ['onElementEnabled', 'needsRerendering'],
     names: ['setViewportIsReady', 'publishViewportsReady'],
     advice:
-      'belongs to the old readiness calls. A viewport component calls its onViewportReady prop once it shows the current assignment',
+      'belongs to the old readiness calls. A viewport component calls its onViewportReady prop once it shows its display sets',
   },
   {
     names: ['useToggleOneUpViewportGridStore'],
@@ -113,11 +118,12 @@ const REMOVED = [
   {
     names: ['useSegmentationPresentationStore', 'useSelectedSegmentationsForViewportStore'],
     advice:
-      'is gone. The display of a pane assignment holds its findings: viewportGridService.getAssignment(id)?.display',
+      'is gone. The grid remembers this for each viewport: read viewportGridService.get(viewportId)?.display, and choose the segmentation to edit with segmentationService.setActiveSegmentation(viewportId, segmentationId)',
   },
   {
     names: ['useSynchronizersStore'],
-    advice: 'is gone. Sync groups belong to the layout: syncGroups in the viewport options',
+    advice:
+      'is gone. The grid remembers the sync groups of each viewport, from syncGroups in its options and from syncGroupService.addViewportToSyncGroup',
   },
 
   // Cornerstone viewports
@@ -125,7 +131,7 @@ const REMOVED = [
     names: ['getViewportInfo'],
     on: { cornerstoneViewportService: ['getViewportOptions', 'getOrientation'] },
     advice:
-      'reads the old viewport record. Use viewportGridService.getAssignment(id) for what the pane was asked to show, getViewportState(id) for its layout options, and cornerstoneViewportService.getViewportDisplaySets(id) for what is mounted',
+      'reads the old viewport record. Use viewportGridService.get(viewportId) for what the viewport shows, viewportGridService.getViewportState(viewportId) for its options, and cornerstoneViewportService.getViewportDisplaySets(viewportId) for what is mounted',
   },
   {
     on: {
@@ -144,12 +150,12 @@ const REMOVED = [
     names: ['setViewportData', 'setVolumesForViewport'],
     on: { cornerstoneViewportService: ['updateViewport', 'enableViewport', 'disableElement'] },
     advice:
-      'mounts a viewport by hand. Use viewportGridService.open or setAssignments; the viewport host mounts, updates and releases the element',
+      'mounts a viewport by hand. Use viewportGridService.open(viewportId, displaySetInstanceUID); the viewport component of OHIF mounts, updates and releases the element. A component of your own calls cornerstoneViewportService.attachElement(viewportId, element), mount(viewportId, input) and detachElement(viewportId)',
   },
   {
     names: ['cornerstoneCacheService', 'CornerstoneCacheService'],
     advice:
-      'is gone. Use displaySetService.load(id) for derived data, and assign image display sets by id',
+      'is gone. It prepared stack or volume data for a viewport: use viewportGridService.open(viewportId, displaySetInstanceUID). Use displaySetService.load(displaySetInstanceUID) for derived data, and cache of @cornerstonejs/core for the size of the cache',
   },
   {
     names: [
@@ -184,11 +190,11 @@ const REMOVED = [
     advice: 'is gone. Use utilities.getDynamicVolumeInfo of @cornerstonejs/core',
   },
 
-  // Review and editing
+  // Segmentations, structure sets, reports and measurements
   {
     keys: ['disableConfirmationPrompts'],
     advice:
-      'has no effect. Remove this setting. Imported findings open for read-only review without a prompt',
+      'has no effect. Remove this setting. A SEG, RTSTRUCT or SR opens read-only without a prompt',
   },
   {
     names: ['hydrateSecondaryDisplaySet', 'hydrateStructuredReport'],
@@ -198,7 +204,6 @@ const REMOVED = [
       'hydrateStructuredReport',
       'hydrateRTSDisplaySet',
       'loadSegmentationDisplaySetsForViewport',
-      'loadSegmentationsForViewport',
       'onBeforeSRHydration',
       'measurement.promptHydrateStructuredReport',
       'cornerstone.segmentation.autoHydrateViewportTypes',
@@ -207,7 +212,7 @@ const REMOVED = [
       'viewportNotification.hydrateSRMessage',
     ],
     advice:
-      'belongs to the removed hydration step. viewportGridService.open shows a SEG, RTSTRUCT or SR read-only; the editCopy and editStructuredReport commands make an editable copy',
+      'belongs to the removed hydration step. viewportGridService.open(viewportId, displaySetInstanceUID) shows a SEG, RTSTRUCT or SR read-only. The loadOpened command then loads it, for editing where the mode allows that',
   },
   {
     strings: ['measurement.promptHasDirtyAnnotations', 'viewportNotification.discardDirtyMessage'],
@@ -237,6 +242,11 @@ const REMOVED = [
     advice: 'is gone. Use MEASUREMENT_UPDATED',
   },
   {
+    names: ['getIsMeasurementDeletedIndividually', 'setIsMeasurementDeletedIndividually'],
+    advice:
+      'is gone. servicesManager.hasUnsavedChanges() says whether anything is unsaved, a measurement deleted from a loaded report included. isDirty says it for one measurement',
+  },
+  {
     names: ['jumpToSegmentCenter', 'jumpToSegmentNext'],
     advice:
       'is segmentationService.jumpToSegment(id, index, { viewportId, direction, highlight }) now',
@@ -253,7 +263,7 @@ const REMOVED = [
   },
   {
     on: { segmentationService: ['getPresentation'] },
-    advice: 'is gone. Use viewportGridService.getAssignment(viewportId)?.display',
+    advice: 'is gone. Use viewportGridService.get(viewportId)?.display',
   },
   {
     names: ['clearSegmentationRepresentations'],
@@ -276,7 +286,7 @@ const REMOVED = [
   {
     names: ['SEGMENTATION_LOADING_COMPLETE', 'SEGMENT_LOADING_COMPLETE'],
     advice:
-      'is gone. Use the onProgress of displaySetService.load, or viewportGridService.getPaneLoadState(viewportId)',
+      'is gone. Use the onProgress of displaySetService.load, or viewportGridService.getLoadState(viewportId)',
   },
   {
     strings: ['panelSegmentation.jumpToSegmentHighlightAnimationConfig'],
@@ -299,7 +309,7 @@ const REMOVED = [
   {
     on: { hangingProtocolService: ['getMissingViewport'] },
     advice:
-      'is gone. Pass hangingProtocolService.createViewportMatcher() to viewportGridService.resizeLayout',
+      'is gone. viewportGridService.resizeLayout({ numRows, numCols }) fills the new viewports by itself',
   },
   {
     strings: ['getPTVOIRange'],
@@ -309,7 +319,7 @@ const REMOVED = [
   {
     strings: ['hydrateseg'],
     advice:
-      "is not a synchronizer type any more. Remove the sync group; a finding that every matching pane should show opens with share: 'compatible'",
+      "is not a synchronizer type any more. Remove the sync group. A loaded SEG, RTSTRUCT or SR shows in every matching viewport, and one that is only open does with share: 'compatible'",
   },
   {
     names: ['unRegisterSpatialRegistration', 'isImageSliceSyncronizer'],
@@ -320,7 +330,7 @@ const REMOVED = [
     names: SR_TOOLS,
     strings: SR_TOOLS,
     advice:
-      'is gone. A reported finding is drawn with the normal tools of its pane; of the SR tools, only DICOMSRDisplay, SRRectangleROI and SRPoint are left',
+      'is gone. A reported finding is drawn with the normal tools of its viewport; of the SR tools, only DICOMSRDisplay, SRRectangleROI and SRPoint are left',
   },
   {
     keys: [SR_TOOL_GROUP],
@@ -332,11 +342,15 @@ const REMOVED = [
   {
     strings: ['toggleImageSliceSync'],
     advice:
-      'is not a command. Delete the listener: a pane keeps its sync groups when its series changes',
+      'is not a command. Delete the listener: a viewport keeps its sync groups when its series changes',
   },
   {
     strings: ['updateSegmentationsChartDisplaySet'],
-    advice: 'is showSegmentationsChart now. Run it once the stage shows its chart pane',
+    advice: 'is showSegmentationsChart now. Run it once the stage shows its chart viewport',
+  },
+  {
+    strings: ['loadSegmentationsForViewport'],
+    advice: 'is gone. Run the createLabelmapForViewport or createContourForViewport command',
   },
   {
     strings: ['loadDisplaySetData'],
@@ -351,10 +365,14 @@ const REMOVED = [
       'updateStoredPositionPresentation',
       'updateStoredSegmentationPresentation',
       'attachProtocolViewportDataListener',
-      'triggerCreateAnnotationMemo',
     ],
     advice:
-      'is gone. A pane assignment holds the view and the findings, and onViewportDataInitialized of a protocol runs when every pane is ready',
+      'is gone. The grid remembers the view and the display of each viewport: read them with viewportGridService.get(viewportId), and change them with update(viewportId, { view, display }). onViewportDataInitialized of a protocol runs when every viewport is ready',
+  },
+  {
+    strings: ['triggerCreateAnnotationMemo'],
+    advice:
+      'is gone. Cornerstone records the undo step: pass recordHistory: true to the call that edits',
   },
   {
     strings: [
@@ -441,6 +459,7 @@ export const REMOVED_NAMES = new RegExp(
     String.raw`\.viewportModule\.`,
     'viewportType',
     'addToolsToToolGroup',
+    'addMapping',
     String.raw`\bwindow\b["']?\s*:\s*["']?0`,
   ].join('|')
 );
@@ -528,12 +547,12 @@ export function flagRemoved(source, ownCommands) {
   for (const node of namesSrToolGroup(source)) {
     source.flag(
       node,
-      `'${SR_TOOL_GROUP}' was the tool group of the old SR viewport. A reported finding is drawn with the tools of its pane now: remove the group, and add a tool that reports need to the group of the pane`
+      `'${SR_TOOL_GROUP}' was the tool group of the old SR viewport. A reported finding is drawn with the tools of its viewport now: remove the group, and add a tool that reports need to the group of the viewport`
     );
   }
   flagBuiltIds(source);
   flagTypeTests(source);
-  flagToolConfigs(source);
+  flagDroppedArguments(source);
 }
 
 // The old PET presets used level as the upper bound. The units of a custom
@@ -604,7 +623,7 @@ function flagBuiltIds(source) {
   }
 }
 
-/** Tests that told a stack pane from a volume pane by its viewportType. */
+/** Tests that told a stack viewport from a volume viewport by its viewportType. */
 function flagTypeTests(source) {
   const isType = node => PLANE_TYPES.test(source.string(node) ?? '');
   const isViewportType = expression => {
@@ -614,7 +633,7 @@ function flagTypeTests(source) {
   const flag = node =>
     source.flag(
       node,
-      "compares viewportType with 'stack' or 'volume', which are both 'planar' now. Test for 'volume3d', or read the orientation of the pane"
+      "compares viewportType with 'stack' or 'volume', which are both 'planar' now. Test for 'volume3d', or read the orientation of the viewport"
     );
   for (const { left, right, operator } of source.all('BinaryExpression')) {
     if (/^[!=]==?$/.test(operator)) {
@@ -643,17 +662,26 @@ function flagTypeTests(source) {
   }
 }
 
-function flagToolConfigs(source) {
+/** Calls that pass an argument which the method does not take any more. */
+function flagDroppedArguments(source) {
   for (const call of source.all('CallExpression', 'OptionalCallExpression')) {
     const callee = unwrap(call.callee);
-    if (
-      memberName(callee) === 'addToolsToToolGroup' &&
-      source.isService(callee.object, 'toolGroupService') &&
-      call.arguments.length > 2
+    const { arguments: args } = call;
+    const calls = (service, method) =>
+      memberName(callee) === method && source.isService(callee.object, service);
+    if (calls('toolGroupService', 'addToolsToToolGroup') && args.length > 2) {
+      source.flag(
+        args[2],
+        'addToolsToToolGroup takes no third argument now: put configuration on each tool entry'
+      );
+    } else if (
+      calls('measurementService', 'addMapping') &&
+      // 3.14 needed five. A spread hides how many there are.
+      (args.length > 3 || args.some(({ type }) => type === 'SpreadElement'))
     ) {
       source.flag(
-        call.arguments[2],
-        'addToolsToToolGroup takes no third argument now: put configuration on each tool entry'
+        callee.property,
+        'addMapping takes (source, toolName, toMeasurement) now, and throws on the old arguments. Remove the matching criteria and the function that makes an annotation. toMeasurement gets only { annotation }, and runs on every read'
       );
     }
   }
