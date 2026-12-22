@@ -408,7 +408,10 @@ for (const { field, input, validValue } of fieldsSuvNeeds) {
     // The first load is in SUV: one factor for the series, the volume decoded with it, and the
     // same SUV window in every pane that draws the PT
     const suv = await readDecodedPet(page, ({ windows }) => {
-      expect(windows.ptAXIAL, 'ptAXIAL: the window of the PT series').not.toBeNull();
+      expect(windows.ptAXIAL, 'the default window for SUV-scaled PET').toEqual({
+        lower: 0,
+        upper: 5,
+      });
       expect(windows).toEqual(Object.fromEntries(petViewportIds.map(id => [id, windows.ptAXIAL])));
     });
     expect(suv.suvbw).toHaveLength(1);

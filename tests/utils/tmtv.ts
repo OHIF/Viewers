@@ -6,9 +6,10 @@ export async function waitForPetVolume(page: Page) {
   const readPet = () =>
     page.evaluate(() => {
       const { services, cornerstone } = window as any;
-      const id = services.viewportGridService.getAssignment('ptAXIAL')?.source;
+      // The network can go idle while the viewer is still starting.
+      const id = services?.viewportGridService?.getAssignment('ptAXIAL')?.source;
       const pet = id && services.displaySetService.getDisplaySetByUID(id);
-      const volume = pet && cornerstone.cache.getVolume(pet.volumeId);
+      const volume = pet?.volumeId && cornerstone?.cache.getVolume(pet.volumeId);
       return (
         volume?.loadStatus?.loaded &&
         volume.imageIds.every(

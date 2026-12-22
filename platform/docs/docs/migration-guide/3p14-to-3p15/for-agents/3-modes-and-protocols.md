@@ -315,8 +315,11 @@ TMTV layout.
  }
 ```
 
-- **Window.** Omit `voi` and Cornerstone picks the first window from the units of
-  the PET. The TMTV mode used to register `getPTVOIRange` when it started. If your
+- **Window.** Omit `voi` and Cornerstone picks the initial window from the decoded
+  PET units. For SUV-scaled PET, expect `{ lower: 0, upper: 5 }` in the PET,
+  fusion and MIP panes. TMTV's old preset gave 0–4 SUV with the default
+  `LINEAR` mapping. Check the effective range before updating screenshots.
+  The TMTV mode used to register `getPTVOIRange` when it started. If your
   mode copied that call, remove it too. A protocol that still names the attribute
   stops with `Custom key "getPTVOIRange" not found in customAttributeRetrievalCallbacks.`
 - **Opacity.** `opacityMapping` maps a value to an opacity, and the array itself

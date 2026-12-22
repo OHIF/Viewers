@@ -15,11 +15,15 @@ on the same test studies.
 
 ## PET windows follow the decoded data
 
-In 3.14, TMTV mode registered a custom `getPTVOIRange` callback that applied a
-fixed window whenever SUV scaling was available. In 3.15, Cornerstone 6 picks
-the initial PET window directly from the decoded pixel units—which handles PET
-series without valid SUV metadata cleanly too. TMTV no longer registers that
-callback or references it in its hanging protocol:
+In 3.14, TMTV's `getPTVOIRange` callback set a width of 5 and a center of 2.5
+for SUV-scaled PET. With the default `LINEAR` mapping, that gave a display range
+of **0–4 SUV**. In 3.15, Cornerstone 6 opens SUV-scaled PET at **0–5 SUV**.
+The same uptake can look different at the new window. Changing the display
+range leaves the measured values unchanged.
+
+Remove the callback and its reference in the hanging protocol. Cornerstone
+chooses the initial window from the decoded units, including when a series
+has no valid SUV scaling.
 
 ```diff title="extensions/tmtv/src/utils/hpViewports.ts"
    displaySets: [
