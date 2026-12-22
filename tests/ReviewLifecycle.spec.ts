@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   addLengthMeasurement,
   expect,
+  getViewportCanvasStats,
   scrollViewport,
   test,
   visitStudy,
@@ -132,10 +133,13 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
         [findings, false],
         ...(editable ? [[copies[0].id, true] as const] : []),
       ] as const) {
+        const permissions = await Promise.all(
+          [left, right].map(viewportId => checkPaint(page, { viewportId, segmentationId, action }))
+        );
         expect(
-          (await checkPaint(page, { viewportId: left, segmentationId, action })).allowed,
-          `${segmentationId} in ${mode} mode`
-        ).toBe(allowed);
+          permissions.map(result => result.allowed),
+          `${segmentationId} on CT and PET in ${mode} mode`
+        ).toEqual([allowed, allowed]);
       }
       const status = rightPanelPageObject.segmentationPanelStatus;
       if (editable) {
@@ -182,6 +186,29 @@ test('Load draws the liver SEG on both reconstructions at slice 41', async ({
     expect((await getPaneView(page, id)).sliceIndex).toBe(40);
   }
   expect((await getPaneFindings(page, right)).sourceDisplaySetUID).toBe(peer);
+
+  // The slices of PRE LIVER are four times as far apart: image 41 of the reconstructions is at
+  // its image 11. The mask shows there, by position, and not on its image 1.
+  const coarse = await seriesUID(page, 'PRE LIVER');
+  await page.evaluate(
+    async ({ id, series }) => {
+      const { viewportGridService: grid } = (window as unknown as W).services;
+      await grid.open(id, series);
+      grid.setActiveViewportId(id);
+    },
+    { id: right, series: coarse }
+  );
+  await viewportPageObject.waitForActiveDisplaySet();
+  expect((await getPaneFindings(page, right)).sourceDisplaySetUID).toBe(coarse);
+  const { sliceNavigation } = await viewportPageObject.getById(right);
+  await sliceNavigation.toSlice(10);
+  await expect.poll(() => getColoredPixelRatio(page, right)).toBeGreaterThan(0.01);
+  await sliceNavigation.toSlice(0);
+  await expect.poll(() => getColoredPixelRatio(page, right)).toBe(0);
+  const { nonBlackRatio } = await getViewportCanvasStats({ page, viewportId: right });
+  expect(nonBlackRatio).toBeGreaterThan(0.05);
+  expect((await getPaneView(page, left)).sliceIndex).toBe(40);
+  expect(await getColoredPixelRatio(page, left)).toBeGreaterThan(0.01);
 });
 
 test('Load tracks the same SR finding on CT and PET immediately and across focus changes', async ({
