@@ -220,6 +220,19 @@ function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+/** Synchronization and a layout's edit restriction stay with the pane when
+ * its images change. A review's temporary restriction belongs to its assignment. */
+function withPaneSettings(
+  options: GridViewportOptions,
+  current?: GridViewportOptions
+): GridViewportOptions {
+  const { syncGroups: _earlier, ...next } = options;
+  if (current?.display?.editing === false) {
+    next.display = { ...next.display, editing: false };
+  }
+  return current?.syncGroups ? { ...next, syncGroups: current.syncGroups } : next;
+}
+
 /** What a pane shows by itself, without its view and without what the grid shares into it. */
 function contentOf({ assignment, sharedCollectionIds }: GridViewport) {
   const { source, opened, layers, display } = assignment ?? ({} as Partial<PaneAssignment>);
@@ -1118,7 +1131,7 @@ class ViewportGridService extends PubSubService {
       for (const [id, before] of review.before) {
         const moved = this._layoutPane(id);
         if (before.left && moved && !closing.has(id) && isSameContent(moved, before.left)) {
-          const input = this._inputReturning(before, moved);
+          const input = this._inputReturning(before, moved.viewportOptions);
           if (input) {
             inputs.push(input);
           }
@@ -1203,7 +1216,10 @@ class ViewportGridService extends PubSubService {
     const fits =
       !this.state.isHangingProtocolLayout ||
       before?.pane.viewportOptions.viewportType === pane.viewportOptions.viewportType;
-    return (before && fits && this._inputReturning(before, pane)) || this._inputEnding(pane);
+    return (
+      (before && fits && this._inputReturning(before, pane.viewportOptions)) ||
+      this._inputEnding(pane)
+    );
   }
 
   /** Applies to a pane that comes back what became of its review since. */
@@ -1219,8 +1235,12 @@ class ViewportGridService extends PubSubService {
   }
 
   /** The input that brings a pane back. Undefined when its source left the study. */
-  private _inputReturning(before: PaneBeforeReview, pane: GridViewport): PaneInput | undefined {
-    const { input } = this._inputFromLayoutResult(before.pane, pane.viewportId, this.state);
+  private _inputReturning(
+    before: PaneBeforeReview,
+    currentOptions: GridViewportOptions
+  ): PaneInput | undefined {
+    const { pane } = before;
+    const { input } = this._inputFromLayoutResult(pane, pane.viewportId, this.state);
     this._settleReview(input);
     let { assignment } = input;
     if (!assignment) {
@@ -1228,21 +1248,17 @@ class ViewportGridService extends PubSubService {
     }
     // A copy that was discarded in the meantime left a review of its original.
     const lostCopy =
-      !getReviewedFindings(before.pane) &&
-      getReviewedFindings({ ...before.pane, assignment }) !== undefined;
+      !getReviewedFindings(pane) && getReviewedFindings({ ...pane, assignment }) !== undefined;
     if (before.reviewed || lostCopy) {
-      assignment = this.reviews.end(assignment, before.pane);
+      assignment = this.reviews.end(assignment, pane);
     }
     if (before.view) {
       assignment = { ...assignment, view: { ...assignment.view, ...before.view } };
     }
-    // Synchronization belongs to the pane, whatever it shows.
-    const { syncGroups: _earlier, ...viewportOptions } = input.viewportOptions;
-    const { syncGroups } = pane.viewportOptions;
     return {
       ...input,
       assignment,
-      viewportOptions: syncGroups ? { ...viewportOptions, syncGroups } : viewportOptions,
+      viewportOptions: withPaneSettings(input.viewportOptions, currentOptions),
       returns: true,
     };
   }
@@ -1940,12 +1956,10 @@ class ViewportGridService extends PubSubService {
       update.viewportOptions
     );
     if (!update.viewportOptions && !state.isHangingProtocolLayout) {
-      // The dropped series gets its own display options. Synchronization
-      // belongs to the pane and survives replacing its source.
-      viewportOptions = {
-        viewportId: viewportOptions.viewportId ?? update.viewportId,
-        syncGroups: previousOptions?.syncGroups,
-      };
+      viewportOptions = withPaneSettings(
+        { viewportId: viewportOptions.viewportId ?? update.viewportId },
+        previousOptions
+      );
     }
 
     let displaySetOptions = update.displaySetOptions?.length ? update.displaySetOptions : [];
@@ -1990,7 +2004,9 @@ class ViewportGridService extends PubSubService {
     const saved = created.assignment ? (created as GridViewport) : remembered?.pane;
     const before = saved && this.reviews.returnsTo(saved);
     const returning =
-      before && saved.viewportId === viewportId && this._inputReturning(before, saved);
+      before &&
+      saved.viewportId === viewportId &&
+      this._inputReturning(before, created.viewportOptions ?? saved.viewportOptions);
     if (returning) {
       return { input: returning };
     }
@@ -2148,7 +2164,10 @@ class ViewportGridService extends PubSubService {
         origin?.assignment?.display,
         origin?.sharedCollectionIds
       );
-      const candidate = normalizeAssignment({ ...input.assignment, viewportId, display: explicit });
+      // A restored assignment or a display update cannot grant edits in a view-only pane.
+      const display =
+        viewportOptions.display?.editing === false ? { ...explicit, editing: false } : explicit;
+      const candidate = normalizeAssignment({ ...input.assignment, viewportId, display });
       const shared = withSharedCollections(
         candidate.display,
         this._sharedCollectionsFor(candidate)

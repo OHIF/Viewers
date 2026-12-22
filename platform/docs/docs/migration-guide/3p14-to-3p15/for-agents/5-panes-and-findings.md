@@ -167,6 +167,11 @@ run `loadFindings`. It handles SEG, RTSTRUCT and measurement SR and respects
 the mode's editing settings. A pane that was already view-only also stays
 view-only. Use `grid.isLocked(viewportId)` to detect that restriction.
 Checking `display.editing === false` alone also matches a temporary review.
+For a persistent restriction, set `viewportOptions.display.editing` to
+`false` in the layout. The restriction survives a series change, **Load**
+and **Close**, including when a protocol reuses an existing viewport ID.
+Writing the current assignment's temporary value back with `setDisplays`
+does not set a layout restriction.
 
 ```ts
 const result = await commandsManager.runCommand('loadFindings', { viewportId });

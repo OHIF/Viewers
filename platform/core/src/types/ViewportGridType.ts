@@ -33,7 +33,7 @@ export interface GridViewportOptions {
   allowUnmatchedView?: boolean;
   background?: [number, number, number];
   syncGroups?: Array<SyncGroup | string>;
-  /** Initial findings policy supplied by the layout. */
+  /** Initial findings policy. A layout's `editing: false` applies across changes of series. */
   display?: PaneDisplay;
   rotation?: number;
   initialImageOptions?: unknown;

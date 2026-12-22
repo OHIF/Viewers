@@ -101,6 +101,12 @@ The first block belongs in the `onModeEnter` of the mode. The second is the
 `viewportOptions` of a pane in a hanging protocol. Use both, because a panel
 setting alone does not stop a keyboard shortcut or a command.
 
+Set the restriction on the pane in each layout where it applies. It stays in
+effect when a reader changes series, loads findings or closes a review. During
+a review, even an editable pane can show `display.editing: false` on its current
+assignment. Use `grid.isLocked(viewportId)` to check whether the pane itself
+is view-only.
+
 ## Test on copies of real studies
 
 Saving and reopening is the part to test hardest. Work on copies, and compare

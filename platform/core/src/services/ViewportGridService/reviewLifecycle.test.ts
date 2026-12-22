@@ -839,6 +839,56 @@ describe('panes that a protocol makes view-only', () => {
   const editing = (service: Service) =>
     PLANES.map(plane => service.getAssignment(plane).display?.editing);
 
+  it('keeps the current protocol lock when Close restores images to a reused pane id', async () => {
+    const { service } = setup();
+    layout(service, { sagittal: ['other'] });
+    await service.open('sagittal', 'rt');
+    const original = service.captureLayout();
+    applyProtocol(service, 'sagittal');
+    expect(service.isLocked('sagittal')).toBe(true);
+    const saved = service.captureLayout();
+
+    service.closeReview('axial');
+    const checkReturn = () => {
+      expect(service.getReview('sagittal')).toBeUndefined();
+      expect(service.getAssignment('sagittal').source).toBe('other');
+      expect(service.getViewportState('sagittal').viewportOptions.display?.editing).toBe(false);
+      expect(service.isLocked('sagittal')).toBe(true);
+      expect(service.isLocked('axial')).toBe(false);
+    };
+    checkReturn();
+    service.restoreLayout(saved);
+    checkReturn();
+    applyProtocol(service, 'sagittal', original);
+    checkReturn();
+  });
+
+  it('keeps a layout lock in a plain grid through series and display changes', async () => {
+    const { service } = setup();
+    service.setLayout({
+      numRows: 1,
+      numCols: 1,
+      findOrCreateViewport: () => ({
+        viewportOptions: { viewportId: 'left', display: { editing: false } },
+        displaySetInstanceUIDs: ['other'],
+      }),
+    });
+    await service.open('left', 'ct');
+    expect(service.getAssignment('left').source).toBe('ct');
+    expect(service.isLocked('left')).toBe(true);
+
+    service.setDisplays([{ viewportId: 'left', display: { collections: { default: 'edit' } } }]);
+    expect(service.isLocked('left')).toBe(true);
+    await service.open('left', 'seg');
+    expect(service.isLocked('left')).toBe(true);
+    service.keepReview('left');
+    expect(service.isLocked('left')).toBe(true);
+
+    // A different layout can reuse the same id for an editable pane.
+    layout(service, { left: ['mr'] });
+    expect(service.isLocked('left')).toBe(false);
+  });
+
   it.each([
     ['closed', (service: Service) => service.closeReview('axial')],
     ['closed from a view-only plane', (service: Service) => service.closeReview('coronal')],
