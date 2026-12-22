@@ -352,14 +352,17 @@ export default class HangingProtocolService extends PubSubService {
    * add to the protocol manager.
    */
   public addProtocol(protocolId: string, protocol: Protocol): void {
+    if (!(protocol instanceof Function)) {
+      protocol = this._validateProtocol(protocol as HangingProtocol.Protocol);
+      // Validation reports the error. Keep the menu and any existing protocol usable.
+      if (!protocol) {
+        return;
+      }
+    }
+
     if (this.protocols.has(protocolId)) {
       hpLog.warn(`A protocol with id ${protocolId} already exists. It will be overwritten.`);
     }
-
-    if (!(protocol instanceof Function)) {
-      protocol = this._validateProtocol(protocol as HangingProtocol.Protocol);
-    }
-
     this.protocols.set(protocolId, protocol);
   }
 

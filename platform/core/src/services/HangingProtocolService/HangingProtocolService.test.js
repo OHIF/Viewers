@@ -166,6 +166,17 @@ describe('HangingProtocolService', () => {
     mockedFunction.mockClear();
   });
 
+  it('keeps invalid plugin protocols out of the layout menu and preserves a valid registration', () => {
+    const service = new HangingProtocolService(commandsManager, servicesManager);
+    service.addProtocol(testProtocol.id, testProtocol);
+    const invalid = { ...testProtocol, displaySetSelectors: { ct: {} } };
+    service.addProtocol('plugin', { ...invalid, id: 'plugin' });
+    service.addProtocol(testProtocol.id, invalid);
+
+    expect([...service.protocols.keys()]).toEqual([testProtocol.id]);
+    expect(service.getProtocolById(testProtocol.id)).toBe(testProtocol);
+  });
+
   describe('with a static protocol', () => {
     beforeAll(() => {
       hangingProtocolService.addProtocol(testProtocol.id, testProtocol);
