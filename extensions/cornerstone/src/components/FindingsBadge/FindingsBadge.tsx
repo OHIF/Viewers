@@ -41,25 +41,32 @@ export default function FindingsBadge({ viewportId }: { viewportId: string }) {
     ).finally(() => setLoading(false));
   }
 
+  const readOnly = t('Read only');
   return (
     <div
       data-cy={`FindingsBadge-${viewportId}`}
+      role="group"
+      aria-label={`${findings.Modality} · ${readOnly}`}
       title={findings.SeriesDescription || findings.label}
       className="finding-badge bg-popover text-foreground flex h-6 items-center gap-1 rounded pl-2 text-sm"
       onKeyDown={keepButtonKeys}
     >
       <Icons.ByName
         name="status-locked"
-        className="h-4 w-4"
+        className="h-4 w-4 shrink-0"
       />
-      <span className="whitespace-nowrap">
+      <span
+        className="finding-badge-label whitespace-nowrap"
+        aria-hidden="true"
+      >
         {findings.Modality}
-        <span className="finding-badge-detail"> · {t('Read only')}</span>
+        <span className="finding-badge-detail"> · {readOnly}</span>
       </span>
       <button
         type="button"
         data-cy="load-findings"
-        className="text-primary ml-1 h-6 hover:underline disabled:opacity-50"
+        title={t('Load')}
+        className="text-primary ml-1 h-6 truncate hover:underline disabled:opacity-50"
         disabled={loading}
         onClick={load}
       >
@@ -70,7 +77,7 @@ export default function FindingsBadge({ viewportId }: { viewportId: string }) {
         data-cy="close-findings"
         title={t('Close')}
         aria-label={t('Close')}
-        className="text-primary hover:bg-primary/25 h-6 w-6 rounded"
+        className="text-primary hover:bg-primary/25 h-6 w-6 shrink-0 rounded"
         onClick={() => grid.closeReview(viewportId)}
       >
         <Icons.Close />

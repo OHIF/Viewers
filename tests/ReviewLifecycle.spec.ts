@@ -145,6 +145,40 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
   }
 }
 
+test('RTSTRUCT review controls leave the top orientation marker clear in narrow panes', async ({
+  page,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+  mainToolbarPageObject,
+  viewportPageObject,
+}) => {
+  await visitStudy(page, PHANTOM_STUDY_UID, 'viewer', 2000);
+  await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
+  await expect.poll(() => getPaneIds(page)).toHaveLength(2);
+  const [left] = await getPaneIds(page);
+  await leftPanelPageObject.loadSeriesByDescription(FINDINGS.RTSTRUCT);
+  const badge = DOMOverlayPageObject.viewport.findingsBadge(left);
+  await expect(badge.locator).toBeVisible({ timeout: 30_000 });
+  const marker = (await viewportPageObject.getById(left)).orientationMarkers.topMid;
+
+  for (const width of [1500, 1290, 900]) {
+    await page.setViewportSize({ width, height: 820 });
+    await waitForViewportsRendered(page);
+    await expect(marker).toBeVisible();
+    await expect(badge.locator).toHaveAccessibleName('RTSTRUCT · Read only');
+    await expect(badge.locator).toBeInViewport({ ratio: 1 });
+    await expect(badge.load.button).toBeVisible();
+    await expect(badge.close.button).toBeVisible();
+    const label = (await marker.boundingBox())!;
+    const controls = (await badge.locator.boundingBox())!;
+    const leftGap = label.x - (controls.x + controls.width);
+    const rightGap = controls.x - (label.x + label.width);
+    expect(Math.max(leftGap, rightGap)).toBeGreaterThan(0);
+  }
+  await badge.close.click();
+  await expect(badge.locator).toHaveCount(0);
+});
+
 test('a report is reviewed in its own pane, closed at the slice it was opened from, and loaded', async ({
   page,
   DOMOverlayPageObject,
