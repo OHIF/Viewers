@@ -1,6 +1,12 @@
 import { openReport } from './utils/structuredReport';
 import { getPaneFindings, getStoredAnnotations, getWorkingCopies } from './utils/findings';
-import { addLengthMeasurement, addOHIFConfiguration, expect, test, visitStudy } from './utils';
+import {
+  addLengthMeasurement,
+  addOHIFConfiguration,
+  expect,
+  test,
+  visitRenderedStudy,
+} from './utils';
 
 const studyInstanceUID = '1.3.6.1.4.1.14519.5.2.1.7310.5101.860473186348887719777907797922';
 
@@ -10,7 +16,7 @@ test('reopening an SR or its saved revision resumes one copy without duplicate f
   leftPanelPageObject,
   rightPanelPageObject,
 }) => {
-  await visitStudy(page, studyInstanceUID, 'viewer', 2000);
+  await visitRenderedStudy(page, studyInstanceUID);
   const report = await openReport(
     page,
     DOMOverlayPageObject,
@@ -73,7 +79,7 @@ test('simplified tracking keeps and protects unsaved measurements while a report
   rightPanelPageObject,
 }) => {
   await addOHIFConfiguration(page, { measurementTrackingMode: 'simplified' });
-  await visitStudy(page, studyInstanceUID, 'viewer', 2000);
+  await visitRenderedStudy(page, studyInstanceUID);
   await addLengthMeasurement(page, { firstClick: [450, 180], secondClick: [550, 180] });
   const dirty = () =>
     page.evaluate(() =>

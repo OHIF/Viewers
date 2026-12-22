@@ -6,7 +6,7 @@ import {
   getViewportCanvasStats,
   scrollViewport,
   test,
-  visitStudy,
+  visitRenderedStudy,
   waitForViewportsRendered,
 } from './utils';
 import {
@@ -74,7 +74,7 @@ for (const [modality, description] of Object.entries(FINDINGS)) {
       mainToolbarPageObject,
       rightPanelPageObject,
     }) => {
-      await visitStudy(page, PHANTOM_STUDY_UID, mode, 2000);
+      await visitRenderedStudy(page, PHANTOM_STUDY_UID, mode);
       await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
       await expect.poll(() => getPaneIds(page)).toHaveLength(2);
       const other = await seriesUID(page, 'CT Std (FoR 1)');
@@ -157,11 +157,9 @@ test('Load draws the liver SEG on both reconstructions at slice 41', async ({
   mainToolbarPageObject,
   viewportPageObject,
 }) => {
-  await visitStudy(
+  await visitRenderedStudy(
     page,
-    '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785',
-    'viewer',
-    2000
+    '1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785'
   );
   await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
   await expect.poll(() => getPaneIds(page)).toHaveLength(2);
@@ -219,11 +217,9 @@ test('Load tracks the same SR finding on CT and PET immediately and across focus
   rightPanelPageObject,
   viewportPageObject,
 }) => {
-  await visitStudy(
+  await visitRenderedStudy(
     page,
-    '1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463',
-    'viewer',
-    2000
+    '1.3.6.1.4.1.14519.5.2.1.7009.2403.334240657131972136850343327463'
   );
   await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
   await expect.poll(() => getPaneIds(page)).toHaveLength(2);
@@ -296,7 +292,7 @@ test('RTSTRUCT review controls leave the top orientation marker clear in narrow 
   mainToolbarPageObject,
   viewportPageObject,
 }) => {
-  await visitStudy(page, PHANTOM_STUDY_UID, 'viewer', 2000);
+  await visitRenderedStudy(page, PHANTOM_STUDY_UID);
   await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
   await expect.poll(() => getPaneIds(page)).toHaveLength(2);
   const [left] = await getPaneIds(page);
@@ -330,7 +326,7 @@ test('a report is reviewed in its own pane, closed at the slice it was opened fr
   mainToolbarPageObject,
   rightPanelPageObject,
 }) => {
-  await visitStudy(page, SR_STUDY_UID, 'viewer', 2000);
+  await visitRenderedStudy(page, SR_STUDY_UID);
   await rightPanelPageObject.toggle();
   await rightPanelPageObject.measurementsPanel.select();
   await mainToolbarPageObject.layoutSelection.grid(2, 1).click();
@@ -386,7 +382,7 @@ test('Load leaves a view-only pane view-only, and lists the findings of its repo
   leftPanelPageObject,
   rightPanelPageObject,
 }) => {
-  await visitStudy(page, SR_STUDY_UID, 'viewer', 2000);
+  await visitRenderedStudy(page, SR_STUDY_UID);
   await rightPanelPageObject.toggle();
   await rightPanelPageObject.measurementsPanel.select();
   await page.evaluate(() => {

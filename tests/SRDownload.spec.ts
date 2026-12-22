@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import dcmjs from 'dcmjs';
-import { expect, test, visitStudy } from './utils';
+import { expect, test, visitRenderedStudy } from './utils';
 import { downloadAsString } from './utils/download';
 import { openReport } from './utils/structuredReport';
 import { getPaneFindings, getStoredAnnotations, getWorkingCopies } from './utils/findings';
@@ -15,7 +15,7 @@ test('a downloaded SR keeps both tracking identifiers, the edited label and a hi
   rightPanelPageObject,
 }) => {
   const study = '1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179843543';
-  await visitStudy(page, study, 'viewer', 2000);
+  await visitRenderedStudy(page, study);
   const report = await openReport(
     page,
     DOMOverlayPageObject,

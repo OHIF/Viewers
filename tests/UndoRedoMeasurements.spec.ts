@@ -7,7 +7,7 @@ import {
   press,
   readWhenSettled,
   test,
-  visitStudy,
+  visitStudyOptions,
   waitForAnnotationCompleted,
   waitForViewportNotBlank,
   waitForViewportsRendered,
@@ -66,7 +66,7 @@ async function drawLength(page: Page, viewport: IViewportPageObject, [start, end
 
 test.beforeEach(
   async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
-    await visitStudy(page, STUDY_UID, 'viewer', 2000);
+    await visitStudyOptions(page, STUDY_UID, { waitForNetworkIdle: false });
     await waitForViewportNotBlank({ page });
 
     await rightPanelPageObject.toggle();

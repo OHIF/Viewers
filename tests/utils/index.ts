@@ -1,4 +1,4 @@
-import { visitStudy, visitStudyOptions } from './visitStudy';
+import { visitRenderedStudy, visitStudy, visitStudyOptions } from './visitStudy';
 import { addOHIFConfiguration, addOHIFGlobalCustomizations } from './OHIFConfiguration';
 import { checkForScreenshot } from './checkForScreenshot';
 import { checkForGridScreenshot } from './checkForGridScreenshot';
@@ -55,6 +55,7 @@ import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
 import { readWhenSettled } from './readWhenSettled';
 
 export {
+  visitRenderedStudy,
   visitStudy,
   visitStudyOptions,
   addOHIFConfiguration,

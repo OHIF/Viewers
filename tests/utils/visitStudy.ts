@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { waitForViewportsRendered } from './waitForViewportsRendered';
 
 type VisitStudyOptions = {
   mode?: string;
@@ -61,4 +62,10 @@ export async function visitStudy(
     delay,
     datasources,
   });
+}
+
+/** Open an image study and wait for the first layout to render, even if prefetch is still running. */
+export async function visitRenderedStudy(page: Page, studyInstanceUID: string, mode = 'viewer') {
+  await visitStudyOptions(page, studyInstanceUID, { mode, waitForNetworkIdle: false });
+  await waitForViewportsRendered(page, { settle: false, timeout: 30_000 });
 }
