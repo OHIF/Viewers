@@ -5,7 +5,7 @@ import toolbarButtons from './toolbarButtons';
 
 const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   hangingProtocols: '@ohif/extension-default.hangingProtocolModule.default',
   leftPanel: '@ohif/extension-default.panelModule.seriesList',
   rightPanel: '@ohif/extension-dicom-microscopy.panelModule.measure',
@@ -58,14 +58,6 @@ function modeFactory({ modeConfiguration }) {
         'freehandpolygon',
         'freehandline',
       ]);
-    },
-
-    onModeExit: ({ servicesManager }: withAppTypes) => {
-      const { toolbarService, uiDialogService, uiModalService } = servicesManager.services;
-
-      uiDialogService.hideAll();
-      uiModalService.hide();
-      toolbarService.reset();
     },
 
     validationTags: {

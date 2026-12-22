@@ -1,3 +1,4 @@
+import CommandsManager from '../classes/CommandsManager';
 import ServicesManager from './ServicesManager';
 import log from '../log';
 
@@ -7,14 +8,24 @@ describe('ServicesManager', () => {
   let servicesManager, commandsManager;
 
   beforeEach(() => {
-    commandsManager = {
-      createContext: jest.fn(),
-      getContext: jest.fn(),
-      registerCommand: jest.fn(),
-    };
+    commandsManager = new CommandsManager();
     servicesManager = new ServicesManager(commandsManager);
-    log.warn.mockClear();
+    jest.mocked(log.warn).mockClear();
     jest.clearAllMocks();
+  });
+
+  it('checks the current state of each service once, even with an alias', () => {
+    const findings = { hasUnsavedChanges: jest.fn(() => false) };
+    servicesManager.registerService({ name: 'catalog', create: () => ({}) });
+    servicesManager.registerService({
+      name: 'findings',
+      altName: 'Findings',
+      create: () => findings,
+    });
+    expect(servicesManager.hasUnsavedChanges()).toBe(false);
+    expect(findings.hasUnsavedChanges).toHaveBeenCalledTimes(1);
+    findings.hasUnsavedChanges.mockReturnValue(true);
+    expect(servicesManager.hasUnsavedChanges()).toBe(true);
   });
 
   describe('registerServices()', () => {
@@ -52,7 +63,7 @@ describe('ServicesManager', () => {
       servicesManager.registerService(undefinedService);
       servicesManager.registerService(nullService);
 
-      expect(log.warn.mock.calls.length).toBe(2);
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(2);
     });
 
     it('logs a warning if the service does not have a name', () => {
@@ -62,7 +73,7 @@ describe('ServicesManager', () => {
       servicesManager.registerService(serviceWithEmptyName);
       servicesManager.registerService(serviceWithoutName);
 
-      expect(log.warn.mock.calls.length).toBe(2);
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(2);
     });
 
     it('logs a warning if the service does not have a create factory function', () => {
@@ -70,7 +81,7 @@ describe('ServicesManager', () => {
 
       servicesManager.registerService(serviceWithoutCreate);
 
-      expect(log.warn.mock.calls.length).toBe(1);
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(1);
     });
 
     it('tracks which services have been registered', () => {
@@ -83,7 +94,7 @@ describe('ServicesManager', () => {
       servicesManager.registerService(fakeService);
       servicesManager.registerService(fakeService);
 
-      expect(log.warn.mock.calls.length).toBe(1);
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(1);
     });
 
     it('pass dependencies and configuration to service create factory function', () => {

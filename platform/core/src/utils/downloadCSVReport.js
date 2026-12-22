@@ -1,102 +1,42 @@
-import { downloadUrl } from './downloadBlob';
+import { downloadCsv } from './downloadBlob';
 import { DicomMetadataStore } from '../services/DicomMetadataStore/DicomMetadataStore';
 import formatPN from './formatPN';
+import { csvRow } from './csv';
 
+/**
+ * Report columns vary by measurement tool. Collect the union once, then
+ * project every row onto it so even trailing empty cells are present.
+ */
 export default function downloadCSVReport(measurementData) {
-  if (measurementData.length === 0) {
-    // Prevent download of report with no measurements.
-    return;
-  }
-
-  const columns = [
-    'Patient ID',
-    'Patient Name',
-    'StudyInstanceUID',
-    'SeriesInstanceUID',
-    'SOPInstanceUID',
-    'Label',
-  ];
-
-  const reportMap = {};
-  measurementData.forEach(measurement => {
-    const { referenceStudyUID, referenceSeriesUID, getReport, uid } = measurement;
-
+  const columns = new Set();
+  const rows = [];
+  for (const measurement of measurementData) {
+    const { referenceStudyUID, referenceSeriesUID, getReport } = measurement;
     if (!getReport) {
       console.warn('Measurement does not have a getReport function');
-      return;
+      continue;
     }
 
-    const seriesMetadata = DicomMetadataStore.getSeries(referenceStudyUID, referenceSeriesUID);
-
-    const commonRowItems = _getCommonRowItems(measurement, seriesMetadata);
+    const series = DicomMetadataStore.getSeries(referenceStudyUID, referenceSeriesUID);
+    const instance = series?.instances?.[0];
+    const row = new Map([
+      ['Patient ID', instance?.PatientID],
+      ['Patient Name', formatPN(instance?.PatientName)],
+      ['StudyInstanceUID', referenceStudyUID],
+      ['SeriesInstanceUID', referenceSeriesUID],
+      ['SOPInstanceUID', measurement.SOPInstanceUID],
+      ['Label', measurement.label],
+    ]);
     const report = getReport(measurement);
+    report.columns.forEach((column, index) => row.set(column, report.values[index]));
+    row.forEach((_, column) => columns.add(column));
+    rows.push(row);
+  }
 
-    reportMap[uid] = {
-      report,
-      commonRowItems,
-    };
-  });
-
-  // get columns names inside the report from each measurement and
-  // add them to the rows array (this way we can add columns for any custom
-  // measurements that may be added in the future)
-  Object.keys(reportMap).forEach(id => {
-    const { report } = reportMap[id];
-    report.columns.forEach(column => {
-      if (!columns.includes(column)) {
-        columns.push(column);
-      }
-    });
-  });
-
-  const results = _mapReportsToRowArray(reportMap, columns);
-
-  let csvContent = 'data:text/csv;charset=utf-8,' + results.map(res => res.join(',')).join('\n');
-
-  _createAndDownloadFile(csvContent);
-}
-
-function _mapReportsToRowArray(reportMap, columns) {
-  const results = [columns];
-  Object.keys(reportMap).forEach(id => {
-    const { report, commonRowItems } = reportMap[id];
-    const row = [];
-    // For commonRowItems, find the correct index and add the value to the
-    // correct row in the results array
-    Object.keys(commonRowItems).forEach(key => {
-      const index = columns.indexOf(key);
-      const value = commonRowItems[key];
-      row[index] = value;
-    });
-
-    // For each annotation data, find the correct index and add the value to the
-    // correct row in the results array
-    report.columns.forEach((column, index) => {
-      const colIndex = columns.indexOf(column);
-      const value = report.values[index];
-      row[colIndex] = value;
-    });
-
-    results.push(row);
-  });
-
-  return results;
-}
-
-function _getCommonRowItems(measurement, seriesMetadata) {
-  const firstInstance = seriesMetadata.instances[0];
-
-  return {
-    'Patient ID': firstInstance.PatientID, // Patient ID
-    'Patient Name': formatPN(firstInstance.PatientName) || '', // Patient Name
-    StudyInstanceUID: measurement.referenceStudyUID, // StudyInstanceUID
-    SeriesInstanceUID: measurement.referenceSeriesUID, // SeriesInstanceUID
-    SOPInstanceUID: measurement.SOPInstanceUID, // SOPInstanceUID
-    Label: measurement.label || '', // Label
-  };
-}
-
-function _createAndDownloadFile(csvContent) {
-  const encodedUri = encodeURI(csvContent);
-  downloadUrl(encodedUri, { filename: 'MeasurementReport.csv' });
+  if (!rows.length) {
+    return;
+  }
+  const header = [...columns];
+  const lines = [csvRow(header), ...rows.map(row => csvRow(header.map(column => row.get(column))))];
+  downloadCsv(lines.join('\n'), { filename: 'MeasurementReport.csv' });
 }

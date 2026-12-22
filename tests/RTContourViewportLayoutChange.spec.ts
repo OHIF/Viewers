@@ -1,4 +1,4 @@
-import { expect, test, visitStudy, getSvgAttribute, waitForViewportRenderCycle } from './utils';
+import { expect, test, visitStudy, getSvgAttribute, waitForRenderCycleForAction } from './utils';
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.12201.1091.126683095609223531686845324113579088978';
@@ -13,9 +13,9 @@ test('should keep RT contours correctly positioned after maximizing and restorin
 }) => {
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
 
-  let viewportRenderCycle = waitForViewportRenderCycle(page);
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-  await viewportRenderCycle;
+  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
   const initialSvgPath = await getSvgAttribute({
     viewportPageObject,
@@ -25,16 +25,15 @@ test('should keep RT contours correctly positioned after maximizing and restorin
 
   expect(initialSvgPath).not.toBeNull();
   const activeViewport = await viewportPageObject.active;
+  // A layout change rebuilds the viewports before they render, which takes
+  // longer than an action in place, most of all on a loaded machine.
+  const layoutChangeRender = { needsRenderTimeout: 20_000, renderedTimeout: 30_000 };
 
-  viewportRenderCycle = waitForViewportRenderCycle(page);
   // First double-click: maximize viewport to one-up layout
-  await activeViewport.pane.dblclick();
-  await viewportRenderCycle;
+  await waitForRenderCycleForAction(page, () => activeViewport.pane.dblclick(), layoutChangeRender);
 
-  viewportRenderCycle = waitForViewportRenderCycle(page);
   // Second double-click: restore to the original multi-viewport layout
-  await activeViewport.pane.dblclick();
-  await viewportRenderCycle;
+  await waitForRenderCycleForAction(page, () => activeViewport.pane.dblclick(), layoutChangeRender);
 
   const restoredSvgPath = await getSvgAttribute({
     viewportPageObject,

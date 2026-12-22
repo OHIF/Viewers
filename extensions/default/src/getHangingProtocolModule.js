@@ -24,20 +24,9 @@ const defaultProtocol = {
   // additional viewports are added using the layout tool
   defaultViewport: {
     viewportOptions: {
-      viewportType: 'stack',
+      viewportType: 'planar',
       toolGroupId: 'default',
       allowUnmatchedView: true,
-      syncGroups: [
-        {
-          type: 'hydrateseg',
-          id: 'sameFORId',
-          source: true,
-          target: true,
-          options: {
-            matchingRules: ['sameFOR'],
-          },
-        },
-      ],
     },
     displaySets: [
       {
@@ -84,7 +73,7 @@ const defaultProtocol = {
       viewports: [
         {
           viewportOptions: {
-            viewportType: 'stack',
+            viewportType: 'planar',
             viewportId: 'default',
             toolGroupId: 'default',
             // This will specify the initial image options index if it matches in the URL
@@ -97,17 +86,6 @@ const defaultProtocol = {
             //   index: 180,
             //   preset: 'middle', // 'first', 'last', 'middle'
             // },
-            syncGroups: [
-              {
-                type: 'hydrateseg',
-                id: 'sameFORId',
-                source: true,
-                target: true,
-                // options: {
-                //   matchingRules: ['sameFOR'],
-                // },
-              },
-            ],
           },
           displaySets: [
             {

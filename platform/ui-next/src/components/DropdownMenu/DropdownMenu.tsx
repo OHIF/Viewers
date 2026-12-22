@@ -23,7 +23,7 @@ const DropdownMenuSubTrigger = ({
   disabled,
   ref,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
+}: React.PropsWithChildren<React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger>> & {
   inset?: boolean;
   disabled?: boolean;
 }) => (
@@ -111,7 +111,7 @@ const DropdownMenuCheckboxItem = ({
   checked,
   ref,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) => (
+}: React.PropsWithChildren<React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>>) => (
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
@@ -136,7 +136,7 @@ const DropdownMenuRadioItem = ({
   children,
   ref,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) => (
+}: React.PropsWithChildren<React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>>) => (
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(

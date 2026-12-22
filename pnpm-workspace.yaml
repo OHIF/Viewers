@@ -10,12 +10,17 @@ linkWorkspacePackages: true
 preferWorkspacePackages: true
 minimumReleaseAge: 2880
 # Exempt the cornerstone3D packages from the release-age check: they are pinned
-# to an exact version (5.0.0) that may be newer than the cutoff. Mirrors the
+# to an exact release that may be newer than the cutoff. Mirrors the
 # bunfig.toml `minimumReleaseAgeExcludes` list (pnpm supports glob patterns).
 minimumReleaseAgeExclude:
   - '@cornerstonejs/*'
   - dicom-microscopy-viewer@0.52.2
 frozenLockfile: true
+
+# Backport the dynamic-volume and progressive-load cancellation fixes.
+# Remove when the pinned Cornerstone release includes both.
+patchedDependencies:
+  '@cornerstonejs/core@6.0.0-beta.20': patches/cornerstone-core-6.0.0-beta.20.patch
 
 # Skip the pre-`pnpm run` frozen deps-check; installs set freshness explicitly.
 verifyDepsBeforeRun: false

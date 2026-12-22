@@ -1,27 +1,29 @@
 import {
   expect,
   test,
-  visitStudyAndHydrate,
   getSvgAttribute,
   navigateWithViewportArrow,
   waitForViewportsRendered,
 } from './utils';
 import { expectRowSelected } from './utils/assertions';
+import { openRTStructureSet } from './utils/contourStructureSet';
 
-const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
-
-test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
-  await visitStudyAndHydrate({
-    page,
-    leftPanelPageObject,
-    DOMOverlayPageObject,
-    studyInstanceUID,
-    modality: 'RTSTRUCT',
-  });
-  // Click segment 0 in the right panel to establish a known starting position
-  await rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(0).click();
-  await page.waitForTimeout(5000);
-});
+// Navigating the structures of an RTSTRUCT is review, not editing: these tests
+// navigate the read-only RTSTRUCT that was opened, with no copy.
+test.beforeEach(
+  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+    await openRTStructureSet({
+      page,
+      leftPanelPageObject,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+    // Click segment 0 in the right panel to establish a known starting position
+    await rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(0).click();
+    await expectRowSelected(rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(0));
+    await waitForViewportsRendered(page);
+  }
+);
 
 test('should navigate the contours when clicking each segments in the right panel', async ({
   page,

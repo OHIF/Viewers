@@ -10,6 +10,11 @@ const pdf = SOPInstanceUID => ({
 });
 
 describe('dicom-pdf extendDisplaySet', () => {
+  it('serves the encapsulatedDocument handler name of the split rules, with no legacy builder', () => {
+    expect(pdfHandler.handlerNames).toEqual(['encapsulatedDocument']);
+    expect(pdfHandler.getDisplaySetsFromSeries).toBeUndefined();
+  });
+
   // A split rule groups a revision chain into one display set, with the
   // active revision named by `activeSopInstanceUid`.
   it.each([

@@ -11,37 +11,10 @@ export default async function loadSR(
   microscopySRDisplaySet,
   referencedDisplaySet
 ) {
-  const naturalizedDataset = microscopySRDisplaySet.metadata;
-
-  const { StudyInstanceUID, FrameOfReferenceUID } = referencedDisplaySet;
-
-  const managedViewers = microscopyService.getManagedViewersForStudy(StudyInstanceUID);
-
-  if (!managedViewers || !managedViewers.length) {
-    return;
-  }
-
-  microscopySRDisplaySet.isLoaded = true;
-
-  const { rois, labels } = await _getROIsFromToolState(microscopyService, naturalizedDataset, FrameOfReferenceUID);
-
-  const managedViewer = managedViewers[0];
-
-  for (let i = 0; i < rois.length; i++) {
-    // NOTE: When saving Microscopy SR, we are attaching identifier property
-    // to each ROI, and when read for display, it is coming in as "TEXT"
-    // evaluation.
-    // As the Dicom Microscopy Viewer will override styles for "Text" evaluations
-    // to hide all other geometries, we are going to manually remove that
-    // evaluation item.
-    const roi = rois[i];
-    const roiSymbols = Object.getOwnPropertySymbols(roi);
-    const _properties = roiSymbols.find(s => s.description === 'properties');
-    const properties = roi[_properties];
-    properties['evaluations'] = [];
-
-    managedViewer.addRoiGraphicWithLabel(roi, labels[i]);
-  }
+  const frame =
+    microscopySRDisplaySet.ReferencedFrameOfReferenceUID ??
+    referencedDisplaySet.FrameOfReferenceUID;
+  return _getROIsFromToolState(microscopyService, microscopySRDisplaySet.instance, frame);
 }
 
 async function _getROIsFromToolState(microscopyService, naturalizedDataset, FrameOfReferenceUID) {
@@ -70,7 +43,7 @@ async function _getROIsFromToolState(microscopyService, naturalizedDataset, Fram
     });
 
     toolSpecificToolState.forEach((coordinates, index) => {
-      const properties = {};
+      const properties: Record<string, unknown> = {};
 
       const options = {
         coordinates,
@@ -106,8 +79,9 @@ async function _getROIsFromToolState(microscopyService, naturalizedDataset, Fram
         const regExp = /\(([^)]+)\)/;
         const matches = regExp.exec(trackingGroup.TextValue);
         if (matches && matches[1]) {
-          properties.presentationState = JSON.parse(matches[1]);
-          properties.marker = properties.presentationState.marker;
+          const state = JSON.parse(matches[1]);
+          properties.presentationState = state;
+          properties.marker = state.marker;
         }
       }
 
@@ -147,12 +121,10 @@ async function _getROIsFromToolState(microscopyService, naturalizedDataset, Fram
 
       if (measurements && measurements.length) {
         properties.measurements = measurements;
-        console.log('[SR] retrieving measurements...', measurements);
       }
 
       if (evaluations && evaluations.length) {
         properties.evaluations = evaluations;
-        console.log('[SR] retrieving evaluations...', evaluations);
       }
 
       const roi = new DICOMMicroscopyViewer.roi.ROI({ scoord3d, properties });

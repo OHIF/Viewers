@@ -28,12 +28,16 @@
   "publishConfig": {
     "access": "public",
     "module": "dist/ohif-extension-cornerstone.umd.js",
+    "types": "dist/types/index.d.ts",
     "exports": {
       ".": {
-        "types": "./src/types/index.ts",
+        "types": "./dist/types/index.d.ts",
         "default": "./dist/ohif-extension-cornerstone.umd.js"
       },
-      "./types": "./src/types/index.ts"
+      "./types": {
+        "types": "./dist/types/types/index.d.ts",
+        "default": "./src/types/index.ts"
+      }
     }
   },
   "scripts": {
@@ -42,7 +46,8 @@
     "dev": "cross-env NODE_ENV=development rspack build --config .rspack/rspack.dev.js --watch",
     "dev:cornerstone": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
-    "build:package-1": "pnpm run build",
+    "build:types": "node ../../scripts/build-declarations.mjs",
+    "build:package-1": "pnpm run build && pnpm run build:types",
     "start": "pnpm run dev",
     "test:unit": "jest --watchAll",
     "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
@@ -52,29 +57,29 @@
     "@cornerstonejs/codec-libjpeg-turbo-8bit": "1.2.8",
     "@cornerstonejs/codec-openjpeg": "1.3.6",
     "@cornerstonejs/codec-openjph": "2.4.12",
-    "@cornerstonejs/dicom-image-loader": "5.29.8",
+    "@cornerstonejs/dicom-image-loader": "6.0.0-beta.20",
     "@ohif/core": "workspace:*",
     "@ohif/extension-default": "workspace:*",
+    "@ohif/i18n": "workspace:*",
     "@ohif/ui-next": "workspace:*",
     "dcmjs": "1.1.0",
     "dicom-parser": "1.8.21",
+    "gl-matrix": "3.4.3",
     "hammerjs": "2.0.8",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/adapters": "5.29.8",
-    "@cornerstonejs/ai": "5.29.8",
-    "@cornerstonejs/core": "5.29.8",
-    "@cornerstonejs/labelmap-interpolation": "5.29.8",
-    "@cornerstonejs/metadata": "5.29.8",
-    "@cornerstonejs/polymorphic-segmentation": "5.29.8",
-    "@cornerstonejs/tools": "5.29.8",
-    "@cornerstonejs/utils": "5.29.8",
-    "@icr/polyseg-wasm": "0.4.0",
+    "@cornerstonejs/ai": "6.0.0-beta.20",
+    "@cornerstonejs/core": "6.0.0-beta.20",
+    "@cornerstonejs/labelmap-interpolation": "6.0.0-beta.20",
+    "@cornerstonejs/metadata": "6.0.0-beta.20",
+    "@cornerstonejs/polymorphic-segmentation": "6.0.0-beta.20",
+    "@cornerstonejs/tools": "6.0.0-beta.20",
+    "@cornerstonejs/utils": "6.0.0-beta.20",
     "@itk-wasm/morphological-contour-interpolation": "1.1.0",
-    "@kitware/vtk.js": "36.4.1",
+    "@kitware/vtk.js": "38.2.20",
     "html2canvas": "1.4.1",
     "immutability-helper": "3.1.1",
     "lodash.compact": "3.0.1",
@@ -83,7 +88,8 @@
     "lodash.zip": "4.2.0",
     "shader-loader": "1.3.1",
     "worker-loader": "3.0.8",
-    "react-resize-detector": "12.3.0"
+    "react-resize-detector": "12.3.0",
+    "zustand": "4.5.5"
   },
   "devDependencies": {
     "cross-env": "7.0.3"

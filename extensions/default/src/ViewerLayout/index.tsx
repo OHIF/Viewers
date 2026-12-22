@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { InvestigationalUseDialog } from '@ohif/ui-next';
-import { HangingProtocolService, CommandsManager } from '@ohif/core';
+import { HangingProtocolService, useCustomization } from '@ohif/core';
 import { useAppConfig } from '@state';
 import ViewerHeader from './ViewerHeader';
 import SidePanelWithServices from '../Components/SidePanelWithServices';
@@ -9,6 +9,24 @@ import { Onboarding, ResizablePanelGroup, ResizablePanel, ResizableHandle } from
 import useResizablePanels from './ResizablePanelsHook';
 
 const resizableHandleClassName = 'mt-[1px] bg-background';
+
+type ViewportDefinition = {
+  namespace: string;
+  displaySetsToDisplay: string[];
+};
+
+type ViewerLayoutProps = withAppTypes<{
+  viewports: ViewportDefinition[];
+  ViewportGridComp: React.ComponentType<AppTypes.ViewportGrid.Props>;
+  leftPanelClosed?: boolean;
+  rightPanelClosed?: boolean;
+  leftPanelResizable?: boolean;
+  rightPanelResizable?: boolean;
+  leftPanelInitialExpandedWidth?: number;
+  rightPanelInitialExpandedWidth?: number;
+  leftPanelMinimumExpandedWidth?: number;
+  rightPanelMinimumExpandedWidth?: number;
+}>;
 
 function ViewerLayout({
   // From Extension Module Params
@@ -27,19 +45,17 @@ function ViewerLayout({
   rightPanelInitialExpandedWidth,
   leftPanelMinimumExpandedWidth,
   rightPanelMinimumExpandedWidth,
-}: withAppTypes): React.FunctionComponent {
+}: ViewerLayoutProps) {
   const [appConfig] = useAppConfig();
 
-  const { panelService, hangingProtocolService, customizationService } = servicesManager.services;
+  const { panelService, hangingProtocolService } = servicesManager.services;
   const [showLoadingIndicator, setShowLoadingIndicator] = useState(appConfig.showLoadingIndicator);
 
-  const hasPanels = useCallback(
-    (side): boolean => !!panelService.getPanels(side).length,
-    [panelService]
-  );
-
-  const [hasRightPanels, setHasRightPanels] = useState(hasPanels('right'));
-  const [hasLeftPanels, setHasLeftPanels] = useState(hasPanels('left'));
+  const { Left, Right } = panelService.PanelPosition;
+  const [leftTabs, setLeftTabs] = useState(() => panelService.getPanels(Left));
+  const [rightTabs, setRightTabs] = useState(() => panelService.getPanels(Right));
+  const hasLeftPanels = leftTabs.length > 0;
+  const hasRightPanels = rightTabs.length > 0;
   const [leftPanelClosedState, setLeftPanelClosed] = useState(leftPanelClosed);
   const [rightPanelClosedState, setRightPanelClosed] = useState(rightPanelClosed);
 
@@ -52,9 +68,9 @@ function ViewerLayout({
     resizableRightPanelProps,
     onHandleDragging,
   ] = useResizablePanels(
-    leftPanelClosed,
+    leftPanelClosedState,
     setLeftPanelClosed,
-    rightPanelClosed,
+    rightPanelClosedState,
     setRightPanelClosed,
     hasLeftPanels,
     hasRightPanels,
@@ -68,7 +84,8 @@ function ViewerLayout({
     (document.activeElement as HTMLElement)?.blur();
   };
 
-  const LoadingIndicatorProgress = customizationService.getCustomization(
+  const tours = useCustomization<React.ComponentProps<typeof Onboarding>['tours']>('ohif.tours');
+  const LoadingIndicatorProgress = useCustomization<React.ComponentType<{ className?: string }>>(
     'ui.loadingIndicatorProgress'
   );
 
@@ -87,16 +104,21 @@ function ViewerLayout({
     };
   }, []);
 
-  const getComponent = id => {
-    const entry = extensionManager.getModuleEntry(id);
-
-    if (!entry || !entry.component) {
+  const getViewportComponentData = ({
+    namespace,
+    displaySetsToDisplay,
+  }: ViewportDefinition): AppTypes.ViewportGrid.HostModule => {
+    const entry = extensionManager.getModuleEntry(namespace) as
+      | Pick<AppTypes.ViewportGrid.HostModule, 'component'>
+      | undefined;
+    if (!entry?.component) {
       throw new Error(
-        `${id} is not valid for an extension module or no component found from extension ${id}. Please verify your configuration or ensure that the extension is properly registered. It's also possible that your mode is utilizing a module from an extension that hasn't been included in its dependencies (add the extension to the "extensionDependencies" array in your mode's index.js file). Check the reference string to the extension in your Mode configuration`
+        'Missing viewport module ' +
+          namespace +
+          '. Check the mode’s viewport namespace and extension dependencies.'
       );
     }
-
-    return { entry };
+    return { component: entry.component, displaySetsToDisplay };
   };
 
   useEffect(() => {
@@ -116,22 +138,12 @@ function ViewerLayout({
     };
   }, [hangingProtocolService]);
 
-  const getViewportComponentData = viewportComponent => {
-    const { entry } = getComponent(viewportComponent.namespace);
-
-    return {
-      component: entry.component,
-      isReferenceViewable: entry.isReferenceViewable,
-      displaySetsToDisplay: viewportComponent.displaySetsToDisplay,
-    };
-  };
-
   useEffect(() => {
     const { unsubscribe } = panelService.subscribe(
       panelService.EVENTS.PANELS_CHANGED,
       ({ options }) => {
-        setHasLeftPanels(hasPanels('left'));
-        setHasRightPanels(hasPanels('right'));
+        setLeftTabs(panelService.getPanels(Left));
+        setRightTabs(panelService.getPanels(Right));
         if (options?.leftPanelClosed !== undefined) {
           setLeftPanelClosed(options.leftPanelClosed);
         }
@@ -144,7 +156,7 @@ function ViewerLayout({
     return () => {
       unsubscribe();
     };
-  }, [panelService, hasPanels]);
+  }, [panelService, Left, Right]);
 
   const viewportComponents = viewports.map(getViewportComponentData);
 
@@ -157,11 +169,15 @@ function ViewerLayout({
         appConfig={appConfig}
       />
       <div
-        className="relative flex w-full flex-row flex-nowrap items-stretch overflow-hidden bg-background"
+        className="bg-background relative flex w-full flex-row flex-nowrap items-stretch overflow-hidden"
         style={{ height: 'calc(100vh - 52px)' }}
       >
         <React.Fragment>
-          {showLoadingIndicator && <LoadingIndicatorProgress className="h-full w-full bg-background" />}
+          {showLoadingIndicator &&
+            LoadingIndicatorProgress &&
+            React.createElement(LoadingIndicatorProgress, {
+              className: 'h-full w-full bg-background',
+            })}
           <ResizablePanelGroup {...resizablePanelGroupProps}>
             {/* LEFT SIDEPANELS */}
             {hasLeftPanels ? (
@@ -169,6 +185,7 @@ function ViewerLayout({
                 <ResizablePanel {...resizableLeftPanelProps}>
                   <SidePanelWithServices
                     side="left"
+                    tabs={leftTabs}
                     isExpanded={!leftPanelClosedState}
                     servicesManager={servicesManager}
                     {...leftPanelProps}
@@ -206,6 +223,7 @@ function ViewerLayout({
                 <ResizablePanel {...resizableRightPanelProps}>
                   <SidePanelWithServices
                     side="right"
+                    tabs={rightTabs}
                     isExpanded={!rightPanelClosedState}
                     servicesManager={servicesManager}
                     {...rightPanelProps}
@@ -216,7 +234,7 @@ function ViewerLayout({
           </ResizablePanelGroup>
         </React.Fragment>
       </div>
-      <Onboarding tours={customizationService.getCustomization('ohif.tours')} />
+      <Onboarding tours={tours} />
       <InvestigationalUseDialog dialogConfiguration={appConfig?.investigationalUseDialog} />
     </div>
   );

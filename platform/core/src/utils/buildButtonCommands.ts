@@ -16,7 +16,8 @@ export const buildButtonCommands = (
   }
 
   // 2) normalize option-level commands
-  for (const option of toArray(buttonProps.options)) {
+  const options = Array.isArray(buttonProps.options) ? buttonProps.options : [];
+  for (const option of options) {
     const shouldSkip = !option?.commands || option.explicitRunOnly;
     if (shouldSkip) {
       continue;
@@ -27,7 +28,7 @@ export const buildButtonCommands = (
       const commandOptions = {
         ...option,
         value: valueToUse,
-        options: buttonProps.options,
+        options,
         servicesManager,
         commandsManager,
       };

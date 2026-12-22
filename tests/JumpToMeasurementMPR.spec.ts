@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
   await visitStudy(page, studyInstanceUID, mode, 5000);
 });
 
-test('should hydrate in MPR correctly', async ({
+test('jumps to a tracked bidirectional measurement in MPR', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
@@ -32,24 +32,7 @@ test('should hydrate in MPR correctly', async ({
 
   await page.waitForTimeout(5000);
 
-  await page.evaluate(() => {
-    // Access cornerstone directly from the window object
-    const cornerstone = window.cornerstone;
-    if (!cornerstone) {
-      return;
-    }
-
-    const enabledElements = cornerstone.getEnabledElements();
-    if (enabledElements.length === 0) {
-      return;
-    }
-
-    const viewport = enabledElements[0].viewport;
-    if (viewport) {
-      viewport.setImageIdIndex(20);
-      viewport.render();
-    }
-  });
+  await (await viewportPageObject.active).sliceNavigation.toSlice(20);
 
   await page.waitForTimeout(5000);
 
@@ -100,24 +83,7 @@ test('should hydrate in MPR correctly', async ({
   });
 
   // Focus on the canvas first, then use mouse wheel to scroll away
-  await page.evaluate(() => {
-    // Access cornerstone directly from the window object
-    const cornerstone = window.cornerstone;
-    if (!cornerstone) {
-      return;
-    }
-
-    const enabledElements = cornerstone.getEnabledElements();
-    if (enabledElements.length === 0) {
-      return;
-    }
-
-    const viewport = enabledElements[0].viewport;
-    if (viewport) {
-      viewport.setImageIdIndex(0);
-      viewport.render();
-    }
-  });
+  await (await viewportPageObject.active).sliceNavigation.toSlice(0);
 
   await page.waitForTimeout(5000);
 

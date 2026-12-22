@@ -1,4 +1,4 @@
-import { HYDRATE_SEG_SYNC_GROUP, VOI_SYNC_GROUP } from './mpr';
+import { VOI_SYNC_GROUP } from './mpr';
 import i18n from 'i18next';
 export const mprAnd3DVolumeViewport = {
   id: 'mprAnd3DVolumeViewport',
@@ -49,12 +49,12 @@ export const mprAnd3DVolumeViewport = {
         {
           viewportOptions: {
             toolGroupId: 'mpr',
-            viewportType: 'volume',
+            viewportType: 'planar',
             orientation: 'axial',
             initialImageOptions: {
               preset: 'middle',
             },
-            syncGroups: [VOI_SYNC_GROUP, HYDRATE_SEG_SYNC_GROUP],
+            syncGroups: [VOI_SYNC_GROUP],
           },
           displaySets: [
             {
@@ -70,7 +70,6 @@ export const mprAnd3DVolumeViewport = {
             customViewportProps: {
               hideOverlays: true,
             },
-            syncGroups: [HYDRATE_SEG_SYNC_GROUP],
           },
           displaySets: [
             {
@@ -88,12 +87,12 @@ export const mprAnd3DVolumeViewport = {
         {
           viewportOptions: {
             toolGroupId: 'mpr',
-            viewportType: 'volume',
+            viewportType: 'planar',
             orientation: 'coronal',
             initialImageOptions: {
               preset: 'middle',
             },
-            syncGroups: [VOI_SYNC_GROUP, HYDRATE_SEG_SYNC_GROUP],
+            syncGroups: [VOI_SYNC_GROUP],
           },
           displaySets: [
             {
@@ -104,12 +103,12 @@ export const mprAnd3DVolumeViewport = {
         {
           viewportOptions: {
             toolGroupId: 'mpr',
-            viewportType: 'volume',
+            viewportType: 'planar',
             orientation: 'sagittal',
             initialImageOptions: {
               preset: 'middle',
             },
-            syncGroups: [VOI_SYNC_GROUP, HYDRATE_SEG_SYNC_GROUP],
+            syncGroups: [VOI_SYNC_GROUP],
           },
           displaySets: [
             {

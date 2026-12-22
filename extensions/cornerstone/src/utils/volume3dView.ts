@@ -1,6 +1,5 @@
 import { vec3 } from 'gl-matrix';
-import type { Types } from '@cornerstonejs/core';
-import { getViewportAdapter } from '../services/ViewportService/adapter';
+import { Enums, type Types, type VolumeViewport3D } from '@cornerstonejs/core';
 
 export type ViewDirection = 'S' | 'I' | 'R' | 'L' | 'A' | 'P';
 
@@ -18,13 +17,8 @@ const VIEW_DIRECTIONS: Record<ViewDirection, { offset: vec3; viewUp: Types.Point
   P: { offset: [0, 1, 0], viewUp: [0, 0, 1] },
 };
 
-/** The camera fields of a volume3d viewport, legacy or generic; undefined for other viewports. */
-function getVolume3DCamera(viewport: Types.IViewport | undefined) {
-  const adapter = viewport && getViewportAdapter(viewport);
-  if (adapter?.getShape() !== 'volume3d') {
-    return;
-  }
-  return { adapter, camera: adapter.getViewState() as Types.ICamera };
+function isVolume3D(viewport: Types.IViewport | undefined): viewport is VolumeViewport3D {
+  return viewport?.type === Enums.ViewportType.VOLUME_3D;
 }
 
 /** Moves the camera of a volume3d viewport to look from an anatomical direction. */
@@ -32,20 +26,19 @@ export function setVolume3DViewDirection(
   viewport: Types.IViewport | undefined,
   direction: ViewDirection
 ): void {
-  const found = getVolume3DCamera(viewport);
   const view = VIEW_DIRECTIONS[direction];
-  if (!found || !view) {
+  if (!isVolume3D(viewport) || !view) {
     return;
   }
-  const { focalPoint, position } = found.camera;
+  const { focalPoint, position } = viewport.getViewState();
   const distance = vec3.distance(position, focalPoint) || 1;
   const newPosition = vec3.scaleAndAdd(vec3.create(), focalPoint, view.offset, distance);
-  found.adapter.setViewState({
+  viewport.setViewState({
     focalPoint,
     position: [...newPosition] as Types.Point3,
     viewUp: view.viewUp,
   });
-  viewport?.render();
+  viewport.render();
 }
 
 /**
@@ -53,20 +46,19 @@ export function setVolume3DViewDirection(
  * the focal point. Returns false when the viewport is not a volume3d viewport.
  */
 export function rotateVolume3D(viewport: Types.IViewport | undefined, degrees: number): boolean {
-  const found = getVolume3DCamera(viewport);
-  if (!found) {
+  if (!isVolume3D(viewport)) {
     return false;
   }
-  const { focalPoint, position, viewUp } = found.camera;
+  const { focalPoint, position, viewUp } = viewport.getViewState();
   const radians = (degrees * Math.PI) / 180;
   const newPosition = vec3.rotateZ(vec3.create(), position, focalPoint, radians);
   const newViewUp = vec3.rotateZ(vec3.create(), viewUp, [0, 0, 0], radians);
-  found.adapter.setViewState({
+  viewport.setViewState({
     focalPoint,
     position: [...newPosition] as Types.Point3,
     viewUp: [...newViewUp] as Types.Point3,
   });
-  viewport?.render();
+  viewport.render();
   return true;
 }
 

@@ -3,18 +3,17 @@ import log from '../log';
 import { PubSubService, ServiceProvidersManager } from '../services';
 import { HotkeysManager, CommandsManager } from '../classes';
 import type { DataSourceDefinition } from '../types';
-import type AppTypes from '../types/AppTypes';
 
 /**
  * This is the arguments given to create the extension.
  */
-export interface ExtensionConstructor {
+export type ExtensionConstructor = {
   servicesManager: AppTypes.ServicesManager;
   serviceProvidersManager: ServiceProvidersManager;
   commandsManager: CommandsManager;
   hotkeysManager: HotkeysManager;
   appConfig: AppTypes.Config;
-}
+};
 
 /**
  * The configuration of an extension.
@@ -26,13 +25,11 @@ export type ExtensionConfiguration = Record<string, unknown>;
 /**
  * The parameters passed to the extension.
  */
-export interface ExtensionParams extends ExtensionConstructor {
+export type ExtensionParams = ExtensionConstructor & {
   extensionManager: ExtensionManager;
-  servicesManager: AppTypes.ServicesManager;
-  serviceProvidersManager: ServiceProvidersManager;
   configuration?: ExtensionConfiguration;
-  peerImport: (moduleId: string) => Promise<any>;
-}
+  peerImport?: AppTypes.Config['peerImport'];
+};
 
 /**
  * The type of an actual extension instance.
@@ -42,6 +39,9 @@ export interface ExtensionParams extends ExtensionConstructor {
 export interface Extension {
   id: string;
   preRegistration?: (p: ExtensionParams) => Promise<void> | void;
+  getDataSourcesModule?: (p: ExtensionParams) => unknown;
+  getLayoutTemplateModule?: (p: ExtensionParams) => unknown;
+  getContextModule?: (p: ExtensionParams) => unknown;
   getHangingProtocolModule?: (p: ExtensionParams) => unknown;
   getCommandsModule?: (p: ExtensionParams) => CommandsModule;
   getViewportModule?: (p: ExtensionParams) => unknown;
@@ -50,14 +50,14 @@ export interface Extension {
   getSopClassHandlerModule?: (p: ExtensionParams) => unknown;
   getToolbarModule?: (p: ExtensionParams) => unknown;
   getPanelModule?: (p: ExtensionParams) => unknown;
-  onModeEnter?: (p: AppTypes) => void;
-  onModeExit?: (p: AppTypes) => void;
+  onModeEnter?: (p: ExtensionParams) => void;
+  onModeExit?: (p: ExtensionParams) => void;
 }
 
-export type ExtensionRegister = {
-  id: string;
-  create: (p: ExtensionParams) => Extension;
-};
+interface ServiceLifecycle {
+  onModeEnter?(): void;
+  onModeExit?(): void;
+}
 
 export type CommandsModule = {
   actions: Record<string, unknown>;
@@ -76,15 +76,14 @@ export default class ExtensionManager extends PubSubService {
   private _servicesManager: AppTypes.ServicesManager;
   private _hotkeysManager: HotkeysManager;
   private _serviceProvidersManager: ServiceProvidersManager;
-  private modulesMap: Record<string, unknown>;
+  private modulesMap: AppTypes.ModuleEntries;
   private modules: Record<string, any[]>;
-  private registeredExtensionIds: string[];
+  private readonly registrations = new Map<
+    string,
+    { extension: Extension; params: ExtensionParams }
+  >();
   private moduleTypeNames: string[];
-  private _appConfig: any;
-  private _extensionLifeCycleHooks: {
-    onModeEnter: Record<string, any>;
-    onModeExit: Record<string, any>;
-  };
+  private _appConfig: AppTypes.Config;
   private dataSourceMap: Record<string, any>;
   private dataSourceDefs: Record<string, any>;
   private _activeDataSourceName: string;
@@ -98,7 +97,6 @@ export default class ExtensionManager extends PubSubService {
   }: ExtensionConstructor) {
     super(ExtensionManager.EVENTS);
     this.modules = {};
-    this.registeredExtensionIds = [];
     this.moduleTypeNames = Object.values(MODULE_TYPES);
     //
     this._commandsManager = commandsManager;
@@ -111,12 +109,9 @@ export default class ExtensionManager extends PubSubService {
     this.moduleTypeNames.forEach(moduleType => {
       this.modules[moduleType] = [];
     });
-    this._extensionLifeCycleHooks = { onModeEnter: {}, onModeExit: {} };
     this.dataSourceMap = {};
     this.dataSourceDefs = {};
-    this.defaultDataSourceName = appConfig.defaultDataSourceName;
     this._activeDataSourceName = appConfig.defaultDataSourceName;
-    this.peerImport = appConfig.peerImport;
   }
 
   public setActiveDataSource(dataSource: string): void {
@@ -132,76 +127,42 @@ export default class ExtensionManager extends PubSubService {
     );
   }
 
-  public getRegisteredExtensionIds() {
-    return [...this.registeredExtensionIds];
+  public getRegisteredExtensionIds(): string[] {
+    return [...this.registrations.keys()];
   }
 
-  private getUniqueServicesList(servicesManager: AppTypes.ServicesManager) {
-    // Make sure only one service instance is returned because almost all services are
-    // registered with different keys (eg: StudyPrefetcherService and studyPrefetcherService)
-    return Array.from(new Set(Object.values(servicesManager.services)));
+  private modeServices(): Set<ServiceLifecycle> {
+    // A service may have several aliases. Run its lifecycle once.
+    return new Set<ServiceLifecycle>(Object.values(this._servicesManager.services));
   }
 
-  /**
-   * Calls all the services and extension on mode enters.
-   * The service onModeEnter is called first
-   * Then registered extensions onModeEnter is called
-   * This is supposed to setup the extension for a standard entry.
-   */
   public onModeEnter(): void {
-    const {
-      registeredExtensionIds,
-      _servicesManager,
-      _commandsManager,
-      _hotkeysManager,
-      _extensionLifeCycleHooks,
-    } = this;
-    const services = this.getUniqueServicesList(_servicesManager);
-
-    // The onModeEnter of the service must occur BEFORE the extension
-    // onModeEnter in order to reset the state to a standard state
-    // before the extension restores and cached data.
-    for (const service of services) {
+    for (const service of this.modeServices()) {
       service?.onModeEnter?.();
     }
-
-    registeredExtensionIds.forEach(extensionId => {
-      const onModeEnter = _extensionLifeCycleHooks.onModeEnter[extensionId];
-
-      if (typeof onModeEnter === 'function') {
-        onModeEnter({
-          servicesManager: _servicesManager,
-          commandsManager: _commandsManager,
-          hotkeysManager: _hotkeysManager,
-          extensionManager: this,
-        });
-      }
-    });
+    for (const { extension, params } of this.registrations.values()) {
+      extension.onModeEnter?.(params);
+    }
   }
 
   public onModeExit(): void {
-    const { registeredExtensionIds, _servicesManager, _commandsManager, _extensionLifeCycleHooks } =
-      this;
-    const services = this.getUniqueServicesList(_servicesManager);
-
-    registeredExtensionIds.forEach(extensionId => {
-      const onModeExit = _extensionLifeCycleHooks.onModeExit[extensionId];
-
-      if (typeof onModeExit === 'function') {
-        onModeExit({
-          servicesManager: _servicesManager,
-          commandsManager: _commandsManager,
-        });
+    // Release plugins while their services are still usable. A failed
+    // cleanup must not leave another plugin's study data in the next mode.
+    const services = this.modeServices();
+    for (const { extension, params } of this.registrations.values()) {
+      try {
+        extension.onModeExit?.(params);
+      } catch (error) {
+        console.warn('Extension failed to exit mode', extension.id, error);
       }
-    });
-
-    // The service onModeExit calls must occur after the extension ones
-    // so that extension ones can store/restore data.
-    for (const service of services) {
+    }
+    // Services register after the dependencies they use. In particular, tool
+    // groups must disable their widgets while the rendering engine is alive.
+    for (const service of [...services].reverse()) {
       try {
         service?.onModeExit?.();
-      } catch (e) {
-        console.warn('onModeExit caught', e);
+      } catch (error) {
+        console.warn('Service failed to exit mode', error);
       }
     }
   }
@@ -213,8 +174,8 @@ export default class ExtensionManager extends PubSubService {
    * @param {Object[]} extensions - Array of extensions
    */
   public registerExtensions = async (
-    extensions: (ExtensionRegister | [ExtensionRegister, ExtensionConfiguration])[],
-    dataSources: unknown[] = []
+    extensions: (Extension | [Extension, ExtensionConfiguration])[],
+    dataSources: DataSourceDefinition[] = []
   ): Promise<void> => {
     // Todo: we ideally should be able to run registrations in parallel
     // but currently since some extensions need to be registered before
@@ -226,7 +187,7 @@ export default class ExtensionManager extends PubSubService {
       try {
         if (hasConfiguration) {
           // Important: for some reason in the line below the type
-          // of extension is not recognized as [ExtensionRegister,
+          // of extension is not recognized as [Extension,
           // ExtensionConfiguration] by babel DON"T CHANGE IT
           // Same for the for loop above don't use
           // for (const extension of extensions)
@@ -249,9 +210,9 @@ export default class ExtensionManager extends PubSubService {
    * @param {Object} configuration
    */
   public registerExtension = async (
-    extension: ExtensionRegister,
-    configuration = {},
-    dataSources = []
+    extension: Extension,
+    configuration: ExtensionConfiguration = {},
+    dataSources: DataSourceDefinition[] = []
   ): Promise<void> => {
     if (!extension) {
       throw new Error('Attempting to register a null/undefined extension.');
@@ -265,7 +226,7 @@ export default class ExtensionManager extends PubSubService {
       throw new Error(`Extension ID not set`);
     }
 
-    if (this.registeredExtensionIds.includes(extensionId)) {
+    if (this.registrations.has(extensionId)) {
       log.warn(
         `Extension ID ${extensionId} has already been registered. Exiting before duplicating modules.`
       );
@@ -273,34 +234,22 @@ export default class ExtensionManager extends PubSubService {
     }
 
     // preRegistrationHook
+    const params: ExtensionParams = {
+      servicesManager: this._servicesManager,
+      serviceProvidersManager: this._serviceProvidersManager,
+      commandsManager: this._commandsManager,
+      hotkeysManager: this._hotkeysManager,
+      extensionManager: this,
+      appConfig: this._appConfig,
+      peerImport: this._appConfig.peerImport,
+      configuration,
+    };
     if (extension.preRegistration) {
-      await extension.preRegistration({
-        servicesManager: this._servicesManager,
-        serviceProvidersManager: this._serviceProvidersManager,
-        commandsManager: this._commandsManager,
-        hotkeysManager: this._hotkeysManager,
-        extensionManager: this,
-        appConfig: this._appConfig,
-        configuration,
-      });
+      await extension.preRegistration(params);
     }
 
-    if (extension.onModeEnter) {
-      this._extensionLifeCycleHooks.onModeEnter[extensionId] = extension.onModeEnter;
-    }
-
-    if (extension.onModeExit) {
-      this._extensionLifeCycleHooks.onModeExit[extensionId] = extension.onModeExit;
-    }
-
-    // Register Modules
     this.moduleTypeNames.forEach(moduleType => {
-      const extensionModule = this._getExtensionModule(
-        moduleType,
-        extension,
-        extensionId,
-        configuration
-      );
+      const extensionModule = this._getExtensionModule(moduleType, extension, params);
 
       if (!extensionModule) {
         return;
@@ -347,7 +296,7 @@ export default class ExtensionManager extends PubSubService {
     });
 
     // Track extension registration
-    this.registeredExtensionIds.push(extensionId);
+    this.registrations.set(extensionId, { extension, params });
   };
 
   /**
@@ -356,7 +305,7 @@ export default class ExtensionManager extends PubSubService {
    * in the format of `${extensionId}.${moduleType}.${moduleName}`
    * @returns The module entry associated with the given string entry.
    */
-  getModuleEntry = stringEntry => {
+  getModuleEntry = <K extends string>(stringEntry: K): AppTypes.ModuleEntries[K] | undefined => {
     return this.modulesMap[stringEntry];
   };
 
@@ -451,7 +400,12 @@ export default class ExtensionManager extends PubSubService {
    * @param {Object} extension
    * @param {string} extensionId - Used for logging warnings
    */
-  _getExtensionModule = (moduleType, extension, extensionId, configuration) => {
+  private _getExtensionModule = (
+    moduleType: string,
+    extension: Extension,
+    params: ExtensionParams
+  ) => {
+    const extensionId = extension.id;
     const getModuleFnName = 'get' + _capitalizeFirstCharacter(moduleType);
     const getModuleFn = extension[getModuleFnName];
 
@@ -460,14 +414,7 @@ export default class ExtensionManager extends PubSubService {
     }
 
     try {
-      const extensionModule = extension[getModuleFnName]({
-        appConfig: this._appConfig,
-        commandsManager: this._commandsManager,
-        servicesManager: this._servicesManager,
-        hotkeysManager: this._hotkeysManager,
-        extensionManager: this,
-        configuration,
-      });
+      const extensionModule = getModuleFn.call(extension, params);
 
       if (!extensionModule) {
         log.warn(
@@ -579,7 +526,13 @@ export default class ExtensionManager extends PubSubService {
   _createDataSourceInstance(dataSourceDef: DataSourceDefinition) {
     const module = this.getModuleEntry(dataSourceDef.namespace);
 
-    if (!module) {
+    if (
+      !module ||
+      typeof module !== 'object' ||
+      !('createDataSource' in module) ||
+      typeof module.createDataSource !== 'function'
+    ) {
+      log.warn('No data source factory registered for ' + dataSourceDef.namespace);
       return;
     }
 

@@ -6,6 +6,8 @@ const orientations = [
   {
     ctViewportId: 'ctSAGITTAL',
     ptViewportId: 'ptSAGITTAL',
+    fusionId: 'fusionSAGITTAL',
+    axis: 0,
     slices: [
       { ct: '257/512', pt: '97/192' },
       { ct: '256/512', pt: '96/192' },
@@ -19,7 +21,10 @@ const orientations = [
   {
     ctViewportId: 'ctCORONAL',
     ptViewportId: 'ptCORONAL',
+    fusionId: 'fusionCoronal',
+    axis: 1,
     slices: [
+      { ct: '257/512', pt: '97/192' },
       { ct: '256/512', pt: '96/192' },
       { ct: '255/512', pt: '96/192' },
       { ct: '254/512', pt: '95/192' },
@@ -34,9 +39,9 @@ const orientations = [
 test('PT should show slice closest to CT', async ({ page, viewportPageObject }) => {
   const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
   const mode = 'tmtv';
-  await visitStudy(page, studyInstanceUID, mode);
+  await visitStudy(page, studyInstanceUID, mode, 2000);
 
-  for (const { ctViewportId, ptViewportId, slices } of orientations) {
+  for (const { ctViewportId, ptViewportId, fusionId, axis, slices } of orientations) {
     const ctViewport = await viewportPageObject.getById(ctViewportId);
     const ptViewport = await viewportPageObject.getById(ptViewportId);
     const ctSlice = ctViewport.overlayText.bottomRight.instanceNumber;
@@ -49,6 +54,20 @@ test('PT should show slice closest to CT', async ({ page, viewportPageObject }) 
       }
       await expect(ctSlice).toHaveText(ct);
       await expect(ptSlice).toHaveText(pt);
+      // Confirm the nearest slice in patient coordinates as well as the
+      // indices. The PET and CT volumes have different fields of view.
+      const [ctPoint, ptPoint, fusionPoint] = await page.evaluate(
+        ({ ids, axis }) =>
+          ids.map(id => {
+            const viewport = (
+              window as any
+            ).services.cornerstoneViewportService.getCornerstoneViewport(id);
+            return viewport.getViewReference().cameraFocalPoint[axis];
+          }),
+        { ids: [ctViewportId, ptViewportId, fusionId], axis }
+      );
+      expect(Math.abs(ptPoint - ctPoint)).toBeLessThanOrEqual(1.31);
+      expect(fusionPoint).toBeCloseTo(ctPoint, 3);
     }
   }
 });

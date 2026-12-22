@@ -1,52 +1,39 @@
-import { SynchronizerManager, Synchronizer } from '@cornerstonejs/tools';
-import { EVENTS, getRenderingEngine, type Types, utilities } from '@cornerstonejs/core';
+import { SynchronizerManager, type Synchronizer } from '@cornerstonejs/tools';
+import { EVENTS, getRenderingEngine, PlanarViewport, type Types } from '@cornerstonejs/core';
 
-const frameViewSyncCallback = (
-  synchronizerInstance: Synchronizer,
-  sourceViewport: Types.IViewportId,
-  targetViewport: Types.IViewportId
-) => {
-  const renderingEngine = getRenderingEngine(targetViewport.renderingEngineId);
-  if (!renderingEngine) {
-    throw new Error(`No RenderingEngine for Id: ${targetViewport.renderingEngineId}`);
-  }
-  const sViewport = renderingEngine.getViewport(sourceViewport.viewportId) as Types.IStackViewport;
-
-  const { viewportIndex: targetViewportIndex } = synchronizerInstance.getOptions(
-    targetViewport.viewportId
-  );
-
-  const { viewportIndex: sourceViewportIndex } = synchronizerInstance.getOptions(
-    sourceViewport.viewportId
-  );
-
-  if (targetViewportIndex === undefined || sourceViewportIndex === undefined) {
-    throw new Error('No viewportIndex provided');
-  }
-
-  const tViewport = renderingEngine.getViewport(targetViewport.viewportId) as Types.IStackViewport;
-
-  const sourceSliceIndex = sViewport.getSliceIndex();
-  const sliceDifference = Number(targetViewportIndex) - Number(sourceViewportIndex);
-  const targetSliceIndex = sourceSliceIndex + sliceDifference;
-
-  if (targetSliceIndex === tViewport.getSliceIndex()) {
+/** Filmstrip positions are relative slice offsets. The imageSlice synchronizer
+ * is for physical positions, including registered series and reconstructions. */
+export async function frameViewSyncCallback(
+  sync: Synchronizer,
+  source: Types.IViewportId,
+  target: Types.IViewportId
+) {
+  const from = getRenderingEngine(source.renderingEngineId)?.getViewport(source.viewportId);
+  const to = getRenderingEngine(target.renderingEngineId)?.getViewport(target.viewportId);
+  if (
+    !(from instanceof PlanarViewport) ||
+    !(to instanceof PlanarViewport) ||
+    from.isDestroyed ||
+    to.isDestroyed ||
+    !from.getSourceDisplaySetId() ||
+    from.getSourceDisplaySetId() !== to.getSourceDisplaySetId()
+  ) {
     return;
   }
 
-  utilities.jumpToSlice(tViewport.element, {
-    imageIndex: targetSliceIndex,
+  const offset = (pane: Types.IViewportId) =>
+    Number(sync.getOptions(pane.viewportId, pane.renderingEngineId)?.viewportIndex);
+  const index = from.getSliceIndex() + offset(target) - offset(source);
+  if (!Number.isInteger(index) || index < 0 || index >= to.getNumberOfSlices()) {
+    return;
+  }
+  const delta = index - to.getSliceIndex();
+  if (delta) {
+    await to.scroll(delta);
+  }
+}
+
+export const createFrameViewSynchronizer = (id: string): Synchronizer =>
+  SynchronizerManager.createSynchronizer(id, EVENTS.NEW_IMAGE, frameViewSyncCallback, {
+    synchronizesPosition: true,
   });
-};
-
-const createFrameViewSynchronizer = (synchronizerName: string): Synchronizer => {
-  const synchronizer = SynchronizerManager.createSynchronizer(
-    synchronizerName,
-    EVENTS.STACK_VIEWPORT_SCROLL,
-    frameViewSyncCallback,
-    { auxiliaryEvents: [{ name: EVENTS.CAMERA_MODIFIED, source: 'element' }] }
-  );
-  return synchronizer;
-};
-
-export { createFrameViewSynchronizer };

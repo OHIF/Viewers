@@ -1,6 +1,6 @@
 // Deliberately untyped: annotating with the `Button` type would import
 // @ohif/core in a standalone scaffold, which does not install its peers
-// (auto-install-peers=false). Shape reference: @ohif/core/types Button.
+// (auto-install-peers=false). Shape reference: `Types.Button` of @ohif/core.
 export const setToolActiveToolbar = {
   commandName: 'setToolActive',
   commandOptions: {

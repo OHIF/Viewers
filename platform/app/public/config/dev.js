@@ -39,7 +39,7 @@ window.config = {
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
   experimentalStudyBrowserSort: false,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // Lossy downsampling for the tests and the deploy previews. `final` reduces
   // a volume texture to fit the `cornerstone.gpuSettingsPreset` above.
   // config/default.js keeps final downsampling off.

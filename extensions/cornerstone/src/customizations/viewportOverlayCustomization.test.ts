@@ -3,7 +3,7 @@ import viewportOverlayCustomization from './viewportOverlayCustomization';
 // SP-FIX-3: the overlay shows the series description that a split rule sets on the display set.
 describe('viewportOverlay.topLeft SeriesDescription', () => {
   const item = viewportOverlayCustomization['viewportOverlay.topLeft'].find(
-    ({ id }) => id === 'SeriesDescription'
+    overlay => overlay.id === 'SeriesDescription'
   );
   const referenceInstance = { SeriesDescription: 'DWI' };
 

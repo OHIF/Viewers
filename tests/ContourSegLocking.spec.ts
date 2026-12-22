@@ -27,13 +27,11 @@ test('should not allow contours to be edited in basic viewer mode', async ({
 
   await rightPanelPageObject.toggle();
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  // Wait for the segmentation to be loaded.
-  await page.waitForTimeout(5000);
-
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-
-  // Wait for the segmentation to hydrate.
-  await page.waitForTimeout(5000);
+  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
+  await expect(badge.editCopy.button).toHaveCount(0);
+  await waitForViewportsRendered(page);
 
   const svgPathLocatorPreEdit = (await viewportPageObject.getById('default')).svg();
 
@@ -70,19 +68,15 @@ test('should not allow contours to be edited when panelSegmentation.disableEditi
   await visitStudy(page, studyInstanceUID, mode, 2000);
 
   await rightPanelPageObject.toggle();
-  await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  // Wait for the segmentation to be loaded.
-  await page.waitForTimeout(5000);
-
-  // disable editing of segmentations via the customization service
   await addOHIFGlobalCustomizations(page, {
     'panelSegmentation.disableEditing': true,
   });
-
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-
-  // Wait for the segmentation to hydrate.
-  await page.waitForTimeout(5000);
+  await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
+  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
+  await expect(badge.editCopy.button).toHaveCount(0);
+  await waitForViewportsRendered(page);
 
   const svgPathLocatorPreEdit = (await viewportPageObject.getById('default')).svg();
 
@@ -119,19 +113,16 @@ test('should allow contours to be edited when panelSegmentation.disableEditing i
   await visitStudy(page, studyInstanceUID, mode, 2000);
 
   await rightPanelPageObject.toggle();
-  await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  // Wait for the segmentation to be loaded.
-  await page.waitForTimeout(5000);
-
-  // disable editing of segmentations via the customization service
   await addOHIFGlobalCustomizations(page, {
     'panelSegmentation.disableEditing': false,
   });
-
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-
-  // Wait for the segmentation to hydrate.
-  await page.waitForTimeout(5000);
+  await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
+  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
+  await badge.editCopy.click();
+  await expect(badge.locator).toContainText('Editing copy');
+  await waitForViewportsRendered(page);
 
   const svgPathLocatorPreEdit = (await viewportPageObject.getById('default')).svg('path');
 

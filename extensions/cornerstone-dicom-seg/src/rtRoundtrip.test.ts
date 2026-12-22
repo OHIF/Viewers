@@ -1,0 +1,972 @@
+/**
+ * RTSTRUCT load and save against the installed Cornerstone 6: the real RT
+ * loader, OHIF's SegmentationService, the real segmentation and annotation
+ * stores and the real RTSTRUCT writer of the adapters. Every saved RTSTRUCT
+ * is written as a Part 10 file and read back with dcmjs. Only the metadata of
+ * four source images and the data source are stand-ins.
+ */
+import dcmjs from 'dcmjs';
+import { metaData } from '@cornerstonejs/core';
+import {
+  annotation,
+  segmentation as cstSegmentation,
+  utilities as cstUtilities,
+} from '@cornerstonejs/tools';
+
+import { datasetToDicomPart10Buffer } from '../../default/src/utils/dicomWriter';
+import SegmentationService from '../../cornerstone/src/services/SegmentationService/SegmentationService';
+import { extendRTDisplaySet } from '../../cornerstone-dicom-rt/src/getSopClassHandlerModule';
+import commandsModule from './commandsModule';
+
+jest.mock('@ohif/extension-default', () => ({
+  createReportDialogPrompt: jest.fn(),
+  useUIStateStore: { getState: () => ({ uiState: {}, setUIState: () => undefined }) },
+}));
+
+type Item = Record<string, any>;
+
+const STUDY = '1.2.3.4.1';
+const CT_SERIES = '1.2.3.4.2';
+const FOR = '1.2.3.4.3';
+const RT_SERIES = '1.2.3.4.4';
+const RT_SOP = '1.2.3.4.4.1';
+const CT_SOP_CLASS = '1.2.840.10008.5.1.4.1.1.2';
+const RTSS_SOP_CLASS = '1.2.840.10008.5.1.4.1.1.481.3';
+const UNKNOWN_SOP = '1.2.3.4.2.99';
+const sourceIds = [0, 1, 2, 3].map(index => `ct:${index}`);
+const sopOf = (index: number) => `1.2.3.4.2.${index + 1}`;
+/** Slices are 2 mm apart and 2 mm thick, at z = 0, 2, 4, 6. */
+const zOf = (index: number) => index * 2;
+
+function sourceMetadata(type: string, imageId: string) {
+  if (typeof imageId !== 'string' || !imageId.startsWith('ct:')) {
+    return undefined;
+  }
+  const index = Number(imageId.slice(3));
+  const instance = {
+    SOPClassUID: CT_SOP_CLASS,
+    SOPInstanceUID: sopOf(index),
+    SeriesInstanceUID: CT_SERIES,
+    StudyInstanceUID: STUDY,
+    FrameOfReferenceUID: FOR,
+    Modality: 'CT',
+    InstanceNumber: index + 1,
+    PatientName: 'Test^Patient',
+    PatientID: 'P1',
+    StudyDate: '20261221',
+    StudyID: '1',
+    SeriesNumber: 1,
+  };
+  switch (type) {
+    case 'instance':
+    case 'ImageData':
+    case 'StudyData':
+    case 'SeriesData':
+      return instance;
+    case 'imagePlaneModule':
+      return {
+        rows: 8,
+        columns: 8,
+        rowCosines: [1, 0, 0],
+        columnCosines: [0, 1, 0],
+        imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+        imagePositionPatient: [0, 0, zOf(index)],
+        pixelSpacing: [1, 1],
+        rowPixelSpacing: 1,
+        columnPixelSpacing: 1,
+        sliceThickness: 2,
+        frameOfReferenceUID: FOR,
+      };
+    case 'generalSeriesModule':
+      return { modality: 'CT', seriesInstanceUID: CT_SERIES, studyInstanceUID: STUDY };
+    case 'generalStudyModule':
+      return { studyInstanceUID: STUDY };
+    case 'generalImageModule':
+      return { sopInstanceUID: sopOf(index), instanceNumber: index + 1 };
+    case 'sopCommonModule':
+      return { sopInstanceUID: sopOf(index), sopClassUID: CT_SOP_CLASS };
+    case 'frameModule':
+      return {
+        sopInstanceUID: sopOf(index),
+        sopClassUID: CT_SOP_CLASS,
+        frameNumber: 1,
+        numberOfFrames: 1,
+      };
+    default:
+      return undefined;
+  }
+}
+
+const imageOf = (index: number) => ({
+  ReferencedSOPClassUID: CT_SOP_CLASS,
+  ReferencedSOPInstanceUID: sopOf(index),
+});
+const square = (z: number, size = 2) => [0, 0, z, size, 0, z, size, size, z, 0, size, z];
+const GREEN_AS_LAB = dcmjs.data.Colors.rgb2DICOMLAB([0, 1, 0]).map(value => Math.round(value));
+
+/**
+ * A stored structure set:
+ * - ROI 7 GTV: two contours with ContourNumber and AttachedContours, an
+ *   AUTOMATIC generation algorithm and a volume, two observations with codes
+ *   and a related observation;
+ * - ROI 0 Body: a contour without an image reference, its color as CIELab
+ *   only, an observation relating it to ROI 7;
+ * - ROI 12 PTV: no contours;
+ * - ROI 3 Isocenter: a POINT; ROI 20 Catheter: an OPEN_NONPLANAR path;
+ * - ROI 21 Line: an OPEN_PLANAR contour without an image reference, related
+ *   to ROI 3;
+ * - ROI 30, without a name: a contour on an image the viewer does not hold;
+ * - ROI 40 Offset: a contour between two images that names the farther one.
+ * The frame of reference names the images 0 to 2.
+ */
+function storedStructureSet(): Item {
+  return {
+    _meta: {
+      FileMetaInformationVersion: new Uint8Array([0, 1]).buffer,
+      MediaStorageSOPClassUID: RTSS_SOP_CLASS,
+      MediaStorageSOPInstanceUID: RT_SOP,
+      TransferSyntaxUID: '1.2.840.10008.1.2.1',
+      ImplementationClassUID: '1.2.3.4.9',
+    },
+    SOPClassUID: RTSS_SOP_CLASS,
+    SOPInstanceUID: RT_SOP,
+    SeriesInstanceUID: RT_SERIES,
+    StudyInstanceUID: STUDY,
+    PatientName: 'Test^Patient',
+    PatientID: 'P1',
+    Modality: 'RTSTRUCT',
+    SeriesDescription: 'Plan',
+    SeriesNumber: 9,
+    InstanceNumber: 1,
+    StructureSetLabel: 'Plan',
+    StructureSetDate: '20261220',
+    StructureSetTime: '101010',
+    ApprovalStatus: 'APPROVED',
+    ReferencedFrameOfReferenceSequence: [
+      {
+        FrameOfReferenceUID: FOR,
+        RTReferencedStudySequence: [
+          {
+            ReferencedSOPClassUID: '1.2.840.10008.3.1.2.3.2',
+            ReferencedSOPInstanceUID: STUDY,
+            RTReferencedSeriesSequence: [
+              { SeriesInstanceUID: CT_SERIES, ContourImageSequence: [0, 1, 2].map(imageOf) },
+            ],
+          },
+        ],
+      },
+    ],
+    StructureSetROISequence: [
+      {
+        ROINumber: 7,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'GTV',
+        ROIGenerationAlgorithm: 'AUTOMATIC',
+        ROIGenerationDescription: 'Model 1',
+        ROIVolume: 12.5,
+      },
+      {
+        ROINumber: 0,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'Body',
+        ROIGenerationAlgorithm: 'SEMIAUTOMATIC',
+      },
+      {
+        ROINumber: 12,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'PTV',
+        ROIDescription: 'planning target',
+        ROIGenerationAlgorithm: 'MANUAL',
+      },
+      {
+        ROINumber: 3,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'Isocenter',
+        ROIGenerationAlgorithm: 'MANUAL',
+      },
+      {
+        ROINumber: 20,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'Catheter',
+        ROIGenerationAlgorithm: 'MANUAL',
+      },
+      {
+        ROINumber: 21,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'Line',
+        ROIGenerationAlgorithm: '',
+      },
+      {
+        ROINumber: 30,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: '',
+        ROIGenerationAlgorithm: 'MANUAL',
+      },
+      {
+        ROINumber: 40,
+        ReferencedFrameOfReferenceUID: FOR,
+        ROIName: 'Offset',
+        ROIGenerationAlgorithm: 'MANUAL',
+      },
+    ],
+    ROIContourSequence: [
+      {
+        ReferencedROINumber: 7,
+        ROIDisplayColor: [255, 0, 0],
+        ContourSequence: [
+          {
+            ContourNumber: 1,
+            ContourImageSequence: [imageOf(1)],
+            ContourGeometricType: 'CLOSED_PLANAR',
+            NumberOfContourPoints: 4,
+            ContourData: square(zOf(1)),
+          },
+          {
+            ContourNumber: 2,
+            AttachedContours: [1],
+            ContourImageSequence: [imageOf(2)],
+            ContourGeometricType: 'CLOSED_PLANAR',
+            NumberOfContourPoints: 4,
+            ContourData: square(zOf(2)),
+          },
+        ],
+      },
+      {
+        ReferencedROINumber: 0,
+        RecommendedDisplayCIELabValue: GREEN_AS_LAB,
+        ContourSequence: [
+          {
+            ContourGeometricType: 'CLOSED_PLANAR',
+            NumberOfContourPoints: 4,
+            ContourData: square(zOf(0), 6),
+          },
+        ],
+      },
+      { ReferencedROINumber: 12, ROIDisplayColor: [0, 0, 255] },
+      {
+        ReferencedROINumber: 3,
+        ROIDisplayColor: [255, 255, 0],
+        ContourSequence: [
+          {
+            ContourImageSequence: [imageOf(2)],
+            ContourGeometricType: 'POINT',
+            NumberOfContourPoints: 1,
+            ContourData: [1, 1, 4],
+          },
+        ],
+      },
+      {
+        ReferencedROINumber: 20,
+        ROIDisplayColor: [0, 255, 255],
+        ContourSequence: [
+          {
+            ContourGeometricType: 'OPEN_NONPLANAR',
+            NumberOfContourPoints: 4,
+            ContourData: [0, 0, 0, 1, 0, 2, 1, 1, 4, 2, 1, 6],
+          },
+        ],
+      },
+      {
+        ReferencedROINumber: 21,
+        ROIDisplayColor: [255, 0, 255],
+        ContourSequence: [
+          {
+            // No image named: Cornerstone places it on ct:3, a save must not claim that.
+            ContourGeometricType: 'OPEN_PLANAR',
+            NumberOfContourPoints: 3,
+            ContourData: [0, 0, 6, 1.25, 1.5, 6, 2.5, 0.125, 6],
+          },
+        ],
+      },
+      {
+        ReferencedROINumber: 30,
+        ROIDisplayColor: [128, 128, 128],
+        ContourSequence: [
+          {
+            ContourImageSequence: [
+              { ReferencedSOPClassUID: CT_SOP_CLASS, ReferencedSOPInstanceUID: UNKNOWN_SOP },
+            ],
+            ContourGeometricType: 'CLOSED_PLANAR',
+            NumberOfContourPoints: 3,
+            ContourData: [0, 0, 6, 1, 0, 6, 1, 1, 6],
+          },
+        ],
+      },
+      {
+        ReferencedROINumber: 40,
+        ROIDisplayColor: [10, 20, 30],
+        ContourSequence: [
+          {
+            // At z = 2.4, nearer ct:1 (z = 2), but stored as drawn on ct:2.
+            ContourImageSequence: [imageOf(2)],
+            ContourGeometricType: 'CLOSED_PLANAR',
+            NumberOfContourPoints: 3,
+            ContourData: [0, 0, 2.4, 1, 0, 2.4, 1, 1, 2.4],
+          },
+        ],
+      },
+    ],
+    RTROIObservationsSequence: [
+      {
+        ObservationNumber: 3,
+        ReferencedROINumber: 7,
+        ROIObservationLabel: 'gtv',
+        RTROIInterpretedType: 'GTV',
+        ROIInterpreter: 'Doe^Jane',
+        RTROIIdentificationCodeSequence: [
+          {
+            CodeValue: '228793007',
+            CodingSchemeDesignator: 'SCT',
+            CodeMeaning: 'Gross tumor volume',
+          },
+        ],
+      },
+      {
+        ObservationNumber: 9,
+        ReferencedROINumber: 7,
+        ROIObservationDescription: 'second look',
+        RTROIInterpretedType: 'GTV',
+        ROIInterpreter: '',
+        RelatedRTROIObservationsSequence: [{ ObservationNumber: 4 }],
+      },
+      {
+        ObservationNumber: 4,
+        ReferencedROINumber: 0,
+        RTROIInterpretedType: 'EXTERNAL',
+        ROIInterpreter: '',
+        RTRelatedROISequence: [{ ReferencedROINumber: 7, RTROIRelationship: 'ENCLOSING' }],
+      },
+      {
+        ObservationNumber: 5,
+        ReferencedROINumber: 12,
+        RTROIInterpretedType: 'PTV',
+        ROIInterpreter: '',
+      },
+      {
+        ObservationNumber: 6,
+        ReferencedROINumber: 3,
+        RTROIInterpretedType: 'ISOCENTER',
+        ROIInterpreter: '',
+      },
+      {
+        ObservationNumber: 7,
+        ReferencedROINumber: 20,
+        RTROIInterpretedType: 'BRACHY_CHANNEL',
+        ROIInterpreter: '',
+      },
+      {
+        ObservationNumber: 8,
+        ReferencedROINumber: 21,
+        RTROIInterpretedType: 'CONTROL',
+        ROIInterpreter: '',
+        RTRelatedROISequence: [{ ReferencedROINumber: 3, RTROIRelationship: 'SAME' }],
+      },
+      {
+        ObservationNumber: 10,
+        ReferencedROINumber: 30,
+        RTROIInterpretedType: '',
+        ROIInterpreter: '',
+      },
+      {
+        ObservationNumber: 11,
+        ReferencedROINumber: 40,
+        RTROIInterpretedType: 'CONTROL',
+        ROIInterpreter: '',
+      },
+    ],
+  };
+}
+
+/** A dataset written as a Part 10 file and read back, as a store or a download keeps it. */
+function throughPart10(dataset: Item): Item {
+  const { dict } = dcmjs.data.DicomMessage.readFile(datasetToDicomPart10Buffer(dataset));
+  return dcmjs.data.DicomMetaDictionary.naturalizeDataset(dict);
+}
+
+const asArray = (value: unknown): Item[] =>
+  value == null ? [] : ((Array.isArray(value) ? value : [value]) as Item[]);
+const numberOf = (value: unknown) => Number(Array.isArray(value) ? value[0] : value);
+const textOf = (value: unknown) => {
+  const first = Array.isArray(value) ? value[0] : value;
+  return first && typeof first === 'object' ? (first as Item).Alphabetic : (first ?? '');
+};
+
+/** The ROIs of a read RTSTRUCT by number: what a reader of the file sees. */
+function roisOf(dataset: Item) {
+  const rois = new Map<number, Item>();
+  for (const item of asArray(dataset.StructureSetROISequence)) {
+    rois.set(numberOf(item.ROINumber), { structureSetROI: item, observations: [] });
+  }
+  for (const item of asArray(dataset.ROIContourSequence)) {
+    rois.get(numberOf(item.ReferencedROINumber)).roiContour = item;
+  }
+  for (const item of asArray(dataset.RTROIObservationsSequence)) {
+    rois.get(numberOf(item.ReferencedROINumber)).observations.push(item);
+  }
+  return rois;
+}
+
+/** A contour as a reader of the file sees it. */
+const contourOf = (item: Item) => ({
+  type: item.ContourGeometricType,
+  points: numberOf(item.NumberOfContourPoints),
+  data: asArray(item.ContourData).map(Number),
+  images: asArray(item.ContourImageSequence).map(image => image.ReferencedSOPInstanceUID),
+  ...(item.ContourNumber !== undefined ? { number: numberOf(item.ContourNumber) } : {}),
+  ...(item.AttachedContours !== undefined
+    ? { attached: asArray(item.AttachedContours).map(Number) }
+    : {}),
+});
+const contoursOf = (roi: Item) => asArray(roi.roiContour?.ContourSequence).map(contourOf);
+
+/** The images that the frame of reference names, by series. */
+function referencedImages(dataset: Item) {
+  const result: Record<string, string[]> = {};
+  for (const frame of asArray(dataset.ReferencedFrameOfReferenceSequence)) {
+    for (const study of asArray(frame.RTReferencedStudySequence)) {
+      for (const series of asArray(study.RTReferencedSeriesSequence)) {
+        result[series.SeriesInstanceUID] = asArray(series.ContourImageSequence)
+          .map(image => image.ReferencedSOPInstanceUID)
+          .sort();
+      }
+    }
+  }
+  return result;
+}
+
+let catalog: AppTypes.DisplaySet[];
+let service: SegmentationService;
+let servicesManager: AppTypes.ServicesManager;
+let extensionManager: AppTypes.ExtensionManager;
+const notifications: Item[] = [];
+
+const ctDisplaySet = {
+  displaySetInstanceUID: 'ct-ds',
+  SeriesInstanceUID: CT_SERIES,
+  StudyInstanceUID: STUDY,
+  FrameOfReferenceUID: FOR,
+  SeriesNumber: 1,
+  SeriesDescription: 'CT',
+  Modality: 'CT',
+  isReconstructable: true,
+  imageIds: sourceIds,
+  instances: sourceIds.map((_, index) => ({
+    SOPInstanceUID: sopOf(index),
+    SeriesInstanceUID: CT_SERIES,
+  })),
+};
+
+beforeAll(() => {
+  metaData.addProvider(sourceMetadata, 10000);
+});
+
+beforeEach(() => {
+  catalog = [ctDisplaySet as unknown as AppTypes.DisplaySet];
+  notifications.length = 0;
+  servicesManager = {
+    services: {
+      displaySetService: {
+        getActiveDisplaySets: () => catalog,
+        getDisplaySetByUID: (uid: string) =>
+          catalog.find(displaySet => displaySet.displaySetInstanceUID === uid),
+      },
+      cornerstoneViewportService: { getCornerstoneViewport: () => undefined },
+      customizationService: { getCustomization: () => undefined },
+      uiNotificationService: { show: (notification: Item) => notifications.push(notification) },
+    },
+  } as unknown as AppTypes.ServicesManager;
+  service = new SegmentationService({ servicesManager });
+  service.onModeEnter();
+  (servicesManager.services as Item).segmentationService = service;
+  const dataSource = {
+    getConfig: () => ({ bulkDataURI: { enabled: true } }),
+    retrieve: { bulkDataURI: jest.fn() },
+  };
+  extensionManager = {
+    getDataSources: () => [dataSource],
+    getActiveDataSource: () => [dataSource],
+    getActiveDataSourceDefinition: () => ({}),
+    getDataSourceDefinition: () => ({}),
+  } as unknown as AppTypes.ExtensionManager;
+});
+
+afterEach(() => {
+  service.removeAllSegmentations();
+  service.destroy();
+  annotation.state.removeAllAnnotations();
+});
+
+/** Opens a stored RTSTRUCT as the viewer does: its display set, then its load. */
+async function loadStored(instance: Item) {
+  const displaySet = {
+    displaySetInstanceUID: `rt-ds-${instance.SOPInstanceUID}`,
+    instance,
+    instances: [instance],
+    handler: 'rtStructureSet',
+  } as unknown as AppTypes.DisplaySet;
+  extendRTDisplaySet(displaySet, { servicesManager, extensionManager });
+  catalog.push(displaySet);
+  await displaySet.load({});
+  return displaySet.displaySetInstanceUID;
+}
+
+function saveAsRTSTRUCT(segmentationId: string) {
+  const { actions } = commandsModule({
+    servicesManager,
+    extensionManager,
+    commandsManager: {},
+  } as never);
+  return actions.generateContour({ segmentationId, options: {} });
+}
+
+function contourUIDs(segmentationId: string, segmentIndex: number): string[] {
+  return [
+    ...(cstSegmentation.utilities
+      .getAnnotationsUIDMapFromSegmentation(segmentationId)
+      ?.get(segmentIndex) ?? []),
+  ];
+}
+
+/** A contour that a user draws on a source image, as the contour tools record it. */
+function drawContour(
+  segmentationId: string,
+  segmentIndex: number,
+  polyline: number[][],
+  referencedImageId: string
+) {
+  const { collectionId } = service.getSegmentation(segmentationId);
+  const [uid] = annotation.state.addAnnotations(
+    [
+      {
+        annotationUID: `drawn-${segmentIndex}-${polyline[0].join('-')}`,
+        highlighted: false,
+        invalidated: false,
+        isLocked: false,
+        isVisible: true,
+        data: {
+          contour: { closed: true, polyline },
+          segmentation: { segmentationId, segmentIndex },
+          handles: {},
+        },
+        metadata: {
+          toolName: 'PlanarFreehandContourSegmentationTool',
+          referencedImageId,
+          FrameOfReferenceUID: FOR,
+          viewPlaneNormal: [0, 0, 1],
+        },
+      } as never,
+    ],
+    { collectionId }
+  );
+  expect(uid).toBeDefined();
+  return uid;
+}
+
+describe('RTSTRUCT round trip', () => {
+  it('loads every ROI with its number, contours, references and the contours it cannot show', async () => {
+    const id = await loadStored(throughPart10(storedStructureSet()));
+
+    const loaded = service.getSegmentation(id);
+    // ROI 0 is not a segment index: it is held as the next index past the ROI numbers.
+    expect(Object.keys(loaded.segments).map(Number)).toEqual([3, 7, 12, 20, 21, 30, 40, 41]);
+    expect(loaded.segments[41].label).toBe('Body');
+    expect(loaded.segments[41].color).toEqual([0, 255, 0]);
+    expect(loaded.segments[30].label).toBe('ROI 30');
+    expect(loaded.segments[12].label).toBe('PTV');
+    expect(contourUIDs(id, 12)).toHaveLength(0);
+    // The POINT and the OPEN_NONPLANAR path are not given to Cornerstone, which would close them.
+    expect(contourUIDs(id, 3)).toHaveLength(0);
+    expect(contourUIDs(id, 20)).toHaveLength(0);
+    const [line] = contourUIDs(id, 21).map(uid => annotation.state.getAnnotation(uid));
+    expect(line.data.contour.closed).toBe(false);
+
+    // Each contour names the image of its ContourImageSequence.
+    const gtv = contourUIDs(id, 7).map(uid => annotation.state.getAnnotation(uid));
+    expect(gtv.map(contour => contour.metadata.referencedImageId).sort()).toEqual(['ct:1', 'ct:2']);
+    // Also a contour that lies nearer another image than the one it names.
+    const [offset] = contourUIDs(id, 40).map(uid => annotation.state.getAnnotation(uid));
+    expect(offset.metadata.referencedImageId).toBe('ct:2');
+    expect(loaded.representationData.Contour.referencedImageIds).toEqual(sourceIds);
+
+    expect(notifications).toEqual([
+      expect.objectContaining({
+        type: 'warning',
+        message: expect.stringContaining('"Isocenter" (1 POINT); "Catheter" (1 OPEN_NONPLANAR)'),
+      }),
+    ]);
+  });
+
+  it('saves a loaded RTSTRUCT as it was stored', async () => {
+    const stored = throughPart10(storedStructureSet());
+    const id = await loadStored(stored);
+
+    const { dataset, warnings } = await saveAsRTSTRUCT(id);
+    const saved = throughPart10(dataset);
+
+    expect(warnings).toEqual([]);
+    expect(saved.ApprovalStatus).toBeUndefined();
+    expect(saved.SOPInstanceUID).not.toBe(RT_SOP);
+    expect(asArray(saved.StructureSetROISequence).map(item => numberOf(item.ROINumber))).toEqual([
+      7, 0, 12, 3, 20, 21, 30, 40,
+    ]);
+    const before = roisOf(stored);
+    const after = roisOf(saved);
+    for (const [number, roi] of before) {
+      const written = after.get(number);
+      expect(written.structureSetROI).toEqual(roi.structureSetROI);
+      expect(written.observations).toEqual(roi.observations);
+      expect(contoursOf(written)).toEqual(contoursOf(roi));
+      const { ContourSequence: _a, ...writtenAttributes } = written.roiContour;
+      const { ContourSequence: _b, ...storedAttributes } = roi.roiContour;
+      expect({ ...writtenAttributes, ROIDisplayColor: undefined }).toEqual({
+        ...storedAttributes,
+        ROIDisplayColor: undefined,
+      });
+    }
+    expect(asArray(after.get(0).roiContour.ROIDisplayColor).map(Number)).toEqual([0, 255, 0]);
+    expect(saved.ReferencedFrameOfReferenceSequence).toEqual(
+      stored.ReferencedFrameOfReferenceSequence
+    );
+    // The images the contours name, and not ct:3 where Cornerstone placed the
+    // unreferenced line.
+    expect(
+      asArray(saved.ReferencedSeriesSequence).map(series => [
+        series.SeriesInstanceUID,
+        asArray(series.ReferencedInstanceSequence).map(item => item.ReferencedSOPInstanceUID),
+      ])
+    ).toEqual([[CT_SERIES, [sopOf(1), sopOf(2)]]]);
+  });
+
+  it('saves an edited copy: unchanged contours and ROIs as stored, edited and new ones as drawn', async () => {
+    const stored = throughPart10(storedStructureSet());
+    const sourceId = await loadStored(stored);
+    const copyId = await service.createWorkingCopy(sourceId);
+
+    // Edit the first GTV contour on its image: one corner moves within the slice.
+    const edited = contourUIDs(copyId, 7)
+      .map(uid => annotation.state.getAnnotation(uid))
+      .find(contour => contour.metadata.referencedImageId === 'ct:1');
+    edited.data.contour.polyline[2] = [3, 3, zOf(1)];
+    annotation.state.triggerAnnotationModified(edited);
+    // Draw on Body, on an image that it has no contour on.
+    drawContour(
+      copyId,
+      41,
+      [
+        [1, 1, zOf(2)],
+        [4, 1, zOf(2)],
+        [4, 4, zOf(2)],
+      ],
+      'ct:2'
+    );
+    // A contour that names an image it does not lie on (z = 6, image at z = 0).
+    drawContour(
+      copyId,
+      21,
+      [
+        [5, 5, zOf(3)],
+        [6, 5, zOf(3)],
+        [6, 6, zOf(3)],
+      ],
+      'ct:0'
+    );
+    // A new structure with a contour.
+    const added = service.addSegment(copyId, { label: 'New lesion' }) as number;
+    drawContour(
+      copyId,
+      added,
+      [
+        [1, 1, zOf(3)],
+        [2, 1, zOf(3)],
+        [2, 2, zOf(3)],
+      ],
+      'ct:3'
+    );
+    // Rename PTV; delete the isocenter, and put an empty new structure at its index.
+    service.setSegmentLabel(copyId, 12, 'PTV 60');
+    service.removeSegment(copyId, 3);
+    service.addSegment(copyId, { segmentIndex: 3, label: 'Marker' });
+
+    const { dataset, warnings } = await saveAsRTSTRUCT(copyId);
+    const saved = throughPart10(dataset);
+    const rois = roisOf(saved);
+    const before = roisOf(stored);
+
+    expect(warnings).toEqual([
+      '1 edited or new contour is saved without an image reference, because it does not lie on the image it is shown on.',
+    ]);
+    // Loaded ROIs keep their numbers and order. A new structure takes its
+    // segment index as its number unless an ROI of the stored set had it.
+    expect([...rois.keys()]).toEqual([7, 0, 12, 20, 21, 30, 40, 42, 43]);
+    expect(rois.get(43).structureSetROI).toMatchObject({ ROIName: 'Marker' });
+    expect(rois.get(43).roiContour.ContourSequence).toBeUndefined();
+    expect(rois.get(43).observations).toHaveLength(1);
+
+    // GTV: the unchanged contour as stored, but for its attachment to the edited
+    // one, which is a contour of its own now; the edited one with its image.
+    const gtv = rois.get(7);
+    expect(contoursOf(gtv)).toEqual([
+      { type: 'CLOSED_PLANAR', points: 4, data: square(zOf(2)), images: [sopOf(2)], number: 2 },
+      {
+        type: 'CLOSED_PLANAR',
+        points: 4,
+        data: [0, 0, 2, 2, 0, 2, 3, 3, 2, 0, 2, 2],
+        images: [sopOf(1)],
+        number: 3,
+      },
+    ]);
+    // Its geometry changed: no stale volume, and an edited AUTOMATIC ROI is SEMIAUTOMATIC.
+    expect(gtv.structureSetROI).toEqual({
+      ...before.get(7).structureSetROI,
+      ROIGenerationAlgorithm: 'SEMIAUTOMATIC',
+      ROIVolume: undefined,
+    });
+    expect(gtv.structureSetROI.ROIVolume).toBeUndefined();
+    expect(gtv.observations).toEqual(before.get(7).observations);
+
+    // Body: the stored contour without an image reference, the drawn one with its image.
+    expect(contoursOf(rois.get(0))).toEqual([
+      contoursOf(before.get(0))[0],
+      { type: 'CLOSED_PLANAR', points: 3, data: [1, 1, 4, 4, 1, 4, 4, 4, 4], images: [sopOf(2)] },
+    ]);
+    expect(rois.get(0).observations).toEqual(before.get(0).observations);
+
+    // PTV: renamed, everything else as stored, still without contours.
+    expect(rois.get(12).structureSetROI).toEqual({
+      ...before.get(12).structureSetROI,
+      ROIName: 'PTV 60',
+    });
+    expect(rois.get(12).roiContour.ContourSequence).toBeUndefined();
+    expect(rois.get(12).observations).toEqual(before.get(12).observations);
+
+    // The catheter path is written back unchanged, and stays open and nonplanar.
+    expect(contoursOf(rois.get(20))).toEqual(contoursOf(before.get(20)));
+    // The line keeps its contour; the one that is not on its image names none.
+    expect(contoursOf(rois.get(21))).toEqual([
+      contoursOf(before.get(21))[0],
+      { type: 'CLOSED_PLANAR', points: 3, data: [5, 5, 6, 6, 5, 6, 6, 6, 6], images: [] },
+    ]);
+    // Its relation to the deleted isocenter is gone.
+    const { RTRelatedROISequence: related, ...lineObservation } = before.get(21).observations[0];
+    expect(related).toBeDefined();
+    expect(rois.get(21).observations).toEqual([lineObservation]);
+    // The contour on an image the viewer does not hold keeps its reference.
+    expect(contoursOf(rois.get(30))).toEqual(contoursOf(before.get(30)));
+
+    // The new ROI: a new observation number, manual generation.
+    const fresh = rois.get(42);
+    expect(fresh.structureSetROI).toMatchObject({
+      ROIName: 'New lesion',
+      ROIGenerationAlgorithm: 'MANUAL',
+      ReferencedFrameOfReferenceUID: FOR,
+    });
+    expect(fresh.observations).toHaveLength(1);
+    expect(numberOf(fresh.observations[0].ObservationNumber)).toBe(12);
+    expect(contoursOf(fresh)).toEqual([
+      { type: 'CLOSED_PLANAR', points: 3, data: [1, 1, 6, 2, 1, 6, 2, 2, 6], images: [sopOf(3)] },
+    ]);
+
+    // The structure set names the stored images and the image of the new contour on ct:3.
+    expect(referencedImages(saved)).toEqual({
+      [CT_SERIES]: [sopOf(0), sopOf(1), sopOf(2), sopOf(3)].sort(),
+    });
+    // Observation numbers are unique and relations name written observations only.
+    const observationNumbers = asArray(saved.RTROIObservationsSequence).map(item =>
+      numberOf(item.ObservationNumber)
+    );
+    expect(new Set(observationNumbers).size).toBe(observationNumbers.length);
+    expect(textOf(rois.get(7).observations[0].ROIInterpreter)).toBe('Doe^Jane');
+
+    // The original is untouched by the copy's edits.
+    const original = roisOf(throughPart10((await saveAsRTSTRUCT(sourceId)).dataset));
+    expect(contoursOf(original.get(7))).toEqual(contoursOf(before.get(7)));
+  });
+
+  it('keeps an ROI through an edit with the contour tools, which empties its statistics', async () => {
+    const stored = throughPart10(storedStructureSet());
+    const before = roisOf(stored);
+    const sourceId = await loadStored(stored);
+    const copyId = await service.createWorkingCopy(sourceId);
+
+    // Cornerstone's contour edits (drawing, smoothing, logical operations)
+    // empty the edited segment's cachedStats.
+    expect(cstSegmentation.utilities.smoothContours(copyId, 7, { knotsRatioPercentage: 50 })).toBe(
+      true
+    );
+    expect(service.getSegmentation(copyId).segments[7].cachedStats).toEqual({});
+
+    const { dataset, warnings } = await saveAsRTSTRUCT(copyId);
+    const rois = roisOf(throughPart10(dataset));
+    expect(warnings).toEqual([]);
+    expect([...rois.keys()]).toEqual([7, 0, 12, 3, 20, 21, 30, 40]);
+    const gtv = rois.get(7);
+    expect(gtv.structureSetROI).toEqual({
+      ...before.get(7).structureSetROI,
+      ROIGenerationAlgorithm: 'SEMIAUTOMATIC',
+      ROIVolume: undefined,
+    });
+    expect(gtv.observations).toEqual(before.get(7).observations);
+    // Both contours are new geometry, each on the image it lies on.
+    const smoothed = contoursOf(gtv);
+    expect(smoothed.map(contour => contour.images).sort()).toEqual([[sopOf(1)], [sopOf(2)]]);
+    expect(smoothed.map(contour => contour.data)).not.toContainEqual(square(zOf(1)));
+    // The other ROIs are as stored.
+    for (const number of [0, 12, 3, 20, 21, 30, 40]) {
+      expect(rois.get(number).structureSetROI).toEqual(before.get(number).structureSetROI);
+      expect(rois.get(number).observations).toEqual(before.get(number).observations);
+      expect(contoursOf(rois.get(number))).toEqual(contoursOf(before.get(number)));
+    }
+  });
+
+  it('loads a saved copy back with the same ROIs, and saves it again unchanged', async () => {
+    const sourceId = await loadStored(throughPart10(storedStructureSet()));
+    const copyId = await service.createWorkingCopy(sourceId);
+    drawContour(
+      copyId,
+      41,
+      [
+        [1, 1, zOf(2)],
+        [4, 1, zOf(2)],
+        [4, 4, zOf(2)],
+      ],
+      'ct:2'
+    );
+    const firstSave = throughPart10((await saveAsRTSTRUCT(copyId)).dataset);
+
+    const reloadedId = await loadStored(firstSave);
+    const reloaded = service.getSegmentation(reloadedId);
+    expect(
+      Object.values(reloaded.segments)
+        .map(segment => segment.label)
+        .sort()
+    ).toEqual(['Body', 'Catheter', 'GTV', 'Isocenter', 'Line', 'Offset', 'PTV', 'ROI 30'].sort());
+    const secondSave = throughPart10((await saveAsRTSTRUCT(reloadedId)).dataset);
+
+    const first = roisOf(firstSave);
+    const second = roisOf(secondSave);
+    expect([...second.keys()]).toEqual([...first.keys()]);
+    for (const [number, roi] of first) {
+      expect(second.get(number).structureSetROI).toEqual(roi.structureSetROI);
+      expect(second.get(number).observations).toEqual(roi.observations);
+      expect(contoursOf(second.get(number))).toEqual(contoursOf(roi));
+    }
+    expect(secondSave.ReferencedFrameOfReferenceSequence).toEqual(
+      firstSave.ReferencedFrameOfReferenceSequence
+    );
+  });
+
+  it('saves a copy that has no contour on an image: empty ROIs and contours it cannot show', async () => {
+    const stored = throughPart10(storedStructureSet());
+    const before = roisOf(stored);
+    const sourceId = await loadStored(stored);
+    const copyId = await service.createWorkingCopy(sourceId);
+    for (const segmentIndex of [7, 21, 30, 40, 41]) {
+      expect(service.removeSegment(copyId, segmentIndex)).toBe(true);
+    }
+
+    const saved = throughPart10((await saveAsRTSTRUCT(copyId)).dataset);
+    const rois = roisOf(saved);
+
+    // The study of the structure set comes from the source series.
+    expect(saved).toMatchObject({ StudyInstanceUID: STUDY, PatientID: 'P1' });
+    expect([...rois.keys()]).toEqual([12, 3, 20]);
+    for (const number of [12, 3, 20]) {
+      expect(rois.get(number).structureSetROI).toEqual(before.get(number).structureSetROI);
+      expect(contoursOf(rois.get(number))).toEqual(contoursOf(before.get(number)));
+    }
+  });
+
+  it('keeps an unchanged CLOSEDPLANAR_XOR ROI, which Cornerstone writes from other vertices', async () => {
+    const stored = storedStructureSet();
+    stored.StructureSetROISequence.push({
+      ROINumber: 50,
+      ReferencedFrameOfReferenceUID: FOR,
+      ROIName: 'Ring',
+      ROIGenerationAlgorithm: 'AUTOMATIC',
+      ROIVolume: 64,
+    });
+    const ring = (from: number, to: number) => [from, from, 2, to, from, 2, to, to, 2, from, to, 2];
+    const xor = (ContourNumber: number, ContourData: number[]) => ({
+      ContourNumber,
+      ContourImageSequence: [imageOf(1)],
+      ContourGeometricType: 'CLOSEDPLANAR_XOR',
+      NumberOfContourPoints: 4,
+      ContourData,
+    });
+    stored.ROIContourSequence.push({
+      ReferencedROINumber: 50,
+      ROIDisplayColor: [1, 2, 3],
+      ContourSequence: [xor(1, ring(0, 6)), xor(2, ring(2, 4))],
+    });
+    stored.RTROIObservationsSequence.push({
+      ObservationNumber: 50,
+      ReferencedROINumber: 50,
+      RTROIInterpretedType: 'ORGAN',
+      ROIInterpreter: '',
+    });
+    const read = throughPart10(stored);
+    const before = roisOf(read).get(50);
+    const sourceId = await loadStored(read);
+    const copyId = await service.createWorkingCopy(sourceId);
+
+    for (const id of [sourceId, copyId]) {
+      const ringROI = roisOf(throughPart10((await saveAsRTSTRUCT(id)).dataset)).get(50);
+      // Not taken for an edit: the generation algorithm and the volume stay.
+      expect(ringROI.structureSetROI).toEqual(before.structureSetROI);
+      const pointsOfRing = (data: number[]) =>
+        [0, 3, 6, 9].map(i => data.slice(i, i + 3).join(',')).sort();
+      expect(
+        contoursOf(ringROI).map(({ data, ...contour }) => ({
+          ...contour,
+          data: pointsOfRing(data),
+        }))
+      ).toEqual(
+        contoursOf(before).map(({ data, ...contour }) => ({ ...contour, data: pointsOfRing(data) }))
+      );
+    }
+  });
+
+  it('saves a duplicated ROI as a new ROI made from the stored one', async () => {
+    const stored = throughPart10(storedStructureSet());
+    const before = roisOf(stored);
+    const sourceId = await loadStored(stored);
+    const copyId = await service.createWorkingCopy(sourceId);
+
+    // As the panel's Duplicate does.
+    const duplicate = cstUtilities.contourSegmentation.copy(
+      { segmentationId: copyId, segmentIndex: 7 },
+      { segmentationId: copyId, label: 'GTV copy', color: [9, 9, 9, 255] }
+    ) as number;
+    expect(duplicate).toBe(42);
+
+    const rois = roisOf(throughPart10((await saveAsRTSTRUCT(copyId)).dataset));
+    // The stored GTV is as it was; the duplicate is a new ROI after the stored ones.
+    expect([...rois.keys()]).toEqual([7, 0, 12, 3, 20, 21, 30, 40, 42]);
+    expect(rois.get(7).structureSetROI).toEqual(before.get(7).structureSetROI);
+    expect(rois.get(7).observations).toEqual(before.get(7).observations);
+    const copy = rois.get(42);
+    expect(copy.structureSetROI).toEqual({
+      ...before.get(7).structureSetROI,
+      ROINumber: 42,
+      ROIName: 'GTV copy',
+    });
+    // Its observations as the GTV's, under new numbers, and relating it to the
+    // same observation of the body.
+    expect(copy.observations).toEqual(
+      before.get(7).observations.map((observation, index) => ({
+        ...observation,
+        ObservationNumber: 12 + index,
+        ReferencedROINumber: 42,
+      }))
+    );
+    // The same contours on the same images.
+    expect(contoursOf(copy)).toEqual(contoursOf(before.get(7)));
+    expect(asArray(copy.roiContour.ROIDisplayColor).map(Number)).toEqual([9, 9, 9]);
+  });
+
+  it('refuses a structure set that numbers two ROIs alike, rather than drop one', async () => {
+    const stored = storedStructureSet();
+    stored.StructureSetROISequence[1].ROINumber = 7;
+    await expect(loadStored(throughPart10(stored))).rejects.toThrow('two ROIs numbered 7');
+  });
+});

@@ -9,7 +9,7 @@ window.config = {
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   defaultDataSourceName: 'dicomweb',
   dataSources: [
     {

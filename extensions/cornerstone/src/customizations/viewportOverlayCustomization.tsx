@@ -1,7 +1,7 @@
 export default {
   'viewportOverlay.topLeft': [
     {
-      id: 'StudyDate',
+      id: 'StudyDate' as const,
       inheritsFrom: 'ohif.overlayItem',
       label: '',
       title: 'Study date',
@@ -10,7 +10,7 @@ export default {
         formatDate(referenceInstance.StudyDate),
     },
     {
-      id: 'SeriesDescription',
+      id: 'SeriesDescription' as const,
       inheritsFrom: 'ohif.overlayItem',
       label: '',
       title: 'Series description',

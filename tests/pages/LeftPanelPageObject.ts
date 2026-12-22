@@ -16,6 +16,10 @@ export class LeftPanelPageObject {
     return this.page.locator('[data-cy^="study-browser-thumbnail"]');
   }
 
+  get imageThumbnails() {
+    return this.page.getByTestId('study-browser-thumbnail').locator('img');
+  }
+
   /** Thumbnails of derived series - SEG, SR, RTSTRUCT - which show no image. */
   get derivedThumbnails() {
     return this.page.locator('[data-cy="study-browser-thumbnail-no-image"]');

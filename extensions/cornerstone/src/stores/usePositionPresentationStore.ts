@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { PositionPresentation } from '../types/Presentation';
-import { addUniqueIndex, JOIN_STR } from './presentationUtils';
+import { JOIN_STR } from './presentationUtils';
 
 const PRESENTATION_TYPE_ID = 'positionPresentationId';
 const DEBUG_STORE = false;
@@ -92,11 +92,19 @@ const getPresentationId = (
   return getPositionPresentationId(viewport, viewports, isUpdatingSameViewport);
 };
 
-function getPositionPresentationId(viewport, viewports, isUpdatingSameViewport) {
+/**
+ * The position presentation id of a pane: where its source shows in its plane.
+ * The image layers of a pane draw at the plane of its source, so they are no
+ * part of the id, and adding or removing a layer keeps the position. The last
+ * part tells apart the panes of the grid that show the same source in the same
+ * plane; a pane keeps its own while it changes, so it never takes the position
+ * that another pane kept.
+ */
+function getPositionPresentationId(viewport, viewports?, isUpdatingSameViewport?) {
   const { viewportOptions = {}, displaySetInstanceUIDs = [], displaySetOptions = [] } = viewport;
   const { id: viewportOptionId, orientation } = viewportOptions;
 
-  const positionPresentationArr = [orientation || 'acquisition'];
+  const positionPresentationArr = [orientationKeyOf(orientation)];
   if (viewportOptionId) {
     positionPresentationArr.push(viewportOptionId);
   }
@@ -105,22 +113,52 @@ function getPositionPresentationId(viewport, viewports, isUpdatingSameViewport) 
     positionPresentationArr.push(`custom`);
   }
 
-  for (const uid of displaySetInstanceUIDs) {
-    positionPresentationArr.push(uid);
+  if (displaySetInstanceUIDs[0]) {
+    positionPresentationArr.push(displaySetInstanceUIDs[0]);
   }
 
-  if (viewports && viewports.length && isUpdatingSameViewport !== undefined) {
-    addUniqueIndex(
-      positionPresentationArr,
-      PRESENTATION_TYPE_ID,
-      viewports,
-      isUpdatingSameViewport
-    );
-  } else {
-    positionPresentationArr.push(0);
+  const panes: AppTypes.ViewportGrid.Viewport[] =
+    viewports instanceof Map ? [...viewports.values()] : Array.isArray(viewports) ? viewports : [];
+  if (!panes.length || isUpdatingSameViewport === undefined) {
+    return [...positionPresentationArr, 0].join(JOIN_STR);
   }
 
-  return positionPresentationArr.join(JOIN_STR);
+  const base = positionPresentationArr.join(JOIN_STR);
+  const idOf = (pane: AppTypes.ViewportGrid.Viewport) =>
+    pane?.viewportOptions?.presentationIds?.[PRESENTATION_TYPE_ID];
+  const taken = new Set(
+    panes
+      .filter(pane => pane?.viewportId !== viewport.viewportId)
+      .map(idOf)
+      .filter(Boolean)
+  );
+  const own = idOf(panes.find(pane => pane?.viewportId === viewport.viewportId));
+  if (
+    own?.startsWith(base + JOIN_STR) &&
+    /^\d+$/.test(own.slice(base.length + JOIN_STR.length)) &&
+    !taken.has(own)
+  ) {
+    return own;
+  }
+  // More than the panes a grid shows at once.
+  for (let index = 0; index < 128; index++) {
+    const id = `${base}${JOIN_STR}${index}`;
+    if (!taken.has(id)) {
+      return id;
+    }
+  }
+  return `${base}${JOIN_STR}0`;
+}
+
+/** A plane by its name, or by its normal for a plane that a view reference turned the pane to. */
+function orientationKeyOf(orientation: unknown): string {
+  if (typeof orientation === 'string' && orientation) {
+    return orientation;
+  }
+  const normal = (orientation as { viewPlaneNormal?: number[] } | undefined)?.viewPlaneNormal;
+  return Array.isArray(normal)
+    ? `plane(${normal.map(value => Math.round(value * 1000) / 1000).join(',')})`
+    : 'acquisition';
 }
 
 /**

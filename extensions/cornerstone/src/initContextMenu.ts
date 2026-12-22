@@ -1,6 +1,5 @@
 import { eventTarget, EVENTS } from '@cornerstonejs/core';
 import { Enums } from '@cornerstonejs/tools';
-import { setEnabledElement } from './state';
 import { findNearbyToolData } from './utils/findNearbyToolData';
 
 const cs3DToolsEvents = Enums.Events;
@@ -70,12 +69,9 @@ function initContextMenu({
 
   function elementEnabledHandler(evt) {
     const { viewportId, element } = evt.detail;
-    const viewportInfo = cornerstoneViewportService.getViewportInfo(viewportId);
-    if (!viewportInfo) {
+    if (!cornerstoneViewportService.getViewportState(viewportId)) {
       return;
     }
-    // TODO check update upstream
-    setEnabledElement(viewportId, element);
 
     element.addEventListener(cs3DToolsEvents.MOUSE_CLICK, cornerstoneViewportHandleClick);
   }
@@ -86,9 +82,9 @@ function initContextMenu({
     element.removeEventListener(cs3DToolsEvents.MOUSE_CLICK, cornerstoneViewportHandleClick);
   }
 
-  eventTarget.addEventListener(EVENTS.ELEMENT_ENABLED, elementEnabledHandler.bind(null));
+  eventTarget.addEventListener(EVENTS.ELEMENT_ENABLED, elementEnabledHandler);
 
-  eventTarget.addEventListener(EVENTS.ELEMENT_DISABLED, elementDisabledHandler.bind(null));
+  eventTarget.addEventListener(EVENTS.ELEMENT_DISABLED, elementDisabledHandler);
 }
 
 export default initContextMenu;

@@ -1,27 +1,24 @@
 import i18n from 'i18next';
+import { pleuraBLinePercentageOverlayItem } from '@ohif/extension-ultrasound-pleura-bline';
 import { id } from './id';
 import initToolGroups from './initToolGroups';
 import toolbarButtons from './toolbarButtons';
-import { UltrasoundPleuraBLineTool } from '@cornerstonejs/tools';
-import { showPercentage } from '../../../extensions/usAnnotation/src/PleuraBlinePercentage';
 
 const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
-  thumbnailList: '@ohif/extension-default.panelModule.seriesList',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   wsiSopClassHandler:
     '@ohif/extension-cornerstone.sopClassHandlerModule.DicomMicroscopySopClassHandler',
 };
 
 const cornerstone = {
-  measurements: '@ohif/extension-cornerstone.panelModule.panelMeasurement',
   segmentation: '@ohif/extension-cornerstone.panelModule.panelSegmentation',
+  viewport: '@ohif/extension-cornerstone.viewportModule.cornerstone',
 };
 
 const tracked = {
   measurements: '@ohif/extension-measurement-tracking.panelModule.trackedMeasurements',
   thumbnailList: '@ohif/extension-measurement-tracking.panelModule.seriesList',
-  viewport: '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked',
 };
 
 const dicomsr = {
@@ -41,16 +38,13 @@ const dicompdf = {
 
 const dicomSeg = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-seg.sopClassHandlerModule.dicom-seg',
-  viewport: '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg',
 };
 
 const dicomPmap = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-pmap.sopClassHandlerModule.dicom-pmap',
-  viewport: '@ohif/extension-cornerstone-dicom-pmap.viewportModule.dicom-pmap',
 };
 
 const dicomRT = {
-  viewport: '@ohif/extension-cornerstone-dicom-rt.viewportModule.dicom-rt',
   sopClassHandler: '@ohif/extension-cornerstone-dicom-rt.sopClassHandlerModule.dicom-rt',
 };
 
@@ -58,7 +52,9 @@ const usAnnotation = {
   panel: '@ohif/extension-ultrasound-pleura-bline.panelModule.USAnnotationPanel',
 };
 
-let settingsSaved = {};
+/** The app settings that the mode changes on enter, as they were, for its exit. */
+let settingsSaved: Pick<AppTypes.Config, 'measurementTrackingMode'> = {};
+
 const extensionDependencies = {
   // Can derive the versions at least process.env.from npm_package_version
   '@ohif/extension-default': '^3.0.0',
@@ -74,7 +70,6 @@ const extensionDependencies = {
 };
 
 function modeFactory({ modeConfiguration }) {
-  let _activatePanelTriggersSubscriptions = [];
   return {
     // TODO: We're using this as a route segment
     // We should not be.
@@ -89,20 +84,16 @@ function modeFactory({ modeConfiguration }) {
       extensionManager,
       commandsManager,
       appConfig,
-    }: withAppTypes) {
+    }: withAppTypes<{ appConfig: AppTypes.Config }>) {
       settingsSaved = {
-        disableConfirmationPrompts: appConfig?.disableConfirmationPrompts,
         measurementTrackingMode: appConfig?.measurementTrackingMode,
       };
-      appConfig.disableConfirmationPrompts = true;
       appConfig.measurementTrackingMode = 'simplified';
-      const { measurementService, toolbarService, toolGroupService, customizationService } =
-        servicesManager.services;
+      const { toolbarService, toolGroupService, customizationService } = servicesManager.services;
 
-      measurementService.clearMeasurements();
-
-      // Init Default and SR ToolGroups
+      // Init the default, MPR and 3D tool groups
       initToolGroups(extensionManager, toolGroupService, commandsManager);
+      // The orientation cube of the 3D viewports: tools by mode, as a tool group takes them.
       toolGroupService.addToolsToToolGroup(
         'volume3d',
         customizationService.getCustomization('cornerstone.orientationControllerTools')
@@ -130,7 +121,8 @@ function modeFactory({ modeConfiguration }) {
         'AdvancedRenderingControls',
       ]);
 
-      toolbarService.updateSection(toolbarService.sections.advancedRenderingControlsSection, [
+      // A button list shows the section named by its own id.
+      toolbarService.updateSection('AdvancedRenderingControls', [
         'windowLevelMenuEmbedded',
         'voiManualControlMenu',
         'Colorbar',
@@ -139,7 +131,7 @@ function modeFactory({ modeConfiguration }) {
       ]);
 
       toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, [
-        'modalityLoadBadge',
+        'findingsBadge',
         'trackingStatus',
         'navigationComponent',
       ]);
@@ -148,7 +140,7 @@ function modeFactory({ modeConfiguration }) {
         'windowLevelMenu',
       ]);
 
-      toolbarService.updateSection(toolbarService.sections.measurementSection, [
+      toolbarService.updateSection('MeasurementTools', [
         'Length',
         'Bidirectional',
         'ArrowAnnotate',
@@ -160,7 +152,7 @@ function modeFactory({ modeConfiguration }) {
         'LivewireContour',
       ]);
 
-      toolbarService.updateSection(toolbarService.sections.moreToolsSection, [
+      toolbarService.updateSection('MoreTools', [
         'Reset',
         'rotate-right',
         'flipHorizontal',
@@ -190,31 +182,37 @@ function modeFactory({ modeConfiguration }) {
           $set: [],
         },
         'ohif.hotkeyBindings': {
-          $push: [
+          // E belongs to pleura deletion here. The segmentation eraser is disabled.
+          $apply: bindings => [
+            ...bindings.filter(
+              binding =>
+                binding.commandName !== 'setToolActive' ||
+                binding.commandOptions?.toolName !== 'CircularEraser'
+            ),
             {
               commandName: 'switchUSAnnotationToPleuraLine',
               label: 'Add new pleura line',
-              keys: ['W'],
+              keys: ['w'],
             },
             {
               commandName: 'switchUSAnnotationToBLine',
               label: 'Add new B-line',
-              keys: ['S'],
+              keys: ['s'],
             },
             {
               commandName: 'deleteLastPleuraAnnotation',
               label: 'Delete last pleura line',
-              keys: ['E'],
+              keys: ['e'],
             },
             {
               commandName: 'deleteLastBLineAnnotation',
               label: 'Delete last B-line',
-              keys: ['D'],
+              keys: ['d'],
             },
             {
               commandName: 'toggleDisplayFanAnnotation',
               label: 'Toggle overlay',
-              keys: ['O'],
+              keys: ['o'],
             },
           ],
         },
@@ -234,61 +232,12 @@ function modeFactory({ modeConfiguration }) {
             },
           ],
         },
-        'viewportOverlay.topLeft': [
-          {
-            id: 'BLinePleuraPercentage',
-            inheritsFrom: 'ohif.overlayItem',
-            label: '',
-            title: 'BLinePleuraPercentage',
-            condition: ({ referenceInstance }) =>
-              referenceInstance?.Modality.includes('US') && showPercentage,
-            contentF: () => {
-              const { viewportGridService, toolGroupService, cornerstoneViewportService } =
-                servicesManager.services;
-              const activeViewportId = viewportGridService.getActiveViewportId();
-              const toolGroup = toolGroupService.getToolGroupForViewport(activeViewportId);
-              if (!toolGroup) {
-                return 'B-Line/Pleura : N/A';
-              }
-              const usAnnotation = toolGroup.getToolInstance(UltrasoundPleuraBLineTool.toolName);
-              if (usAnnotation) {
-                const viewport =
-                  cornerstoneViewportService.getCornerstoneViewport(activeViewportId);
-                const percentage = usAnnotation.calculateBLinePleuraPercentage(viewport);
-                if (percentage !== undefined) {
-                  return `B-Line/Pleura : ${percentage.toFixed(2)} %`;
-                } else {
-                  return 'B-Line/Pleura : N/A';
-                }
-              }
-              return 'B-Line/Pleura : N/A';
-            },
-          },
-        ],
+        // The B-line/pleura percentage of each viewport, on its ultrasound images.
+        'viewportOverlay.topLeft': [pleuraBLinePercentageOverlayItem],
       });
     },
-    onModeExit: ({ servicesManager, appConfig }: withAppTypes) => {
-      appConfig.disableConfirmationPrompts = settingsSaved.disableConfirmationPrompts;
+    onModeExit: ({ appConfig }: withAppTypes<{ appConfig: AppTypes.Config }>) => {
       appConfig.measurementTrackingMode = settingsSaved.measurementTrackingMode;
-
-      const {
-        toolGroupService,
-        syncGroupService,
-        segmentationService,
-        cornerstoneViewportService,
-        uiDialogService,
-        uiModalService,
-      } = servicesManager.services;
-
-      _activatePanelTriggersSubscriptions.forEach(sub => sub.unsubscribe());
-      _activatePanelTriggersSubscriptions = [];
-
-      uiDialogService.hideAll();
-      uiModalService.hide();
-      toolGroupService.destroy();
-      syncGroupService.destroy();
-      segmentationService.destroy();
-      cornerstoneViewportService.destroy();
     },
     validationTags: {
       study: [],
@@ -306,9 +255,6 @@ function modeFactory({ modeConfiguration }) {
     routes: [
       {
         path: 'longitudinal',
-        /*init: ({ servicesManager, extensionManager }) => {
-          //defaultViewerRouteInit
-        },*/
         layoutTemplate: () => {
           return {
             id: ohif.layout,
@@ -317,35 +263,25 @@ function modeFactory({ modeConfiguration }) {
               leftPanelResizable: true,
               rightPanels: [usAnnotation.panel, cornerstone.segmentation, tracked.measurements],
               rightPanelResizable: true,
+              // A SEG, an RTSTRUCT, a parametric map and a measurement SR open
+              // on the images they reference, in the Cornerstone viewport; a
+              // text SR and a document have viewports of their own.
               viewports: [
                 {
-                  namespace: tracked.viewport,
+                  namespace: cornerstone.viewport,
                   displaySetsToDisplay: [
                     ohif.sopClassHandler,
                     dicomvideo.sopClassHandler,
-                    dicomsr.sopClassHandler3D,
                     ohif.wsiSopClassHandler,
                   ],
                 },
                 {
                   namespace: dicomsr.viewport,
-                  displaySetsToDisplay: [dicomsr.sopClassHandler],
+                  displaySetsToDisplay: [dicomsr.sopClassHandler, dicomsr.sopClassHandler3D],
                 },
                 {
                   namespace: dicompdf.viewport,
                   displaySetsToDisplay: [dicompdf.sopClassHandler],
-                },
-                {
-                  namespace: dicomSeg.viewport,
-                  displaySetsToDisplay: [dicomSeg.sopClassHandler],
-                },
-                {
-                  namespace: dicomPmap.viewport,
-                  displaySetsToDisplay: [dicomPmap.sopClassHandler],
-                },
-                {
-                  namespace: dicomRT.viewport,
-                  displaySetsToDisplay: [dicomRT.sopClassHandler],
                 },
               ],
             },

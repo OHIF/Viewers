@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-namespace */
-import CornerstoneCacheServiceType from '../services/CornerstoneCacheService';
 import CornerstoneViewportServiceType from '../services/ViewportService/CornerstoneViewportService';
 import SegmentationServiceType from '../services/SegmentationService';
 import SyncGroupServiceType from '../services/SyncGroupService';
@@ -15,10 +14,8 @@ import type {
   SegmentationRepresentation as SegRep,
   SegmentationInfo as SegInfo,
 } from '../services/SegmentationService/SegmentationService';
-import type { ViewportOptions as ViewportOpts } from '../services/ViewportService/Viewport';
 declare global {
   namespace AppTypes {
-    export type CornerstoneCacheService = CornerstoneCacheServiceType;
     export type CornerstoneViewportService = CornerstoneViewportServiceType;
     export type SegmentationService = SegmentationServiceType;
     export type SyncGroupService = SyncGroupServiceType;
@@ -31,7 +28,6 @@ declare global {
       toolGroupService?: ToolGroupServiceType;
       syncGroupService?: SyncGroupServiceType;
       segmentationService?: SegmentationServiceType;
-      cornerstoneCacheService?: CornerstoneCacheServiceType;
       colorbarService?: ColorbarServiceType;
       viewedDataService?: ViewedDataServiceType;
     }
@@ -43,7 +39,43 @@ declare global {
       export type SegmentationInfo = SegInfo;
     }
 
+    export interface ModuleEntries {
+      '@ohif/extension-cornerstone.utilityModule.tools'?: {
+        exports: {
+          toolNames: typeof import('../initCornerstoneTools').toolNames;
+          getReferenceLineColor: (viewportId: string) => string;
+          Enums: typeof cornerstoneTools.Enums;
+        };
+      };
+      '@ohif/extension-cornerstone.utilityModule.core'?: {
+        exports: { Enums: typeof cornerstone.Enums };
+      };
+    }
+
     export interface Customizations {
+      /**
+       * The bar of the DICOM upload dialog. `progress` is the percent of all
+       * bytes sent, 0 to 100, or undefined for an indeterminate bar. The
+       * default is `ProgressLoadingBar` from ui-next, which extension-default
+       * registers.
+       */
+      'ui.progressLoadingBar': React.ComponentType<{ progress?: number }>;
+      'panelSegmentation.segmentHighlight': import('../services/SegmentationService/SegmentationService').SegmentHighlight;
+      'cornerstone.orientationControllerTools': Parameters<
+        ToolGroupServiceType['addToolsToToolGroup']
+      >[1];
+      autoCineModalities: string[];
+      dicomUploadComponent: typeof import('../components/DicomUpload/DicomUpload').default & {
+        containerClassName?: string;
+      };
+      cinePlayer: typeof import('@ohif/ui-next').CinePlayer;
+      'cornerstone.modalityOverlayDefaultColorMaps': {
+        defaultSettings: Record<string, { colormap: string; opacity: number }>;
+      };
+      'ohif.captureViewportModal': React.ComponentType<
+        import('../customizations/captureViewportModalCustomization').ViewportDownloadFormNewProps
+      >;
+      'cornerstone.colorbar': import('./Colorbar').ColorbarProperties;
       /**
        * Maximum number of undo/redo history items to keep. Segmentation memos
        * hold full labelmap buffers, so a large history can cause out-of-memory
@@ -54,9 +86,8 @@ declare global {
     }
 
     export interface PresentationIds {
-      lutPresentationId: string;
-      positionPresentationId: string;
-      segmentationPresentationId: string;
+      lutPresentationId?: string;
+      positionPresentationId?: string;
     }
 
     export interface Test {
@@ -65,6 +96,7 @@ declare global {
       cornerstoneTools?: typeof cornerstoneTools;
     }
 
-    export type ViewportOptions = ViewportOpts;
+    /** The options of a grid pane: OHIF no longer keeps a second copy per viewport. */
+    export type ViewportOptions = ViewportGrid.GridViewportOptions;
   }
 }

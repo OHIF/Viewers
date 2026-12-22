@@ -109,6 +109,10 @@ export class RightPanelPageObject {
         await button.click();
         await page.getByRole('menuitem', { name: 'Delete' }).click();
       },
+      discardCopy: async () => {
+        await button.click();
+        await page.getByRole('menuitem', { name: 'Discard Copy' }).click();
+      },
       removeFromViewport: async () => {
         await button.click();
         await page.getByRole('menuitem', { name: 'Remove from Viewport' }).click();
@@ -236,8 +240,13 @@ export class RightPanelPageObject {
         .filter({ has: this.page.getByText(label, { exact: true }) })
         .locator(':scope > div:last-child > span');
 
-    // Moves the pointer off the panel and waits for the card to close.
+    // Computing a measurement replaces the button under the pointer. A
+    // pointerleave isn't guaranteed when that happens. Dismiss the open
+    // card explicitly before returning the pointer to the image.
     const close = async () => {
+      if (await locator.isVisible()) {
+        await this.page.keyboard.press('Escape');
+      }
       await this.page.mouse.move(0, 0);
       await locator.waitFor({ state: 'hidden' });
     };
@@ -336,6 +345,9 @@ export class RightPanelPageObject {
 
     return {
       panel: {
+        save: async () => {
+          await page.getByTestId('save-measurements').click();
+        },
         deleteAll: async () => {
           await page.getByRole('button', { name: 'Delete' }).click();
         },
@@ -422,6 +434,23 @@ export class RightPanelPageObject {
       click: async () => {
         await button.click();
       },
+    };
+  }
+
+  get segmentationPanelStatus() {
+    const page = this.page;
+    const readOnly = page.getByTestId('segmentation-read-only');
+    const editCopyButton = readOnly.getByTestId('segmentation-edit-copy');
+    return {
+      readOnly,
+      editCopy: {
+        button: editCopyButton,
+        click: async () => {
+          await editCopyButton.click();
+        },
+      },
+      workingCopy: page.getByTestId('segmentation-working-copy'),
+      workingCopyState: page.getByTestId('segmentation-working-copy-state'),
     };
   }
 
@@ -784,20 +813,18 @@ export class RightPanelPageObject {
     const page = this.page;
     const menuButton = page.getByTestId('petSUV-btn');
     const panel = page.getByTestId('petSUV-panel');
-    const reloadDataButton = panel.getByRole('button', { name: 'Reload Data' });
-    // A field's label is not tied to its input, so the input is found through the row they share
-    const getInput = (label: string) =>
-      panel.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
+    const reloadDataButton = panel.getByTestId('pet-reload-data');
 
     return {
       menuButton,
       select: async () => {
         await menuButton.click();
       },
-      patientSexInput: getInput('Patient Sex'),
-      weightInput: getInput('Weight'),
-      totalDoseInput: getInput('Total Dose'),
-      injectionTimeInput: getInput('Injection Time'),
+      nativeUnits: panel.getByTestId('pet-native-units'),
+      patientSexInput: panel.getByTestId('pet-sex-input'),
+      weightInput: panel.getByTestId('weight-input'),
+      totalDoseInput: panel.getByTestId('pet-total-dose-input'),
+      injectionTimeInput: panel.getByTestId('pet-injection-time-input'),
       reloadDataButton,
       /** Applies the edited patient data, which recomputes the SUV of the PT series. */
       reloadData: async () => {

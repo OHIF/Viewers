@@ -2,22 +2,20 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const SEGMENTATION_MODIFIED = 'event::segmentation_modified';
-const mockVisibility = new Map<string, boolean>();
+const mockEyes = new Map<string, boolean>();
+const mockReadOnly = new Set<string>();
 const mockListeners = new Map<string, Set<(evt) => void>>();
 const mockSegmentation = {
   segmentationId: 'seg-1',
   segments: {
-    1: { segmentIndex: 1, cachedStats: { namedStats: {} } },
+    1: { segmentIndex: 1, cachedStats: {} as Record<string, unknown> },
   },
 };
+const mockViewport = { id: 'pane', isDestroyed: false };
 
 const mockSegmentationService = {
   EVENTS: { SEGMENTATION_MODIFIED },
   getSegmentation: jest.fn(() => mockSegmentation),
-  // The real service broadcasts SEGMENTATION_MODIFIED synchronously on an update.
-  addOrUpdateSegmentation: jest.fn(({ segmentationId }) =>
-    mockListeners.get(SEGMENTATION_MODIFIED)?.forEach(callback => callback({ segmentationId }))
-  ),
   subscribe: jest.fn((event: string, callback: (evt) => void) => {
     if (!mockListeners.has(event)) {
       mockListeners.set(event, new Set());
@@ -28,12 +26,21 @@ const mockSegmentationService = {
 };
 
 const mockSystem = {
-  servicesManager: { services: { segmentationService: mockSegmentationService } },
+  servicesManager: {
+    services: {
+      segmentationService: mockSegmentationService,
+      viewportGridService: { getActiveViewportId: () => 'pane' },
+      cornerstoneViewportService: { getCornerstoneViewport: () => mockViewport },
+    },
+  },
   commandsManager: { run: jest.fn() },
 };
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: key => key }),
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) =>
+      values ? key.replace(/{{(\w+)}}/g, (_, name) => String(values[name])) : key,
+  }),
 }));
 
 jest.mock('@ohif/core', () => ({
@@ -41,12 +48,25 @@ jest.mock('@ohif/core', () => ({
   utils: { roundNumber: value => String(Math.round(value)) },
 }));
 
+// The eye of an annotation in one pane, as Cornerstone's display keeps it.
 jest.mock('@cornerstonejs/tools', () => ({
   annotation: {
-    visibility: {
-      isAnnotationVisible: uid => mockVisibility.get(uid) ?? true,
-      setAnnotationVisibility: (uid, visible) => mockVisibility.set(uid, visible),
-    },
+    get: (uid: string) => ({
+      display: {
+        forViewport: viewport => ({
+          get visible() {
+            return mockEyes.get(`${uid}:${viewport.id}`) ?? true;
+          },
+          setVisible: (visible: boolean) => {
+            mockEyes.set(`${uid}:${viewport.id}`, visible);
+            return true;
+          },
+        }),
+      },
+    }),
+  },
+  segmentation: {
+    get: (id: string) => ({ isReadOnly: mockReadOnly.has(id) }),
   },
 }));
 
@@ -86,9 +106,16 @@ function renderHeader() {
   );
 }
 
+const bidirectional = {
+  annotationUID: 'bidi-1',
+  unit: 'mm',
+  value: { maxMajor: 184, maxMinor: 107 },
+};
+
 describe('CustomSegmentStatisticsHeader', () => {
   beforeEach(() => {
-    mockVisibility.clear();
+    mockEyes.clear();
+    mockReadOnly.clear();
     mockListeners.clear();
     mockSegmentation.segments[1].cachedStats = { namedStats: {} };
   });
@@ -97,16 +124,8 @@ describe('CustomSegmentStatisticsHeader', () => {
     renderHeader();
     expect(screen.getByText('Compute Largest Bidirectional')).toBeTruthy();
 
-    // What runSegmentBidirectional does: store the stats, then update the segmentation.
-    mockSegmentation.segments[1].cachedStats = {
-      namedStats: {
-        bidirectional: {
-          annotationUID: 'bidi-1',
-          unit: 'mm',
-          value: { maxMajor: 184, maxMinor: 107 },
-        },
-      },
-    };
+    // The annotation handler stores the current measurement beside the statistics.
+    mockSegmentation.segments[1].cachedStats = { namedStats: {}, bidirectional };
     broadcast('seg-1');
 
     expect(screen.queryByText('Compute Largest Bidirectional')).toBeNull();
@@ -114,35 +133,48 @@ describe('CustomSegmentStatisticsHeader', () => {
     expect(screen.getByText('W: 107 mm')).toBeTruthy();
   });
 
+  it('shows no numbers while an imported bidirectional result is incomplete', () => {
+    mockSegmentation.segments[1].cachedStats = {
+      namedStats: {},
+      bidirectional: { annotationUID: 'bidi-1' },
+    };
+    renderHeader();
+    expect(screen.getByText('Compute Largest Bidirectional')).toBeTruthy();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+  });
+
   it('ignores modifications of other segmentations', () => {
     renderHeader();
-    mockSegmentation.segments[1].cachedStats = {
-      namedStats: {
-        bidirectional: { annotationUID: 'bidi-1', unit: 'mm', value: { maxMajor: 1, maxMinor: 1 } },
-      },
-    };
+    mockSegmentation.segments[1].cachedStats = { namedStats: {}, bidirectional };
     broadcast('seg-2');
 
     expect(screen.getByText('Compute Largest Bidirectional')).toBeTruthy();
   });
 
-  it('updates the eye icon when the visibility is toggled', () => {
-    mockSegmentation.segments[1].cachedStats = {
-      namedStats: {
-        bidirectional: {
-          annotationUID: 'bidi-1',
-          unit: 'mm',
-          value: { maxMajor: 184, maxMinor: 107 },
-        },
-      },
-    };
+  it('toggles the eye of the measurement in the active pane', () => {
+    mockSegmentation.segments[1].cachedStats = { namedStats: {}, bidirectional };
     const { container } = renderHeader();
     expect(container.querySelector('[data-cy="icon-hide"]')).toBeTruthy();
 
     const toggle = container.querySelector('[data-cy="icon-hide"]').closest('button');
     fireEvent.click(toggle);
 
+    expect(mockEyes.get('bidi-1:pane')).toBe(false);
     expect(container.querySelector('[data-cy="icon-hide"]')).toBeNull();
     expect(container.querySelector('[data-cy="icon-show"]')).toBeTruthy();
+  });
+
+  it('offers no measurement of a read-only record', () => {
+    mockReadOnly.add('seg-1');
+    renderHeader();
+
+    expect(screen.queryByText('Compute Largest Bidirectional')).toBeNull();
+  });
+
+  it('names the dimension group of the statistics of a 4D series', () => {
+    mockSegmentation.segments[1].cachedStats = { namedStats: {}, dimensionGroupNumber: 4 };
+    renderHeader();
+
+    expect(screen.getByText('Dimension group 4')).toBeTruthy();
   });
 });

@@ -30,6 +30,7 @@ ENV PATH=/usr/src/app/node_modules/.bin:$PATH
 # runs during `pnpm install` below -- before the full source is copied -- so the
 # script file must already be present or install fails with MODULE_NOT_FOUND.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc preinstall.js ./
+COPY patches/ ./patches/
 COPY --parents ./extensions/*/package.json ./modes/*/package.json ./platform/*/package.json ./
 # Run the install before copying the rest of the files.
 # Frozen, like CI, so the image installs exactly the reviewed lockfile --

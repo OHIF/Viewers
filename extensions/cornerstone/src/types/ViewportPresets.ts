@@ -1,15 +1,6 @@
-export type ViewportPreset = {
-  name: string;
-  gradientOpacity: string;
-  specularPower: string;
-  scalarOpacity: string;
-  specular: string;
-  shade: string;
-  ambient: string;
-  colorTransfer: string;
-  diffuse: string;
-  interpolation: string;
-};
+import type { Types } from '@cornerstonejs/core';
+
+export type ViewportPreset = Types.ViewportPreset;
 
 export type VolumeRenderingPresetsProps = {
   viewportId: string;
@@ -31,23 +22,4 @@ export type VolumeRenderingQualityRange = {
   min: number;
   max: number;
   step: number;
-};
-
-export type VolumeRenderingQualityProps = {
-  viewportId: string;
-  volumeRenderingQualityRange: VolumeRenderingQualityRange;
-};
-
-export type VolumeShiftProps = {
-  viewportId: string;
-};
-
-export type VolumeShadeProps = {
-  viewportId: string;
-  onClickShade?: (bool: boolean) => void;
-};
-
-export type VolumeLightingProps = {
-  viewportId: string;
-  hasShade: boolean;
 };

@@ -5,7 +5,9 @@ import type { PhasedCustomizationConfig } from '../services/CustomizationService
 import MeasurementServiceType from '../services/MeasurementService';
 import ViewportGridServiceType from '../services/ViewportGridService';
 import ToolbarServiceType from '../services/ToolBarService';
-import DisplaySetServiceType from '../services/DisplaySetService';
+import DisplaySetServiceType, {
+  type UseMetadataDisplaySetCustomization,
+} from '../services/DisplaySetService';
 import UINotificationServiceType from '../services/UINotificationService';
 import UIModalServiceType from '../services/UIModalService';
 import WorkflowStepsServiceType from '../services/WorkflowStepsService';
@@ -58,6 +60,11 @@ declare global {
     export type PanelService = PanelServiceType;
     export type StudyPrefetcherService = StudyPrefetcherServiceType;
 
+    /** Extensions declare the shape of named modules. Unknown module ids still need narrowing. */
+    export interface ModuleEntries {
+      [namespace: string]: unknown;
+    }
+
     export interface Managers {
       servicesManager?: ServicesManager;
       commandsManager?: CommandsManager;
@@ -90,8 +97,17 @@ declare global {
      * Declare a key's type with `| undefined` when no default is shipped for
      * it, so consumers are forced to handle its absence.
      */
-    // eslint-disable-next-line @typescript-eslint/no-empty-interface, @typescript-eslint/no-empty-object-type
     export interface Customizations {
+      /** Split-rule configuration read by the display set catalog. */
+      useMetadataDisplaySet: UseMetadataDisplaySetCustomization;
+      'ohif.hotkeyBindings': unknown[] | Record<string, unknown>;
+      'viewportGrid.emptyViewport': React.ComponentType<ViewportGrid.HostProps>;
+      measurementLabels: {
+        labelOnMeasure?: boolean;
+        exclusive?: boolean;
+        items?: Array<{ label: string; value: string }>;
+      };
+
       /**
        * Orders display sets within a study. Consumed by `createStudyBrowserTabs`
        * here in core and by the viewer's `defaultRouteInit`; the default is
@@ -99,7 +115,7 @@ declare global {
        */
       sortingCriteria: (a: DisplaySet, b: DisplaySet) => number;
 
-      /** Orders the instances of an image set. Consumed by `ImageSet.sort`. */
+      /** Orders the instances of an image set. Consumed by `utils.sortImageInstances`. */
       instanceSortingCriteria: {
         defaultSortFunctionName?: string;
         sortFunctions?: Record<string, (a: unknown, b: unknown) => number>;
@@ -156,10 +172,9 @@ declare global {
       experimentalStudyBrowserSort?: boolean;
       defaultDataSourceName?: string;
       hotkeys?: Record<string, Hotkey> | Hotkey[];
-      preferSizeOverAccuracy?: boolean;
-      useNorm16Texture?: boolean;
-      useCPURendering?: boolean;
-      strictZSpacingForVolumeViewport?: boolean;
+      /** Cornerstone's planar render backend. Custom backends must be registered first. */
+      renderBackend?: string;
+      strictSliceSpacing?: boolean;
       /**
        * Which lossy downsampling Cornerstone3D may use. An absent kind keeps
        * the Cornerstone3D default: `final` off, `interactive` and
@@ -171,54 +186,11 @@ declare global {
         interactive?: boolean;
         interleavedLoading?: boolean;
       };
-      /**
-       * Routes legacy cornerstone viewport types (STACK / ORTHOGRAPHIC / VOLUME_3D / etc.)
-       * through the new GenericViewport-backed render paths while preserving the legacy
-       * public API via compatibility adapters. Maps to cornerstone
-       * config.rendering.useGenericViewport. Defaults to false (legacy classes).
-       * Requires @cornerstonejs/core >= 5.0.0-beta (GenericViewport architecture).
-       */
-      useGenericViewport?: boolean;
-      /**
-       * Opt-in: drive viewports through the DIRECT native GenericViewport ("next")
-       * API surface — `PLANAR_NEXT` / `VOLUME_3D_NEXT` / etc. created natively and
-       * driven with `setDisplaySets`, `setDisplaySetPresentation`, `setViewState`
-       * and view references — rather than the legacy `setStack` / `setVolumes` /
-       * `setProperties` / `getCamera` / `setCamera` methods.
-       *
-       * This is distinct from (and overrides) `useGenericViewport`: that flag only
-       * routes legacy viewport types through cornerstone's compatibility adapters
-       * (`rendering.useGenericViewport`), keeping the legacy method surface. This
-       * flag instead selects native viewport types in `getCornerstoneViewportType`
-       * and the native data/presentation/view-state APIs inside
-       * `CornerstoneViewportService` (the `nextBackend`). It does NOT set
-       * cornerstone's `rendering.useGenericViewport`.
-       *
-       * Defaults to false (the legacy path, byte-identical to today). Opt-in only;
-       * the community is not force-migrated.
-       * Requires @cornerstonejs/core >= 5.0.x with the GenericViewport "next" APIs.
-       */
-      genericViewports?: {
-        /**
-         * Opt-in for the native path described above. Equivalent to (and
-         * overridable by) the `?useNextViewports=true` URL param.
-         */
-        enabled?: boolean;
-        /**
-         * Render backend selection for viewports. Either a backend for all
-         * viewports ('cpu' | 'webgl' | 'auto' | a wire id registered via
-         * cornerstone's `registerRenderBackend`, e.g. a webgpu backend) or a map
-         * of per-viewport-type overrides plus an optional 'default', e.g.
-         * `{ default: 'webgl', orthographic: 'cpu' }`. The matching URL params
-         * (`?viewportRendering=cpu`, `?orthographic.viewportRendering=cpu`) take
-         * precedence per-session. 'webgl' aliases cornerstone's 'gpu' backend.
-         * The default/global value also drives the legacy useCPURendering flag
-         * ('cpu' → true, 'webgl' → false) so legacy viewports follow the same
-         * selection.
-         */
-        viewportRendering?: string | Record<string, string>;
-      };
       useCursors?: boolean;
+      /** Which unlocked segments a brush can replace. 'none' preserves overlaps. */
+      segmentation?: {
+        overwriteMode?: 'all' | 'visible' | 'none';
+      };
       maxCacheSize?: number;
       max3DTextureSize?: number;
       showWarningMessageForCrossOrigin?: boolean;
@@ -272,8 +244,8 @@ declare global {
         dicomWebConfig: Record<string, unknown>,
         options: Record<string, unknown>
       ) => Record<string, unknown>;
-      dataSources?: Record<string, unknown>;
-      oidc?: Record<string, unknown>;
+      dataSources?: DataSourceDefinition[];
+      oidc?: Record<string, unknown>[];
       peerImport?: (moduleId: string) => Promise<Record<string, unknown>>;
       studyPrefetcher?: {
         enabled: boolean;
@@ -318,8 +290,9 @@ declare global {
 
     // DisplaySet types
     export type DisplaySet = DisplaySetTypes.DisplaySet;
-    export type DisplaySetSeriesMetadataInvalidatedEvent =
-      DisplaySetTypes.DisplaySetSeriesMetadataInvalidatedEvent;
+    export type DisplaySetLoadOptions = DisplaySetTypes.DisplaySetLoadOptions;
+    export type DisplaySetLoadProgress = DisplaySetTypes.DisplaySetLoadProgress;
+    export type DisplaySetUpdate = DisplaySetTypes.DisplaySetUpdate;
 
     // HangingProtocol types
     export namespace HangingProtocol {
@@ -376,11 +349,46 @@ declare global {
 
     // ViewportGrid types
     export namespace ViewportGrid {
+      /** The host receives the assigned source first, followed by its loaded scalar layers. */
+      export interface HostProps {
+        displaySets: DisplaySet[];
+        assignment?: PaneAssignment;
+        viewportLabel: string | null;
+        viewportId: string;
+        dataSource: unknown;
+        viewportOptions: GridViewportOptions;
+        displaySetOptions: unknown[];
+        isHangingProtocolLayout: boolean;
+        onViewportReady: () => void;
+      }
+
+      export interface HostModule {
+        displaySetsToDisplay: string[];
+        component: React.ComponentType<HostProps>;
+      }
+
+      export interface Props {
+        servicesManager: ServicesManager;
+        commandsManager: CommandsManager;
+        viewportComponents: HostModule[];
+      }
+
+      export type SyncGroup = ViewportGridTypes.SyncGroup;
       export type Viewport = ViewportGridTypes.GridViewport;
       export type Layout = ViewportGridTypes.Layout;
       export type State = ViewportGridTypes.ViewportGridState;
       export type Viewports = ViewportGridTypes.GridViewports;
       export type GridViewportOptions = ViewportGridTypes.GridViewportOptions;
+      export type PaneAssignment = ViewportGridTypes.PaneAssignment;
+      export type PaneLayer = ViewportGridTypes.PaneLayer;
+      export type PaneView = ViewportGridTypes.PaneView;
+      export type PaneScope = ViewportGridTypes.PaneScope;
+      export type PaneDisplay = ViewportGridTypes.PaneDisplay;
+      export type CollectionAccess = ViewportGridTypes.CollectionAccess;
+      export type CollectionShare = ViewportGridTypes.CollectionShare;
+      export type PaneLoadState = ViewportGridTypes.PaneLoadState;
+      export type OpenOptions = ViewportGridTypes.OpenOptions;
+      export type OpenResult = ViewportGridTypes.OpenResult;
     }
   }
 

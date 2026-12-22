@@ -24,8 +24,14 @@ export class HotkeysManager {
     HOTKEY_PRESSED: 'event::hotkeysManager:hotkeyPressed',
   };
   public EVENTS: Record<string, string>;
-  public listeners: Record<string, Array<{ id: string; callback: (data: unknown) => void }> | undefined> = {};
-  public subscribe: (eventName: string, callback: (data: unknown) => void) => { unsubscribe: () => void };
+  public listeners: Record<
+    string,
+    Array<{ id: string; callback: (data: unknown) => void }> | undefined
+  > = {};
+  public subscribe: (
+    eventName: string,
+    callback: (data: unknown) => void
+  ) => { unsubscribe: () => void };
   public _broadcastEvent: (eventName: string, callbackProps: unknown) => void;
   public _unsubscribe: (eventName: string, listenerId: string) => void;
   public _isValidEvent: (eventName: string) => boolean;
@@ -103,7 +109,7 @@ export class HotkeysManager {
    *
    * @param {HotkeyDefinition[] | Object} [hotkeyDefinitions=[]] Contains hotkeys definitions
    */
-  setHotkeys(hotkeyDefinitions = []) {
+  setHotkeys(hotkeyDefinitions: unknown[] | Record<string, unknown> = []) {
     try {
       const definitions = this.getValidDefinitions(hotkeyDefinitions);
       definitions.forEach(definition => this.registerHotkeys(definition));
@@ -130,7 +136,7 @@ export class HotkeysManager {
    *
    * @param {HotkeyDefinition[] | Object} [hotkeyDefinitions=[]] Contains hotkeys definitions
    */
-  setDefaultHotKeys(hotkeyDefinitions = []) {
+  setDefaultHotKeys(hotkeyDefinitions: unknown[] | Record<string, unknown> = []) {
     const definitions = this.getValidDefinitions(hotkeyDefinitions);
     this.hotkeyDefaults = definitions;
 
@@ -272,6 +278,11 @@ export class HotkeysManager {
     const combinedKeys = isKeyArray ? keys.join('+') : keys;
 
     mouseTrapAPI.bind(combinedKeys, evt => {
+      // A focused control can consume navigation keys. In particular, Home
+      // and End on a cine slider change the phase, not the image slice.
+      if (evt.defaultPrevented) {
+        return;
+      }
       evt.preventDefault();
       evt.stopPropagation();
       this._commandsManager.runCommand(commandName, { evt, ...commandOptions }, context);

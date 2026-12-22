@@ -50,14 +50,14 @@ const toolbarButtons = [
     },
   },
   {
-    id: 'modalityLoadBadge',
-    uiType: 'ohif.modalityLoadBadge',
+    id: 'findingsBadge',
+    uiType: 'ohif.findingsBadge',
     props: {
       icon: 'Status',
       label: i18n.t('Buttons:Status'),
       tooltip: i18n.t('Buttons:Status'),
       evaluate: {
-        name: 'evaluate.modalityLoadBadge',
+        name: 'evaluate.findingsBadge',
         hideWhenDisabled: true,
       },
     },
@@ -492,7 +492,7 @@ export const toolbarSections: Record<string, string[]> = {
   ],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.topRight]: [
-    'modalityLoadBadge',
+    'findingsBadge',
     'trackingStatus',
     'navigationComponent',
   ],

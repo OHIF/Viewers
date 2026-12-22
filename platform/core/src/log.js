@@ -30,6 +30,7 @@ const log = {
     console.timeEnd(key);
   },
   // Store the timing keys to allow knowing whether or not to log events
+  /** @type {Record<string, unknown>} */
   timingKeys: {
     // script time values are added during the index.html initial load,
     // before log (this file) is loaded, and the log

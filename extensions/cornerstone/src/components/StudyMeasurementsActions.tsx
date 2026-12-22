@@ -7,6 +7,7 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
   const { commandsManager } = useSystem();
   const { t } = useTranslation('MeasurementTable');
   const disabled = !items?.length;
+  const readOnly = items?.every(item => item.isReadOnly);
 
   if (disabled) {
     return null;
@@ -30,43 +31,48 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
           <span className="pl-1">CSV</span>
         </Button>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          className="pl-0.5"
-          onClick={e => {
-            e.stopPropagation();
-            if (actions?.createSR) {
-              actions.createSR({ StudyInstanceUID, measurementFilter });
-              return;
-            }
-            commandsManager.run('promptSaveReport', {
-              StudyInstanceUID,
-              measurementFilter,
-            });
-          }}
-        >
-          <Icons.Add />
-          {t('Save')}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="pl-0.5"
-          onClick={e => {
-            e.stopPropagation();
-            if (actions?.onDelete) {
-              actions.onDelete();
-              return;
-            }
-            commandsManager.runCommand('clearMeasurements', {
-              measurementFilter,
-            });
-          }}
-        >
-          <Icons.Delete />
-          {t('Delete')}
-        </Button>
+        {!readOnly && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="pl-0.5"
+              data-cy="save-measurements"
+              onClick={e => {
+                e.stopPropagation();
+                if (actions?.createSR) {
+                  actions.createSR({ StudyInstanceUID, measurementFilter });
+                  return;
+                }
+                commandsManager.run('promptSaveReport', {
+                  StudyInstanceUID,
+                  measurementFilter,
+                });
+              }}
+            >
+              <Icons.Add />
+              {t('Save')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="pl-0.5"
+              onClick={e => {
+                e.stopPropagation();
+                if (actions?.onDelete) {
+                  actions.onDelete();
+                  return;
+                }
+                commandsManager.runCommand('clearMeasurements', {
+                  measurementFilter,
+                });
+              }}
+            >
+              <Icons.Delete />
+              {t('Delete')}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

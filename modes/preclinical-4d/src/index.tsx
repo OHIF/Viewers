@@ -1,5 +1,6 @@
 import { id } from './id';
 import initWorkflowSteps from './initWorkflowSteps';
+import { KINETIC_ANALYSIS_STEP_ID } from './getWorkflowSettings';
 import initToolGroups from './initToolGroups';
 import toolbarButtons from './toolbarButtons';
 
@@ -13,7 +14,7 @@ const extensionDependencies = {
 
 const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  defaultSopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  defaultSopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   chartSopClassHandler: '@ohif/extension-default.sopClassHandlerModule.chart',
   hangingProtocol: '@ohif/extension-default.hangingProtocolModule.default',
   leftPanel: '@ohif/extension-default.panelModule.seriesList',
@@ -29,30 +30,46 @@ const cornerstone = {
   activeViewportWindowLevel: '@ohif/extension-cornerstone.panelModule.activeViewportWindowLevel',
 };
 
+/** The frame rate that the 4D series plays at once it has loaded. */
+const AUTO_PLAY_FRAME_RATE = 24;
+
 function modeFactory({ modeConfiguration }) {
+  // What the mode subscribes to on enter, dropped on exit.
+  let unsubscriptions: Array<() => void> = [];
+
   return {
     id,
     routeName: 'dynamic-volume',
     displayName: 'Preclinical 4D',
-    onModeEnter: function ({ servicesManager, extensionManager, commandsManager }: withAppTypes) {
+    onModeEnter: ({ servicesManager, extensionManager, commandsManager }: withAppTypes) => {
       const {
-        measurementService,
         toolbarService,
-        cineService,
         cornerstoneViewportService,
         toolGroupService,
         customizationService,
         viewportGridService,
+        workflowStepsService,
       } = servicesManager.services;
 
       const utilityModule = extensionManager.getModuleEntry(
         '@ohif/extension-cornerstone.utilityModule.tools'
-      );
+      ) as {
+        exports: {
+          toolNames: Record<string, string>;
+          Enums: Record<string, Record<string, unknown>>;
+          getReferenceLineColor: (viewportId: string) => string;
+        };
+      };
 
-      const { toolNames, Enums } = utilityModule.exports;
+      const { toolNames, Enums, getReferenceLineColor } = utilityModule.exports;
 
-      measurementService.clearMeasurements();
-      initToolGroups({ toolNames, Enums, toolGroupService, commandsManager, servicesManager });
+      initToolGroups({
+        toolNames,
+        Enums,
+        toolGroupService,
+        commandsManager,
+        getReferenceLineColor,
+      });
       toolGroupService.createToolGroupAndAddTools(
         'volume3d',
         customizationService.getCustomization('cornerstone.orientationControllerTools')
@@ -61,11 +78,6 @@ function modeFactory({ modeConfiguration }) {
       toolbarService.register(toolbarButtons);
 
       toolbarService.updateSection(toolbarService.sections.secondary, ['ProgressDropdown']);
-
-      toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topLeft, [
-        'orientationMenu',
-        'dataOverlayMenu',
-      ]);
 
       toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topLeft, [
         'orientationMenu',
@@ -85,7 +97,7 @@ function modeFactory({ modeConfiguration }) {
       ]);
 
       toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, [
-        'modalityLoadBadge',
+        'findingsBadge',
         'trackingStatus',
         'navigationComponent',
       ]);
@@ -110,41 +122,51 @@ function modeFactory({ modeConfiguration }) {
         },
       });
 
-      // Auto play the clip initially when the volumes are loaded
+      // Plays the 4D series once, when the active pane first shows it, after
+      // every dimension group of it has loaded: a group that has not loaded
+      // draws nothing. Preserve the selected time point during the load.
       const { unsubscribe } = cornerstoneViewportService.subscribe(
-        cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
-        () => {
-          const viewportId = viewportGridService.getActiveViewportId();
-
-          if (!viewportId) {
+        cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+        ({ viewportId, displaySets }) => {
+          const activeViewportId = viewportGridService.getActiveViewportId();
+          const dynamicDisplaySet = displaySets?.find(
+            displaySet => (displaySet as { isDynamicVolume?: boolean }).isDynamicVolume
+          );
+          if (!activeViewportId || viewportId !== activeViewportId || !dynamicDisplaySet) {
             return;
           }
-
-          const frameRate = 24;
-          cineService.setIsCineEnabled(true);
-          cineService.setCine({ id: viewportId, isPlaying: true, frameRate });
-
           unsubscribe();
+          commandsManager.run('playDynamicVolumeWhenLoaded', {
+            displaySet: dynamicDisplaySet,
+            frameRate: AUTO_PLAY_FRAME_RATE,
+          });
         }
       );
+      unsubscriptions.push(unsubscribe);
+
+      // The chart of the segmentations shows in a pane of the Kinetic Analysis
+      // stage, which the step applies after its onEnter: fill it once the
+      // stage shows.
+      const { unsubscribe: unsubscribeStep } = workflowStepsService.subscribe(
+        workflowStepsService.EVENTS.ACTIVE_STEP_CHANGED,
+        () => {
+          if (workflowStepsService.activeWorkflowStep?.id === KINETIC_ANALYSIS_STEP_ID) {
+            commandsManager.run('showSegmentationsChart');
+          }
+        }
+      );
+      unsubscriptions.push(unsubscribeStep);
     },
     onSetupRouteComplete: ({ servicesManager }: withAppTypes) => {
       // This needs to run after hanging protocol matching process because
       // it may change the protocol/stage based on workflow stage settings
       initWorkflowSteps({ servicesManager });
     },
-    onModeExit: ({ servicesManager }: withAppTypes) => {
-      const {
-        toolGroupService,
-        syncGroupService,
-        segmentationService,
-        cornerstoneViewportService,
-      } = servicesManager.services;
-
-      toolGroupService.destroy();
-      syncGroupService.destroy();
-      segmentationService.destroy();
-      cornerstoneViewportService.destroy();
+    // The services tear their own state down on mode exit; the mode drops
+    // what it subscribed to.
+    onModeExit: () => {
+      unsubscriptions.forEach(unsubscribe => unsubscribe());
+      unsubscriptions = [];
     },
     get validationTags() {
       return {

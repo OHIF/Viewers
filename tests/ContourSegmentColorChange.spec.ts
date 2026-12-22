@@ -1,10 +1,5 @@
-import {
-  expect,
-  test,
-  visitStudy,
-  waitForViewportsRendered,
-  getSvgAttribute,
-} from './utils';
+import { openEditableContours } from './utils/contourStructureSet';
+import { expect, test, getSvgAttribute } from './utils';
 
 const NEW_HEX = '#FF00FF';
 const NEW_HEX_CSS_RGB = 'rgb(255, 0, 255)';
@@ -15,16 +10,16 @@ const THRESHOLD_CONTOUR_DEFAULT_HEX = '#00EBEB';
 const THRESHOLD_CONTOUR_DEFAULT_CSS_RGBA = 'rgba(0, 235, 235, 1)';
 const THRESHOLD_CONTOUR_DEFAULT_CSS_RGB = 'rgb(0, 235, 235)';
 
-const STUDY_UID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
-
-test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
-  await visitStudy(page, STUDY_UID, 'segmentation', 2000);
-
-  await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  await waitForViewportsRendered(page);
-  await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-});
+test.beforeEach(
+  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+    await openEditableContours({
+      page,
+      leftPanelPageObject,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+  }
+);
 
 test('opens the color edit popup when "Change Color" is clicked', async ({
   rightPanelPageObject,

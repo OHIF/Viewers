@@ -1,5 +1,11 @@
 import React from 'react';
-import ModeRoute from '@routes/Mode';
+import ModeRoute from './Mode/Mode';
+import type { ModeRouteProps } from './Mode/modeSession';
+
+export type ModeRouteOptions = Omit<ModeRouteProps, 'mode' | 'dataSourceName'> & {
+  modes: ModeRouteProps['mode'][];
+  dataSources: { sourceName: string }[];
+};
 
 /*
   Routes uniquely define an entry point to:
@@ -28,7 +34,7 @@ export default function buildModeRoutes({
   servicesManager,
   commandsManager,
   hotkeysManager,
-}: withAppTypes) {
+}: ModeRouteOptions) {
   const routes = [];
   const dataSourceNames = [];
 

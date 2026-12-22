@@ -45,12 +45,10 @@ describe('initViewTiming', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    // @ts-expect-error - restarting the object that will have values set by each test
     log.timingKeys = {};
   });
 
   it('should return early when no timing keys are set', () => {
-    // @ts-expect-error - the idea is to test an invalid state
     log.timingKeys = {};
 
     initViewTiming(defaultParameters);
@@ -329,7 +327,6 @@ describe('initViewTiming', () => {
   });
 
   it('should handle case where no timing keys match', () => {
-    // @ts-expect-error - the idea is to test an invalid state
     log.timingKeys = {
       someOtherKey: true,
       anotherKey: 'value',

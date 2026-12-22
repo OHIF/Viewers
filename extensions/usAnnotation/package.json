@@ -24,7 +24,9 @@
     "dev:my-extension": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
     "build:package": "pnpm run build",
-    "start": "pnpm run dev"
+    "start": "pnpm run dev",
+    "test:unit": "jest --watchAll",
+    "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
   },
   "peerDependencies": {
     "react": "19.2.7",
@@ -36,8 +38,8 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/core": "5.29.8",
-    "@cornerstonejs/tools": "5.29.8",
+    "@cornerstonejs/core": "6.0.0-beta.20",
+    "@cornerstonejs/tools": "6.0.0-beta.20",
     "@ohif/core": "workspace:*",
     "@ohif/extension-cornerstone": "workspace:*",
     "@ohif/extension-default": "workspace:*",

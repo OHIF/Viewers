@@ -1,47 +1,21 @@
+import { utils } from '@ohif/core';
 import { makeDisplaySetFromInstanceGroup } from './makeDisplaySetFromInstanceGroup';
 
-/**
- * A small stand-in for the OHIF ImageSet: the factory under test only sets
- * attributes on it and sorts its images.
- */
-jest.mock('./makeImageSetDisplaySet', () => {
-  // More than one slice is reconstructable; the `instance` is the first image.
-  const applyImageListAttributes = (imageSet, _context, ruleIsReconstructable?: boolean) => {
-    imageSet.isReconstructable = ruleIsReconstructable ?? imageSet.images.length > 1;
-    imageSet.instance = imageSet.images[0];
-    return {};
-  };
-  return {
-    makeSeriesDisplaySet: instances => {
-      const imageSet: Record<string, unknown> = { images: instances, instances };
-      imageSet.setAttributes = (attributes: Record<string, unknown>) =>
-        Object.assign(imageSet, attributes);
-      imageSet.setAttribute = (key: string, value: unknown) => {
-        imageSet[key] = value;
-      };
-      // Records what OHIF's default sort reads, the way `ImageSet.sortInstances`
-      // reads `isReconstructable` to choose its order.
-      imageSet.sortCalls = [];
-      imageSet.sortInstances = list => {
-        (imageSet.sortCalls as unknown[]).push(imageSet.isReconstructable);
-        return list;
-      };
-      return imageSet;
-    },
-    // The real image part applies the image-list attributes.
-    applyImageAttributes: (imageSet, _context, options) => {
-      imageSet.hasImagePart = true;
-      applyImageListAttributes(imageSet, _context, options.isReconstructable);
-    },
-    applyImageListAttributes,
-    applyThumbnailSrc: imageSet => {
-      imageSet.thumbnailInstance = imageSet.images[0];
-    },
-  };
-});
+jest.mock('./imageDisplaySet', () => ({
+  getImageDisplaySetInfo: (record, _context, ruleOverride?: boolean) => ({
+    isReconstructable: ruleOverride ?? record.instances.length > 1,
+  }),
+  applyImageAttributes: (record, _context, info) => {
+    record.hasImagePart = true;
+    record.isReconstructable = info.isReconstructable;
+    record.thumbnailInstance = record.instances[0];
+  },
+}));
+
+afterEach(() => jest.restoreAllMocks());
 
 const context = {
-  servicesManager: { services: { customizationService: {} } },
+  servicesManager: { services: { customizationService: { getCustomization: () => ({}) } } },
   extensionManager: {},
 } as never;
 
@@ -144,12 +118,13 @@ describe('makeDisplaySetFromInstanceGroup', () => {
     };
 
     it('sorts a grown display set with the reconstructability of the grown list', () => {
+      const sort = jest.spyOn(utils, 'sortImageInstances');
       const displaySet = makeDisplaySetFromInstanceGroup(
         { instances: [slice('sop-1', 1)], matchedRule: descending, splitKey: 'k' } as never,
         { splitNumber: 0 },
         context
       ) as unknown as Record<string, unknown>;
-      expect(displaySet.sortCalls).toEqual([false]);
+      expect(sort.mock.calls.map(([, options]) => options?.isReconstructable)).toEqual([false]);
 
       (displaySet.extendInstances as (list: unknown[]) => unknown)([
         slice('sop-2', 2),
@@ -157,7 +132,47 @@ describe('makeDisplaySetFromInstanceGroup', () => {
       ]);
       // The sort saw a reconstructable display set, the same as a fresh load
       // of all three slices.
-      expect(displaySet.sortCalls).toEqual([false, true]);
+      expect(sort.mock.calls.map(([, options]) => options?.isReconstructable)).toEqual([
+        false,
+        true,
+      ]);
+    });
+
+    it('preserves the list and runs each rule once per actual change', () => {
+      const customAttributes = jest.fn(({ instance }) => ({
+        uid: 'other',
+        images: [],
+        instance: null,
+        displaySetInstanceUID: 'other',
+        extendInstances: null,
+        label: instance.SOPInstanceUID,
+      }));
+      const rule = { ...descending, customAttributes };
+      const original = [slice('sop-1', 1)];
+      const added = slice('sop-2', 2);
+      const buildGroup = instances =>
+        makeDisplaySetFromInstanceGroup(
+          { instances, matchedRule: rule, splitKey: 'k' } as never,
+          { splitNumber: 0 },
+          context
+        );
+      const record = buildGroup(original);
+      const { displaySetInstanceUID, instances } = record;
+      expect(displaySetInstanceUID).not.toEqual('other');
+      expect(record).not.toHaveProperty('uid');
+      expect(record.extendInstances([added, added] as never, {}, undefined)).toBe(record);
+      expect(record.extendInstances([added] as never, {}, undefined)).toBeUndefined();
+      expect(customAttributes).toHaveBeenCalledTimes(2);
+      expect(record.displaySetInstanceUID).toEqual(displaySetInstanceUID);
+      expect(record.instances).toBe(instances);
+      expect(record.images).toBe(instances);
+      expect(record.instance).toBe(added);
+      expect(record.label).toBe('sop-2');
+      expect(original).toHaveLength(1);
+      const fresh = buildGroup([added, ...original]);
+      expect(record.instances).toEqual(fresh.instances);
+      expect(record.label).toBe(fresh.label);
+      expect(record.isReconstructable).toBe(fresh.isReconstructable);
     });
 
     it('applies the order-dependent attributes from the final order', () => {

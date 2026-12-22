@@ -7,7 +7,6 @@ const RESPONSE = {
   ADD_SERIES: 2,
   SET_STUDY_AND_SERIES: 3,
   NO_NOT_FOR_SERIES: 4,
-  HYDRATE_REPORT: 5,
 };
 
 const machineConfiguration = {
@@ -23,12 +22,11 @@ const machineConfiguration = {
     prevTrackedSeries: [],
     prevIgnoredSeries: [],
     //
-    ignoredSRSeriesForHydration: [],
     isDirty: false,
   },
   states: {
     off: {
-      type: 'final',
+      type: /** @type {const} */ ('final'),
     },
     labellingOnly: {
       on: {
@@ -63,12 +61,6 @@ const machineConfiguration = {
             actions: ['setTrackedStudyAndMultipleSeries', 'setIsDirtyToClean'],
           },
         ],
-        PROMPT_HYDRATE_SR: {
-          target: 'promptHydrateStructuredReport',
-          cond: 'hasNotIgnoredSRSeriesForHydration',
-        },
-        RESTORE_PROMPT_HYDRATE_SR: 'promptHydrateStructuredReport',
-        HYDRATE_SR: 'hydrateStructuredReport',
         UPDATE_ACTIVE_VIEWPORT_ID: {
           actions: assign({
             activeViewportId: (_, event) => event.activeViewportId,
@@ -122,7 +114,7 @@ const machineConfiguration = {
         UNTRACK_SERIES: [
           {
             target: 'tracking',
-            actions: ['removeTrackedSeries', 'setIsDirty', 'clearDisplaySetHydratedState'],
+            actions: ['removeTrackedSeries', 'setIsDirty'],
             cond: 'hasRemainingTrackedSeries',
           },
           {
@@ -132,12 +124,7 @@ const machineConfiguration = {
         UNTRACK_ALL: [
           {
             target: 'tracking',
-            actions: [
-              'clearContext',
-              'setIsDirtyToClean',
-              'clearDisplaySetHydratedState',
-              'clearAllMeasurements',
-            ],
+            actions: ['clearContext', 'setIsDirtyToClean', 'clearAllMeasurements'],
           },
         ],
         // Redo of measurement clear: annotations are already deleted via Cornerstone memo;
@@ -145,7 +132,7 @@ const machineConfiguration = {
         CLEAR_TRACKING_CONTEXT: [
           {
             target: 'tracking',
-            actions: ['clearContext', 'setIsDirtyToClean', 'clearDisplaySetHydratedState'],
+            actions: ['clearContext', 'setIsDirtyToClean'],
           },
         ],
         SET_TRACKED_SERIES: [
@@ -165,15 +152,6 @@ const machineConfiguration = {
             target: 'tracking',
           },
         ],
-        CHECK_DIRTY: {
-          target: 'promptHasDirtyAnnotations',
-          cond: 'hasDirtyAndSimplified',
-        },
-        PROMPT_HYDRATE_SR: {
-          target: 'promptHydrateStructuredReport',
-          cond: 'isSimplifiedConfig',
-          actions: ['clearAllMeasurements', 'clearDisplaySetHydratedState'],
-        },
       },
     },
     promptTrackNewSeries: {
@@ -244,20 +222,19 @@ const machineConfiguration = {
         onDone: [
           {
             target: 'tracking',
-            actions: [
-              'clearAllMeasurements',
-              'clearDisplaySetHydratedState',
-              'setIsDirty',
-              'updatedViewports',
-            ],
+            actions: ['clearSavedMeasurements', 'setIsDirty', 'updatedViewports'],
             cond: 'simplifiedAndLoadSR',
           },
-          // "clicked the save button"
-          // - should clear all measurements
+          // "clicked the save button", and the report is stored
+          // - only the stored selection can leave the tracking workflow
           // - show DICOM SR
           {
             target: 'idle',
-            actions: ['clearAllMeasurements', 'showStructuredReportDisplaySetInActiveViewport'],
+            actions: [
+              'clearSavedMeasurements',
+              'setIsDirtyToClean',
+              'showStructuredReportDisplaySetInActiveViewport',
+            ],
             cond: 'shouldSaveAndContinueWithSameReport',
           },
           // "starting a new report"
@@ -265,7 +242,7 @@ const machineConfiguration = {
           // - start tracking a new study + report
           {
             target: 'tracking',
-            actions: ['discardPreviouslyTrackedMeasurements', 'setTrackedStudyAndSeries'],
+            actions: ['clearSavedMeasurements', 'setTrackedStudyAndSeries'],
             cond: 'shouldSaveAndStartNewReport',
           },
           // Cancel, back to tracking
@@ -274,49 +251,7 @@ const machineConfiguration = {
           },
         ],
         onError: {
-          target: 'idle',
-        },
-      },
-    },
-    promptHydrateStructuredReport: {
-      invoke: {
-        src: 'promptHydrateStructuredReport',
-        onDone: [
-          {
-            target: 'tracking',
-            actions: [
-              'setTrackedStudyAndMultipleSeries',
-              'jumpToSameImageInActiveViewport',
-              'setIsDirtyToClean',
-            ],
-            cond: 'shouldHydrateStructuredReport',
-          },
-          {
-            target: 'idle',
-            actions: ['ignoreHydrationForSRSeries'],
-            cond: 'shouldIgnoreHydrationForSR',
-          },
-        ],
-        onError: {
-          target: 'idle',
-        },
-      },
-    },
-    hydrateStructuredReport: {
-      invoke: {
-        src: 'hydrateStructuredReport',
-        onDone: [
-          {
-            target: 'tracking',
-            actions: [
-              'setTrackedStudyAndMultipleSeries',
-              'jumpToSameImageInActiveViewport',
-              'setIsDirtyToClean',
-            ],
-          },
-        ],
-        onError: {
-          target: 'idle',
+          target: 'tracking',
         },
       },
     },
@@ -350,53 +285,19 @@ const machineConfiguration = {
         ],
       },
     },
-    promptHasDirtyAnnotations: {
-      invoke: {
-        src: 'promptHasDirtyAnnotations',
-        onDone: [
-          {
-            target: 'tracking',
-            actions: [
-              'clearAllMeasurements',
-              'clearDisplaySetHydratedState',
-              'setIsDirty',
-              'updatedViewports',
-            ],
-            cond: 'shouldSetStudyAndSeries',
-          },
-          {
-            target: 'promptSaveReport',
-            cond: 'shouldPromptSaveReport',
-          },
-          { target: 'tracking' },
-        ],
-      },
-    },
   },
   strict: true,
 };
 
 const defaultOptions = {
-  services: {
-    promptBeginTracking: (ctx, evt) => {
-      // return { userResponse, StudyInstanceUID, SeriesInstanceUID }
-    },
-    promptTrackNewStudy: (ctx, evt) => {
-      // return { userResponse, StudyInstanceUID, SeriesInstanceUID }
-    },
-    promptTrackNewSeries: (ctx, evt) => {
-      // return { userResponse, StudyInstanceUID, SeriesInstanceUID }
-    },
-  },
+  // The context supplies the prompt services for this mode.
+  services: {},
   actions: {
     discardPreviouslyTrackedMeasurements: (ctx, evt) => {
       console.log('discardPreviouslyTrackedMeasurements: not implemented');
     },
     clearAllMeasurements: (ctx, evt) => {
       console.log('clearAllMeasurements: not implemented');
-    },
-    jumpToFirstMeasurementInActiveViewport: (ctx, evt) => {
-      console.warn('jumpToFirstMeasurementInActiveViewport: not implemented');
     },
     showStructuredReportDisplaySetInActiveViewport: (ctx, evt) => {
       console.warn('showStructuredReportDisplaySetInActiveViewport: not implemented');
@@ -429,7 +330,7 @@ const defaultOptions = {
         prevIgnoredSeries: ctx.ignoredSeries.slice(),
         //
         trackedStudy: studyInstanceUID,
-        trackedSeries: [...ctx.trackedSeries, ...seriesInstanceUIDs],
+        trackedSeries: [...new Set([...ctx.trackedSeries, ...seriesInstanceUIDs])],
         ignoredSeries: [],
       };
     }),
@@ -442,12 +343,6 @@ const defaultOptions = {
     ignoreSeries: assign((ctx, evt) => ({
       prevIgnoredSeries: [...ctx.ignoredSeries],
       ignoredSeries: [...ctx.ignoredSeries, evt.data.SeriesInstanceUID],
-    })),
-    ignoreHydrationForSRSeries: assign((ctx, evt) => ({
-      ignoredSRSeriesForHydration: [
-        ...ctx.ignoredSRSeriesForHydration,
-        evt.data.srSeriesInstanceUID,
-      ],
     })),
     addTrackedSeries: assign((ctx, evt) => ({
       prevTrackedSeries: [...ctx.trackedSeries],
@@ -464,23 +359,6 @@ const defaultOptions = {
     }),
   },
   guards: {
-    // We set dirty any time we performan an action that:
-    // - Tracks a new study
-    // - Tracks a new series
-    // - Adds a measurement to an already tracked study/series
-    //
-    // We set clean any time we restore from an SR
-    //
-    // This guard/condition is specific to "new measurements"
-    // to make sure we only track dirty when the new measurement is specific
-    // to a series we're already tracking
-    //
-    // tl;dr
-    // Any report change, that is not a hydration of an existing report, should
-    // result in a "dirty" report
-    //
-    // Where dirty means there would be "loss of data" if we blew away measurements
-    // without creating a new SR.
     shouldSetDirty: (ctx, evt) => {
       return (
         // When would this happen?
@@ -519,24 +397,20 @@ const defaultOptions = {
       evt.data && evt.data.userResponse === RESPONSE.NO_NOT_FOR_SERIES,
     shouldPromptSaveReport: (ctx, evt) =>
       evt.data && evt.data.userResponse === RESPONSE.CREATE_REPORT,
-    shouldIgnoreHydrationForSR: (ctx, evt) => evt.data && evt.data.userResponse === RESPONSE.CANCEL,
     shouldSaveAndContinueWithSameReport: (ctx, evt) =>
       evt.data &&
       evt.data.userResponse === RESPONSE.CREATE_REPORT &&
+      evt.data.savedMeasurementUIDs?.length > 0 &&
       evt.data.isBackupSave === true,
     shouldSaveAndStartNewReport: (ctx, evt) =>
       evt.data &&
       evt.data.userResponse === RESPONSE.CREATE_REPORT &&
+      evt.data.savedMeasurementUIDs?.length > 0 &&
       evt.data.isBackupSave === false,
-    shouldHydrateStructuredReport: (ctx, evt) =>
-      evt.data && evt.data.userResponse === RESPONSE.HYDRATE_REPORT,
     // Has more than 1, or SeriesInstanceUID is not in list
     // --> Post removal would have non-empty trackedSeries array
     hasRemainingTrackedSeries: (ctx, evt) =>
       ctx.trackedSeries.length > 1 || !ctx.trackedSeries.includes(evt.SeriesInstanceUID),
-    hasNotIgnoredSRSeriesForHydration: (ctx, evt) => {
-      return !ctx.ignoredSRSeriesForHydration.includes(evt.SeriesInstanceUID);
-    },
     isNewStudy: (ctx, evt) =>
       !ctx.ignoredSeries.includes(evt.SeriesInstanceUID) &&
       ctx.trackedStudy !== evt.StudyInstanceUID,

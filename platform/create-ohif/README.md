@@ -39,7 +39,11 @@ to the current plugin contract. `--dry-run` prints the full migration report
 without touching any file; that report is the migration checklist. It tells an
 extension from a mode by the `ohif-extension` / `ohif-mode` keyword, or inside a
 checkout by the `extensions/` or `modes/` folder, and refuses when it has
-neither.
+neither. It also flags, without rewriting them, the source lines that use OHIF
+APIs removed in OHIF 3.15 (Cornerstone 6). The checks cover display set
+handlers, viewport modules and readiness, grid assignments, cache access,
+measurements, segment navigation and hydration prompts. Review dynamic
+module ids and indirect calls manually.
 
 When arguments are omitted (and stdin is a TTY), an interactive prompt flow
 collects the name, template, extension modules, and description. Non-TTY
@@ -47,16 +51,23 @@ stdin implies `--yes` semantics.
 
 ## Extension modules
 
-| Module key        | Emits                                                        |
-| ----------------- | ------------------------------------------------------------ |
-| `viewport`        | `src/getViewportModule.tsx`, `src/viewports/ExampleViewport.tsx` |
-| `panel`           | `src/getPanelModule.tsx`, `src/panels/ExamplePanel.tsx`      |
-| `commands`        | `src/commandsModule.ts`                                      |
-| `sopClassHandler` | `src/getSopClassHandlerModule.ts`                            |
-| `toolbar`         | `src/getToolbarModule.tsx`                                   |
-| `hangingProtocol` | `src/getHangingProtocolModule.ts`                            |
+| Module key        | Emits                                                              |
+| ----------------- | ------------------------------------------------------------------ |
+| `viewport`        | `src/getViewportModule.tsx`, `src/viewports/ExampleViewport.tsx`   |
+| `panel`           | `src/getPanelModule.tsx`, `src/panels/ExamplePanel.tsx`            |
+| `commands`        | `src/commandsModule.ts`                                            |
+| `sopClassHandler` | `src/getSopClassHandlerModule.ts`, `src/getCustomizationModule.ts` |
+| `toolbar`         | `src/getToolbarModule.tsx`                                         |
+| `hangingProtocol` | `src/getHangingProtocolModule.ts`                                  |
 
 Unselected modules leave neither files nor references in `src/index.tsx`.
+
+The example viewport calls its `onViewportReady` prop once it shows its
+display sets, since the grid waits for every pane to do so. The example SOP
+class handler declares a split-rule handler name and an `extendDisplaySet`
+(the display set service no longer calls `getDisplaySetsFromSeries`); its
+split rule is the customization module entry that a mode applies in its
+`onModeEnter`.
 
 ## In-tree workflow
 

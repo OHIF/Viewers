@@ -160,7 +160,6 @@ const viewportStructure32 = {
  * various orders.
  */
 const hpTestSwitch: Types.HangingProtocol.Protocol = {
-  hasUpdatedPriorsInformation: false,
   id: '@ohif/mnTestSwitch',
   description: 'Has various hanging protocol grid layouts',
   name: 'Test Switch',
@@ -198,7 +197,7 @@ const hpTestSwitch: Types.HangingProtocol.Protocol = {
   },
   defaultViewport: {
     viewportOptions: {
-      viewportType: 'stack',
+      viewportType: 'planar',
       toolGroupId: 'default',
       allowUnmatchedView: true,
     },

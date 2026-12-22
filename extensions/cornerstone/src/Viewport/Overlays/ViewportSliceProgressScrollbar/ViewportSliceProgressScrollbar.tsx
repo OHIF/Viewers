@@ -1,12 +1,4 @@
-// React Compiler opt-out: this file reads and mutates external cornerstone3D
-// state (the enabled element, the camera, GL actors) during render and from
-// imperative event handlers. The compiler's memoization assumes referential
-// purity, so compiling it silently drops updates.
-'use no memo';
-
-import React, { useMemo } from 'react';
-import { utilities as csUtils } from '@cornerstonejs/core';
-import { isVolume3DViewportType } from '../../../utils/getLegacyViewportType';
+import React from 'react';
 import {
   SmartScrollbar,
   SmartScrollbarTrack,
@@ -14,25 +6,19 @@ import {
   SmartScrollbarIndicator,
   SmartScrollbarEndpoints,
 } from '@ohif/ui-next';
-import { getViewportImageIds } from './helpers';
-import {
-  useLoadedSliceBytes,
-  useProgressScrollbarMode,
-  useViewedSliceBytes,
-  useViewportSliceSync,
-} from './hooks';
-import { ViewportSliceProgressScrollbarProps } from './types';
+import { useLoadedSliceBytes, useViewedSliceBytes } from './hooks';
+import type { ImageSliceData } from '../sliceState';
 
 function ViewportSliceProgressScrollbar({
-  viewportData,
-  viewportId,
-  element,
   imageSliceData,
-  setImageSliceData,
   servicesManager,
-}: ViewportSliceProgressScrollbarProps) {
-  const { cineService, cornerstoneViewportService, customizationService, viewedDataService } =
-    servicesManager.services;
+  onValueChange,
+}: {
+  imageSliceData: ImageSliceData;
+  servicesManager: AppTypes.ServicesManager;
+  onValueChange: (index: number) => void;
+}) {
+  const { customizationService, viewedDataService } = servicesManager.services;
 
   const showLoadedEndpoints =
     customizationService.getCustomization('viewportScrollbar.showLoadedEndpoints') !== false;
@@ -53,44 +39,11 @@ function ViewportSliceProgressScrollbar({
       ? loadedBatchIntervalMsRaw
       : 200;
 
-  const { numberOfSlices, imageIndex } = imageSliceData;
-
-  // Manual memoization is load-bearing here: this component is excluded from
-  // the React Compiler (see rsbuild.config.ts / babel.config.js), and the
-  // byte-array hooks below list these in their effect deps — fresh identities
-  // every render re-run the seeding effects, whose publish re-renders this
-  // component in an infinite setState loop.
-  const { imageIds, imageIdToIndex } = useMemo(() => {
-    const ids = getViewportImageIds(viewportData);
-    const idToIndex = new Map<string, number>();
-    for (let i = 0; i < ids.length; i++) {
-      const imageId = ids[i];
-      if (imageId) {
-        idToIndex.set(imageId, i);
-      }
-    }
-    return { imageIds: ids, imageIdToIndex: idToIndex };
-  }, [viewportData]);
-
-  const isFullMode = useProgressScrollbarMode({
-    viewportData,
-    viewportId,
-    element,
-    cornerstoneViewportService,
-  });
-
-  useViewportSliceSync({
-    viewportData,
-    viewportId,
-    element,
-    cornerstoneViewportService,
-    setImageSliceData,
-  });
-
+  const { numberOfSlices, sliceIndex, imageIds, imageIdToIndex } = imageSliceData;
+  const isFullMode = imageIds.length === numberOfSlices;
   const { bytes: loadedBytes, isFull: isFullyLoaded } = useLoadedSliceBytes({
     isFullMode,
     numberOfSlices,
-    viewportData,
     imageIds,
     imageIdToIndex,
     loadedBatchIntervalMs,
@@ -99,32 +52,12 @@ function ViewportSliceProgressScrollbar({
   const { bytes: viewedBytes } = useViewedSliceBytes({
     isFullMode,
     numberOfSlices,
-    imageIndex,
+    sliceIndex,
     imageIds,
     imageIdToIndex,
     viewedDwellMs,
     viewedDataService,
   });
-
-  const onScrollbarValueChange = targetImageIndex => {
-    const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-    if (!viewport || isVolume3DViewportType(viewport)) {
-      return;
-    }
-
-    const { isCineEnabled } = cineService.getState();
-
-    if (isCineEnabled) {
-      cineService.stopClip(element, { viewportId });
-      cineService.setCine({ id: viewportId, frameRate: undefined, isPlaying: false });
-    }
-
-    csUtils.jumpToSlice(viewport.element, {
-      imageIndex: targetImageIndex,
-      debounceLoading: true,
-    });
-  };
 
   const isLoading = isFullMode && showLoadingPattern ? !isFullyLoaded : false;
 
@@ -152,9 +85,9 @@ function ViewportSliceProgressScrollbar({
       >
         <SmartScrollbar
           className="absolute inset-0"
-          value={imageIndex || 0}
+          value={sliceIndex || 0}
           total={numberOfSlices}
-          onValueChange={onScrollbarValueChange}
+          onValueChange={onValueChange}
           isLoading={isLoading}
           enableKeyboardNavigation={false}
           aria-label="Image navigation scrollbar"
@@ -181,15 +114,11 @@ function ViewportSliceProgressScrollbar({
             )}
           </SmartScrollbarTrack>
           <SmartScrollbarIndicator />
-          {isFullMode && showLoadedEndpoints && (
-            <SmartScrollbarEndpoints marked={loadedBytes} />
-          )}
+          {isFullMode && showLoadedEndpoints && <SmartScrollbarEndpoints marked={loadedBytes} />}
         </SmartScrollbar>
       </div>
     </div>
   );
 }
-
-
 
 export default ViewportSliceProgressScrollbar;

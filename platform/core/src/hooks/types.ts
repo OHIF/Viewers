@@ -16,9 +16,6 @@ export interface ToolbarButtonActions {
   closeItem: (itemId: string, viewportId?: string) => void;
   closeAllItems: (viewportId?: string) => void;
   isItemOpen: (itemId: string, viewportId?: string) => boolean;
-
-  // Evaluation
-  evaluateButtonForViewport: (itemId: string, viewportId?: string) => any;
 }
 
 export interface ToolbarHookReturn extends ToolbarButtonActions {

@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 type VisitStudyOptions = {
   mode?: string;
   delay?: number;
+  /** Use a visible app signal when the viewer streams frames continuously. */
+  waitForNetworkIdle?: boolean;
   datasources?: string;
   customization?: string;
 };
@@ -39,8 +41,12 @@ export async function visitStudyOptions(
 
   await page.goto(url);
   await page.waitForLoadState('domcontentloaded');
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(resolvedDelay);
+  if (options.waitForNetworkIdle !== false) {
+    await page.waitForLoadState('networkidle');
+  }
+  if (resolvedDelay) {
+    await page.waitForTimeout(resolvedDelay);
+  }
 }
 
 export async function visitStudy(

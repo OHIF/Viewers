@@ -44,3 +44,22 @@
   -moz-user-select: none;
   -ms-user-select: none;
 }
+
+.finding-badge .finding-badge-copy {
+  display: none;
+}
+
+/* Leave room for orientation, layers and navigation on small MPR panes. */
+@container viewport-actions (max-width: 390px) {
+  .finding-badge .finding-badge-detail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .finding-badge .finding-badge-copy {
+    display: block;
+  }
+}

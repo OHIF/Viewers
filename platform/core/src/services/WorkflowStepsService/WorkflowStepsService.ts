@@ -1,5 +1,6 @@
 import { CommandsManager } from '../../classes';
 import { ExtensionManager } from '../../extensions';
+import type { PanelLayout } from '../PanelService/PanelService';
 import { PubSubService } from '../_shared/pubSubServiceInterface';
 
 export const EVENTS = {
@@ -54,84 +55,92 @@ export const EVENTS = {
   step is set as active during mode initialization.
 */
 
-type CommandCallback = {
-  commandName: string;
-  options: Record<string, unknown>;
-};
+type StepCallback =
+  | (() => void)
+  | {
+      commandName: string;
+      options?: Record<string, unknown>;
+    };
+type ToolbarSection = { buttonSection: string; buttons: string[] };
 
 export type WorkflowStep = {
   id: string;
   name: string;
-  toolbarButtons?: {
-    buttonSection: string;
-    buttons: string[];
-  }[];
+  info?: string;
+  toolbarButtons?: ToolbarSection | ToolbarSection[];
   hangingProtocol?: {
     protocolId: string;
     stageId?: string;
+    stageIndex?: number;
   };
   layout?: {
-    panels: {
-      left?: string[];
-      right?: string[];
+    panels: PanelLayout;
+    options?: {
+      leftPanelClosed?: boolean;
+      rightPanelClosed?: boolean;
+      bottomPanelClosed?: boolean;
     };
   };
-  onEnter: () => void | CommandCallback[];
-  onExit: () => void | CommandCallback[];
+  onEnter?: StepCallback | StepCallback[];
+  onExit?: StepCallback | StepCallback[];
 };
 
+type WorkflowState = Readonly<{
+  steps: readonly WorkflowStep[];
+  activeStep: WorkflowStep | null;
+  furthestStepIndex: number;
+}>;
+
+function initialState(): WorkflowState {
+  return { steps: [], activeStep: null, furthestStepIndex: -1 };
+}
+
 class WorkflowStepsService extends PubSubService {
-  private _extensionManager: ExtensionManager;
+  private state = initialState();
   private _servicesManager: AppTypes.ServicesManager;
   private _commandsManager: CommandsManager;
-  private _workflowSteps: WorkflowStep[];
-  private _activeWorkflowStep: WorkflowStep;
 
   constructor(
-    extensionManager: ExtensionManager,
+    _extensionManager: ExtensionManager,
     commandsManager: CommandsManager,
     servicesManager: AppTypes.ServicesManager
   ) {
     super(EVENTS);
-    this._workflowSteps = [];
-    this._activeWorkflowStep = null;
-    this._extensionManager = extensionManager;
     this._commandsManager = commandsManager;
     this._servicesManager = servicesManager;
   }
 
-  public get workflowSteps(): WorkflowStep[] {
-    return [...this._workflowSteps];
+  /** The snapshot stays stable until the workflow or active step changes. */
+  public getState(): WorkflowState {
+    return this.state;
   }
 
-  public get activeWorkflowStep(): WorkflowStep {
-    return this._activeWorkflowStep;
+  public get workflowSteps(): WorkflowStep[] {
+    return [...this.state.steps];
+  }
+
+  public get activeWorkflowStep(): WorkflowStep | null {
+    return this.state.activeStep;
   }
 
   public addWorkflowSteps(workflowSteps: WorkflowStep[]): void {
-    let workflowStepAdded = false;
-
-    workflowSteps.forEach(newWorkflowStep => {
-      const workflowStepExists = this._workflowSteps.some(
-        workflowStep => workflowStep.id === newWorkflowStep.id
-      );
-
-      if (workflowStepExists) {
-        throw new Error(`Duplicated workflow step id (${newWorkflowStep.id})`);
-      }
-
-      this._workflowSteps.push(newWorkflowStep);
-      workflowStepAdded = true;
-    });
-
-    if (workflowStepAdded) {
-      this._broadcastEvent(EVENTS.STEPS_CHANGED, {});
+    if (!workflowSteps.length) {
+      return;
     }
+    const ids = new Set(this.state.steps.map(step => step.id));
+    for (const { id } of workflowSteps) {
+      if (ids.has(id)) {
+        throw new Error('Duplicated workflow step id (' + id + ')');
+      }
+      ids.add(id);
+    }
+    this.state = { ...this.state, steps: [...this.state.steps, ...workflowSteps] };
+    this._broadcastEvent(EVENTS.STEPS_CHANGED, {});
   }
 
   private _updateToolBar(workflowStep: WorkflowStep) {
     const { toolbarService } = this._servicesManager.services;
-    const { toolbarButtons } = workflowStep;
+    const { toolbarButtons = [] } = workflowStep;
 
     const toUse = Array.isArray(toolbarButtons) ? toolbarButtons : [toolbarButtons];
 
@@ -166,55 +175,43 @@ class WorkflowStepsService extends PubSubService {
     });
   }
 
-  private _invokeCallbacks(callbacks) {
-    if (!callbacks) {
-      return;
-    }
-
-    const commandsManager = this._commandsManager;
-
-    if (!Array.isArray(callbacks)) {
-      callbacks = [callbacks];
-    }
-
-    // Invoke all callbacks which may be a function or an object like
-    // { commandName: string, options?: object }
-    callbacks.forEach(callback => {
-      let fn = callback;
-
-      if (callback?.commandName) {
-        const { commandName, options } = callback;
-        fn = () => commandsManager.runCommand(commandName, options);
+  private _invokeCallbacks(callbacks: StepCallback | StepCallback[] = []) {
+    for (const action of Array.isArray(callbacks) ? callbacks : [callbacks]) {
+      if (typeof action === 'function') {
+        action();
+      } else {
+        this._commandsManager.runCommand(action.commandName, action.options);
       }
-
-      fn();
-    });
+    }
   }
 
   public setActiveWorkflowStep(workflowStepId: string): void {
-    const previousWorkflowStep = this._activeWorkflowStep;
+    const previousWorkflowStep = this.state.activeStep;
 
     if (workflowStepId === previousWorkflowStep?.id) {
       return;
     }
 
-    const newWorkflowStep = this._workflowSteps.find(step => step.id === workflowStepId);
+    const index = this.state.steps.findIndex(step => step.id === workflowStepId);
+    const newWorkflowStep = this.state.steps[index];
 
     if (!newWorkflowStep) {
       throw new Error(`Invalid workflowStepId (${workflowStepId})`);
     }
 
-    if (this._activeWorkflowStep) {
+    if (previousWorkflowStep) {
       this._invokeCallbacks(previousWorkflowStep.onExit);
     }
 
-    // onEnter needs to be called before updating the Hanging Protocol because
-    // some displaySets need to be created before moving to the next HP stage
-    // (eg: convert segmentations into a chart displaySet). If needed we can
-    // change it to onBeforeEnter and onAfterEnter in the future.
+    // onEnter prepares the step before its panes exist. Actions that need
+    // the new layout subscribe to ACTIVE_STEP_CHANGED.
     this._invokeCallbacks(newWorkflowStep.onEnter);
 
-    this._activeWorkflowStep = newWorkflowStep;
+    this.state = {
+      ...this.state,
+      activeStep: newWorkflowStep,
+      furthestStepIndex: Math.max(index, this.state.furthestStepIndex),
+    };
     this._updateToolBar(newWorkflowStep);
     this._updatePanels(newWorkflowStep);
     this._updateHangingProtocol(newWorkflowStep);
@@ -224,12 +221,17 @@ class WorkflowStepsService extends PubSubService {
   }
 
   public reset(): void {
-    this._activeWorkflowStep = null;
-    this._workflowSteps = [];
+    this.state = initialState();
+    this._broadcastEvent(EVENTS.STEPS_CHANGED, {});
   }
 
   public onModeEnter(): void {
     this.reset();
+  }
+
+  public onModeExit(): void {
+    super.reset();
+    this.state = initialState();
   }
 
   public static REGISTRATION = {

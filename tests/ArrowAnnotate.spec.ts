@@ -110,3 +110,39 @@ test('should display the arrow tool and allow free-form text to be entered', asy
     expectedText: 'Drummer annotation arrow',
   });
 });
+
+test('cancelling an arrow releases the drawing and leaves the next arrow editable', async ({
+  page,
+  DOMOverlayPageObject,
+  mainToolbarPageObject,
+  viewportPageObject,
+}) => {
+  await mainToolbarPageObject.measurementTools.arrowAnnotate.click();
+  const viewport = await viewportPageObject.active;
+  const dialog = DOMOverlayPageObject.dialog.input;
+  const draw = async () => {
+    await viewport.clickAt([
+      { x: 164, y: 234 },
+      { x: 344, y: 232 },
+    ]);
+    await expect(dialog.locator).toBeVisible();
+  };
+  const arrowLabels = () =>
+    page.evaluate(() =>
+      window.cornerstoneTools.annotation.state
+        .getAnnotations({})
+        .filter(arrow => arrow.metadata.toolName === 'ArrowAnnotate')
+        .map(arrow => arrow.data.label)
+    );
+
+  await draw();
+  await dialog.fillAndCancel('discard this');
+  await expect.poll(arrowLabels).toEqual([]);
+  await draw();
+  await page.keyboard.press('Escape');
+  await expect(dialog.locator).toBeHidden();
+  await expect.poll(arrowLabels).toEqual([]);
+  await draw();
+  await dialog.fillAndSave('keep this');
+  await expect.poll(arrowLabels).toEqual(['keep this']);
+});

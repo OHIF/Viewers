@@ -66,8 +66,8 @@ const MODULES = {
     files: ['src/commandsModule.ts'],
   },
   sopClassHandler: {
-    hint: 'claim series into display sets (getSopClassHandlerModule)',
-    files: ['src/getSopClassHandlerModule.ts'],
+    hint: 'extend the display sets of a split rule (getSopClassHandlerModule + the rule)',
+    files: ['src/getSopClassHandlerModule.ts', 'src/getCustomizationModule.ts'],
   },
   toolbar: {
     hint: 'toolbar evaluators (getToolbarModule)',
@@ -669,6 +669,126 @@ function scanSourceImports(targetDir, flags) {
   }
 }
 
+// OHIF APIs that OHIF 3.15 (Cornerstone 6) removed or renamed and that a
+// plugin's source names directly. Flag-only, like the import scan. Comment
+// lines are skipped: the CLI templates describe getDisplaySetsFromSeries in one.
+const REMOVED_APIS = [
+  {
+    pattern: /\bgetDisplaySetsFromSeries\b/,
+    message:
+      'uses getDisplaySetsFromSeries, which the display set service no longer calls (split rules make every display set) — give the SOP class handler handlerNames and an extendDisplaySet, and add a split rule that names the handler',
+  },
+  {
+    pattern: /\bsopClassHandlerModule\.stack\b/,
+    message:
+      'names the "stack" SOP class handler, which is "@ohif/extension-default.sopClassHandlerModule.image" now — update sopClassHandlers and every displaySetsToDisplay',
+  },
+  {
+    pattern: /\bsetDisplaySetsForViewports?\b/,
+    message:
+      'calls setDisplaySetsForViewport(s), which ViewportGridService no longer has — use viewportGridService.open(viewportId, displaySetInstanceUID), or setAssignments for whole pane assignments',
+  },
+  {
+    pattern: /@ohif\/extension-cornerstone-dicom-(?:seg|rt|pmap)\.viewportModule\./,
+    message:
+      'names a SEG, RTSTRUCT or parametric map viewport, which no longer exists (they open in the Cornerstone viewport) — remove it from the layout; a missing viewport module stops the layout',
+  },
+  {
+    pattern: /@ohif\/extension-measurement-tracking\.viewportModule\./,
+    message:
+      'names the retired tracking viewport. Use @ohif/extension-cornerstone.viewportModule.cornerstone and keep tracking in the mode',
+  },
+  {
+    pattern:
+      /\bgetViewportInfo\b|\bcornerstoneViewportService\??\.(?:getViewportOptions|getOrientation|findViewport\w*)\b/,
+    message:
+      'reads the old viewport record. Use getViewportState(id) for the assignment or getViewportDisplaySets(id) for mounted display sets',
+  },
+  {
+    pattern:
+      /\b(?:setViewportData|setVolumesForViewport)\b|\bcornerstoneViewportService\??\.(?:updateViewport|enableViewport|disableElement)\b/,
+    message:
+      'directly configures a viewport. Use viewportGridService.open or setAssignments and let the viewport host manage its lifetime',
+  },
+  {
+    pattern:
+      /\bcornerstoneCacheService\b|@ohif\/extension-cornerstone\.utilityModule\.volumeLoader\b/,
+    message:
+      'uses the removed Cornerstone cache service or volume loader. Use displaySetService.load(id) for derived data and assign image display sets by id',
+  },
+  {
+    pattern:
+      /\b(?:getViewportAdapter|isNextViewport|isNextViewportsEnabled|PublicViewportOptions)\b/,
+    message:
+      'uses the removed viewport adapter. Use cornerstoneViewportService.getCornerstoneViewport(id) for the native viewport and pane assignments for layout',
+  },
+  {
+    pattern: /\b(?:getDisplaySetCache|_addDisplaySetsToCache)\b/,
+    message:
+      'uses the former display set cache. Read getActiveDisplaySets(), getDisplaySetsBy(predicate) or getDisplaySetByUID(id), and register generated rows with addDisplaySets',
+  },
+  {
+    pattern: /\b(?:onElementEnabled|setViewportIsReady|publishViewportsReady)\b/,
+    message:
+      'uses the old viewport readiness API. Call the host prop onViewportReady when the current assignment is ready',
+  },
+  {
+    pattern: /\buseToggleOneUpViewportGridStore\b/,
+    message: 'uses the former one-up store. Use viewportGridService.toggleOneUp instead',
+  },
+  {
+    pattern:
+      /\b(?:addRawMeasurement|annotationToMeasurement|addMeasurementSchemaKeys|updateColorMeasurement)\b|\bmeasurementService\??\.getAnnotation\b/,
+    message:
+      'uses the old measurement store. Register a mapper and create or read the native annotation in its collection. MeasurementService projects that state',
+  },
+  {
+    pattern:
+      /\b(?:jumpToSegmentCenter|jumpToSegmentNext)\b|\bsegmentationService\??\.highlightSegment\b/,
+    message:
+      'uses the old segment navigation API. Use segmentationService.jumpToSegment(id, index, { viewportId, direction, highlight })',
+  },
+  {
+    pattern: /\baddOrUpdateSegmentation\b/,
+    message:
+      'uses the old segmentation mirror. Use createLabelmapForDisplaySet or createContourForDisplaySet for new segmentations, and native segmentation state for edits',
+  },
+  {
+    pattern:
+      /\b(?:viewportNotification\.hydrate(?:SEG|RT|SR)?Message|measurement\.promptHydrateStructuredReport|cornerstone\.segmentation\.autoHydrateViewportTypes|onBeforeSRHydration|hydrateSecondaryDisplaySet|hydrateStructuredReport)\b/,
+    message:
+      'uses a retired hydration hook or prompt. Open the original read-only and make an editable copy explicitly',
+  },
+  {
+    pattern: /['"]@ohif\/(?:seg|sr)['"]/,
+    message:
+      'uses a removed hanging protocol. Assign the derived display set with viewportGridService.open in the image pane',
+  },
+];
+
+function scanRemovedApis(targetDir, flags) {
+  const srcDir = path.join(targetDir, 'src');
+  if (!fs.existsSync(srcDir)) {
+    return;
+  }
+  const files = listFiles(srcDir).filter(file => /\.(js|jsx|ts|tsx|mjs|cjs)$/.test(file));
+  for (const file of files) {
+    const rel = path.relative(targetDir, file).split(path.sep).join('/');
+    fs.readFileSync(file, 'utf8')
+      .split('\n')
+      .forEach((line, index) => {
+        if (/^\s*(\/\/|\/\*|\*)/.test(line)) {
+          return;
+        }
+        for (const { pattern, message } of REMOVED_APIS) {
+          if (pattern.test(line)) {
+            flags.push(`${rel}:${index + 1} ${message}`);
+          }
+        }
+      });
+  }
+}
+
 function readTemplateFile(kind, rel) {
   return fs.readFileSync(new URL(`../templates/${kind}/${rel}`, import.meta.url), 'utf8');
 }
@@ -1018,6 +1138,10 @@ async function runMigrate(targetDir, dryRun) {
     for (const [name, line] of Object.entries(HOST_SHARED_MAJORS)) {
       const peerSpec = spec => {
         if (versionLine(spec) !== line) {
+          // A stable ^6.0.0 range excludes the viewer's own prerelease.
+          if (name.startsWith('@cornerstonejs/') && line === '6') {
+            return '^6.0.0-beta.20';
+          }
           return lineRange(line);
         }
         return EXACT_VERSION.test(spec) ? `^${spec}` : spec;
@@ -1616,6 +1740,7 @@ async function runMigrate(targetDir, dryRun) {
 
   // -- flag-only source scan --------------------------------------------------
   scanSourceImports(targetDir, flags);
+  scanRemovedApis(targetDir, flags);
 
   // -- apply -------------------------------------------------------------------
   const pkgChanged = JSON.stringify(next) !== JSON.stringify(pkg);

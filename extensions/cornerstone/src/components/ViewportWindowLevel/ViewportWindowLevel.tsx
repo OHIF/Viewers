@@ -1,254 +1,109 @@
-import React, { useEffect, useCallback, useState, ReactElement, useMemo } from 'react';
-import debounce from 'lodash.debounce';
+import React, { useEffect, useState } from 'react';
 import { PanelSection, WindowLevel } from '@ohif/ui-next';
-import { Enums, eventTarget, cache, utilities as csUtils, Types } from '@cornerstonejs/core';
-import { useActiveViewportDisplaySets } from '@ohif/core';
-import {
-  getNodeOpacity,
-  isPetVolumeWithDefaultOpacity,
-  isVolumeWithConstantOpacity,
-  getWindowLevelsData,
-} from './utils';
+import { EVENTS, eventTarget, cache, utilities } from '@cornerstonejs/core';
+import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
+import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
+import { useViewportRendering } from '../../hooks/useViewportRendering';
+import { getHistogram } from './getViewportVolumeHistogram';
+import { getHistogramSource, readScalarData } from './utils';
 
-const { Events } = Enums;
+type Histogram = Awaited<ReturnType<typeof getHistogram>>;
 
-/**
- * True when every volume in the viewport has finished loading.
- *
- * A volume that completed before this panel mounted never fires
- * IMAGE_VOLUME_LOADING_COMPLETED, so seeding isLoading from the event alone
- * leaves it true forever and the histogram interval then runs for the life of
- * the panel. Asking the cache directly avoids depending on an announcement
- * that may already have happened.
- */
-const areViewportVolumesLoaded = (viewport): boolean => {
-  if (!viewport || !csUtils.viewportSupportsVolumeId(viewport)) {
-    return false;
-  }
-
-  const volumeIds = (viewport as Types.IVolumeViewport).getAllVolumeIds();
-  if (!volumeIds.length) {
-    return false;
-  }
-
-  return volumeIds.every(
-    volumeId =>
-      (cache.getVolume(volumeId)?.loadStatus as { loaded?: boolean } | undefined)?.loaded === true
-  );
-};
-
-// Depends only on its arguments, so it lives at module scope and keeps a stable
-// identity — that is what lets updateViewportHistograms below be memoized.
-const getVolumeOpacity = (viewport, volumeId) => {
-  const volumeActor = viewport.getActors().find(actor => actor.referencedId === volumeId)?.actor;
-
-  if (isPetVolumeWithDefaultOpacity(volumeId, volumeActor)) {
-    return getNodeOpacity(volumeActor, 1);
-  } else if (isVolumeWithConstantOpacity(volumeActor)) {
-    return getNodeOpacity(volumeActor, 0);
-  }
-
-  return undefined;
-};
-
-const ViewportWindowLevel = ({
-  servicesManager,
+function LayerWindowLevel({
   viewportId,
-}: withAppTypes<{
+  displaySet,
+  foreground,
+}: {
   viewportId: string;
-}>): ReactElement<any> => {
-  const { cornerstoneViewportService } = servicesManager.services;
-  const [windowLevels, setWindowLevels] = useState<any[]>([]);
-  // Lazy initializer rather than an effect: this runs exactly once, so it needs
-  // no setState-in-effect and cannot go stale.
-  const [isLoading, setIsLoading] = useState(
-    () => !areViewportVolumesLoaded(cornerstoneViewportService.getCornerstoneViewport(viewportId))
-  );
-  const displaySets = useActiveViewportDisplaySets();
+  displaySet: AppTypes.DisplaySet;
+  foreground: boolean;
+}) {
+  const { displaySetInstanceUID, Modality } = displaySet;
+  const { viewport, windowLevel, setWindowLevel, setOpacity, opacity, colormap } =
+    useViewportRendering(viewportId, { displaySetInstanceUID });
+  const { volume, group, imageId } = getHistogramSource(viewport, displaySetInstanceUID) ?? {};
+  const [result, setResult] = useState<{
+    source: typeof volume | string;
+    group?: number;
+    histogram: Histogram;
+  }>();
 
-  const getViewportsWithVolumeIds = (volumeIds: string[]) => {
-    const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-    // getVolumeViewports() was removed in the GenericViewport architecture
-    // (a PLANAR_NEXT viewport can be volume-capable without being a VolumeViewport).
-    // Official replacement: getViewports() + the viewportSupportsVolumeCompatibility
-    // capability guard (cornerstone codemod cornerstone3d/5/generic-viewport).
-    const viewports = renderingEngine
-      .getViewports()
-      .filter(csUtils.viewportSupportsVolumeCompatibility);
-
-    return viewports.filter(vp => {
-      const viewportVolumeIds = (vp as Types.IVolumeViewport).getAllVolumeIds();
-      return (
-        volumeIds.length === viewportVolumeIds.length &&
-        volumeIds.every(volumeId => viewportVolumeIds.includes(volumeId))
-      );
-    });
-  };
-
-  const updateViewportHistograms = useCallback(() => {
-    const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-    const viewportInfo = cornerstoneViewportService.getViewportInfo(viewportId);
-
-    getWindowLevelsData(viewport, viewportInfo, getVolumeOpacity).then(data => {
-      setWindowLevels(data);
-    });
-  }, [cornerstoneViewportService, viewportId]);
-
-  const handleCornerstoneVOIModified = useCallback(
-    e => {
-      const { detail } = e;
-      const { volumeId, range } = detail;
-      const oldWindowLevel = windowLevels.find(wl => wl.volumeId === volumeId);
-
-      if (!oldWindowLevel) {
-        return;
-      }
-
-      const oldVOI = oldWindowLevel.voi;
-      const windowWidth = range.upper - range.lower;
-      const windowCenter = range.lower + windowWidth / 2;
-
-      if (windowWidth === oldVOI.windowWidth && windowCenter === oldVOI.windowCenter) {
-        return;
-      }
-
-      const newWindowLevel = {
-        ...oldWindowLevel,
-        voi: {
-          windowWidth,
-          windowCenter,
-        },
-      };
-
-      setWindowLevels(
-        windowLevels.map(windowLevel =>
-          windowLevel === oldWindowLevel ? newWindowLevel : windowLevel
-        )
-      );
-    },
-    [windowLevels]
-  );
-
-  const debouncedHandleCornerstoneVOIModified = useMemo(
-    () => debounce(handleCornerstoneVOIModified, 100),
-    [handleCornerstoneVOIModified]
-  );
-
-  const handleVOIChange = (volumeId, voi) => {
-    const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-    const newRange = {
-      lower: voi.windowCenter - voi.windowWidth / 2,
-      upper: voi.windowCenter + voi.windowWidth / 2,
-    };
-
-    viewport.setProperties({ voiRange: newRange }, volumeId);
-    viewport.render();
-  };
-
-  const handleOpacityChange = (viewportId, _volumeIndex, volumeId, opacity) => {
-    const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-    if (!viewport) {
+  useEffect(() => {
+    if (!volume && !imageId) {
       return;
     }
-
-    const viewportVolumeIds = csUtils.viewportSupportsVolumeId(viewport)
-      ? (viewport as Types.IVolumeViewport).getAllVolumeIds()
-      : [];
-    const viewports = getViewportsWithVolumeIds(viewportVolumeIds);
-
-    viewports.forEach(vp => {
-      vp.setProperties({ colormap: { opacity } }, volumeId);
-      vp.render();
-    });
-  };
-
-  // Memoized so the effect below does not tear down and re-register its
-  // listeners (and restart its interval) on every render.
-  const handleImageVolumeLoadingCompleted = useCallback(() => {
-    setIsLoading(false);
-    updateViewportHistograms();
-  }, [updateViewportHistograms]);
-
-  // Listen to cornerstone events and set up interval for histogram updates
-  useEffect(() => {
-    document.addEventListener(Events.VOI_MODIFIED, debouncedHandleCornerstoneVOIModified, true);
-    eventTarget.addEventListener(
-      Events.IMAGE_VOLUME_LOADING_COMPLETED,
-      handleImageVolumeLoadingCompleted
-    );
-
-    const intervalId = isLoading ? setInterval(() => updateViewportHistograms(), 1000) : undefined;
-
-    return () => {
-      document.removeEventListener(
-        Events.VOI_MODIFIED,
-        debouncedHandleCornerstoneVOIModified,
-        true
-      );
-      eventTarget.removeEventListener(
-        Events.IMAGE_VOLUME_LOADING_COMPLETED,
-        handleImageVolumeLoadingCompleted
-      );
-      clearInterval(intervalId);
-    };
-  }, [
-    updateViewportHistograms,
-    debouncedHandleCornerstoneVOIModified,
-    handleImageVolumeLoadingCompleted,
-    isLoading,
-  ]);
-
-  // Create a memoized version of displaySet IDs for comparison
-  const displaySetIds = displaySets?.map(ds => ds.displaySetInstanceUID).sort() || [];
-
-  useEffect(() => {
-    const { unsubscribe } = cornerstoneViewportService.subscribe(
-      cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
-      ({ viewportInfo }) => {
-        if (viewportInfo.viewportId === viewportId) {
-          updateViewportHistograms();
-        }
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const update = async () => {
+      const data = volume ? readScalarData(volume, group) : cache.getImage(imageId)?.getPixelData();
+      if (!data?.length) {
+        return;
       }
-    );
-
-    // Only update if displaySets actually changed and are loaded
-    if (displaySetIds.length && !isLoading) {
-      updateViewportHistograms();
-    }
-
-    return () => {
-      unsubscribe();
+      const histogram = await getHistogram(data, Modality);
+      if (!disposed) {
+        setResult({ source: volume ?? imageId, group, histogram });
+      }
     };
-  }, [viewportId, cornerstoneViewportService, updateViewportHistograms, displaySetIds, isLoading]);
+    const schedule = (event?: CustomEvent) => {
+      if (event && event.detail.volumeId !== volume?.volumeId) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        update().catch(error => console.warn('Unable to compute window level histogram', error));
+      }, 100);
+    };
 
+    // Seed an already-loaded source as well as listening for late streaming frames.
+    schedule();
+    const events = volume
+      ? [EVENTS.IMAGE_VOLUME_LOADING_COMPLETED, EVENTS.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED]
+      : [];
+    events.forEach(name => eventTarget.addEventListener(name, schedule));
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      events.forEach(name => eventTarget.removeEventListener(name, schedule));
+    };
+  }, [volume, group, imageId, Modality]);
+
+  if (!result?.histogram || result.source !== (volume ?? imageId) || result.group !== group) {
+    return null;
+  }
+
+  const name = colormap?.name;
   return (
-    <PanelSection defaultOpen={true}>
+    <WindowLevel
+      title={Modality}
+      histogram={result.histogram}
+      voi={windowLevel.windowWidth != null ? windowLevel : undefined}
+      step={Modality === 'PT' ? 0.05 : 1}
+      showOpacitySlider={foreground}
+      colormap={
+        name && (utilities.colormap.getColormap(name) ?? vtkColorMaps.getPresetByName(name))
+      }
+      onVOIChange={setWindowLevel}
+      opacity={opacity}
+      onOpacityChange={setOpacity}
+    />
+  );
+}
+
+export default function ViewportWindowLevel({ viewportId }: { viewportId: string }) {
+  const { viewportDisplaySets } = useViewportDisplaySets(viewportId);
+  return (
+    <PanelSection defaultOpen>
       <PanelSection.Header>Window Level</PanelSection.Header>
       <PanelSection.Content className="bg-muted py-1">
-        {windowLevels.map((windowLevel, i) => {
-          if (!windowLevel.histogram) {
-            return null;
-          }
-
-          return (
-            <WindowLevel
-              key={windowLevel.volumeId}
-              histogram={windowLevel.histogram}
-              voi={windowLevel.voi}
-              step={windowLevel.step}
-              showOpacitySlider={windowLevel.showOpacitySlider}
-              colormap={windowLevel.colormap}
-              onVOIChange={voi => handleVOIChange(windowLevel.volumeId, voi)}
-              opacity={windowLevel.opacity}
-              onOpacityChange={opacity =>
-                handleOpacityChange(windowLevel.viewportId, i, windowLevel.volumeId, opacity)
-              }
-            />
-          );
-        })}
-        {windowLevels.length === 0 && !isLoading && (
+        {viewportDisplaySets.map((displaySet, index) => (
+          <LayerWindowLevel
+            key={displaySet.displaySetInstanceUID}
+            viewportId={viewportId}
+            displaySet={displaySet}
+            foreground={index > 0}
+          />
+        ))}
+        {!viewportDisplaySets.length && (
           <div className="text-muted-foreground py-2 text-center text-sm">
             No window level data available
           </div>
@@ -256,6 +111,4 @@ const ViewportWindowLevel = ({
       </PanelSection.Content>
     </PanelSection>
   );
-};
-
-export default ViewportWindowLevel;
+}

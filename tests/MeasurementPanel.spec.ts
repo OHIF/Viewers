@@ -2,7 +2,7 @@ import {
   addLengthMeasurement,
   addOHIFConfiguration,
   expect,
-  scrollVolumeViewport,
+  scrollViewport,
   test,
   visitStudy,
   waitForViewportsRendered,
@@ -137,7 +137,7 @@ test('checks if image would jump when clicked on a measurement item', async ({
   await DOMOverlayPageObject.viewport.measurementTracking.confirm.click();
 
   // Change to slice 2
-  await scrollVolumeViewport(page, 'default', 1);
+  await scrollViewport(page, 'default', 1);
 
   // Check currently on slice 2 then add measurement
   await expect(viewportInfoBottomRight).toContainText('2/', { timeout: 15000 });

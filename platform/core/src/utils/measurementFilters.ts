@@ -98,7 +98,7 @@ export function filterAnd(...filters) {
   return function (item) {
     for (const filter of nonNullFilters) {
       if (isString(filter)) {
-        if (!this[filter](item)) {
+        if (!this[String(filter)](item)) {
           return false;
         }
       } else if (!filter.call(this, item)) {
@@ -128,7 +128,7 @@ export function filterNot(...filters) {
   const [filter] = filters;
   if (isString(filter)) {
     return function (item) {
-      return !this[filter](item);
+      return !this[String(filter)](item);
     };
   }
   return item => !filter(item);

@@ -33,6 +33,37 @@ describe('DicomWebProxyDataSource retrieve', () => {
     expect(proxy.retrieve.getWadoDicomWebClient()).toBeDefined();
   });
 
+  it('retrieves Part 10 through the configured client of the delegate', async () => {
+    (fetchConfigJson as jest.Mock).mockResolvedValue({
+      servers: { dicomWeb: [{ name: 'fetched', qidoRoot: '/q', wadoRoot: '/w' }] },
+    });
+    const proxy = createDicomWebProxyApi({ name: 'dicomwebproxy' }, {
+      services: { userAuthenticationService: { getAuthorizationHeader: () => ({}) } },
+    } as never);
+    const instance = { StudyInstanceUID: '1', SeriesInstanceUID: '2', SOPInstanceUID: '3' };
+
+    await expect(proxy.retrieve.part10({ instance })).rejects.toThrow(/not initialized/);
+
+    await proxy.initialize({ params: {}, query: new URLSearchParams({ url: '/config' }) });
+    const client = proxy.retrieve.getWadoDicomWebClient();
+    const bytes = new Uint8Array([1, 2]).buffer;
+    client.retrieveInstance = jest.fn().mockResolvedValue(bytes);
+    const controller = new AbortController();
+
+    await expect(proxy.retrieve.part10({ instance, signal: controller.signal })).resolves.toBe(
+      bytes
+    );
+    expect(client.retrieveInstance).toHaveBeenCalledWith({
+      studyInstanceUID: '1',
+      seriesInstanceUID: '2',
+      sopInstanceUID: '3',
+    });
+    controller.abort();
+    await expect(
+      proxy.retrieve.part10({ instance, signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('keeps the loadMultiframeAsPart10: false opt-out of the delegate', async () => {
     (fetchConfigJson as jest.Mock).mockResolvedValue({
       servers: {

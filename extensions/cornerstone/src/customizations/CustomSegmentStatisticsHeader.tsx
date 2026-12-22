@@ -1,8 +1,10 @@
-import * as cornerstoneTools from '@cornerstonejs/tools';
+import { annotation as cstAnnotation, segmentation as cstSegmentation } from '@cornerstonejs/tools';
 import React, { useEffect, useState } from 'react';
 import { Separator, Button, Tooltip, TooltipTrigger, TooltipContent, Icons } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
 import { useSystem, utils } from '@ohif/core';
+
+import type { SegmentCachedStats } from '../utils/updateSegmentationStats';
 
 const { roundNumber } = utils;
 
@@ -11,18 +13,39 @@ interface CustomSegmentStatisticsHeaderProps {
   segmentIndex: number;
 }
 
-/** Reads the stats and the bidirectional visibility that the header shows. */
-function getHeaderStats(segmentationService, segmentationId: string, segmentIndex: number) {
-  const segment = segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
-  const namedStats = segment?.cachedStats?.namedStats;
-  const bidirectional = namedStats?.bidirectional;
+type Services = AppTypes.Services;
 
+/** The eye of the bidirectional measurement in the active pane, or its shared eye. */
+function bidirectionalEye(services: Services, annotationUID: string) {
+  const display = cstAnnotation.get(annotationUID)?.display;
+  if (!display) {
+    return undefined;
+  }
+  const viewportId = services.viewportGridService.getActiveViewportId();
+  const viewport = viewportId
+    ? services.cornerstoneViewportService?.getCornerstoneViewport(viewportId)
+    : undefined;
+  return viewport && !viewport.isDestroyed ? display.forViewport(viewport) : display;
+}
+
+/** Reads the stats, the bidirectional and its eye that the header shows. */
+function getHeaderStats(services: Services, segmentationId: string, segmentIndex: number) {
+  const segment =
+    services.segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
+  const cachedStats = segment?.cachedStats as SegmentCachedStats | undefined;
+  const measurement = cachedStats?.bidirectional;
+  const bidirectional =
+    Number.isFinite(measurement?.value?.maxMajor) && Number.isFinite(measurement?.value?.maxMinor)
+      ? measurement
+      : undefined;
   return {
-    namedStats,
+    namedStats: cachedStats?.namedStats,
+    dimensionGroupNumber: cachedStats?.dimensionGroupNumber,
     bidirectional,
     isVisible: bidirectional
-      ? cornerstoneTools.annotation.visibility.isAnnotationVisible(bidirectional.annotationUID)
+      ? (bidirectionalEye(services, bidirectional.annotationUID)?.visible ?? false)
       : false,
+    readOnly: !!cstSegmentation.get(segmentationId)?.isReadOnly,
   };
 }
 
@@ -34,19 +57,21 @@ function getHeaderStats(segmentationService, segmentationId: string, segmentInde
  * card is open. A read during render would keep the values from the moment the
  * card opened. So the header keeps a copy in state and refreshes it on
  * SEGMENTATION_MODIFIED for its segmentation (for example after "Compute Largest
- * Bidirectional" or a visibility toggle). The state is read once per mount: a
- * host that changes the props must remount the header (give it a new key).
+ * Bidirectional") and after its own visibility toggle. The state is read once
+ * per mount: a host that changes the props must remount the header (give it a
+ * new key).
  */
 export const CustomSegmentStatisticsHeader = ({
   segmentationId,
   segmentIndex,
 }: CustomSegmentStatisticsHeaderProps) => {
   const { servicesManager, commandsManager } = useSystem();
-  const { segmentationService } = servicesManager.services;
+  const { services } = servicesManager;
+  const { segmentationService } = services;
   const { t } = useTranslation('SegmentationPanel');
 
   const [headerStats, setHeaderStats] = useState(() =>
-    getHeaderStats(segmentationService, segmentationId, segmentIndex)
+    getHeaderStats(services, segmentationId, segmentIndex)
   );
 
   useEffect(() => {
@@ -54,22 +79,36 @@ export const CustomSegmentStatisticsHeader = ({
       segmentationService.EVENTS.SEGMENTATION_MODIFIED,
       ({ segmentationId: modifiedSegmentationId }) => {
         if (modifiedSegmentationId === segmentationId) {
-          setHeaderStats(getHeaderStats(segmentationService, segmentationId, segmentIndex));
+          setHeaderStats(getHeaderStats(services, segmentationId, segmentIndex));
         }
       }
     );
     return unsubscribe;
-  }, [segmentationService, segmentationId, segmentIndex]);
+  }, [services, segmentationService, segmentationId, segmentIndex]);
 
-  const { namedStats, bidirectional, isVisible } = headerStats;
+  const { namedStats, bidirectional, isVisible, readOnly, dimensionGroupNumber } = headerStats;
 
   if (!namedStats) {
     return null;
   }
 
+  const dimensionGroup = dimensionGroupNumber ? (
+    <div
+      className="text-muted-foreground text-sm"
+      data-cy="segment-statistics-dimension-group"
+    >
+      {t('Dimension group {{number}}', { number: dimensionGroupNumber })}
+    </div>
+  ) : null;
+
   if (!bidirectional) {
+    if (readOnly) {
+      // A measurement of a segment is an edit of it: a record gets none.
+      return dimensionGroup;
+    }
     return (
       <div className="-mt-2 space-y-2">
+        {dimensionGroup}
         <div className="flex">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -98,14 +137,12 @@ export const CustomSegmentStatisticsHeader = ({
   }
 
   const { value, unit } = bidirectional;
-  const maxMajor = value.maxMajor;
-  const maxMinor = value.maxMinor;
-
-  const max = Math.max(maxMajor, maxMinor);
-  const min = Math.min(maxMajor, maxMinor);
+  const max = Math.max(value.maxMajor, value.maxMinor);
+  const min = Math.min(value.maxMajor, value.maxMinor);
 
   return (
     <div className="-mt-2 space-y-2">
+      {dimensionGroup}
       <div className="flex items-center justify-between">
         <div className="text-foreground">
           <div data-cy="segment-bidirectional-length">
@@ -124,13 +161,8 @@ export const CustomSegmentStatisticsHeader = ({
                 className={`h-6 w-6 transition-opacity`}
                 onClick={e => {
                   e.stopPropagation();
-                  cornerstoneTools.annotation.visibility.setAnnotationVisibility(
-                    bidirectional.annotationUID,
-                    !isVisible
-                  );
-
-                  // Broadcasts SEGMENTATION_MODIFIED, which refreshes this header and the panel.
-                  segmentationService.addOrUpdateSegmentation({ segmentationId });
+                  bidirectionalEye(services, bidirectional.annotationUID)?.setVisible(!isVisible);
+                  setHeaderStats(getHeaderStats(services, segmentationId, segmentIndex));
                 }}
               >
                 {isVisible ? (
@@ -149,11 +181,9 @@ export const CustomSegmentStatisticsHeader = ({
                 size="icon"
                 dataCY="segment-bidirectional-jump"
                 onClick={() => {
-                  if (bidirectional.annotationUID) {
-                    commandsManager.run('jumpToMeasurement', {
-                      uid: bidirectional.annotationUID,
-                    });
-                  }
+                  commandsManager.run('jumpToMeasurement', {
+                    uid: bidirectional.annotationUID,
+                  });
                 }}
               >
                 <Icons.JumpToSlice />

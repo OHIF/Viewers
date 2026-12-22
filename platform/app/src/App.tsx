@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import i18n from '@ohif/i18n';
 import { I18nextProvider } from 'react-i18next';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, Outlet, RouterProvider } from 'react-router-dom';
 
 import Compose from './routes/Mode/Compose';
 import {
@@ -32,6 +32,7 @@ import {
 import { AppConfigProvider } from '@state';
 import createRoutes from './routes';
 import appInit from './appInit.js';
+import { RenderingConfigError } from './validateRenderingConfig';
 import { surfaceRuntimeExtensionFailures } from './runtimeExtensionLoader';
 import OpenIdConnectRoutes from './utils/OpenIdConnectRoutes';
 import './App.css';
@@ -50,6 +51,40 @@ function getMax3DTextureSize() {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2');
   return gl ? gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) : undefined;
+}
+
+// Build the data router once per app lifetime. The mode can then block any
+// in-app navigation (including browser history) before disposing its data.
+function createAppRouter({
+  appConfig,
+  servicesManager,
+  extensionManager,
+  commandsManager,
+  hotkeysManager,
+}: Awaited<ReturnType<typeof appInit>>) {
+  const { routerBasename, modes, dataSources, oidc, showStudyList } = appConfig;
+  const routes = createRoutes({
+    modes,
+    dataSources,
+    extensionManager,
+    servicesManager,
+    commandsManager,
+    hotkeysManager,
+    showStudyList,
+  });
+  if (oidc && !Array.isArray(oidc)) {
+    throw new Error('The oidc configuration must be an array of providers.');
+  }
+  const root = oidc?.length ? (
+    <OpenIdConnectRoutes
+      oidc={oidc}
+      routerBasename={routerBasename}
+      userAuthenticationService={servicesManager.services.userAuthenticationService}
+    />
+  ) : (
+    <Outlet />
+  );
+  return createBrowserRouter([{ element: root, children: routes }], { basename: routerBasename });
 }
 
 function App({
@@ -73,11 +108,19 @@ function App({
   defaultExtensions = [],
   defaultModes = [],
 }) {
+  // Configuration is fixed for the lifetime of the application and its router.
+  const [startup] = useState(() => ({ config, defaultExtensions, defaultModes }));
   const [init, setInit] = useState(null);
+  const [startupError, setStartupError] = useState<string>();
   useEffect(() => {
+    let disposed = false;
+    let router: ReturnType<typeof createBrowserRouter>;
     const run = async () => {
-      appInit(config, defaultExtensions, defaultModes)
+      appInit(startup.config, startup.defaultExtensions, startup.defaultModes)
         .then(initialised => {
+          if (disposed) {
+            return;
+          }
           // Published as named exports, so they must be set before the render
           // that mounts children - some of them read these during their own
           // render. Assigning here rather than in App's render body keeps that
@@ -90,13 +133,27 @@ function App({
 
           initialised.appConfig.max3DTextureSize = getMax3DTextureSize();
 
-          setInit(initialised);
+          router = createAppRouter(initialised);
+          setInit({ ...initialised, router });
         })
-        .catch(console.error);
+        .catch(error => {
+          console.error(error);
+          if (!disposed) {
+            setStartupError(
+              error instanceof RenderingConfigError
+                ? error.message
+                : 'Check the viewer configuration and the browser console for details.'
+            );
+          }
+        });
     };
 
     run();
-  }, []);
+    return () => {
+      disposed = true;
+      router?.dispose();
+    };
+  }, [startup]);
 
   // Drain the runtime-extension audit queue once the providers have mounted.
   // React fires effects child-first, so NotificationProvider has already bound
@@ -108,12 +165,22 @@ function App({
     surfaceRuntimeExtensionFailures(init.servicesManager.services.uiNotificationService);
   }, [init]);
 
+  if (startupError) {
+    return (
+      <main
+        role="alert"
+        className="mx-auto max-w-2xl space-y-3 p-8 text-white"
+      >
+        <h1 className="text-lg font-semibold">The viewer could not start</h1>
+        <p>{startupError}</p>
+      </main>
+    );
+  }
   if (!init) {
     return null;
   }
 
   const appConfigState = init.appConfig;
-  const { routerBasename, modes, dataSources, oidc, showStudyList } = appConfigState;
 
   const {
     uiDialogService,
@@ -125,7 +192,8 @@ function App({
     uiNotificationService,
   } = servicesManager.services;
 
-  const providers = [
+  type ProviderEntry = [React.ElementType, object?];
+  const providers: ProviderEntry[] = [
     [AppConfigProvider, { value: appConfigState }],
     [UserAuthenticationProvider, { service: userAuthenticationService }],
     [I18nextProvider, { i18n }],
@@ -146,7 +214,7 @@ function App({
   // providers' own level (as a sibling of their children, not inside the route
   // tree), so any context a registered provider supplies must already be in
   // scope there.
-  const providersFromManager = Object.entries(serviceProvidersManager.providers).map(
+  const providersFromManager = Object.entries(serviceProvidersManager.providers).map<ProviderEntry>(
     ([serviceName, provider]) => [provider, { service: servicesManager.services[serviceName] }]
   );
   if (providersFromManager.length > 0) {
@@ -154,46 +222,12 @@ function App({
     providers.splice(dialogIndex, 0, ...providersFromManager);
   }
 
-  const CombinedProviders = ({ children }) => Compose({ components: providers, children });
-
-  let authRoutes = null;
-
-  // customizationService.init(extensionManager) runs in appInit after extensions register;
-  // do not call init again here — repeated init would duplicate-merge unless guarded (see CustomizationService.init).
-
-  // Use config to create routes
-  const appRoutes = createRoutes({
-    modes,
-    dataSources,
-    extensionManager,
-    servicesManager,
-    commandsManager,
-    hotkeysManager,
-    routerBasename,
-    showStudyList,
-  });
-
-  if (oidc) {
-    authRoutes = (
-      <OpenIdConnectRoutes
-        oidc={oidc}
-        routerBasename={routerBasename}
-        userAuthenticationService={userAuthenticationService}
-      />
-    );
-  }
-
   return (
-    <CombinedProviders>
-      <BrowserRouter basename={routerBasename}>
-        {authRoutes}
-        {appRoutes}
-      </BrowserRouter>
-    </CombinedProviders>
+    <Compose components={providers}>
+      <RouterProvider router={init.router} />
+    </Compose>
   );
 }
-
-
 
 export default App;
 

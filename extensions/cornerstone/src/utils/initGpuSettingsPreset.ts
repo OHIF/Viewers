@@ -11,7 +11,7 @@ const CUSTOMIZATION_ID = 'cornerstone.gpuSettingsPreset';
  * - `null` returns to the Cornerstone3D default preset and to
  *   `appConfig.lossyDownsampling.final`.
  *
- * A volume viewport reads the preset when it adds its actor, so call this
+ * A viewport reads the preset when it adds its actor, so call this
  * before a mode opens a viewport. The `bootstrap` and `global` phases of a
  * `?customization=` module both apply early enough.
  *

@@ -1,108 +1,54 @@
-import * as React from 'react';
+import { useRef, type PointerEvent } from 'react';
 
-interface Offset {
-  x: number;
-  y: number;
-}
+type DialogPointerEvent = PointerEvent<HTMLDivElement>;
 
-interface DragState {
-  startX: number;
-  startY: number;
-  initialOffset: Offset;
-}
+/**
+ * Capture a single pointer on the dialog. Closing a dialog mid-drag releases
+ * capture along with the node, with no window listeners left behind.
+ */
+export function useDraggable() {
+  const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
 
-interface UseDraggableProps {
-  enabled?: boolean;
-}
-
-interface UseDraggableReturn {
-  offset: React.RefObject<Offset | null>;
-  internalRef: React.RefObject<HTMLDivElement | null>;
-  handlePointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
-  setRefs: (node: HTMLDivElement) => void;
-  initialTransform: string | undefined;
-}
-
-export function useDraggable(
-  props: UseDraggableProps,
-  ref?: React.ForwardedRef<HTMLDivElement>
-): UseDraggableReturn {
-  const { enabled = false } = props;
-  const offsetRef = React.useRef<Offset>({ x: 0, y: 0 });
-  const internalRef = React.useRef<HTMLDivElement>(null);
-
-  const dragState = React.useRef<DragState | null>(null);
-
-  const handlePointerMove = React.useCallback((e: PointerEvent) => {
-    if (!dragState.current) {
+  function onPointerDown(event: DialogPointerEvent) {
+    const target = event.target;
+    if (
+      event.button !== 0 ||
+      !event.isPrimary ||
+      !(target instanceof Element) ||
+      !target.closest('.drag-handle') ||
+      target.closest('button, input, a, select, textarea')
+    ) {
       return;
     }
-
-    const deltaX = e.clientX - dragState.current.startX;
-    const deltaY = e.clientY - dragState.current.startY;
-    const newOffset = {
-      x: dragState.current.initialOffset.x + deltaX,
-      y: dragState.current.initialOffset.y + deltaY,
+    const node = event.currentTarget;
+    const bounds = node.getBoundingClientRect();
+    node.setPointerCapture(event.pointerId);
+    // Switch from centered to explicit coordinates without moving the dialog.
+    node.style.transform = 'none';
+    node.style.left = bounds.left + 'px';
+    node.style.top = bounds.top + 'px';
+    drag.current = {
+      pointerId: event.pointerId,
+      x: event.clientX - bounds.left,
+      y: event.clientY - bounds.top,
     };
+  }
 
-    offsetRef.current = newOffset;
-    if (internalRef.current) {
-      internalRef.current.style.transform = `translate(-50%, -50%) translate(${newOffset.x}px, ${newOffset.y}px)`;
+  function onPointerMove(event: DialogPointerEvent) {
+    const start = drag.current;
+    if (!start || event.pointerId !== start.pointerId) {
+      return;
     }
-  }, []);
+    const node = event.currentTarget;
+    node.style.left = event.clientX - start.x + 'px';
+    node.style.top = event.clientY - start.y + 'px';
+  }
 
-  const handlePointerUp = React.useCallback(() => {
-    if (internalRef.current) {
-      internalRef.current.style.transition = '';
+  function onLostPointerCapture(event: DialogPointerEvent) {
+    if (event.pointerId === drag.current?.pointerId) {
+      drag.current = null;
     }
-    window.removeEventListener('pointermove', handlePointerMove);
-    window.removeEventListener('pointerup', handlePointerUp);
-    dragState.current = null;
-  }, [handlePointerMove]);
+  }
 
-  const handlePointerDown = React.useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const target = e.target as HTMLElement;
-      if (!target.closest('.drag-handle')) {
-        return;
-      }
-
-      if (internalRef.current) {
-        internalRef.current.style.transition = 'none';
-      }
-      dragState.current = {
-        startX: e.clientX,
-        startY: e.clientY,
-        initialOffset: { ...offsetRef.current },
-      };
-
-      window.addEventListener('pointermove', handlePointerMove);
-      window.addEventListener('pointerup', handlePointerUp);
-    },
-    [handlePointerMove, handlePointerUp]
-  );
-
-  const setRefs = React.useCallback(
-    (node: HTMLDivElement) => {
-      internalRef.current = node;
-      if (typeof ref === 'function') {
-        ref(node);
-      } else if (ref) {
-        (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
-      }
-    },
-    [ref]
-  );
-
-  const initialTransform = enabled
-    ? `translate(-50%, -50%) translate(${offsetRef.current.x}px, ${offsetRef.current.y}px)`
-    : undefined;
-
-  return {
-    offset: offsetRef,
-    internalRef,
-    handlePointerDown,
-    setRefs,
-    initialTransform,
-  };
+  return { onPointerDown, onPointerMove, onLostPointerCapture };
 }

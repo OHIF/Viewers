@@ -1,9 +1,6 @@
-import {
-  hasPixelMeasurements,
-  hasOrientation,
-  hasPosition,
-} from '@ohif/core/src/utils/isDisplaySetReconstructable';
-import { DisplaySetMessage, DisplaySetMessageList } from '@ohif/core';
+import { DisplaySetMessage, DisplaySetMessageList, utils } from '@ohif/core';
+
+const { hasPixelMeasurements, hasOrientation, hasPosition } = utils;
 
 /**
  * Check various multi frame issues. It calls OHIF core functions

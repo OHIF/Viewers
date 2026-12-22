@@ -1,6 +1,8 @@
 import dcmjs from 'dcmjs';
-import { sortStudySeries } from '@ohif/core/src/utils/sortStudy';
+import { utils } from '@ohif/core';
 import RetrieveMetadataLoader from './retrieveMetadataLoader';
+
+const { sortStudySeries } = utils;
 
 // Series Date, Series Time, Series Description and Series Number to be included
 // in the series metadata query result
@@ -56,7 +58,7 @@ export class DeferredPromise {
 /**
  * Creates an immutable series loader object which loads each series sequentially using the iterator interface.
  *
- * @param {DICOMWebClient} dicomWebClient The DICOMWebClient instance to be used for series load
+ * @param {{ retrieveSeriesMetadata: Function }} client The DICOMweb client for this series
  * @param {string} studyInstanceUID The Study Instance UID from which series will be loaded
  * @param {Array} seriesInstanceUIDList A list of Series Instance UIDs
  *
@@ -90,7 +92,7 @@ function makeSeriesAsyncLoader(client, studyInstanceUID, seriesInstanceUIDList) 
  */
 export default class RetrieveMetadataLoaderAsync extends RetrieveMetadataLoader {
   /**
-   * @returns {Array} Array of preLoaders. To be consumed as queue
+   * @returns {Generator<() => Promise<unknown[]>>} Loaders in order of preference.
    */
   *getPreLoaders() {
     const preLoaders = [];

@@ -6,7 +6,7 @@ import {
   cornerstone,
   extensionDependencies,
   dicomRT,
-  segmentation,
+  dicomSeg,
   isValidMode,
   onModeEnter as basicOnModeEnter,
   onModeExit,
@@ -47,14 +47,6 @@ export const segmentationLayout = {
       {
         namespace: cornerstone.viewport,
         displaySetsToDisplay: [ohif.sopClassHandler],
-      },
-      {
-        namespace: segmentation.viewport,
-        displaySetsToDisplay: [segmentation.sopClassHandler],
-      },
-      {
-        namespace: dicomRT.viewport,
-        displaySetsToDisplay: [dicomRT.sopClassHandler],
       },
     ],
   },
@@ -114,7 +106,7 @@ export const modeInstance = {
   extensions: extensionDependencies,
   // Prefer the grid layout hanging protocol when applicable.
   hangingProtocol: ['@ohif/mnGrid'],
-  sopClassHandlers: [ohif.sopClassHandler, segmentation.sopClassHandler, dicomRT.sopClassHandler],
+  sopClassHandlers: [ohif.sopClassHandler, dicomSeg.sopClassHandler, dicomRT.sopClassHandler],
 };
 
 /**

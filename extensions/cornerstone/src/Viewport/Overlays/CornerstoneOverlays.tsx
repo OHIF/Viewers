@@ -1,103 +1,96 @@
-// React Compiler opt-out: this file reads and mutates external cornerstone3D
-// state (the enabled element, the camera, GL actors) during render and from
-// imperative event handlers. The compiler's memoization assumes referential
-// purity, so compiling it silently drops updates.
-'use no memo';
-
-import React, { useEffect, useState } from 'react';
-
-import ViewportImageScrollbar from './ViewportImageScrollbar';
-import ViewportSliceProgressScrollbar from './ViewportSliceProgressScrollbar/ViewportSliceProgressScrollbar';
+import React, { useSyncExternalStore } from 'react';
+import { PlanarViewport, VolumeViewport3D, utilities } from '@cornerstonejs/core';
+import { ImageScrollbar, useViewportGrid } from '@ohif/ui-next';
+import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
+import ViewportSliceProgressScrollbar from './ViewportSliceProgressScrollbar';
 import CustomizableViewportOverlay from './CustomizableViewportOverlay';
 import ViewportOrientationMarkers from './ViewportOrientationMarkers';
-import ViewportImageSliceLoadingIndicator from './ViewportImageSliceLoadingIndicator';
+import { observeSlice } from './sliceState';
 
-function CornerstoneOverlays(props: withAppTypes) {
-  const { viewportId, element, scrollbarHeight, servicesManager } = props;
-  const { cornerstoneViewportService, customizationService } = servicesManager.services;
-  const [imageSliceData, setImageSliceData] = useState({
-    imageIndex: 0,
-    numberOfSlices: 0,
-  });
-  const [viewportData, setViewportData] = useState(null);
+type Props = {
+  viewportId: string;
+  element: HTMLDivElement;
+  scrollbarHeight: string;
+  servicesManager: AppTypes.ServicesManager;
+};
 
-  useEffect(() => {
-    const { unsubscribe } = cornerstoneViewportService.subscribe(
-      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
-      props => {
-        if (props.viewportId !== viewportId) {
-          return;
-        }
-
-        setViewportData(props.viewportData);
-      }
-    );
-
-    return () => {
-      unsubscribe();
-    };
-  }, [viewportId]);
-
-  if (!element) {
+export default function CornerstoneOverlays(props: Props) {
+  const { viewportId, element } = props;
+  const [{ viewports }] = useViewportGrid();
+  const { viewport, viewportDisplaySets } = useViewportDisplaySets(viewportId);
+  const options = viewports.get(viewportId)?.viewportOptions?.customViewportProps;
+  if (
+    !element ||
+    options?.hideOverlays ||
+    !viewportDisplaySets.length ||
+    !(viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D) ||
+    viewport.element !== element
+  ) {
     return null;
   }
+  return (
+    <ImageOverlays
+      {...props}
+      displaySets={viewportDisplaySets}
+      viewport={viewport}
+    />
+  );
+}
 
-  if (viewportData) {
-    const viewportInfo = cornerstoneViewportService.getViewportInfo(viewportId);
+function ImageOverlays({
+  viewport,
+  viewportId,
+  element,
+  scrollbarHeight,
+  servicesManager,
+  displaySets,
+}: Props & { viewport: PlanarViewport | VolumeViewport3D; displaySets: AppTypes.DisplaySet[] }) {
+  const { customizationService, cineService } = servicesManager.services;
+  const store = observeSlice(viewport);
+  const imageSliceData = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { sliceIndex, numberOfSlices, directions } = imageSliceData;
+  const isLight = utilities.isEqual(viewport.defaultOptions?.background ?? [0, 0, 0], [1, 1, 1]);
+  const variant = customizationService.getCustomization('viewportScrollbar.variant');
 
-    if (viewportInfo?.viewportOptions?.customViewportProps?.hideOverlays) {
-      return null;
+  function navigate(index: number) {
+    if (!(viewport instanceof PlanarViewport) || viewport.isDestroyed) {
+      return;
     }
+    if (cineService.getState().isCineEnabled) {
+      cineService.stopClip(element, { viewportId });
+      cineService.setCine({ id: viewportId, isPlaying: false, frameRate: undefined });
+    }
+    utilities.jumpToSlice(viewport.element, { imageIndex: index, debounceLoading: true });
   }
-
-  const viewportScrollbarVariant = customizationService.getCustomization('viewportScrollbar.variant');
-  const useProgressScrollbar = viewportScrollbarVariant !== 'legacy';
 
   return (
     <div className="noselect">
-      {useProgressScrollbar ? (
-        <ViewportSliceProgressScrollbar
-          viewportId={viewportId}
-          viewportData={viewportData}
-          element={element}
-          imageSliceData={imageSliceData}
-          setImageSliceData={setImageSliceData}
-          servicesManager={servicesManager}
-        />
-      ) : (
-        <ViewportImageScrollbar
-          viewportId={viewportId}
-          viewportData={viewportData}
-          element={element}
-          imageSliceData={imageSliceData}
-          setImageSliceData={setImageSliceData}
-          scrollbarHeight={scrollbarHeight}
-          servicesManager={servicesManager}
-        />
-      )}
-
+      {numberOfSlices > 1 &&
+        (variant === 'legacy' ? (
+          <ImageScrollbar
+            onChange={navigate}
+            max={numberOfSlices - 1}
+            height={scrollbarHeight}
+            value={sliceIndex}
+          />
+        ) : (
+          <ViewportSliceProgressScrollbar
+            imageSliceData={imageSliceData}
+            onValueChange={navigate}
+            servicesManager={servicesManager}
+          />
+        ))}
       <CustomizableViewportOverlay
         imageSliceData={imageSliceData}
-        viewportData={viewportData}
+        displaySets={displaySets}
         viewportId={viewportId}
         servicesManager={servicesManager}
         element={element}
       />
-
-      <ViewportImageSliceLoadingIndicator
-        viewportData={viewportData}
-        element={element}
-      />
-
       <ViewportOrientationMarkers
-        imageSliceData={imageSliceData}
-        element={element}
-        viewportData={viewportData}
-        servicesManager={servicesManager}
-        viewportId={viewportId}
+        directions={directions}
+        isLight={isLight}
       />
     </div>
   );
 }
-
-export default CornerstoneOverlays;

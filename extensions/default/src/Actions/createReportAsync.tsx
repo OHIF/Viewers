@@ -1,45 +1,66 @@
-/**
- *
- * @param {*} servicesManager
- */
-async function createReportAsync({
+import type { ReportResult } from './createReportStore';
+import { dataSourceSignal } from '../dataSourceSession';
+
+type CreateReportOptions = {
+  servicesManager: AppTypes.ServicesManager;
+  getReport: () => Promise<ReportResult | undefined>;
+  reportType?: string;
+  successMessage?: string;
+};
+
+/** Return a catalog ID only when the exact stored instance can be opened. */
+export default async function createReportAsync({
   servicesManager,
   getReport,
   reportType = 'Measurements',
   successMessage,
-}: withAppTypes) {
+}: CreateReportOptions): Promise<string[] | undefined> {
   const { displaySetService, uiNotificationService, uiDialogService } = servicesManager.services;
+  const signal = dataSourceSignal();
+  const title = 'Create Report';
 
   try {
-    const naturalizedReport = await getReport();
-
-    if (!naturalizedReport) {
+    const result = await getReport();
+    if (!result || signal.aborted) {
+      return;
+    }
+    if (result.kind !== 'stored') {
+      uiNotificationService.show({
+        title,
+        message: result.kind === 'download' ? 'Download started' : 'Copied to clipboard',
+        type: 'info',
+      });
       return;
     }
 
-    // addInstances is called by the store command (storeMeasurements/storeSegmentation),
-    // so the display set should already exist at this point.
-    const displaySet = displaySetService.getMostRecentDisplaySet();
-
-    const displaySetInstanceUID = displaySet.displaySetInstanceUID;
+    const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = result.instance;
+    const displaySet = displaySetService.getDisplaySetForSOPInstanceUID(
+      SOPInstanceUID,
+      SeriesInstanceUID
+    );
+    if (!displaySet || displaySet.StudyInstanceUID !== StudyInstanceUID) {
+      throw new Error('The report was stored, but its instance is unavailable in this viewer.');
+    }
 
     uiNotificationService.show({
-      title: 'Create Report',
+      title,
       message: successMessage ?? `${reportType} saved successfully`,
       type: 'success',
     });
-
-    return [displaySetInstanceUID];
+    return [displaySet.displaySetInstanceUID];
   } catch (error) {
+    if (signal.aborted) {
+      return;
+    }
     uiNotificationService.show({
-      title: 'Create Report',
+      title,
       message: error.message || `Failed to store ${reportType}`,
       type: 'error',
     });
-    throw new Error(`Failed to store ${reportType}. Error: ${error.message || 'Unknown error'}`);
+    throw error;
   } finally {
-    uiDialogService.hide('loading-dialog');
+    if (!signal.aborted) {
+      uiDialogService.hide('loading-dialog');
+    }
   }
 }
-
-export default createReportAsync;

@@ -1,3 +1,4 @@
+import type { ElementType } from 'react';
 import log from './../log.js';
 
 /**
@@ -7,13 +8,9 @@ import log from './../log.js';
  * DOM dynamically.
  */
 export default class ServiceProvidersManager {
-  public providers = {};
+  public providers: Record<string, ElementType> = {};
 
-  public constructor() {
-    this.providers = {};
-  }
-
-  registerProvider(serviceName, provider) {
+  registerProvider(serviceName: string, provider: ElementType) {
     if (!serviceName) {
       log.warn(
         'Attempting to register a provider to a null/undefined service name. Exiting early.'

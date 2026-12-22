@@ -469,5 +469,5 @@ jobs:
           fi
           echo "::error::This pull request declares CS3D_REF '${CS3D_REF}', a branch rather than a published version, so merging it would leave master depending on unreleased cornerstone3D code."
           echo "::error::Once the cornerstone3D change is released, change the line to '${CS3D_REF} now <version>' to keep the branch name as history while depending on the release."
-          echo "::error::Change the CS3D_REF line to a published version (e.g. 5.x) once the cornerstone3D change has been released, or remove the line if it is stale."
+          echo "::error::Change the CS3D_REF line to a published version (e.g. 6.x) once the cornerstone3D change has been released, or remove the line if it is stale."
           exit 1

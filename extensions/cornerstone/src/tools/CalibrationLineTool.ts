@@ -1,41 +1,15 @@
+import { Enums } from '@cornerstonejs/core';
 import { LengthTool, utilities } from '@cornerstonejs/tools';
+import type { Types as cstTypes } from '@cornerstonejs/tools';
 import { callInputDialog } from '@ohif/extension-default';
+import i18n from '@ohif/i18n';
 import getActiveViewportEnabledElement from '../utils/getActiveViewportEnabledElement';
 
 const { calibrateImageSpacing } = utilities;
 
-/**
- * Calibration Line tool works almost the same as the
- */
+// Keep native LengthTool drawing and override only the completion workflow.
 class CalibrationLineTool extends LengthTool {
   static toolName = 'CalibrationLine';
-
-  _renderingViewport: any;
-  _lengthToolRenderAnnotation = this.renderAnnotation;
-
-  renderAnnotation = (enabledElement, svgDrawingHelper) => {
-    const { viewport } = enabledElement;
-    this._renderingViewport = viewport;
-    return this._lengthToolRenderAnnotation(enabledElement, svgDrawingHelper);
-  };
-
-  _getTextLines(data, targetId) {
-    const [canvasPoint1, canvasPoint2] = data.handles.points.map(p =>
-      this._renderingViewport.worldToCanvas(p)
-    );
-    // for display, round to 2 decimal points
-    const lengthPx = Math.round(calculateLength2(canvasPoint1, canvasPoint2) * 100) / 100;
-
-    const textLines = [`${lengthPx}px`];
-
-    return textLines;
-  }
-}
-
-function calculateLength2(point1, point2) {
-  const dx = point1[0] - point2[0];
-  const dy = point1[1] - point2[1];
-  return Math.sqrt(dx * dx + dy * dy);
 }
 
 function calculateLength3(pos1, pos2) {
@@ -48,50 +22,64 @@ function calculateLength3(pos1, pos2) {
 
 export default CalibrationLineTool;
 
-export function onCompletedCalibrationLine(
+/**
+ * The image a calibration line calibrates: the image that the pane draws as
+ * it is. A pane that draws from a volume (a reformatted plane, or slices cut
+ * from the volume) has none to calibrate: the volume keeps the spacing of its
+ * grid, which a calibration of one of its images does not change.
+ */
+export function getCalibratedImageId(
+  metadata: { volumeId?: string; referencedImageId?: string } | undefined
+): string | undefined {
+  return metadata?.volumeId ? undefined : metadata?.referencedImageId;
+}
+
+/**
+ * Asks the real length of a completed calibration line and calibrates its
+ * image with it: a line measured `length` mm where the user says `distance`
+ * gets the scale `length / distance`. A line on a view drawn from a volume
+ * calibrates nothing, and says so. Resolves to whether an image was
+ * calibrated.
+ */
+export async function onCompletedCalibrationLine(
   servicesManager: AppTypes.ServicesManager,
-  csToolsEvent
-) {
-  const { uiDialogService, viewportGridService } = servicesManager.services;
-
-  // calculate length (mm) with the current Pixel Spacing
-  const annotationAddedEventDetail = csToolsEvent.detail;
-  const {
-    annotation: { metadata, data: annotationData },
-  } = annotationAddedEventDetail;
-  const { referencedImageId: imageId } = metadata;
-  const enabledElement = getActiveViewportEnabledElement(viewportGridService);
-  const { viewport } = enabledElement;
-
-  const length =
-    Math.round(
-      calculateLength3(annotationData.handles.points[0], annotationData.handles.points[1]) * 100
-    ) / 100;
-
-  const adjustCalibration = newLength => {
-    const spacingScale = newLength / length;
-
-    // trigger resize of the viewport to adjust the world/pixel mapping
-    calibrateImageSpacing(imageId, viewport.getRenderingEngine(), {
-      type: 'User',
-      scale: 1 / spacingScale,
+  csToolsEvent: Event
+): Promise<boolean> {
+  const { uiDialogService, uiNotificationService, viewportGridService } = servicesManager.services;
+  const { metadata, data } = (csToolsEvent as CustomEvent<{ annotation: cstTypes.Annotation }>)
+    .detail.annotation;
+  const imageId = getCalibratedImageId(metadata);
+  if (!imageId) {
+    uiNotificationService?.show({
+      title: i18n.t('Tools:Calibration'),
+      message: i18n.t(
+        'Tools:Calibration applies to an image shown as it was acquired. This view is drawn from a volume, so nothing was calibrated.'
+      ),
+      type: 'warning',
     });
-  };
+    return false;
+  }
+  const viewport = getActiveViewportEnabledElement(viewportGridService)?.viewport;
+  // The length in mm of the image's own pixel spacing: a calibration replaces an earlier one.
+  const [start, end] = data.handles.points;
+  const length = calculateLength3(start, end);
+  if (!viewport || !Number.isFinite(length) || length <= 0) {
+    return false;
+  }
 
-  return new Promise((resolve, reject) => {
-    if (!uiDialogService) {
-      reject('UIDialogService is not initiated');
-      return;
-    }
-
-    callInputDialog({
-      uiDialogService,
-      title: 'Calibration',
-      placeholder: 'Actual Physical distance (mm)',
-      defaultValue: `${length}`,
-    }).then(newValue => {
-      adjustCalibration(Number.parseFloat(newValue));
-      resolve(true);
-    });
+  const value = await callInputDialog({
+    uiDialogService,
+    title: 'Calibration',
+    placeholder: 'Actual Physical distance (mm)',
+    defaultValue: String(Math.round(length * 100) / 100),
   });
+  const distance = Number(value);
+  if (!Number.isFinite(distance) || distance <= 0) {
+    return false;
+  }
+  calibrateImageSpacing(imageId, viewport.getRenderingEngine(), {
+    type: Enums.CalibrationTypes.USER,
+    scale: length / distance,
+  });
+  return true;
 }

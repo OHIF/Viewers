@@ -8,7 +8,7 @@ window.config = {
   showLoadingIndicator: true,
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // filterQueryParam: false,
   defaultDataSourceName: 'orthanc',
   dataSources: [

@@ -82,9 +82,9 @@ try {
   const extDir = path.join(extParent, 'smoke-ext');
   const modeDir = path.join(modeParent, 'smoke-mode');
 
-  step('scaffold smoke-ext (extension: viewport,panel,commands)', () => {
+  step('scaffold smoke-ext (extension: viewport,panel,commands,sopClassHandler)', () => {
     run(
-      `node "${bin}" smoke-ext --template extension --modules viewport,panel,commands --yes --dir "${extParent}"`
+      `node "${bin}" smoke-ext --template extension --modules viewport,panel,commands,sopClassHandler --yes --dir "${extParent}"`
     );
     assert.ok(existsSync(path.join(extDir, 'package.json')));
   });
@@ -137,6 +137,12 @@ try {
     assert.equal(typeof ext.getViewportModule, 'function');
     assert.equal(typeof ext.getPanelModule, 'function');
     assert.equal(typeof ext.getCommandsModule, 'function');
+    // The SOP class handler ships with the split rule that names it.
+    const [handler] = ext.getSopClassHandlerModule({});
+    assert.ok(handler.handlerNames.length > 0 && typeof handler.extendDisplaySet === 'function');
+    const [rule] = ext.getCustomizationModule({});
+    assert.equal(rule.name, 'exampleDisplaySetRule');
+    assert.ok(rule.value.useMetadataDisplaySet, 'the customization carries the split rule');
     assert.equal(ext.getToolbarModule, undefined, 'unselected module pruned');
     assert.ok(!w.React, 'react must be externalized, not bundled or leaked');
     assert.ok(

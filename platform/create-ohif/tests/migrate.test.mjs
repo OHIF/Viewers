@@ -676,6 +676,85 @@ test('migrate flags paths outside the package named through Jest and Vitest mock
   assert.ok(!report.includes('"./inside"'), report);
 });
 
+test('migrate flags the OHIF APIs that the Cornerstone 6 viewer removed, outside comments', () => {
+  const target = scaffoldCliEra('extension', 'removed-apis-extension');
+  const lines = [
+    '// getDisplaySetsFromSeries in a comment is not flagged',
+    "const handler = { name: 'x', sopClassUids: [], getDisplaySetsFromSeries };",
+    "const ids = ['@ohif/extension-default.sopClassHandlerModule.stack'];",
+    'viewportGridService.setDisplaySetsForViewports(updates);',
+    "const viewport = '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg';",
+    "const kept = '@ohif/extension-default.sopClassHandlerModule.image';",
+    '',
+  ];
+  const file = path.join(target, 'src', 'legacy.ts');
+  fs.writeFileSync(file, lines.join('\n'));
+
+  // Applied, not a dry run: the scan still leaves the source alone.
+  const report = migrate(target);
+  for (const needle of [
+    'src/legacy.ts:2 uses getDisplaySetsFromSeries',
+    'src/legacy.ts:3 names the "stack" SOP class handler',
+    'src/legacy.ts:4 calls setDisplaySetsForViewport(s)',
+    'src/legacy.ts:5 names a SEG, RTSTRUCT or parametric map viewport',
+  ]) {
+    assert.ok(report.includes(`[flag]    ${needle}`), `${needle}\n---\n${report}`);
+  }
+  // Comments (here and in the CLI template's index.tsx) and current ids are not flagged.
+  assert.ok(!/legacy\.ts:[16] /.test(report), report);
+  assert.ok(!/src\/index\.tsx:\d+ uses getDisplaySetsFromSeries/.test(report), report);
+  // Flag-only: the source is left as it was.
+  assert.equal(fs.readFileSync(file, 'utf8'), lines.join('\n'));
+});
+
+test('migrate explains how to replace the old viewport, cache and hydration APIs', () => {
+  const target = scaffoldCliEra('extension', 'renamed-apis-extension');
+  const cases = [
+    [
+      "const tracked = '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked';",
+      '@ohif/extension-cornerstone.viewportModule.cornerstone',
+    ],
+    ['cornerstoneViewportService.getViewportInfo(id);', 'getViewportState'],
+    ['cornerstoneViewportService?.setViewportData(id, data);', 'setAssignments'],
+    ['const { cornerstoneCacheService } = services;', 'displaySetService'],
+    ['const adapter = getViewportAdapter(viewport);', 'getCornerstoneViewport'],
+    ['const cache = service.getDisplaySetCache();', 'getActiveDisplaySets'],
+    ['const { onElementEnabled } = props;', 'onViewportReady'],
+    ['viewportGridService.setViewportIsReady(id, true);', 'onViewportReady'],
+    ['useToggleOneUpViewportGridStore.getState();', 'toggleOneUp'],
+    ['measurementService.addRawMeasurement(source, data);', 'annotation'],
+    ['segmentationService.jumpToSegmentCenter(id, segment);', 'jumpToSegment('],
+    ['segmentationService.addOrUpdateSegmentation(data);', 'createLabelmapForDisplaySet'],
+    ["getCustomization('viewportNotification.hydrateSEGMessage');", 'read-only'],
+    ["getCustomization('measurement.promptHydrateStructuredReport');", 'read-only'],
+    ["const id = '@ohif/seg';", 'hanging protocol'],
+  ];
+  const kept = [
+    "const sr = '@ohif/extension-cornerstone-dicom-sr.viewportModule.dicom-sr';",
+    'const annotation = annotationState.getAnnotation(uid);',
+    'engine.enableViewport(options);',
+    'getViewportState(id);',
+    'segmentationService.jumpToSegment(id, index);',
+    'props.onViewportReady?.();',
+    '// getViewportInfo and onElementEnabled',
+  ];
+  const lines = [...cases.map(([line]) => line), ...kept];
+  const file = path.join(target, 'src', 'plugin.ts');
+  fs.writeFileSync(file, lines.join('\n'));
+  const report = migrate(target);
+  const warnings = report.split('\n').filter(line => line.includes('[flag]    src/plugin.ts:'));
+  cases.forEach(([, replacement], index) => {
+    assert.ok(
+      warnings.some(
+        line => line.includes('plugin.ts:' + (index + 1) + ' ') && line.includes(replacement)
+      ),
+      replacement + '\n' + report
+    );
+  });
+  assert.equal(warnings.length, cases.length);
+  assert.equal(fs.readFileSync(file, 'utf8'), lines.join('\n'));
+});
+
 test('migrate flags @ohif/ui imports, internal imports, and custom build config without rewriting them', () => {
   const target = scaffoldCliEra('extension', 'my-cli-extension');
   const custom = path.join(target, 'src', 'custom.tsx');
@@ -1083,13 +1162,13 @@ test("migrate moves shared cornerstone and dcmjs dependencies to peers on the ho
 
   const report = migrate(target);
   for (const needle of [
-    'dependencies: move "@cornerstonejs/core" "^3.32.5" to peerDependencies "^5.0.0" (the host provides @cornerstonejs/core 5',
+    'dependencies: move "@cornerstonejs/core" "^3.32.5" to peerDependencies "^6.0.0-beta.20" (the host provides @cornerstonejs/core 6',
     'dependencies: move "dcmjs" "1.0.0" to peerDependencies "^1.0.0"',
     // The dev copy is the author's: flagged, not rewritten.
-    'devDependencies["@cornerstonejs/core"]: "^3.32.5" — the host runs @cornerstonejs/core 5; update your dev copy to a 5.x release',
+    'devDependencies["@cornerstonejs/core"]: "^3.32.5" — the host runs @cornerstonejs/core 6; update your dev copy to a 6.x release',
     "devDependencies: dcmjs is a peer now, and peers aren't installed — if your code or tests import it, add a 1.x release",
     // Released with core but not shared, so it stays bundled and must match.
-    'dependencies["@cornerstonejs/adapters"]: "^3.32.5" — cornerstone\'s packages are released together, and the host runs @cornerstonejs/core 5.x',
+    'dependencies["@cornerstonejs/adapters"]: "^3.32.5" — cornerstone\'s packages are released together, and the host runs @cornerstonejs/core 6.x',
   ]) {
     assert.ok(report.includes(needle), `report must mention: ${needle}\n---\n${report}`);
   }
@@ -1097,18 +1176,25 @@ test("migrate moves shared cornerstone and dcmjs dependencies to peers on the ho
   assert.ok(!report.includes('["@cornerstonejs/codec-charls"]'), report);
   // The entries flagged above aren't also asked to be pinned.
   const pinFlags = report.split('\n').filter(line => line.includes('not pinned to exact versions'));
-  assert.ok(pinFlags.some(line => line.includes('@cornerstonejs/codec-charls')), pinFlags.join('\n'));
-  assert.ok(!pinFlags.some(line => /adapters|@cornerstonejs\/core/.test(line)), pinFlags.join('\n'));
+  assert.ok(
+    pinFlags.some(line => line.includes('@cornerstonejs/codec-charls')),
+    pinFlags.join('\n')
+  );
+  assert.ok(
+    !pinFlags.some(line => /adapters|@cornerstonejs\/core/.test(line)),
+    pinFlags.join('\n')
+  );
   assert.ok(/Note: the versions of [^\n]*@cornerstonejs\/core/.test(report), report);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8'));
-  assert.equal(pkg.peerDependencies['@cornerstonejs/core'], '^5.0.0');
+  assert.equal(pkg.peerDependencies['@cornerstonejs/core'], '^6.0.0-beta.20');
   assert.equal(pkg.peerDependencies.dcmjs, '^1.0.0');
-  assert.ok(
-    !('@cornerstonejs/core' in pkg.dependencies) && !('dcmjs' in pkg.dependencies)
-  );
+  assert.ok(!('@cornerstonejs/core' in pkg.dependencies) && !('dcmjs' in pkg.dependencies));
   assert.equal(pkg.devDependencies['@cornerstonejs/core'], '^3.32.5');
-  assert.ok(!migrate(target, '--dry-run').includes('move "@cornerstonejs/core"'), 'second run moves nothing');
+  assert.ok(
+    !migrate(target, '--dry-run').includes('move "@cornerstonejs/core"'),
+    'second run moves nothing'
+  );
 });
 
 test("migrate inside a checkout keeps shared packages in place, on the checkout's versions", () => {

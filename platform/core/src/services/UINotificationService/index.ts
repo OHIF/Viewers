@@ -1,13 +1,48 @@
-const serviceImplementation = {
-  _hide: () => console.debug('hide() NOT IMPLEMENTED'),
-  _show: showArguments => {
-    console.debug('show() NOT IMPLEMENTED');
-    return null;
-  },
-  _customComponent: null,
-};
+import type { ComponentType } from 'react';
+import { ServiceImplementation } from '../_shared/ServiceImplementation';
 
 type ToastType = 'success' | 'error' | 'info' | 'warning' | 'loading';
+
+/** What `uiNotificationService.show` takes. */
+export interface NotificationOptions {
+  title: string;
+  message: string | ((data?: any) => string);
+  duration?: number;
+  position?:
+    | 'top-left'
+    | 'top-right'
+    | 'bottom-left'
+    | 'bottom-right'
+    | 'top-center'
+    | 'bottom-center';
+  type?: ToastType;
+  autoClose?: boolean;
+  promise?: Promise<any>;
+  promiseMessages?: {
+    loading?: string;
+    success?: string | ((data: any) => string);
+    error?: string | ((error: any) => string);
+  };
+  id?: string;
+  allowDuplicates?: boolean;
+  deduplicationInterval?: number;
+  action?: {
+    label: string;
+    onClick: () => void;
+  };
+}
+
+/** One notification as the service hands it to the provider. */
+export type NotificationRequest = Omit<NotificationOptions, 'promise' | 'promiseMessages'>;
+
+/** What a notification provider lends to `uiNotificationService`. */
+export interface NotificationImplementation {
+  /** Shows a notification and returns its id. */
+  show: (notification: NotificationRequest) => string;
+  hide: (id: string) => void;
+  /** Renders the shown notifications in place of the provider's toaster. */
+  customComponent: ComponentType<{ options: NotificationRequest[] }> | null;
+}
 
 class UINotificationService {
   static REGISTRATION = {
@@ -18,39 +53,38 @@ class UINotificationService {
     },
   };
 
+  private readonly implementation = new ServiceImplementation<NotificationImplementation>({
+    hide: () => console.debug('hide() NOT IMPLEMENTED'),
+    show: () => {
+      console.debug('show() NOT IMPLEMENTED');
+      return null;
+    },
+    customComponent: null,
+  });
+
+  // The methods are bound to this service: a caller may keep `show` or `hide`
+  // and call it later. They always reach the provider bound at call time.
+
   /**
    * This provides flexibility in customizing the Notification default component
    *
-   * @returns {React.Component}
+   * @returns The custom component, or null
    */
-  getCustomComponent() {
-    return serviceImplementation._customComponent;
-  }
+  getCustomComponent = (): NotificationImplementation['customComponent'] =>
+    this.implementation.get('customComponent');
+
+  subscribeToCustomComponent = this.implementation.subscribe;
 
   /**
+   * Lends the service a provider's implementation, such as
+   * `{ hide, show }` or `{ customComponent }`. Members left unset keep their
+   * current binding.
    *
-   *
-   * @param {*} {
-   *   hide: hideImplementation,
-   *   show: showImplementation,
-   *   component: componentImplementation
-   * }
+   * @returns Releases this binding. A newer binding stays in place.
    */
-  public setServiceImplementation({
-    hide: hideImplementation,
-    show: showImplementation,
-    customComponent: customComponentImplementation,
-  }): void {
-    if (hideImplementation) {
-      serviceImplementation._hide = hideImplementation;
-    }
-    if (showImplementation) {
-      serviceImplementation._show = showImplementation;
-    }
-    if (customComponentImplementation) {
-      serviceImplementation._customComponent = customComponentImplementation;
-    }
-  }
+  public setServiceImplementation = (
+    implementation: Partial<NotificationImplementation>
+  ): (() => void) => this.implementation.bind(implementation);
 
   /**
    * Hides/dismisses the notification, if currently shown
@@ -58,13 +92,13 @@ class UINotificationService {
    * @param {number} id - id of the notification to hide/dismiss
    * @returns undefined
    */
-  public hide(id: string) {
+  public hide = (id: string): void => {
     if (process.env.TEST_ENV === 'true') {
       return;
     }
 
-    return serviceImplementation._hide(id);
-  }
+    return this.implementation.get('hide')(id);
+  };
 
   /**
    * Create and show a new UI notification; returns the
@@ -87,7 +121,7 @@ class UINotificationService {
    * @param {function} notification.action.onClick - The function to call when the action button is clicked
    * @returns {string} id - The ID of the created notification
    */
-  show({
+  show = ({
     title,
     message,
     duration = 2000,
@@ -100,39 +134,13 @@ class UINotificationService {
     allowDuplicates = false,
     deduplicationInterval = 30000,
     action,
-  }: {
-    title: string;
-    message: string | ((data?: any) => string);
-    duration?: number;
-    position?:
-      | 'top-left'
-      | 'top-right'
-      | 'bottom-left'
-      | 'bottom-right'
-      | 'top-center'
-      | 'bottom-center';
-    type?: ToastType;
-    autoClose?: boolean;
-    promise?: Promise<any>;
-    promiseMessages?: {
-      loading?: string;
-      success?: string | ((data: any) => string);
-      error?: string | ((error: any) => string);
-    };
-    id?: string;
-    allowDuplicates?: boolean;
-    deduplicationInterval?: number;
-    action?: {
-      label: string;
-      onClick: () => void;
-    };
-  }): string {
+  }: NotificationOptions): string => {
     if (process.env.TEST_ENV === 'true') {
       return;
     }
 
     if (promise && promiseMessages) {
-      const loadingId = serviceImplementation._show({
+      const loadingId = this.implementation.get('show')({
         title,
         message: promiseMessages.loading || 'Loading...',
         type: 'loading',
@@ -150,7 +158,7 @@ class UINotificationService {
               ? promiseMessages.success(data)
               : promiseMessages.success || 'Success';
 
-          serviceImplementation._show({
+          this.implementation.get('show')({
             title,
             message: successMessage,
             type: 'success',
@@ -170,7 +178,7 @@ class UINotificationService {
               ? promiseMessages.error(error)
               : promiseMessages.error || 'Error';
 
-          serviceImplementation._show({
+          this.implementation.get('show')({
             title,
             message: errorMessage,
             type: 'error',
@@ -189,7 +197,7 @@ class UINotificationService {
       return loadingId;
     }
 
-    return serviceImplementation._show({
+    return this.implementation.get('show')({
       title,
       message,
       duration,
@@ -201,7 +209,7 @@ class UINotificationService {
       deduplicationInterval,
       action,
     });
-  }
+  };
 }
 
 export default UINotificationService;

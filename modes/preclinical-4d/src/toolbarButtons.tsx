@@ -1,5 +1,5 @@
 import { toolGroupIds } from './initToolGroups';
-import { ViewportGridService } from '@ohif/core';
+import { type Types, ViewportGridService } from '@ohif/core';
 import i18n from 'i18next';
 
 const setToolActiveToolbar = {
@@ -18,7 +18,7 @@ const callbacks = (toolName: string) => [
   },
 ];
 
-const toolbarButtons = [
+const toolbarButtons: Types.Button[] = [
   {
     id: 'MeasurementTools',
     uiType: 'ohif.toolButtonList',
@@ -48,14 +48,14 @@ const toolbarButtons = [
     },
   },
   {
-    id: 'modalityLoadBadge',
-    uiType: 'ohif.modalityLoadBadge',
+    id: 'findingsBadge',
+    uiType: 'ohif.findingsBadge',
     props: {
       icon: 'Status',
       label: i18n.t('Buttons:Status'),
       tooltip: i18n.t('Buttons:Status'),
       evaluate: {
-        name: 'evaluate.modalityLoadBadge',
+        name: 'evaluate.findingsBadge',
         hideWhenDisabled: true,
       },
     },
@@ -225,6 +225,7 @@ const toolbarButtons = [
   {
     id: 'ProgressDropdown',
     uiType: 'ohif.progressDropdown',
+    props: {},
   },
   {
     id: 'RectangleROIStartEndThreshold',

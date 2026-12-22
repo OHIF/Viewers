@@ -37,12 +37,7 @@ export function WindowLevelActionMenuContent({
   align,
   side,
   onVisibilityChange,
-}: {
-  viewportId: string;
-  align?: string;
-  side?: string;
-  onVisibilityChange?: (isVisible: boolean) => void;
-}): ReactElement<any> {
+}: WindowLevelActionMenuProps): ReactElement<any> {
   const { t } = useTranslation('WindowLevelActionMenu');
   // Use a stable key for the menu to avoid infinite re-renders
   const menuKey = `${viewportId}`;
@@ -50,7 +45,7 @@ export function WindowLevelActionMenuContent({
   const {
     is3DVolume,
     colorbarProperties,
-    windowLevelPresets,
+    allWindowLevelPresets,
     volumeRenderingPresets,
     volumeRenderingQualityRange,
   } = useViewportRendering(viewportId);
@@ -73,13 +68,13 @@ export function WindowLevelActionMenuContent({
             key="colorLUTPresets"
             itemLabel={t('Color LUT')}
             itemIcon="icon-color-lut"
-            className="flex h-[calc(100%-32px)] flex-col"
           >
             <Colormap viewportId={viewportId} />
           </AllInOneMenu.SubMenu>
         )}
 
-        {windowLevelPresets?.length > 0 && !is3DVolume && (
+        {/* Any image layer of the pane with presets of its modality, e.g. the CT under a PT. */}
+        {allWindowLevelPresets.length > 0 && !is3DVolume && (
           <AllInOneMenu.SubMenu
             key="windowLevelPresets"
             itemLabel={t('Modality Window Presets')}

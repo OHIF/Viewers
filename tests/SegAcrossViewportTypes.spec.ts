@@ -1,15 +1,17 @@
 import type { Page } from '@playwright/test';
 
 import {
-  checkForGridScreenshot,
+  getViewportCanvasStats,
+  reduce3DViewportSize,
   checkForViewportScreenshot,
   expect,
   screenShotPaths,
   test,
-  visitStudyAndHydrate,
+  visitStudy,
   waitForRenderCycleForAction,
   waitForViewportsRendered,
 } from './utils';
+import { getPaneFindings, getPaneIds } from './utils/findings';
 import { expectRowNotSelected, expectRowSelected } from './utils/assertions';
 
 const STUDY_UID = '1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458';
@@ -22,6 +24,51 @@ const NEW_LIVER_CSS_RGB = 'rgb(30, 144, 255)';
 
 const MAX_DIFF_PIXEL_RATIO = 0.002;
 
+// The two kidney contours straddle the sagittal plane. The liver intersects
+// all three planes. Check the actual DICOM colors on the canvas, including
+// the right kidney (CIELab 42319, 26448, 26369).
+async function expectMPRContours(page: Page, recolored = false) {
+  const ids = await getPaneIds(page);
+  expect(ids).toHaveLength(3);
+  for (const [plane, viewportId] of ids.entries()) {
+    await expect
+      .poll(
+        async () => {
+          const { colors, width, height } = await getViewportCanvasStats({
+            page,
+            viewportId,
+            palette: {
+              liver: [217, 130, 101],
+              blue: [30, 144, 255],
+              rightKidney: [58, 171, 201],
+              leftKidney: [10, 203, 154],
+            },
+          });
+          const liver = recolored ? colors.blue : colors.liver;
+          const otherColor = recolored ? colors.liver : colors.blue;
+          const { rightKidney, leftKidney } = colors;
+          return {
+            liver:
+              liver.pixels > 200 &&
+              liver.xMax < width / 2 &&
+              liver.yMin > height / 3 &&
+              liver.yMax < (height * 2) / 3,
+            otherColor: otherColor.pixels,
+            right: rightKidney.pixels > 250 && rightKidney.xMax < width / 2,
+            left: leftKidney.pixels > 250 && leftKidney.xMin > width / 2,
+          };
+        },
+        { message: viewportId, timeout: 30000 }
+      )
+      .toEqual({
+        liver: true,
+        otherColor: 0,
+        right: plane !== 1,
+        left: plane !== 1,
+      });
+  }
+}
+
 async function switchLayout(page: Page, selectLayout: () => Promise<void>) {
   await waitForRenderCycleForAction(page, selectLayout, {
     needsRenderTimeout: 20000,
@@ -31,13 +78,12 @@ async function switchLayout(page: Page, selectLayout: () => Promise<void>) {
 
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
-    await visitStudyAndHydrate({
-      page,
-      leftPanelPageObject,
-      DOMOverlayPageObject,
-      studyInstanceUID: STUDY_UID,
-      modality: 'SEG',
-    });
+    await visitStudy(page, STUDY_UID, 'segmentation', 2000);
+    await leftPanelPageObject.loadSeriesByModality('SEG');
+    const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+    await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
+    await badge.editCopy.click();
+    await expect(badge.locator).toContainText('Editing copy');
 
     await expect(rightPanelPageObject.labelMapSegmentationPanel.panel.rows).toHaveCount(
       SEGMENT_COUNT
@@ -46,19 +92,21 @@ test.beforeEach(
   }
 );
 
-test('keeps the labelmap drawn from a stack through MPR and back to one viewport', async ({
+test('keeps the labelmap drawn in the acquisition plane through MPR and back to one viewport', async ({
   page,
   leftPanelPageObject,
   mainToolbarPageObject,
   rightPanelPageObject,
   viewportPageObject,
 }) => {
-  const initialStack = await viewportPageObject.active;
-  await expect.poll(() => initialStack.getViewportType()).toBe('stack');
+  const acquisition = await viewportPageObject.active;
+  const workingCopy = (await getPaneFindings(page, 'default')).activeSegmentationId;
+  expect(workingCopy).toBeTruthy();
+  await expect.poll(() => acquisition.getViewportType()).toBe('planar');
   await checkForViewportScreenshot({
     page,
-    viewport: initialStack,
-    screenshotPath: screenShotPaths.segAcrossViewportTypes.stackBeforeMPR,
+    viewport: acquisition,
+    screenshotPath: screenShotPaths.segAcrossViewportTypes.acquisitionBeforeMPR,
     maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
   });
 
@@ -68,19 +116,21 @@ test('keeps the labelmap drawn from a stack through MPR and back to one viewport
   await expect(rightPanelPageObject.labelMapSegmentationPanel.panel.rows).toHaveCount(
     SEGMENT_COUNT
   );
-  await checkForGridScreenshot({
-    page,
-    viewportPageObject,
-    screenshotPath: screenShotPaths.segAcrossViewportTypes.mprFromStack,
-    maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
-  });
+  await expectMPRContours(page);
 
-  // Switch back to a 1x1 grid, then reload the CT series. The 1x1 grid keeps MPR's volume
-  // viewport, so the series reloads into a volume viewport, not a stack.
+  // Restore a single pane, then reload the CT series.
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.grid(1, 1).click());
   await expect(viewportPageObject.panes).toHaveCount(1);
 
   await switchLayout(page, () => leftPanelPageObject.loadSeriesByModality('CT'));
+  const [id] = await getPaneIds(page);
+  await expect
+    .poll(async () => (await getPaneFindings(page, id))?.activeSegmentationId)
+    .toBe(workingCopy);
+  // Reloading the same CT keeps the MPR slice. Return to the first image to
+  // compare the original acquisition and its segmentation at the same location.
+  await (await viewportPageObject.active).sliceNavigation.toFirstSlice();
+  await waitForViewportsRendered(page);
 
   await expect(rightPanelPageObject.labelMapSegmentationPanel.panel.rows).toHaveCount(
     SEGMENT_COUNT
@@ -103,20 +153,23 @@ test('keeps every segment when switching from 3D to MPR', async ({
 
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.threeDOnly.click());
   await expect
-    .poll(async () => (await viewportPageObject.active).getViewportType())
+    .poll(async () => (await viewportPageObject.active).getViewportType(), { timeout: 60_000 })
     .toBe('volume3d');
   await expect(rows).toHaveCount(SEGMENT_COUNT);
+  await reduce3DViewportSize(page);
+  const [viewportId] = await getPaneIds(page);
+  await expect
+    .poll(async () => (await getPaneFindings(page, viewportId))?.segmentations[0], {
+      timeout: 60_000,
+    })
+    .toMatchObject({ representation: 'Surface', visible: true, wouldDraw: true });
+  await waitForViewportsRendered(page, { timeout: 60_000 });
 
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.MPR.click());
   await expect(viewportPageObject.panes).toHaveCount(3);
 
   await expect(rows).toHaveCount(SEGMENT_COUNT);
-  await checkForGridScreenshot({
-    page,
-    viewportPageObject,
-    screenshotPath: screenShotPaths.segAcrossViewportTypes.mprAfter3D,
-    maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
-  });
+  await expectMPRContours(page);
 });
 
 test('keeps a changed segment color after switching to MPR', async ({
@@ -128,7 +181,7 @@ test('keeps a changed segment color after switching to MPR', async ({
   const liver = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(LIVER_ROW);
   await expect(liver.title).toHaveText('Liver');
 
-  // The hydrated slice doesn't show the liver; clicking its row centers the stack on it.
+  // Select the liver to navigate to a slice that shows it.
   await waitForRenderCycleForAction(page, () => liver.click());
 
   await waitForRenderCycleForAction(page, () => liver.actions.changeColor(NEW_LIVER_HEX));
@@ -136,7 +189,7 @@ test('keeps a changed segment color after switching to MPR', async ({
   await checkForViewportScreenshot({
     page,
     viewport: await viewportPageObject.active,
-    screenshotPath: screenShotPaths.segAcrossViewportTypes.stackAfterColorChange,
+    screenshotPath: screenShotPaths.segAcrossViewportTypes.acquisitionAfterColorChange,
     maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
   });
 
@@ -144,12 +197,7 @@ test('keeps a changed segment color after switching to MPR', async ({
   await expect(viewportPageObject.panes).toHaveCount(3);
 
   await expect(liver.rowDataColorHex).toHaveCSS('background-color', NEW_LIVER_CSS_RGB);
-  await checkForGridScreenshot({
-    page,
-    viewportPageObject,
-    screenshotPath: screenShotPaths.segAcrossViewportTypes.mprAfterColorChange,
-    maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
-  });
+  await expectMPRContours(page, true);
 });
 
 test('keeps the selected segment selected across viewport types', async ({
@@ -164,7 +212,7 @@ test('keeps the selected segment selected across viewport types', async ({
   await expect(spleen.title).toHaveText('Spleen');
   await expect(liver.title).toHaveText('Liver');
 
-  // Hydration makes the first segment active.
+  // The new working copy starts with the first segment active.
   await expectRowSelected(spleen);
   await expectRowNotSelected(liver);
 
@@ -179,7 +227,7 @@ test('keeps the selected segment selected across viewport types', async ({
 
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.threeDOnly.click());
   await expect
-    .poll(async () => (await viewportPageObject.active).getViewportType())
+    .poll(async () => (await viewportPageObject.active).getViewportType(), { timeout: 60_000 })
     .toBe('volume3d');
   await expectRowSelected(liver);
   await expectRowNotSelected(spleen);

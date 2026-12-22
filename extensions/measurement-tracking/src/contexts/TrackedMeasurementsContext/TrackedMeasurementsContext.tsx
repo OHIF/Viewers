@@ -1,39 +1,36 @@
-import React, { useContext, useEffect, useMemo } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Machine } from 'xstate';
 import { useMachine } from '@xstate/react';
 import { useViewportGrid } from '@ohif/ui-next';
 import { machineConfiguration, defaultOptions, RESPONSE } from './measurementTrackingMachine';
 import { measurementTrackingMode } from './promptBeginTracking';
-import hydrateStructuredReport from './hydrateStructuredReport';
 import { useAppConfig } from '@state';
 import {
   promptBeginTrackingWrapper,
-  promptHydrateStructuredReportWrapper,
   promptTrackNewSeriesWrapper,
   promptTrackNewStudyWrapper,
   promptLabelAnnotationWrapper,
   promptSaveReportWrapper,
-  promptHasDirtyAnnotationsWrapper,
 } from './promptWrapperFunctions';
+import { isDrawing, getReportTarget, trackedEditableFilter } from './structuredReports';
+import { applyTrackingStyle, applyTrackingStyles, isPaneTracked } from './trackingStyles';
 
-const TrackedMeasurementsContext = React.createContext();
+function useTrackingMachine(machineOptions: typeof defaultOptions) {
+  const [machine] = useState(() => Machine(machineConfiguration, machineOptions));
+  const [state, send] = useMachine(machine);
+  return [state, send] as const;
+}
+
+const TrackedMeasurementsContext =
+  React.createContext<ReturnType<typeof useTrackingMachine>>(undefined);
 TrackedMeasurementsContext.displayName = 'TrackedMeasurementsContext';
 const useTrackedMeasurements = () => useContext(TrackedMeasurementsContext);
 
-const SR_SOP_CLASS_HANDLER_ID =
-  '@ohif/extension-cornerstone-dicom-sr.sopClassHandlerModule.dicom-sr';
-const COMPREHENSIVE_3D_SR_SOP_CLASS_HANDLER_ID =
-  '@ohif/extension-cornerstone-dicom-sr.sopClassHandlerModule.dicom-sr-3d';
-
-const hasValidSOPClassHandlerId = displaySet => {
-  return [SR_SOP_CLASS_HANDLER_ID, COMPREHENSIVE_3D_SR_SOP_CLASS_HANDLER_ID].includes(
-    displaySet.SOPClassHandlerId
-  );
-};
-
 /**
- *
- * @param {*} param0
+ * The measurement tracking of a mode. It needs no viewport of its own: it
+ * follows the measurements that users draw, styles every pane by whether it
+ * shows a tracked series. A report is edited in its own collection and can
+ * be opened alongside unrelated tracked drawings.
  */
 function TrackedMeasurementsContextProvider(
   { servicesManager, commandsManager, extensionManager }: withAppTypes, // Bound by consumer
@@ -45,153 +42,45 @@ function TrackedMeasurementsContextProvider(
   const { activeViewportId, viewports } = viewportGrid;
   const {
     measurementService,
-    displaySetService,
     customizationService,
     trackedMeasurementsService,
+    cornerstoneViewportService,
   } = servicesManager.services as AppTypes.Services;
 
   const machineOptions = Object.assign({}, defaultOptions);
   machineOptions.actions = Object.assign({}, machineOptions.actions, {
-    jumpToFirstMeasurementInActiveViewport: (ctx, evt) => {
-      const { trackedStudy, trackedSeries } = ctx;
-      const { viewportId: activeViewportId } = evt.data;
-      const measurements = measurementService.getMeasurements();
-      const trackedMeasurements = measurements.filter(
-        m => trackedStudy === m.referenceStudyUID && trackedSeries.includes(m.referenceSeriesUID)
-      );
-
-      console.log(
-        'jumping to measurement reset viewport',
-        activeViewportId,
-        trackedMeasurements[0]
-      );
-
-      const referencedDisplaySetUID = trackedMeasurements[0].displaySetInstanceUID;
-      const referencedDisplaySet = displaySetService.getDisplaySetByUID(referencedDisplaySetUID);
-
-      const referencedImages = referencedDisplaySet.images;
-      const isVolumeIdReferenced = referencedImages[0].imageId.startsWith('volumeId');
-
-      const measurementData = trackedMeasurements[0].data;
-
-      let imageIndex = 0;
-      if (!isVolumeIdReferenced && measurementData) {
-        // if it is imageId referenced find the index of the imageId, we don't have
-        // support for volumeId referenced images yet
-        imageIndex = referencedImages.findIndex(image => {
-          const imageIdToUse = Object.keys(measurementData)[0].substring(8);
-          return image.imageId === imageIdToUse;
-        });
-
-        if (imageIndex === -1) {
-          console.warn('Could not find image index for tracked measurement, using 0');
-          imageIndex = 0;
-        }
-      }
-
-      viewportGridService.setDisplaySetsForViewport({
-        viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
-        viewportOptions: {
-          initialImageOptions: {
-            index: imageIndex,
-          },
-        },
-      });
-    },
-
-    jumpToSameImageInActiveViewport: (ctx, evt) => {
-      const { trackedStudy, trackedSeries } = ctx;
-      const { viewportId: activeViewportId } = evt.data;
-      const measurements = measurementService.getMeasurements();
-      const trackedMeasurements = measurements.filter(
-        m => trackedStudy === m.referenceStudyUID && trackedSeries.includes(m.referenceSeriesUID)
-      );
-
-      // Jump to the last tracked measurement - most recent
-      if (!trackedMeasurements?.length) {
-        console.warn(
-          "Didn't find any tracked measurements",
-          measurements,
-          trackedStudy,
-          trackedSeries
-        );
-        return;
-      }
-      const trackedMeasurement = trackedMeasurements[trackedMeasurements.length - 1];
-      const referencedDisplaySetUID = trackedMeasurement.displaySetInstanceUID;
-
-      // update the previously stored positionPresentation with the new viewportId
-      // presentation so that when we put the referencedDisplaySet back in the viewport
-      // it will be in the correct position zoom and pan
-      commandsManager.runCommand('updateStoredPositionPresentation', {
-        viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
-        referencedImageId: trackedMeasurement.referencedImageId,
-      });
-
-      viewportGridService.setDisplaySetsForViewport({
-        viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
-      });
-    },
     showStructuredReportDisplaySetInActiveViewport: (ctx, evt) => {
       const uids = evt.data?.createdDisplaySetInstanceUIDs;
       if (uids?.length > 0) {
-        const StructuredReportDisplaySetInstanceUID = uids[0];
-
-        viewportGridService.setDisplaySetsForViewport({
-          viewportId: evt.data.viewportId,
-          displaySetInstanceUIDs: [StructuredReportDisplaySetInstanceUID],
-        });
+        openInViewport(evt.data.viewportId, uids[0]);
       }
     },
     discardPreviouslyTrackedMeasurements: (ctx, evt) => {
-      const measurements = measurementService.getMeasurements();
-      const filteredMeasurements = measurements.filter(ms =>
-        ctx.prevTrackedSeries.includes(ms.referenceSeriesUID)
+      const measurements = measurementService.getMeasurements(
+        measurement =>
+          isDrawing(measurement) && ctx.prevTrackedSeries.includes(measurement.referenceSeriesUID)
       );
-      const measurementIds = filteredMeasurements.map(fm => fm.id);
-
-      for (let i = 0; i < measurementIds.length; i++) {
-        measurementService.remove(measurementIds[i]);
-      }
+      measurementService.removeMany(measurements.map(measurement => measurement.uid));
+    },
+    clearSavedMeasurements: (_ctx, evt) => {
+      const saved = new Set(evt.data.savedMeasurementUIDs);
+      measurementService.clearMeasurements(row => isDrawing(row) && saved.has(row.uid));
+      measurementService.setIsMeasurementDeletedIndividually(false);
     },
     clearAllMeasurements: (ctx, evt) => {
       const trackingContext = evt.trackedStudy
         ? { StudyInstanceUID: evt.trackedStudy, SeriesInstanceUIDs: [...(evt.trackedSeries || [])] }
         : undefined;
+      // A report open for review is read-only: it stays.
       measurementService.clearMeasurements(
-        undefined,
+        trackingContext ? trackedEditableFilter(evt) : isDrawing,
         trackingContext ? { trackingContext } : undefined
       );
       measurementService.setIsMeasurementDeletedIndividually(false);
     },
-    clearDisplaySetHydratedState: (ctx, evt) => {
-      const { displaySetInstanceUID } = evt.data ?? evt;
-
-      const displaysets = displaySetService.getActiveDisplaySets();
-      displaysets?.forEach(displayset => {
-        if (
-          displayset.Modality === 'SR' &&
-          displayset.displaySetInstanceUID !== displaySetInstanceUID &&
-          displayset.isHydrated
-        ) {
-          displayset.isHydrated = false;
-          displayset.isLoaded = false;
-        }
-      });
-    },
     updatedViewports: (ctx, evt) => {
-      const { hangingProtocolService } = servicesManager.services;
       const { displaySetInstanceUID, viewportId } = evt.data ?? evt;
-
-      const updatedViewports = hangingProtocolService.getViewportsRequireUpdate(
-        viewportId,
-        displaySetInstanceUID
-      );
-
-      viewportGridService.setDisplaySetsForViewports(updatedViewports);
+      openInViewport(viewportId, displaySetInstanceUID);
     },
   });
   machineOptions.services = Object.assign({}, machineOptions.services, {
@@ -216,24 +105,6 @@ function TrackedMeasurementsContextProvider(
       extensionManager,
       appConfig,
     }),
-    promptHydrateStructuredReport: promptHydrateStructuredReportWrapper.bind(null, {
-      servicesManager,
-      extensionManager,
-      commandsManager,
-      appConfig,
-    }),
-    promptHasDirtyAnnotations: promptHasDirtyAnnotationsWrapper.bind(null, {
-      servicesManager,
-      extensionManager,
-      commandsManager,
-      appConfig,
-    }),
-    hydrateStructuredReport: hydrateStructuredReport.bind(null, {
-      servicesManager,
-      extensionManager,
-      commandsManager,
-      appConfig,
-    }),
     promptLabelAnnotation: promptLabelAnnotationWrapper.bind(null, {
       servicesManager,
       extensionManager,
@@ -249,50 +120,37 @@ function TrackedMeasurementsContextProvider(
       const labelConfig = customizationService.getCustomization('measurementLabels');
       return evt.data && evt.data.userResponse === RESPONSE.NO_NEVER && labelConfig?.labelOnMeasure;
     },
-    isSimplifiedConfig: (ctx, evt, condMeta) => {
-      return appConfig?.measurementTrackingMode === measurementTrackingMode.SIMPLIFIED;
-    },
     simplifiedAndLoadSR: (ctx, evt, condMeta) => {
       return (
         appConfig?.measurementTrackingMode === measurementTrackingMode.SIMPLIFIED &&
-        evt.data?.isBackupSave === false
-      );
-    },
-    hasDirtyAndSimplified: (ctx, evt, condMeta) => {
-      const measurements = measurementService.getMeasurements();
-      const hasDirtyMeasurements =
-        measurements.some(measurement => measurement.isDirty) ||
-        (measurements.length && measurementService.getIsMeasurementDeletedIndividually());
-      return (
-        appConfig?.measurementTrackingMode === measurementTrackingMode.SIMPLIFIED &&
-        hasDirtyMeasurements
+        evt.data?.userResponse === RESPONSE.CREATE_REPORT &&
+        evt.data.savedMeasurementUIDs?.length > 0 &&
+        evt.data.isBackupSave === false
       );
     },
   });
 
-  // TODO: IMPROVE
-  // - Add measurement_updated to cornerstone; debounced? (ext side, or consumption?)
-  // - Friendlier transition/api in front of measurementTracking machine?
-  // - Blocked: viewport overlay shouldn't clip when resized
-  // TODO: PRIORITY
-  // - Fix "ellipses" series description dynamic truncate length
-  // - Fix viewport border resize
-  // - created/destroyed hooks for extensions (cornerstone measurement subscriptions in it's `init`)
+  /** Opens a display set in a pane; a report opens on the images it measures. */
+  function openInViewport(viewportId: string, displaySetInstanceUID: string) {
+    if (!viewportId || !displaySetInstanceUID) {
+      return;
+    }
+    viewportGridService
+      .open(viewportId, displaySetInstanceUID)
+      .catch(error => console.warn(`Tracking: ${displaySetInstanceUID} did not open`, error));
+  }
 
-  const measurementTrackingMachine = useMemo(() => {
-    return Machine(machineConfiguration, machineOptions);
-  }, []); // Empty dependency array ensures this is only created once
-
-  const [trackedMeasurements, sendTrackedMeasurementsEvent] = useMachine(
-    measurementTrackingMachine
-  );
+  const [trackedMeasurements, sendTrackedMeasurementsEvent] = useTrackingMachine(machineOptions);
+  const assignment = viewports.get(activeViewportId)?.assignment;
+  const report = getReportTarget(servicesManager, assignment);
+  const trackedSeries = report?.series ?? trackedMeasurements?.context?.trackedSeries;
 
   // Update TrackedMeasurementsService when trackedSeries changes in context
   useEffect(() => {
-    if (trackedMeasurements?.context?.trackedSeries && trackedMeasurementsService) {
-      trackedMeasurementsService.updateTrackedSeries(trackedMeasurements.context.trackedSeries);
+    if (trackedSeries && trackedMeasurementsService) {
+      trackedMeasurementsService.updateTrackedSeries(trackedSeries);
     }
-  }, [trackedMeasurements?.context?.trackedSeries, trackedMeasurementsService]);
+  }, [trackedSeries, trackedMeasurementsService]);
 
   useEffect(() => {
     // Update the state machine with the active viewport ID
@@ -301,85 +159,57 @@ function TrackedMeasurementsContextProvider(
     });
   }, [activeViewportId, sendTrackedMeasurementsEvent]);
 
-  // ~~ Listen for changes to ViewportGrid for potential SRs hung in panes when idle
+  // A measurement that a user finished drawing asks to be tracked. Imports (a
+  // report that loads, a copy, a restore) are not drawings.
   useEffect(() => {
-    const triggerPromptHydrateFlow = async () => {
-      if (viewports.size > 0) {
-        const activeViewport = viewports.get(activeViewportId);
-
-        if (!activeViewport || !activeViewport?.displaySetInstanceUIDs?.length) {
+    const { unsubscribe } = measurementService.subscribe(
+      measurementService.EVENTS.MEASUREMENT_ADDED,
+      ({ measurement }) => {
+        if (!isDrawing(measurement)) {
           return;
         }
+        const {
+          referenceStudyUID: StudyInstanceUID,
+          referenceSeriesUID: SeriesInstanceUID,
+          uid: measurementId,
+          toolName,
+        } = measurement;
+        const viewportId = viewportGridService.getActiveViewportId();
+        sendTrackedMeasurementsEvent('SET_DIRTY', { SeriesInstanceUID });
+        sendTrackedMeasurementsEvent('TRACK_SERIES', {
+          viewportId,
+          StudyInstanceUID,
+          SeriesInstanceUID,
+          measurementId,
+          toolName,
+        });
+      }
+    );
+    return unsubscribe;
+  }, [measurementService, sendTrackedMeasurementsEvent, viewportGridService]);
 
-        // Todo: Getting the first displaySetInstanceUID is wrong, but we don't have
-        // tracking fusion viewports yet. This should change when we do.
-        const { displaySetService } = servicesManager.services;
-        const displaySet = displaySetService.getDisplaySetByUID(
-          activeViewport.displaySetInstanceUIDs[0]
-        );
-
-        if (!displaySet) {
-          return;
-        }
-
-        // If this is an SR produced by our SR SOPClassHandler,
-        // and it hasn't been loaded yet, do that now so we
-        // can check if it can be rehydrated or not.
-        //
-        // Note: This happens:
-        // - If the viewport is not currently an OHIFCornerstoneSRViewport
-        // - If the displaySet has never been hung
-        //
-        // Otherwise, the displaySet will be loaded by the useEffect handler
-        // listening to displaySet changes inside OHIFCornerstoneSRViewport.
-        // The issue here is that this handler in TrackedMeasurementsContext
-        // ends up occurring before the Viewport is created, so the displaySet
-        // is not loaded yet, and isRehydratable is undefined unless we call load().
-        if (hasValidSOPClassHandlerId(displaySet) && !displaySet.isLoaded && displaySet.load) {
-          await displaySet.load();
-        }
-
-        // Magic string
-        // load function added by our sopClassHandler module
-        if (
-          hasValidSOPClassHandlerId(displaySet) &&
-          displaySet.isRehydratable === true &&
-          !displaySet.isHydrated
-        ) {
-          const params = {
-            displaySetInstanceUID: displaySet.displaySetInstanceUID,
-            SeriesInstanceUID: displaySet.SeriesInstanceUID,
-            viewportId: activeViewportId,
-          };
-
-          // Check if we should bypass the confirmation prompt
-          const disableConfirmationPrompts = appConfig?.disableConfirmationPrompts;
-
-          if (disableConfirmationPrompts) {
-            sendTrackedMeasurementsEvent('HYDRATE_SR', params);
-          } else {
-            sendTrackedMeasurementsEvent('PROMPT_HYDRATE_SR', params);
-          }
+  // Each pane draws its measurements solid when it shows a tracked series.
+  useEffect(() => {
+    const series = trackedSeries ?? [];
+    applyTrackingStyles(servicesManager, series);
+    if (!cornerstoneViewportService) {
+      return;
+    }
+    const { unsubscribe } = cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+      ({ viewportId, viewport }) => {
+        if (viewport) {
+          applyTrackingStyle(viewport, isPaneTracked(servicesManager, viewportId, series));
         }
       }
-    };
-    triggerPromptHydrateFlow();
-  }, [
-    trackedMeasurements,
-    activeViewportId,
-    sendTrackedMeasurementsEvent,
-    servicesManager.services,
-    viewports,
-    appConfig,
-  ]);
+    );
+    return unsubscribe;
+  }, [trackedSeries, servicesManager, cornerstoneViewportService]);
 
   useEffect(() => {
     // These commands are bound to the context's sendTrackedMeasurementsEvent, so they have
     // to be registered from inside this (React) component. Re-registration on each
     // render is safe — registerCommand overwrites by key.
-    commandsManager.registerCommand('DEFAULT', 'loadTrackedSRMeasurements', {
-      commandFn: props => sendTrackedMeasurementsEvent('HYDRATE_SR', props),
-    });
     commandsManager.registerCommand('DEFAULT', 'restoreTrackedSeries', {
       commandFn: ({ StudyInstanceUID, SeriesInstanceUIDs }) =>
         sendTrackedMeasurementsEvent('SET_TRACKED_SERIES', {
@@ -400,7 +230,5 @@ function TrackedMeasurementsContextProvider(
     </TrackedMeasurementsContext.Provider>
   );
 }
-
-
 
 export { TrackedMeasurementsContext, TrackedMeasurementsContextProvider, useTrackedMeasurements };

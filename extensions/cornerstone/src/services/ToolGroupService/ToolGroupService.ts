@@ -1,7 +1,7 @@
-import { ToolGroupManager, Enums, OrientationControllerTool, Types } from '@cornerstonejs/tools';
+import { ToolGroupManager, Enums, type Types } from '@cornerstonejs/tools';
 import { eventTarget } from '@cornerstonejs/core';
 
-import { Types as OhifTypes, pubSubServiceInterface } from '@ohif/core';
+import { type Types as OhifTypes, PubSubService } from '@ohif/core';
 import getActiveViewportEnabledElement from '../../utils/getActiveViewportEnabledElement';
 
 const EVENTS = {
@@ -11,25 +11,22 @@ const EVENTS = {
   PRIMARY_TOOL_ACTIVATED: 'event::cornerstone::toolgroupservice:primarytoolactivated',
 };
 
+type ToolBindings = Types.IToolBinding[];
 type Tool = {
   toolName: string;
-  bindings?: typeof Enums.MouseBindings | Enums.KeyboardBindings;
+  parentTool?: string;
+  bindings?: ToolBindings;
+  configuration?: Types.ToolConfiguration;
 };
+const toolModes = ['active', 'passive', 'enabled', 'disabled'] as const;
+type Tools = Partial<Record<(typeof toolModes)[number], Tool[]>>;
 
-type Tools = {
-  active: Tool[];
-  passive?: Tool[];
-  enabled?: Tool[];
-  disabled?: Tool[];
-};
-
-type ToolBindings = Array<Record<string, unknown>>;
 type PersistedToolBindings = Record<string, Record<string, ToolBindings>>;
 type ApplyToolBindingsOptions = {
   replaceExisting?: boolean;
 };
 
-export default class ToolGroupService {
+export default class ToolGroupService extends PubSubService {
   public static REGISTRATION = {
     name: 'toolGroupService',
     altName: 'ToolGroupService',
@@ -38,101 +35,45 @@ export default class ToolGroupService {
     },
   };
 
-  servicesManager: AppTypes.ServicesManager;
-  cornerstoneViewportService: any;
-  viewportGridService: any;
-  uiNotificationService: any;
-  customizationService: any;
-  private toolGroupIds: Set<string> = new Set();
-  private toolBindingsMap: Map<string, Map<string, Array<Record<string, unknown>>>> = new Map();
+  private readonly cornerstoneViewportService: AppTypes.CornerstoneViewportService;
+  private readonly viewportGridService: AppTypes.ViewportGridService;
+  private readonly customizationService: AppTypes.CustomizationService;
+  private readonly groups = new Map<string, Types.IToolGroup>();
+  private readonly toolBindingsMap = new Map<string, Map<string, ToolBindings>>();
   private defaultToolBindingsMap: Map<string, Map<string, ToolBindings>> = new Map();
   /**
    * Service-specific
    */
-  listeners: { [key: string]: Function[] };
-  EVENTS: { [key: string]: string };
-
-  constructor(servicesManager: AppTypes.ServicesManager) {
-    const {
-      cornerstoneViewportService,
-      viewportGridService,
-      uiNotificationService,
-      customizationService,
-    } =
-      servicesManager.services;
-    this.cornerstoneViewportService = cornerstoneViewportService;
-    this.viewportGridService = viewportGridService;
-    this.uiNotificationService = uiNotificationService;
-    this.customizationService = customizationService;
-    this.listeners = {};
-    this.EVENTS = EVENTS;
-    Object.assign(this, pubSubServiceInterface);
-
-    this._init();
+  constructor({ services }: AppTypes.ServicesManager) {
+    super(EVENTS);
+    this.cornerstoneViewportService = services.cornerstoneViewportService;
+    this.viewportGridService = services.viewportGridService;
+    this.customizationService = services.customizationService;
   }
 
-  /**
-   * Listens for tool activation again on every mode entry. `destroy` (run on mode exit)
-   * removes the listener, and the constructor that first added it runs once per page, so
-   * without this every mode entry after the first — switching study from inside the
-   * viewer, say — left TOOL_ACTIVATED and PRIMARY_TOOL_ACTIVATED silent for the rest of
-   * the session. Cornerstone's event target ignores a listener it already holds, so the
-   * first entry, which follows the constructor, does not register it twice.
-   */
   onModeEnter() {
-    this._init();
+    eventTarget.addEventListener(Enums.Events.TOOL_ACTIVATED, this._onToolActivated);
   }
 
   onModeExit() {
     this.destroy();
   }
 
-  private _init() {
-    eventTarget.addEventListener(Enums.Events.TOOL_ACTIVATED, this._onToolActivated);
-  }
-
-  /**
-   * Retrieves a tool group from the ToolGroupManager by tool group ID.
-   * If no tool group ID is provided, it retrieves the tool group of the active viewport.
-   * @param toolGroupId - Optional ID of the tool group to retrieve.
-   * @returns The tool group or undefined if it is not found.
-   */
-  public getToolGroup(toolGroupId?: string): Types.IToolGroup | void {
-    let toolGroupIdToUse = toolGroupId;
-
-    if (!toolGroupIdToUse) {
-      // Use the active viewport's tool group if no tool group id is provided
-      const enabledElement = getActiveViewportEnabledElement(this.viewportGridService);
-
-      if (!enabledElement) {
-        return;
-      }
-
-      const { renderingEngineId, viewportId } = enabledElement;
-      const toolGroup = ToolGroupManager.getToolGroupForViewport(viewportId, renderingEngineId);
-
-      if (!toolGroup) {
-        console.warn(
-          'No tool group found for viewportId:',
-          viewportId,
-          'and renderingEngineId:',
-          renderingEngineId
-        );
-        return;
-      }
-
-      toolGroupIdToUse = toolGroup.id;
+  public getToolGroup(toolGroupId?: string): Types.IToolGroup | undefined {
+    if (toolGroupId) {
+      return ToolGroupManager.getToolGroup(toolGroupId);
     }
-
-    const toolGroup = ToolGroupManager.getToolGroup(toolGroupIdToUse);
-    return toolGroup;
+    const active = getActiveViewportEnabledElement(this.viewportGridService);
+    if (active) {
+      return ToolGroupManager.getToolGroupForViewport(active.viewportId, active.renderingEngineId);
+    }
   }
 
   public getToolGroupIds(): string[] {
-    return Array.from(this.toolGroupIds);
+    return Array.from(this.groups.keys());
   }
 
-  public getToolGroupForViewport(viewportId: string): Types.IToolGroup | void {
+  public getToolGroupForViewport(viewportId: string): Types.IToolGroup | undefined {
     const renderingEngine = this.cornerstoneViewportService.getRenderingEngine();
     return ToolGroupManager.getToolGroupForViewport(viewportId, renderingEngine.id);
   }
@@ -147,25 +88,24 @@ export default class ToolGroupService {
   }
 
   public destroy(): void {
-    // CS3D does not disable the tools, so the cube keeps its global listeners.
-    // Remove this when cornerstonejs/cornerstone3D#3275 is fixed.
-    ToolGroupManager.getAllToolGroups().forEach(toolGroup => {
-      if (toolGroup.hasTool(OrientationControllerTool.toolName)) {
-        // Not setToolDisabled: it renders, and throws when the rendering engine is already destroyed.
-        toolGroup.getToolInstance(OrientationControllerTool.toolName).onSetToolDisabled();
-      }
-    });
-    ToolGroupManager.destroy();
-    this.toolGroupIds = new Set();
+    eventTarget.removeEventListener(Enums.Events.TOOL_ACTIVATED, this._onToolActivated);
+    for (const id of this.groups.keys()) {
+      this.destroyToolGroup(id);
+    }
     this.toolBindingsMap.clear();
     this.defaultToolBindingsMap.clear();
-
-    eventTarget.removeEventListener(Enums.Events.TOOL_ACTIVATED, this._onToolActivated);
   }
 
   public destroyToolGroup(toolGroupId: string): void {
-    ToolGroupManager.destroyToolGroup(toolGroupId);
-    this.toolGroupIds.delete(toolGroupId);
+    // Cornerstone 6 disables each enabled tool when it destroys the group.
+    // Preview and plugin groups have their own lifetimes.
+    const group = this.groups.get(toolGroupId);
+    if (group && group === ToolGroupManager.getToolGroup(toolGroupId)) {
+      ToolGroupManager.destroyToolGroup(toolGroupId);
+    }
+    this.groups.delete(toolGroupId);
+    this.toolBindingsMap.delete(toolGroupId);
+    this.defaultToolBindingsMap.delete(toolGroupId);
   }
 
   public removeViewportFromToolGroup(
@@ -184,29 +124,18 @@ export default class ToolGroupService {
     const viewportIds = toolGroup.getViewportIds();
 
     if (viewportIds.length === 0 && deleteToolGroupIfEmpty) {
-      ToolGroupManager.destroyToolGroup(toolGroup.id);
+      this.destroyToolGroup(toolGroup.id);
     }
   }
 
   public addViewportToToolGroup(
     viewportId: string,
     renderingEngineId: string,
-    toolGroupId?: string
+    toolGroupId: string
   ): void {
-    if (!toolGroupId) {
-      // If toolGroupId is not provided, add the viewport to all toolGroups
-      const toolGroups = ToolGroupManager.getAllToolGroups();
-      toolGroups.forEach(toolGroup => {
-        toolGroup.addViewport(viewportId, renderingEngineId);
-      });
-    } else {
-      let toolGroup = ToolGroupManager.getToolGroup(toolGroupId);
-      if (!toolGroup) {
-        toolGroup = this.createToolGroup(toolGroupId);
-      }
-
-      toolGroup.addViewport(viewportId, renderingEngineId);
-    }
+    const toolGroup =
+      ToolGroupManager.getToolGroup(toolGroupId) ?? this.createToolGroup(toolGroupId);
+    toolGroup.addViewport(viewportId, renderingEngineId);
 
     this._broadcastEvent(EVENTS.VIEWPORT_ADDED, {
       viewportId,
@@ -219,9 +148,8 @@ export default class ToolGroupService {
       throw new Error(`ToolGroup ${toolGroupId} already exists`);
     }
 
-    // if the toolGroup doesn't exist, create it
     const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
-    this.toolGroupIds.add(toolGroupId);
+    this.groups.set(toolGroupId, toolGroup);
 
     this._broadcastEvent(EVENTS.TOOLGROUP_CREATED, {
       toolGroupId,
@@ -230,60 +158,57 @@ export default class ToolGroupService {
     return toolGroup;
   }
 
-  public addToolsToToolGroup(toolGroupId: string, tools: Array<Tool>, configs: any = {}): void {
-    const toolGroup = ToolGroupManager.getToolGroup(toolGroupId);
-    // this.changeConfigurationIfNecessary(toolGroup, volumeId);
-    this._addTools(toolGroup, tools, configs);
-    this._setToolsMode(toolGroup, tools);
+  public addToolsToToolGroup(toolGroupId: string, tools: Tools): void {
+    const group = ToolGroupManager.getToolGroup(toolGroupId);
+    if (!group) {
+      throw new Error('Unknown tool group ' + toolGroupId);
+    }
+
+    // Some tools consult peers during activation. Register every instance first.
+    for (const mode of toolModes) {
+      for (const { toolName, parentTool, configuration } of tools[mode] ?? []) {
+        if (parentTool) {
+          group.addToolInstance(toolName, parentTool, { ...configuration });
+        } else {
+          group.addTool(toolName, { ...configuration });
+        }
+      }
+    }
+    for (const mode of toolModes) {
+      for (const { toolName, bindings } of tools[mode] ?? []) {
+        if (bindings) {
+          this.setToolBindings(toolGroupId, toolName, bindings);
+          this._setDefaultToolBindingsIfMissing(toolGroupId, toolName, bindings);
+        }
+        switch (mode) {
+          case 'active':
+            group.setToolActive(toolName, { bindings });
+            break;
+          case 'passive':
+            group.setToolPassive(toolName);
+            break;
+          case 'enabled':
+            group.setToolEnabled(toolName);
+            break;
+          case 'disabled':
+            group.setToolDisabled(toolName);
+            break;
+        }
+      }
+    }
     this._loadPersistedBindings(toolGroupId);
   }
 
-  public createToolGroupAndAddTools(toolGroupId: string, tools: Array<Tool>): Types.IToolGroup {
+  public createToolGroupAndAddTools(toolGroupId: string, tools: Tools): Types.IToolGroup {
     const toolGroup = this.createToolGroup(toolGroupId);
     this.addToolsToToolGroup(toolGroupId, tools);
     return toolGroup;
   }
-  /**
-   * Get the tool's configuration based on the tool name and tool group id
-   * @param toolGroupId - The id of the tool group that the tool instance belongs to.
-   * @param toolName - The name of the tool
-   * @returns The configuration of the tool.
-   */
-  public getToolConfiguration(toolGroupId: string, toolName: string) {
-    const toolGroup = ToolGroupManager.getToolGroup(toolGroupId);
-    if (!toolGroup) {
-      return null;
-    }
-
-    const tool = toolGroup.getToolInstance(toolName);
-    if (!tool) {
-      return null;
-    }
-
-    return tool.configuration;
-  }
-
-  /**
-   * Set the tool instance configuration. This will update the tool instance configuration
-   * on the toolGroup
-   * @param toolGroupId - The id of the tool group that the tool instance belongs to.
-   * @param toolName - The name of the tool
-   * @param config - The configuration object that you want to set.
-   */
-  public setToolConfiguration(toolGroupId, toolName, config) {
-    const toolGroup = ToolGroupManager.getToolGroup(toolGroupId);
-    const toolInstance = toolGroup.getToolInstance(toolName);
-    toolInstance.configuration = config;
-  }
-
   public getActivePrimaryMouseButtonTool(toolGroupId?: string): string {
     return this.getToolGroup(toolGroupId)?.getActivePrimaryMouseButtonTool();
   }
 
-  public getToolBindings(
-    toolGroupId: string,
-    toolName: string
-  ): ToolBindings | undefined {
+  public getToolBindings(toolGroupId: string, toolName: string): ToolBindings | undefined {
     return this.toolBindingsMap.get(toolGroupId)?.get(toolName);
   }
 
@@ -363,7 +288,7 @@ export default class ToolGroupService {
   public getAllToolBindings(): Array<{
     toolGroupId: string;
     toolName: string;
-    bindings: Array<Record<string, unknown>>;
+    bindings: ToolBindings;
   }> {
     const result = [];
     for (const [toolGroupId, toolMap] of this.toolBindingsMap) {
@@ -372,50 +297,6 @@ export default class ToolGroupService {
       }
     }
     return result;
-  }
-
-  private _setToolsMode(toolGroup, tools) {
-    const { active, passive, enabled, disabled } = tools;
-
-    if (active) {
-      active.forEach(({ toolName, bindings }) => {
-        if (bindings) {
-          this.setToolBindings(toolGroup.id, toolName, bindings);
-          this._setDefaultToolBindingsIfMissing(toolGroup.id, toolName, bindings);
-        }
-        toolGroup.setToolActive(toolName, { bindings });
-      });
-    }
-
-    if (passive) {
-      passive.forEach(({ toolName, bindings }) => {
-        if (bindings) {
-          this.setToolBindings(toolGroup.id, toolName, bindings);
-          this._setDefaultToolBindingsIfMissing(toolGroup.id, toolName, bindings);
-        }
-        toolGroup.setToolPassive(toolName);
-      });
-    }
-
-    if (enabled) {
-      enabled.forEach(({ toolName, bindings }) => {
-        if (bindings) {
-          this.setToolBindings(toolGroup.id, toolName, bindings);
-          this._setDefaultToolBindingsIfMissing(toolGroup.id, toolName, bindings);
-        }
-        toolGroup.setToolEnabled(toolName);
-      });
-    }
-
-    if (disabled) {
-      disabled.forEach(({ toolName, bindings }) => {
-        if (bindings) {
-          this.setToolBindings(toolGroup.id, toolName, bindings);
-          this._setDefaultToolBindingsIfMissing(toolGroup.id, toolName, bindings);
-        }
-        toolGroup.setToolDisabled(toolName);
-      });
-    }
   }
 
   private _setDefaultToolBindingsIfMissing(
@@ -430,36 +311,6 @@ export default class ToolGroupService {
     const toolMap = this.defaultToolBindingsMap.get(toolGroupId);
     if (!toolMap.has(toolName)) {
       toolMap.set(toolName, this._cloneToolBindings(bindings));
-    }
-  }
-
-  private _addTools(toolGroup, tools) {
-    const addTools = tools => {
-      tools.forEach(({ toolName, parentTool, configuration }) => {
-        if (parentTool) {
-          toolGroup.addToolInstance(toolName, parentTool, {
-            ...configuration,
-          });
-        } else {
-          toolGroup.addTool(toolName, { ...configuration });
-        }
-      });
-    };
-
-    if (tools.active) {
-      addTools(tools.active);
-    }
-
-    if (tools.passive) {
-      addTools(tools.passive);
-    }
-
-    if (tools.enabled) {
-      addTools(tools.enabled);
-    }
-
-    if (tools.disabled) {
-      addTools(tools.disabled);
     }
   }
 
@@ -530,7 +381,7 @@ export default class ToolGroupService {
 
   private _onToolActivated = (evt: Types.EventTypes.ToolActivatedEventType) => {
     const { toolGroupId, toolName, toolBindingsOptions } = evt.detail;
-    const isPrimaryTool = toolBindingsOptions.bindings?.some(
+    const isPrimaryTool = toolBindingsOptions?.bindings?.some(
       binding => binding.mouseButton === Enums.MouseBindings.Primary
     );
 

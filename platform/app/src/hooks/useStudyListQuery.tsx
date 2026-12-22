@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router';
 import { Enums, log } from '@ohif/core';
 import { Button } from '@ohif/ui-next';
@@ -26,6 +26,7 @@ function resetQueryState({ setData, setIsLoading, setHasFetchedOnce }) {
  * `finally`, and the finally clause is what clears the loading flags.
  */
 async function fetchStudies({
+  signal,
   dataSource,
   queryFilterValues,
   servicesManager,
@@ -37,6 +38,9 @@ async function fetchStudies({
   log.time(Enums.TimingEnum.SEARCH_TO_LIST);
   try {
     const studies = await dataSource.query.studies.search(queryFilterValues);
+    if (signal.aborted) {
+      return;
+    }
     setData({
       studies: studies || [],
       queryFilterValues,
@@ -44,6 +48,9 @@ async function fetchStudies({
     log.timeEnd(Enums.TimingEnum.SCRIPT_TO_VIEW);
     log.timeEnd(Enums.TimingEnum.SEARCH_TO_LIST);
   } catch (e) {
+    if (signal.aborted) {
+      return;
+    }
     console.error(e);
     // Record that we attempted these filter values even though the fetch
     // failed. Without this, the effect's `filtersChanged` check would
@@ -68,7 +75,9 @@ async function fetchStudies({
               <Button
                 onClick={() => {
                   uiModalService.hide();
-                  resetQueryState({ setData, setIsLoading, setHasFetchedOnce });
+                  if (!signal.aborted) {
+                    resetQueryState({ setData, setIsLoading, setHasFetchedOnce });
+                  }
                 }}
               >
                 Retry
@@ -79,8 +88,10 @@ async function fetchStudies({
       });
     }
   } finally {
-    setIsLoading(false);
-    setHasFetchedOnce(true);
+    if (!signal.aborted) {
+      setIsLoading(false);
+      setHasFetchedOnce(true);
+    }
   }
 }
 
@@ -115,7 +126,16 @@ export function useStudyListQuery({
   const [isLoading, setIsLoading] = useState(false);
   const [hasFetchedOnce, setHasFetchedOnce] = useState(false);
 
-  const refresh = () => resetQueryState({ setData, setIsLoading, setHasFetchedOnce });
+  // A source may complete a previous query after a refresh or source switch.
+  // Discard its result, including errors and loading flags, even if its
+  // transport cannot cancel requests.
+  const request = useRef<AbortController>(null);
+  const refresh = useCallback(() => {
+    request.current?.abort();
+    resetQueryState({ setData, setIsLoading, setHasFetchedOnce });
+  }, []);
+
+  useEffect(() => () => request.current?.abort(), [dataSource]);
 
   useEffect(() => {
     if (!isDataSourceInitialized) {
@@ -141,7 +161,11 @@ export function useStudyListQuery({
     const isDataInvalid = !isLoading && filtersChanged;
 
     if (isDataInvalid) {
+      request.current?.abort();
+      const current = new AbortController();
+      request.current = current;
       fetchStudies({
+        signal: current.signal,
         dataSource,
         queryFilterValues,
         servicesManager,

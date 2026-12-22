@@ -1,5 +1,14 @@
+import { checkDataSourceSession, dataSourceSignal } from '../dataSourceSession';
+import { confirmStore } from './utils/confirmStore';
 import { api } from 'dicomweb-client';
-import { DicomMetadataStore, IWebApiDataSource, utils, errorHandler, classes } from '@ohif/core';
+import {
+  DicomMetadataStore,
+  IWebApiDataSource,
+  utils,
+  errorHandler,
+  classes,
+  derivedDisplaySets,
+} from '@ohif/core';
 
 import {
   mapParams,
@@ -18,7 +27,7 @@ import StaticWadoClient from './utils/StaticWadoClient';
 import getDirectURL from '../utils/getDirectURL';
 import { fixBulkDataURI } from './utils/fixBulkDataURI';
 import { forEachBulkDataValue } from './utils/forEachBulkDataValue';
-import { HeadersInterface } from '@ohif/core/src/types/RequestHeaders';
+import type { Types } from '@ohif/core';
 import {
   getDatasetTransferSyntaxUID,
   setNonEnumerableInstanceProperty,
@@ -27,6 +36,9 @@ import {
 import { getGetThumbnailSrc, ThumbnailContext } from './retrieveThumbnail';
 import { getRenderedURL } from './retrieveRendered';
 import retrieveBulkData from './retrieveBulkData';
+import { retrievePart10, hasPart10UIDs, type Part10Request } from './retrievePart10';
+
+type HeadersInterface = Types.HeadersInterface;
 
 const { DicomMetaDictionary, DicomDict } = dcmjs.data;
 
@@ -87,11 +99,11 @@ export type DicomWebConfig = {
   /** Whether to enable bulkDataURI */
   bulkDataURI?: BulkDataURIConfig;
   /** Function that is called after the configuration is initialized */
-  onConfiguration: (config: DicomWebConfig, params) => DicomWebConfig;
+  onConfiguration?: (config: DicomWebConfig, params) => DicomWebConfig;
   /** Whether to use the static WADO client */
   staticWado?: boolean;
   /** User authentication service */
-  userAuthenticationService: Record<string, unknown>;
+  userAuthenticationService?: Record<string, unknown>;
 };
 
 export type BulkDataURIConfig = {
@@ -129,6 +141,41 @@ export interface HeaderOptions {
  * so pass in the excludeTransferSyntax parameter.
  */
 export const excludeTransferSyntax: HeaderOptions = { includeTransferSyntax: false };
+
+/** The summary of a series, from its first instance. */
+type SeriesSummary = { SeriesInstanceUID: string; [field: string]: unknown };
+
+/**
+ * The summary of each series of the instances, keyed by SeriesInstanceUID in
+ * the order the series first appear, and the instances of each series.
+ */
+function groupBySeries(instances): {
+  seriesSummaryMetadata: Record<string, SeriesSummary>;
+  instancesPerSeries: Record<string, unknown[]>;
+} {
+  const seriesSummaryMetadata: Record<string, SeriesSummary> = {};
+  const instancesPerSeries: Record<string, unknown[]> = {};
+
+  instances.forEach(instance => {
+    if (!seriesSummaryMetadata[instance.SeriesInstanceUID]) {
+      seriesSummaryMetadata[instance.SeriesInstanceUID] = {
+        StudyInstanceUID: instance.StudyInstanceUID,
+        StudyDescription: instance.StudyDescription,
+        SeriesInstanceUID: instance.SeriesInstanceUID,
+        SeriesDescription: instance.SeriesDescription,
+        SeriesNumber: instance.SeriesNumber,
+        SeriesTime: instance.SeriesTime,
+        SOPClassUID: instance.SOPClassUID,
+        ProtocolName: instance.ProtocolName,
+        Modality: instance.Modality,
+      };
+      instancesPerSeries[instance.SeriesInstanceUID] = [];
+    }
+    instancesPerSeries[instance.SeriesInstanceUID].push(instance);
+  });
+
+  return { seriesSummaryMetadata, instancesPerSeries };
+}
 
 /**
  * Creates a DICOM Web API based on the provided configuration.
@@ -184,7 +231,14 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
     return addRetrieveBulkDataNaturalized(naturalized);
   };
 
+  /** One instance as a Part 10 file, from the configured client (see `retrievePart10`). */
+  const part10 = (request: Part10Request): Promise<ArrayBuffer> =>
+    retrievePart10({ client: dicomWebClient, getAuthorizationHeader }, request);
+
   const implementation = {
+    ...(dicomWebConfig.supportsReject && {
+      reject: dcm4cheeReject(dicomWebConfig.wadoRoot, getAuthorizationHeader),
+    }),
     initialize: ({ params, query }) => {
       if (dicomWebConfig.onConfiguration && typeof dicomWebConfig.onConfiguration === 'function') {
         dicomWebConfig = dicomWebConfig.onConfiguration(dicomWebConfig, {
@@ -264,7 +318,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
     },
     query: {
       studies: {
-        mapParams: mapParams.bind(),
+        mapParams,
         search: async function (origParams) {
           dicomWebClient.headers = getAuthorizationHeader();
           const { studyInstanceUid, seriesInstanceUid, ...mappedParams } =
@@ -277,7 +331,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
 
           return processResults(results);
         },
-        processResults: processResults.bind(),
+        processResults,
       },
       series: {
         // mapParams: mapParams.bind(),
@@ -338,7 +392,6 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         return getRenderedURL({
           config: dicomWebConfig,
           getAuthorizationHeader,
-          retrieve: implementation.retrieve,
           userAuthenticationService,
         })(params, options);
       },
@@ -352,6 +405,15 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       getWadoDicomWebClient: () => dicomWebClient,
 
       /**
+       * Retrieves one instance as a DICOM Part 10 file from `wadoRoot`, with
+       * the configured client and the current authorization. Only the
+       * instance's UIDs are read. Rejects with the signal's reason once it
+       * aborts, and with an error for a missing or unsafe UID or a response
+       * without bytes.
+       */
+      part10,
+
+      /**
        * Best-effort prefetch of a whole multiframe instance as a single Part 10
        * object, registered into the Cornerstone3D NATURALIZED frame registry so
        * subsequent per-frame image loads are served locally instead of issuing
@@ -362,7 +424,8 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
        * resolves the `loadMultiframeAsPart10` config/customization, defaulting
        * it on — per-frame loading is the explicit opt-out there).
        * Never throws into the caller — on any failure it resolves `done` to
-       * `false` and the normal per-frame load path is used.
+       * `false` and the normal per-frame load path is used. `cancel` aborts
+       * the retrieve and resolves `done` to `false` at once.
        *
        * @returns `{ done: Promise<boolean>, cancel: () => void }`.
        */
@@ -370,111 +433,56 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         const noop = { done: Promise.resolve(false), cancel: () => {} };
 
         // A wrapper (merge) data source hides getConfig from the SEG handler, so check the opt-out here.
-        if (!instance || !imageId || dicomWebConfigCopy?.loadMultiframeAsPart10 === false) {
+        if (
+          !imageId ||
+          dicomWebConfigCopy?.loadMultiframeAsPart10 === false ||
+          !hasPart10UIDs(instance)
+        ) {
           return noop;
         }
 
-        const StudyInstanceUID = instance.StudyInstanceUID;
-        const SeriesInstanceUID = instance.SeriesInstanceUID;
-        const SOPInstanceUID = instance.SOPInstanceUID || instance.SopInstanceUID;
-
-        if (!StudyInstanceUID || !SeriesInstanceUID || !SOPInstanceUID) {
-          return noop;
-        }
-
-        let cancelled = false;
-
-        // Lazy resolver: dicomweb-client.retrieveInstance returns the Part 10
-        // instance as an ArrayBuffer, unwrapping multipart/related transparently
-        // (and returning the raw object for single-part responses).
-        const resolvePart10 = async () => {
-          dicomWebClient.headers = getAuthorizationHeader();
-          const result = await dicomWebClient.retrieveInstance({
-            studyInstanceUID: StudyInstanceUID,
-            seriesInstanceUID: SeriesInstanceUID,
-            sopInstanceUID: SOPInstanceUID,
-          });
-
-          if (cancelled) {
-            throw new Error('prefetchInstanceFrames cancelled');
-          }
-
-          if (result instanceof ArrayBuffer) {
-            return result;
-          }
-          if (Array.isArray(result) && result[0] instanceof ArrayBuffer) {
-            return result[0];
-          }
-          if (result && (result as { buffer?: ArrayBuffer }).buffer instanceof ArrayBuffer) {
-            return (result as ArrayBufferView).buffer as ArrayBuffer;
-          }
-          throw new Error('Unexpected retrieveInstance result for instance prefetch');
-        };
+        const controller = new AbortController();
+        const { signal } = controller;
+        // Lazy: Cornerstone calls it only when this instance is neither
+        // registered nor on its way, so one request serves every caller.
+        const resolvePart10 = () => part10({ instance, signal });
 
         const done = (async () => {
           try {
-            await dicomImageLoader.prefetchPart10Instance(imageId, resolvePart10);
-            return !cancelled;
-          } catch (error) {
-            console.warn(
-              '[prefetchInstanceFrames] full-instance prefetch failed; falling back to per-frame loads',
-              error
+            // A cancel settles `done` at once, also while another caller's
+            // prefetch of this instance is still running.
+            await derivedDisplaySets.raceAbort(
+              Promise.resolve(dicomImageLoader.prefetchPart10Instance(imageId, resolvePart10)),
+              signal
             );
+            return !signal.aborted;
+          } catch (error) {
+            if (!signal.aborted) {
+              console.warn(
+                '[prefetchInstanceFrames] full-instance prefetch failed; falling back to per-frame loads',
+                error
+              );
+            }
             return false;
           }
         })();
 
-        return {
-          done,
-          cancel: () => {
-            cancelled = true;
-          },
-        };
+        return { done, cancel: () => controller.abort() };
       },
 
       bulkDataURI: async ({ StudyInstanceUID, BulkDataURI }) => {
         dicomWebClient.headers = getAuthorizationHeader();
-        const options = {
-          multipart: false,
-          BulkDataURI,
-          StudyInstanceUID,
-        };
-        return dicomWebClient.retrieveBulkData(options).then(val => {
-          const ret = (val && val[0]) || undefined;
-          return ret;
-        });
+        return retrieveBulkData.call(dicomWebClient, { BulkDataURI }, { StudyInstanceUID });
       },
       series: {
-        metadata: async ({
-          StudyInstanceUID,
-          filters,
-          sortCriteria,
-          sortFunction,
-          madeInClient = false,
-          returnPromises = false,
-        } = {}) => {
-          if (!StudyInstanceUID) {
+        metadata: async options => {
+          if (!options?.StudyInstanceUID) {
             throw new Error('Unable to query for SeriesMetadata without StudyInstanceUID');
           }
 
-          if (dicomWebConfig.enableStudyLazyLoad) {
-            return implementation._retrieveSeriesMetadataAsync(
-              StudyInstanceUID,
-              filters,
-              sortCriteria,
-              sortFunction,
-              madeInClient,
-              returnPromises
-            );
-          }
-
-          return implementation._retrieveSeriesMetadataSync(
-            StudyInstanceUID,
-            filters,
-            sortCriteria,
-            sortFunction,
-            madeInClient
-          );
+          return dicomWebConfig.enableStudyLazyLoad
+            ? implementation._retrieveSeriesMetadataAsync(options)
+            : implementation._retrieveSeriesMetadataSync(options);
         },
       },
     },
@@ -487,7 +495,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
             datasets: [dataset],
             request,
           };
-          await dicomWebClient.storeInstances(options);
+          return dicomWebClient.storeInstances(options);
         } else {
           let effectiveDicomDict = dicomDict;
 
@@ -508,25 +516,41 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
             effectiveDicomDict = defaultDicomDict;
           }
 
-          const part10Buffer = writeDicomDictToPart10Buffer(effectiveDicomDict);
-
-          const options = {
-            datasets: [part10Buffer],
-            request,
-          };
-
-          await dicomWebClient.storeInstances(options);
+          const sopInstanceUID = effectiveDicomDict.dict['00080018']?.Value?.[0];
+          if (!sopInstanceUID || sopInstanceUID !== dataset.SOPInstanceUID) {
+            throw new Error('The encoded SOP instance UID must match the report being stored.');
+          }
+          const xhr = request ?? new XMLHttpRequest();
+          const response = await dicomWebClient.storeInstances({
+            datasets: [writeDicomDictToPart10Buffer(effectiveDicomDict)],
+            request: xhr,
+          });
+          return confirmStore(response, xhr.status, sopInstanceUID);
         }
       },
     },
 
-    _retrieveSeriesMetadataSync: async (
+    /**
+     * Retrieves the metadata of the whole study at once (no lazy load).
+     *
+     * - `returnPromises` false: publishes every series and instance, and
+     *   returns the series summaries keyed by SeriesInstanceUID.
+     * - `returnPromises` true: unless a merge defers publication, registers the series
+     *   summaries and returns one `{ metadata, start }` per series. Only
+     *   `start` publishes the instances of its series and adds their image ids
+     *   to the metadata provider, once, so a series whose `start` is never
+     *   called (another data source gives it) leaves nothing behind.
+     */
+    _retrieveSeriesMetadataSync: async ({
       StudyInstanceUID,
       filters,
       sortCriteria,
       sortFunction,
-      madeInClient
-    ) => {
+      madeInClient = false,
+      returnPromises = false,
+      deferSeriesMetadata = false,
+    }) => {
+      const signal = dataSourceSignal();
       const enableStudyLazyLoad = false;
       dicomWebClient.headers = generateWadoHeader(excludeTransferSyntax);
       // data is all SOPInstanceUIDs
@@ -540,40 +564,18 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         dicomWebConfig
       );
 
+      checkDataSourceSession(signal);
       // first naturalize the data, attaching bulkdata retrieve methods so that
       // bulkdata-valued tags can be resolved (matching the lazy-load path).
       const naturalizedInstancesMetadata = data.map(addRetrieveBulkData);
+      const { seriesSummaryMetadata, instancesPerSeries } = groupBySeries(
+        naturalizedInstancesMetadata
+      );
+      // grab all the series metadata
+      const seriesMetadata = Object.values(seriesSummaryMetadata);
 
-      // Resolve the registered bulkdata tags (e.g. the Philips SUV Scale
-      // Factor) delivered as bulkdata into plain numbers BEFORE
-      // INSTANCES_ADDED fires. retrieveBulkData is bound to the shared
-      // dicomWebClient, so refresh its auth headers first (matching every other
-      // qido op here).
-      dicomWebClient.headers = getAuthorizationHeader();
-      await utils.resolveBulkDataTags(naturalizedInstancesMetadata);
-
-      const seriesSummaryMetadata = {};
-      const instancesPerSeries = {};
-
-      naturalizedInstancesMetadata.forEach(instance => {
-        if (!seriesSummaryMetadata[instance.SeriesInstanceUID]) {
-          seriesSummaryMetadata[instance.SeriesInstanceUID] = {
-            StudyInstanceUID: instance.StudyInstanceUID,
-            StudyDescription: instance.StudyDescription,
-            SeriesInstanceUID: instance.SeriesInstanceUID,
-            SeriesDescription: instance.SeriesDescription,
-            SeriesNumber: instance.SeriesNumber,
-            SeriesTime: instance.SeriesTime,
-            SOPClassUID: instance.SOPClassUID,
-            ProtocolName: instance.ProtocolName,
-            Modality: instance.Modality,
-          };
-        }
-
-        if (!instancesPerSeries[instance.SeriesInstanceUID]) {
-          instancesPerSeries[instance.SeriesInstanceUID] = [];
-        }
-
+      // Adds the image id of an instance to the instance and the metadata provider.
+      const addImageId = instance => {
         const imageId = implementation.getImageIdsForInstance({
           instance,
         });
@@ -587,12 +589,49 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
           SeriesInstanceUID: instance.SeriesInstanceUID,
           SOPInstanceUID: instance.SOPInstanceUID,
         });
+      };
 
-        instancesPerSeries[instance.SeriesInstanceUID].push(instance);
-      });
+      // Resolve the registered bulkdata tags (e.g. the Philips SUV Scale
+      // Factor) delivered as bulkdata into plain numbers BEFORE
+      // INSTANCES_ADDED fires. retrieveBulkData is bound to the shared
+      // dicomWebClient, so refresh its auth headers first (matching every other
+      // qido op here).
+      const resolveBulkData = instances => {
+        dicomWebClient.headers = getAuthorizationHeader();
+        return utils.resolveBulkDataTags(instances);
+      };
 
-      // grab all the series metadata
-      const seriesMetadata = Object.values(seriesSummaryMetadata);
+      if (returnPromises) {
+        if (!deferSeriesMetadata) {
+          DicomMetadataStore.addSeriesMetadata(seriesMetadata, madeInClient);
+        }
+        return seriesMetadata.map(metadata => {
+          const instances = instancesPerSeries[metadata.SeriesInstanceUID];
+          let delivered;
+          const deliver = async () => {
+            await resolveBulkData(instances);
+            checkDataSourceSession(signal);
+            instances.forEach(addImageId);
+            DicomMetadataStore.addInstances(instances, madeInClient);
+            return instances;
+          };
+          return {
+            metadata,
+            start: () => {
+              if (signal.aborted) {
+                return Promise.reject(new DOMException('The viewer session ended.', 'AbortError'));
+              }
+              delivered ??= deliver();
+              return delivered;
+            },
+          };
+        });
+      }
+
+      await resolveBulkData(naturalizedInstancesMetadata);
+
+      checkDataSourceSession(signal);
+      naturalizedInstancesMetadata.forEach(addImageId);
       DicomMetadataStore.addSeriesMetadata(seriesMetadata, madeInClient);
 
       Object.keys(instancesPerSeries).forEach(seriesInstanceUID =>
@@ -602,14 +641,16 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       return seriesSummaryMetadata;
     },
 
-    _retrieveSeriesMetadataAsync: async (
+    _retrieveSeriesMetadataAsync: async ({
       StudyInstanceUID,
       filters,
       sortCriteria,
       sortFunction,
       madeInClient = false,
-      returnPromises = false
-    ) => {
+      returnPromises = false,
+      deferSeriesMetadata = false,
+    }) => {
+      const signal = dataSourceSignal();
       const enableStudyLazyLoad = true;
       dicomWebClient.headers = generateWadoHeader(excludeTransferSyntax);
       // Get Series
@@ -625,7 +666,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         );
 
       // Async load series, store as retrieved
+      checkDataSourceSession(signal);
       async function storeInstances(instances) {
+        checkDataSourceSession(signal);
         const naturalizedInstances = instances.map(addRetrieveBulkData);
 
         // Resolve the registered bulkdata tags (e.g. the Philips SUV Scale
@@ -639,6 +682,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         await utils.resolveBulkDataTags(naturalizedInstances);
 
         // Adding instanceMetadata to OHIF MetadataProvider
+        checkDataSourceSession(signal);
         naturalizedInstances.forEach(instance => {
           setNonEnumerableInstanceProperty(instance, 'wadoRoot', dicomWebConfig.wadoRoot);
           setNonEnumerableInstanceProperty(instance, 'wadoUri', dicomWebConfig.wadoUri);
@@ -674,6 +718,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       }
 
       function setSuccessFlag() {
+        checkDataSourceSession(signal);
         const study = DicomMetadataStore.getStudy(StudyInstanceUID);
         if (!study) {
           return;
@@ -687,7 +732,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         aSeries.StudyInstanceUID = StudyInstanceUID;
       });
 
-      DicomMetadataStore.addSeriesMetadata(seriesSummaryMetadata, madeInClient);
+      if (!returnPromises || !deferSeriesMetadata) {
+        DicomMetadataStore.addSeriesMetadata(seriesSummaryMetadata, madeInClient);
+      }
 
       let completedSeriesCount = 0;
       const seriesDeliveredPromises = seriesPromises.map(promise => {
@@ -696,6 +743,9 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
         return {
           metadata: promise.metadata,
           start: () => {
+            if (signal.aborted) {
+              return Promise.reject(new DOMException('The viewer session ended.', 'AbortError'));
+            }
             if (!deliveredPromise) {
               deliveredPromise = promise.start().then(async instances => {
                 await storeInstances(instances);
@@ -788,10 +838,6 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
       return StudyInstanceUIDsAsArray;
     },
   };
-
-  if (dicomWebConfig.supportsReject) {
-    implementation.reject = dcm4cheeReject(dicomWebConfig.wadoRoot, getAuthorizationHeader);
-  }
 
   return IWebApiDataSource.create(implementation);
 }

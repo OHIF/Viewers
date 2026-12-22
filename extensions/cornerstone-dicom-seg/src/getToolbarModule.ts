@@ -79,7 +79,7 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         }
 
         const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-        if (!Object.keys(activeSegmentation.segments).length) {
+        if (!activeSegmentation || !Object.keys(activeSegmentation.segments).length) {
           return {
             disabled: true,
             disabledText: i18n.t('SegmentationPanel:Add segment to enable this tool'),

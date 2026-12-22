@@ -1,17 +1,14 @@
 const mockGet = jest.fn();
 
-// Minimal @ohif/core mock: the real utils.toNumber (used by coerceNumber) and a
-// stubbed MetadataProvider.get.
+// Minimal @ohif/core mock: the real utils.decodeNumericBulkData (used by
+// readPhilipsFactor) and a stubbed MetadataProvider.get.
 jest.mock('@ohif/core', () => {
-  const toNumber = (val: unknown) =>
-    Array.isArray(val)
-      ? val.map(v => (v !== undefined ? Number(v) : v))
-      : val !== undefined
-        ? Number(val)
-        : val;
   const core = {
     classes: { MetadataProvider: { get: (...args: unknown[]) => mockGet(...args) } },
-    utils: { toNumber },
+    utils: {
+      decodeNumericBulkData: jest.requireActual('@ohif/core/src/utils/resolveBulkDataTags')
+        .decodeNumericBulkData,
+    },
   };
   return { __esModule: true, default: core, utils: core.utils };
 });
@@ -64,11 +61,60 @@ describe('getPTImageIdInstanceMetadata', () => {
   });
 
   it('still reads the sequence when flattened to a single object', () => {
-    const inst = baseInstance();
-    // some servers/paths deliver a flattened (non-array) sequence
-    inst.RadiopharmaceuticalInformationSequence = inst.RadiopharmaceuticalInformationSequence[0];
-    mockGet.mockReturnValue(inst);
+    // dcmjs gives a sequence of one item as that item, and an SUV panel edit
+    // writes a plain object.
+    const {
+      RadiopharmaceuticalInformationSequence: [item],
+      ...inst
+    } = baseInstance();
+    mockGet.mockReturnValue({ ...inst, RadiopharmaceuticalInformationSequence: item });
     expect(getPTImageIdInstanceMetadata('img:1').RadionuclideHalfLife).toBe(6586.2);
+  });
+
+  it.each([
+    // What dcmjs gives for an element with no value.
+    [
+      'empty',
+      dcmjs.data.DicomMetaDictionary.naturalizeDataset({ '00181074': { vr: 'DS' } })
+        .RadionuclideTotalDose,
+    ],
+    ['blank', ' '],
+    ['zero', 0],
+    ['negative', '-1'],
+  ])(
+    'refuses a Radionuclide Total Dose or Half Life that is %s, which gave an infinite SUV',
+    (_name, value) => {
+      const inst = baseInstance();
+      const [item] = inst.RadiopharmaceuticalInformationSequence;
+      for (const key of ['RadionuclideTotalDose', 'RadionuclideHalfLife']) {
+        mockGet.mockReturnValue({
+          ...inst,
+          RadiopharmaceuticalInformationSequence: [{ ...item, [key]: value }],
+        });
+        expect(() => getPTImageIdInstanceMetadata('img:1')).toThrow(
+          'required metadata are missing'
+        );
+      }
+    }
+  );
+
+  it('falls back to the Radiopharmaceutical Start Time when the Start DateTime is empty', () => {
+    const inst = { ...baseInstance(), Units: 'BQML' };
+    const [item] = inst.RadiopharmaceuticalInformationSequence;
+    mockGet.mockReturnValue({
+      ...inst,
+      RadiopharmaceuticalInformationSequence: [{ ...item, RadiopharmaceuticalStartDateTime: null }],
+    });
+    const result = getPTImageIdInstanceMetadata('img:1');
+    expect(result.RadiopharmaceuticalStartDateTime).toBeUndefined();
+    expect(result.RadiopharmaceuticalStartTime).toBe('110000');
+    expect(calculateSUVScalingFactors([result])[0].suvbw).toBeGreaterThan(0);
+
+    mockGet.mockReturnValue({
+      ...inst,
+      RadiopharmaceuticalInformationSequence: [{ ...item, RadiopharmaceuticalStartTime: '' }],
+    });
+    expect(() => getPTImageIdInstanceMetadata('img:1')).toThrow('required metadata are missing');
   });
 
   it('populates PhilipsPETPrivateGroup when the private tags are numbers', () => {
@@ -107,6 +153,29 @@ describe('getPTImageIdInstanceMetadata', () => {
       SUVScaleFactor: 0.00038,
       ActivityConcentrationScaleFactor: 1.881732,
     });
+  });
+
+  it('reads the Philips scale factors of an Implicit VR file, which dcmjs gives as bytes', () => {
+    // An Implicit VR file has no VR for the private elements, so dcmjs reads
+    // their DS values as VR UN bytes.
+    const { DicomDict, DicomMessage, DicomMetaDictionary } = dcmjs.data;
+    const file = new DicomDict({ '00020010': { vr: 'UI', Value: ['1.2.840.10008.1.2'] } });
+    file.dict = {
+      '70530010': { vr: 'LO', Value: ['Philips PET Private Group'] },
+      '70531000': { vr: 'DS', Value: ['0.00038'] },
+      '70531009': { vr: 'DS', Value: ['1.881732'] },
+    };
+    const naturalized = DicomMetaDictionary.naturalizeDataset(
+      DicomMessage.readFile(file.write()).dict
+    );
+    mockGet.mockReturnValue(Object.assign(naturalized, baseInstance()));
+    const result = getPTImageIdInstanceMetadata('img:1');
+    expect(result.PhilipsPETPrivateGroup).toEqual({
+      SUVScaleFactor: 0.00038,
+      ActivityConcentrationScaleFactor: 1.881732,
+    });
+    // Units CNTS: the SUV factor is the Philips SUV Scale Factor.
+    expect(calculateSUVScalingFactors([result])[0].suvbw).toBe(0.00038);
   });
 
   it('reads the Philips scale factors of a multi-frame PT through combineFrameInstance', () => {
@@ -185,18 +254,15 @@ describe('getPTImageIdInstanceMetadata', () => {
     // calculate-suv parseTM does not read a UTC offset.
     ['2013060611-1200'],
     ['20130606113000-0500'],
-  ])(
-    'drops an opaque GE post-injection date time %#, so SUV uses the acquisition time',
-    value => {
-      const inst = { ...baseInstance(), Units: 'BQML', SeriesTime: '130000' };
-      inst['00090010'] = 'GEMS_PETD_01';
-      inst['0009100D'] = value;
-      mockGet.mockReturnValue(inst);
-      const result = getPTImageIdInstanceMetadata('img:1');
-      expect(result.GEPrivatePostInjectionDateTime).toBeUndefined();
-      expect(calculateSUVScalingFactors([result])[0].suvbw).toBeGreaterThan(0);
-    }
-  );
+  ])('drops an opaque GE post-injection date time %#, so SUV uses the acquisition time', value => {
+    const inst = { ...baseInstance(), Units: 'BQML', SeriesTime: '130000' };
+    inst['00090010'] = 'GEMS_PETD_01';
+    inst['0009100D'] = value;
+    mockGet.mockReturnValue(inst);
+    const result = getPTImageIdInstanceMetadata('img:1');
+    expect(result.GEPrivatePostInjectionDateTime).toBeUndefined();
+    expect(calculateSUVScalingFactors([result])[0].suvbw).toBeGreaterThan(0);
+  });
 
   it('gives SUV factors when Patient Sex is empty', () => {
     // calculate-suv throws on an empty Patient Sex when Patient Size is present.
@@ -210,6 +276,46 @@ describe('getPTImageIdInstanceMetadata', () => {
     expect(result.PatientSex).toBeUndefined();
     expect(calculateSUVScalingFactors([result])[0].suvbw).toBeGreaterThan(0);
   });
+
+  it.each(['O', 'other'])(
+    'gives SUV factors when Patient Sex is %s and Patient Size is present',
+    PatientSex => {
+      // calculate-suv throws on a sex other than M or F when Patient Size is present.
+      mockGet.mockReturnValue({ ...baseInstance(), Units: 'BQML', PatientSex, PatientSize: 1.7 });
+      const result = getPTImageIdInstanceMetadata('img:1');
+      expect(result.PatientSex).toBeUndefined();
+      const [factors] = calculateSUVScalingFactors([result]);
+      expect(factors.suvbw).toBeGreaterThan(0);
+      expect(factors.suvbsa).toBeGreaterThan(0);
+      expect(factors.suvlbm).toBeUndefined();
+    }
+  );
+
+  it.each([
+    ['M', 'M'],
+    ['F ', 'F'],
+  ])('keeps Patient Sex %p as %p for the SUL factors', (PatientSex, expected) => {
+    mockGet.mockReturnValue({ ...baseInstance(), Units: 'BQML', PatientSex, PatientSize: 1.7 });
+    const result = getPTImageIdInstanceMetadata('img:1');
+    expect(result.PatientSex).toBe(expected);
+    expect(calculateSUVScalingFactors([result])[0].suvlbm).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['empty', null],
+    ['blank', ' '],
+    ['zero', 0],
+  ])(
+    'leaves out a Patient Size that is %s, which gave an infinite SUL factor',
+    (_name, PatientSize) => {
+      mockGet.mockReturnValue({ ...baseInstance(), Units: 'BQML', PatientSex: 'M', PatientSize });
+      const result = getPTImageIdInstanceMetadata('img:1');
+      expect(result.PatientSize).toBeUndefined();
+      const [factors] = calculateSUVScalingFactors([result]);
+      expect(factors.suvbw).toBeGreaterThan(0);
+      expect(factors.suvlbm).toBeUndefined();
+    }
+  );
 
   it('coerces a numeric DS string private tag to a number', () => {
     const inst = baseInstance();

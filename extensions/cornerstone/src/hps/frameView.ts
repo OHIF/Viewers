@@ -30,7 +30,7 @@ const frameView: Types.HangingProtocol.Protocol = {
   },
   defaultViewport: {
     viewportOptions: {
-      viewportType: 'stack',
+      viewportType: 'planar',
       toolGroupId: 'default',
       allowUnmatchedView: true,
     },

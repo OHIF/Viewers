@@ -8,7 +8,7 @@ export type MergeMap = {
 };
 
 export type CallForAllDataSourcesAsyncOptions = {
-  mergeMap: object;
+  mergeMap: MergeMap;
   path: string;
   args: unknown[];
   dataSourceNames: string[];
@@ -31,7 +31,7 @@ export type CallForDefaultDataSourceOptions = {
   extensionManager: ExtensionManager;
 };
 
-export type CallByRetrieveAETitleOptions = {
+export type CallForSeriesOptions = {
   path: string;
   args: unknown[];
   defaultDataSourceName: string;

@@ -1,14 +1,32 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useSystem } from '@ohif/core/src';
+import { useEffect, useState } from 'react';
+import { useSystem } from '@ohif/core';
 import { useViewportDisplaySets } from './useViewportDisplaySets';
-import { isVolumeViewportType } from '../utils/getLegacyViewportType';
+
+type TrackingState = {
+  isTracked: boolean;
+  isLocked: boolean;
+  trackedMeasurementUIDs: string[];
+};
+
+const UNTRACKED: TrackingState = { isTracked: false, isLocked: false, trackedMeasurementUIDs: [] };
+
+function sameState(a: TrackingState, b: TrackingState) {
+  return (
+    a.isTracked === b.isTracked &&
+    a.isLocked === b.isLocked &&
+    a.trackedMeasurementUIDs.length === b.trackedMeasurementUIDs.length &&
+    a.trackedMeasurementUIDs.every((uid, index) => uid === b.trackedMeasurementUIDs[index])
+  );
+}
 
 /**
- * Hook that provides measurement tracking information for a viewport
+ * Whether the series a pane shows is tracked, and the tracked measurements
+ * of the pane: the measurements of that series that the pane lists, hidden
+ * ones included, in the order of the store.
  *
- * @param options - The hook options
+ * A reformat that shows no acquired image is not tracked.
+ *
  * @param options.viewportId - The ID of the viewport to track
- * @returns An object containing the tracking state, related information, and tracked measurement UIDs
  */
 export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
   const { servicesManager } = useSystem();
@@ -16,116 +34,87 @@ export function useMeasurementTracking({ viewportId }: { viewportId: string }) {
     servicesManager.services;
 
   const { backgroundDisplaySet } = useViewportDisplaySets(viewportId);
+  const seriesInstanceUID = backgroundDisplaySet?.SeriesInstanceUID;
+  const [state, setState] = useState<TrackingState>(UNTRACKED);
 
-  // Tracking states
-  const [isTracked, setIsTracked] = useState(false);
-  const [isLocked, setIsLocked] = useState(false);
-  const [trackedMeasurementUIDs, setTrackedMeasurementUIDs] = useState<string[]>([]);
+  useEffect(() => {
+    const read = (): TrackingState => {
+      const isLocked = !!trackedMeasurementsService?.isTrackingEnabled();
+      const trackedSeries = trackedMeasurementsService?.getTrackedSeries() ?? [];
+      if (!seriesInstanceUID || !trackedSeries.includes(seriesInstanceUID)) {
+        return { ...UNTRACKED, isLocked };
+      }
+      const viewport = cornerstoneViewportService?.getCornerstoneViewport(viewportId) as {
+        getCurrentImageId?: () => string | undefined;
+      } | null;
+      if (viewport?.getCurrentImageId && !viewport.getCurrentImageId()) {
+        return { ...UNTRACKED, isLocked };
+      }
+      const trackedMeasurementUIDs = measurementService
+        .getViewportMeasurements(
+          viewportId,
+          measurement => measurement.referenceSeriesUID === seriesInstanceUID
+        )
+        .map(measurement => measurement.uid);
+      return { isTracked: true, isLocked, trackedMeasurementUIDs };
+    };
 
-  const updateTrackedMeasurements = useCallback(() => {
-    if (!measurementService || !backgroundDisplaySet?.SeriesInstanceUID || !isTracked) {
-      setTrackedMeasurementUIDs([]);
-      return;
-    }
+    const update = () => {
+      const next = read();
+      setState(previous => (sameState(previous, next) ? previous : next));
+    };
+    update();
 
-    const seriesInstanceUID = backgroundDisplaySet.SeriesInstanceUID;
+    const subscriptions = [
+      measurementService.EVENTS.MEASUREMENT_ADDED,
+      measurementService.EVENTS.RAW_MEASUREMENT_ADDED,
+      measurementService.EVENTS.MEASUREMENT_UPDATED,
+      measurementService.EVENTS.MEASUREMENT_REMOVED,
+      measurementService.EVENTS.MEASUREMENTS_CLEARED,
+    ].map(event => measurementService.subscribe(event, update));
 
-    const seriesMeasurements = measurementService.getMeasurements(
-      measurement => measurement.referenceSeriesUID === seriesInstanceUID
-    );
-
-    const uids = seriesMeasurements.map(measurement => measurement.uid);
-    setTrackedMeasurementUIDs(uids);
-  }, [measurementService, backgroundDisplaySet, isTracked]);
-
-  const updateIsTracked = useCallback(() => {
-    if (!trackedMeasurementsService || !backgroundDisplaySet?.SeriesInstanceUID) {
-      setIsTracked(false);
-      return;
-    }
-
-    const trackedSeries = trackedMeasurementsService.getTrackedSeries();
-
-    if (!trackedSeries?.length) {
-      setIsTracked(false);
-      return;
-    }
-
-    const viewport = cornerstoneViewportService?.getCornerstoneViewport(viewportId);
-    const SeriesInstanceUID = backgroundDisplaySet.SeriesInstanceUID;
-
-    if (isVolumeViewportType(viewport)) {
-      const currentImageId = viewport?.getCurrentImageId();
-
-      if (!currentImageId) {
-        setIsTracked(false);
-        return;
+    if (trackedMeasurementsService) {
+      const { EVENTS } = trackedMeasurementsService;
+      for (const event of [
+        EVENTS.TRACKING_ENABLED,
+        EVENTS.TRACKING_DISABLED,
+        EVENTS.TRACKED_SERIES_CHANGED,
+        EVENTS.SERIES_ADDED,
+        EVENTS.SERIES_REMOVED,
+      ]) {
+        subscriptions.push(trackedMeasurementsService.subscribe(event, update));
       }
     }
 
-    const seriesIsTracked = trackedSeries.includes(SeriesInstanceUID);
-    setIsTracked(seriesIsTracked);
-  }, [viewportId, backgroundDisplaySet, cornerstoneViewportService, trackedMeasurementsService]);
-
-  // Update tracked measurements whenever tracking state changes
-  useEffect(() => {
-    updateTrackedMeasurements();
-  }, [isTracked, updateTrackedMeasurements]);
-
-  useEffect(() => {
-    if (!trackedMeasurementsService) {
-      return;
-    }
-
-    setIsLocked(trackedMeasurementsService.isTrackingEnabled());
-    updateIsTracked();
-
-    const subscriptions = [
-      trackedMeasurementsService.subscribe(trackedMeasurementsService.EVENTS.TRACKING_ENABLED, () =>
-        setIsLocked(true)
-      ),
-      trackedMeasurementsService.subscribe(
-        trackedMeasurementsService.EVENTS.TRACKING_DISABLED,
-        () => setIsLocked(false)
-      ),
-
-      trackedMeasurementsService.subscribe(
-        trackedMeasurementsService.EVENTS.TRACKED_SERIES_CHANGED,
-        () => updateIsTracked()
-      ),
-      trackedMeasurementsService.subscribe(trackedMeasurementsService.EVENTS.SERIES_ADDED, () =>
-        updateIsTracked()
-      ),
-      trackedMeasurementsService.subscribe(trackedMeasurementsService.EVENTS.SERIES_REMOVED, () =>
-        updateIsTracked()
-      ),
-    ];
-
-    // Subscribe to measurement service events to update trackedMeasurementUIDs
-    if (measurementService) {
-      [
-        measurementService.EVENTS.MEASUREMENT_ADDED,
-        measurementService.EVENTS.RAW_MEASUREMENT_ADDED,
-        measurementService.EVENTS.MEASUREMENT_UPDATED,
-        measurementService.EVENTS.MEASUREMENT_REMOVED,
-        measurementService.EVENTS.MEASUREMENTS_CLEARED,
-      ].forEach(eventType => {
-        subscriptions.push(
-          measurementService.subscribe(eventType, () => updateTrackedMeasurements())
-        );
-      });
+    if (cornerstoneViewportService) {
+      subscriptions.push(
+        cornerstoneViewportService.subscribe(
+          cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+          ({ viewportId: changed }) => {
+            if (changed === viewportId) {
+              update();
+            }
+          }
+        )
+      );
     }
 
     return () => {
-      subscriptions.forEach(sub => sub.unsubscribe());
+      subscriptions.forEach(subscription => subscription.unsubscribe());
     };
-  }, [trackedMeasurementsService, measurementService, updateIsTracked, updateTrackedMeasurements]);
+  }, [
+    viewportId,
+    seriesInstanceUID,
+    cornerstoneViewportService,
+    trackedMeasurementsService,
+    measurementService,
+  ]);
 
   return {
-    isTracked,
-    isLocked,
-    seriesInstanceUID: backgroundDisplaySet?.SeriesInstanceUID,
-    trackedMeasurementUIDs,
+    isTracked: state.isTracked,
+    isLocked: state.isLocked,
+    seriesInstanceUID,
+    trackedMeasurementUIDs: state.trackedMeasurementUIDs,
   };
 }
 

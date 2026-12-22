@@ -1,368 +1,322 @@
-import { utilities, Enums } from '@cornerstonejs/tools';
-import { cache } from '@cornerstonejs/core';
 import { utils } from '@ohif/core';
 
-import * as importedActions from './actions';
+import {
+  allDimensionGroups,
+  findPaneShowing,
+  getDynamicVolume,
+  getMissingDimensionGroups,
+  selectDynamicDisplaySet,
+} from './utils/dynamicVolume';
+import { getComputedDisplaySet } from './utils/computedImages';
+import { playDynamicVolumeWhenLoaded } from './utils/dynamicPlayback';
+import { showSegmentationsChart } from './utils/segmentationsChart';
+import {
+  distinctLabels,
+  getDimensionGroupTimes,
+  getSegmentationName,
+  groupSegmentationsBySeries,
+  readSegmentationInTime,
+  type SegmentTimeData,
+} from './utils/timeData';
 
-const { downloadCsv } = utils;
+const { downloadCsv, csvRow } = utils;
+
+const NOTIFICATION_TITLE = '4D';
+
+/**
+ * The mean, the population standard deviation, the minimum and the maximum
+ * of the values of the voxels of a region in one dimension group; undefined
+ * for a region with no voxels. A loop, as a region can have more voxels than
+ * a call takes arguments.
+ */
+function summarize(values: number[][], groupIndex: number) {
+  const count = values.length;
+  if (!count) {
+    return undefined;
+  }
+  let sum = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const voxel of values) {
+    const value = voxel[groupIndex];
+    sum += value;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
+  }
+  const mean = sum / count;
+  let squares = 0;
+  for (const voxel of values) {
+    squares += (voxel[groupIndex] - mean) ** 2;
+  }
+  return { mean, std: Math.sqrt(squares / count), min, max };
+}
 
 const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
   const services = servicesManager.services;
-  const { displaySetService, viewportGridService, segmentationService } = services;
+  const {
+    displaySetService,
+    viewportGridService,
+    segmentationService,
+    cornerstoneViewportService,
+    uiNotificationService,
+  } = services;
+
+  const notifyError = (message: string) =>
+    uiNotificationService.show({ title: NOTIFICATION_TITLE, message, type: 'error' });
+  const notifyWarning = (message: string) =>
+    uiNotificationService.show({ title: NOTIFICATION_TITLE, message, type: 'warning' });
+
+  /**
+   * Opens `toId` in place of `fromId`, in the active pane when it draws
+   * `fromId`, else in the first pane that does. The grid gives it to every
+   * pane of the hanging protocol that shows the same display set selector, a
+   * fusion layer included, with the options of the protocol, and the protocol
+   * keeps the choice for its other stages.
+   */
+  async function openInPlaceOf(fromId: string, toId: string) {
+    const { viewports, activeViewportId } = viewportGridService.getState();
+    const viewportId = findPaneShowing(viewports, fromId, activeViewportId);
+    if (!viewportId) {
+      return undefined;
+    }
+    const result = await viewportGridService.open(viewportId, toId);
+    if (result.status === 'rejected') {
+      notifyError(result.reason);
+    } else if (result.status === 'failed') {
+      notifyError(result.error.message);
+    }
+    return result;
+  }
 
   const actions = {
-    ...importedActions,
-    getDynamic4DDisplaySet: () => {
-      const displaySets = displaySetService.getActiveDisplaySets();
-
-      const dynamic4DDisplaySet = displaySets.find(displaySet => {
-        const anInstance = displaySet.instances?.[0];
-
-        if (anInstance) {
-          return (
-            anInstance.FrameReferenceTime !== undefined ||
-            anInstance.NumberOfTimeSlices !== undefined ||
-            anInstance.TemporalPositionIdentifier !== undefined
+    getDynamic4DDisplaySet: () =>
+      selectDynamicDisplaySet(
+        displaySetService.getActiveDisplaySets(),
+        viewportGridService.getState().viewports.get(viewportGridService.getActiveViewportId())
+          ?.assignment
+      ),
+    /** The images computed in this session from the dimension groups of the 4D series. */
+    getComputedDisplaySets: () => {
+      const dynamicDisplaySet = actions.getDynamic4DDisplaySet();
+      const computed =
+        dynamicDisplaySet &&
+        getComputedDisplaySet(displaySetService, dynamicDisplaySet.displaySetInstanceUID);
+      return computed ? [computed] : [];
+    },
+    /**
+     * Downloads the values of the 4D series in each segment of the
+     * segmentations, by dimension group: every voxel, or with `summaryStats`
+     * the mean, the population standard deviation, the minimum and the
+     * maximum of the voxels. Each segmentation is read in the 4D series that
+     * it was drawn over (`readSegmentationInTime`), so the file has one part
+     * for each 4D series: its study and series, the time of each dimension
+     * group when the series records one, then a block for each segment.
+     *
+     * The columns are the dimension groups, numbered from 1 as the 4D panel
+     * numbers them. A region is named after its segmentation, and after its
+     * segment too when the segmentation has more than one; a name that
+     * another region of the file has gets a number. A value that is missing
+     * (a region with no voxels) is an empty cell, and a text cell is escaped
+     * (`csvCell`). The user is told which segmentations the file leaves out,
+     * and why. Nothing is written while a 4D series has not loaded, as an
+     * image that is not in the cache reads as zeros.
+     */
+    exportTimeReportCSV: ({
+      segmentations,
+      summaryStats,
+      options = {},
+    }: {
+      segmentations: Array<{ segmentationId: string; label?: string }>;
+      summaryStats?: boolean;
+      options?: { filename?: string };
+    }) => {
+      const bySeries = groupSegmentationsBySeries(segmentations, {
+        getSegmentation: segmentationId => segmentationService.getSegmentation(segmentationId),
+        getDisplaySetByUID: uid => displaySetService.getDisplaySetByUID(uid),
+      });
+      const leftOut: string[] = [];
+      const grouped = new Set([...bySeries.values()].flat());
+      for (const segmentation of segmentations) {
+        if (!grouped.has(segmentation)) {
+          const stored = segmentationService.getSegmentation(segmentation.segmentationId);
+          leftOut.push(
+            `${getSegmentationName(stored ?? segmentation, segmentation.label)} (${
+              stored ? 'it is not drawn over a 4D series' : 'it no longer exists'
+            })`
           );
         }
-
-        return false;
-      });
-
-      return dynamic4DDisplaySet;
-    },
-    getComputedDisplaySets: () => {
-      // The computed display set is in the store, not in the active list.
-      return [...displaySetService.getDisplaySetCache().values()].filter(
-        displaySet => displaySet.isDerived
-      );
-    },
-    exportTimeReportCSV: ({ segmentations, summaryStats }) => {
-      const dynamic4DDisplaySet = actions.getDynamic4DDisplaySet();
-
-      const volumeId = dynamic4DDisplaySet?.displaySetInstanceUID;
-
-      // cache._volumeCache is a map that has a key that includes the volumeId
-      // it is not exactly the volumeId, but it is the key that includes the volumeId
-      // so we can't do cache._volumeCache.get(volumeId) we should iterate
-      // over the keys and find the one that includes the volumeId
-      let volumeCacheKey: string | undefined;
-
-      for (const [key] of cache._volumeCache) {
-        if (key.includes(volumeId)) {
-          volumeCacheKey = key;
-          break;
-        }
       }
-
-      let dynamicVolume;
-      if (volumeCacheKey) {
-        dynamicVolume = cache.getVolume(volumeCacheKey);
-      }
-
-      const instance = dynamic4DDisplaySet.instances[0];
-
-      const csv = [];
-
-      // CSV header information with placeholder empty values for the metadata lines
-      csv.push(`Patient ID,${instance.PatientID},`);
-      csv.push(`Study Date,${instance.StudyDate},`);
-      csv.push(`StudyInstanceUID,${instance.StudyInstanceUID},`);
-      csv.push(`StudyDescription,${instance.StudyDescription},`);
-      csv.push(`SeriesInstanceUID,${instance.SeriesInstanceUID},`);
-
-      // empty line
-      csv.push('');
-      csv.push('');
-
-      // Helper function to calculate standard deviation
-      function calculateStandardDeviation(data) {
-        const n = data.length;
-        const mean = data.reduce((acc, value) => acc + value, 0) / n;
-        const squaredDifferences = data.map(value => (value - mean) ** 2);
-        const variance = squaredDifferences.reduce((acc, value) => acc + value, 0) / n;
-        const stdDeviation = Math.sqrt(variance);
-        return stdDeviation;
-      }
-      // Iterate through each segmentation to get the timeData and ijkCoords
-      segmentations.forEach(segmentation => {
-        const volume = segmentationService.getLabelmapVolume(segmentation.segmentationId);
-        const [timeData, ijkCoords] = utilities.dynamicVolume.getDataInTime(dynamicVolume, {
-          maskVolumeId: volume.volumeId,
-        }) as number[][];
-
-        if (summaryStats) {
-          // Adding column headers for pixel identifier and segmentation label ids
-          let headers = 'Operation,Segmentation Label ID';
-          const maxLength = dynamicVolume.numTimePoints;
-          for (let t = 0; t < maxLength; t++) {
-            headers += `,Time Point ${t}`;
-          }
-          csv.push(headers);
-          // // perform summary statistics on the timeData including for each time point, mean, median, min, max, and standard deviation for
-          // // all the voxels in the ROI
-          const mean = [];
-          const min = [];
-          const minIJK = [];
-          const max = [];
-          const maxIJK = [];
-          const std = [];
-
-          const numVoxels = timeData.length;
-          // Helper function to calculate standard deviation
-          for (let timeIndex = 0; timeIndex < maxLength; timeIndex++) {
-            // for each voxel in the ROI, get the value at the current time point
-            const voxelValues = [];
-            let sum = 0;
-            let minValue = Infinity;
-            let maxValue = -Infinity;
-            let minIndex = 0;
-            let maxIndex = 0;
-
-            // Single pass through the data to collect all needed values
-            for (let voxelIndex = 0; voxelIndex < numVoxels; voxelIndex++) {
-              const value = timeData[voxelIndex][timeIndex];
-              voxelValues.push(value);
-              sum += value;
-
-              if (value < minValue) {
-                minValue = value;
-                minIndex = voxelIndex;
-              }
-              if (value > maxValue) {
-                maxValue = value;
-                maxIndex = voxelIndex;
-              }
-            }
-
-            mean.push(sum / numVoxels);
-            min.push(minValue);
-            minIJK.push(ijkCoords[minIndex]);
-            max.push(maxValue);
-            maxIJK.push(ijkCoords[maxIndex]);
-            std.push(calculateStandardDeviation(voxelValues));
-          }
-
-          let row = `Mean,${segmentation.label}`;
-          // Generate separate rows for each statistic
-          for (let t = 0; t < maxLength; t++) {
-            row += `,${mean[t]}`;
-          }
-
-          csv.push(row);
-
-          row = `Standard Deviation,${segmentation.label}`;
-          for (let t = 0; t < maxLength; t++) {
-            row += `,${std[t]}`;
-          }
-
-          csv.push(row);
-
-          row = `Min,${segmentation.label}`;
-          for (let t = 0; t < maxLength; t++) {
-            row += `,${min[t]}`;
-          }
-
-          csv.push(row);
-
-          row = `Max,${segmentation.label}`;
-          for (let t = 0; t < maxLength; t++) {
-            row += `,${max[t]}`;
-          }
-
-          csv.push(row);
-        } else {
-          // Adding column headers for pixel identifier and segmentation label ids
-          let headers = 'Pixel Identifier (IJK),Segmentation Label ID';
-          const maxLength = dynamicVolume.numTimePoints;
-          for (let t = 0; t < maxLength; t++) {
-            headers += `,Time Point ${t}`;
-          }
-          csv.push(headers);
-          // Assuming timeData and ijkCoords are of the same length
-          for (let i = 0; i < timeData.length; i++) {
-            // Generate the pixel identifier
-            const pixelIdentifier = `${ijkCoords[i][0]}_${ijkCoords[i][1]}_${ijkCoords[i][2]}`;
-
-            // Start a new row for the current pixel
-            let row = `${pixelIdentifier},${segmentation.label}`;
-
-            // Add time data points for this pixel
-            for (let t = 0; t < timeData[i].length; t++) {
-              row += `,${timeData[i][t]}`;
-            }
-
-            // Append the row to the CSV array
-            csv.push(row);
-          }
-        }
-      });
-
-      // Convert to CSV string
-      const csvContent = csv.join('\n');
-
-      // Generate filename and trigger download
-      const filename = `${instance.PatientID}.csv`;
-      downloadCsv(csvContent, { filename });
-    },
-    swapDynamicWithComputedDisplaySet: ({ displaySet }) => {
-      const computedDisplaySet = displaySet;
-
-      const { displaySetInstanceUID } = computedDisplaySet;
-      // Store only, as on master: the computed volume is not a new series.
-      if (!displaySetService.getDisplaySetByUID(displaySetInstanceUID)) {
-        displaySetService._addDisplaySetsToCache([computedDisplaySet]);
-      }
-
-      // Get all viewports and their corresponding indices
-      const { viewports } = viewportGridService.getState();
-
-      // get the viewports in the grid
-      // iterate over them and find the ones that are showing a dynamic
-      // volume (displaySet), and replace that exact displaySet with the
-      // computed displaySet
-
-      const dynamic4DDisplaySet = actions.getDynamic4DDisplaySet();
-
-      const viewportsToUpdate = [];
-
-      for (const [key, value] of viewports) {
-        const viewport = value;
-        const viewportOptions = viewport.viewportOptions;
-        const { displaySetInstanceUIDs } = viewport;
-        const displaySetInstanceUIDIndex = displaySetInstanceUIDs.indexOf(
-          dynamic4DDisplaySet.displaySetInstanceUID
+      if (!bySeries.size) {
+        notifyError(
+          leftOut.length
+            ? `No segmentation of a 4D series to export: ${leftOut.join('; ')}`
+            : 'No segmentation of a 4D series to export'
         );
-        if (displaySetInstanceUIDIndex !== -1) {
-          const newViewport = {
-            viewportId: viewport.viewportId,
-            // merge the other displaySetInstanceUIDs with the new one
-            displaySetInstanceUIDs: [
-              ...displaySetInstanceUIDs.slice(0, displaySetInstanceUIDIndex),
-              displaySetInstanceUID,
-              ...displaySetInstanceUIDs.slice(displaySetInstanceUIDIndex + 1),
-            ],
-            viewportOptions: {
-              initialImageOptions: viewportOptions.initialImageOptions,
-              viewportType: 'volume',
-              orientation: viewportOptions.orientation,
-              background: viewportOptions.background,
-            },
-          };
-          viewportsToUpdate.push(newViewport);
+        return;
+      }
+      for (const series of bySeries.keys()) {
+        const volume = getDynamicVolume(series);
+        if (!volume || getMissingDimensionGroups(volume).length) {
+          notifyError('The 4D series has not finished loading');
+          return;
         }
       }
 
-      commandsManager.run('setDisplaySetsForViewports', { viewportsToUpdate });
+      const parts = [...bySeries].map(([series, members]) => {
+        const volume = getDynamicVolume(series);
+        const segments: SegmentTimeData[] = [];
+        for (const segmentation of members) {
+          const stored = segmentationService.getSegmentation(segmentation.segmentationId);
+          const read = readSegmentationInTime(stored, volume, { label: segmentation.label });
+          if ('refusal' in read) {
+            leftOut.push(`${getSegmentationName(stored, segmentation.label)} (${read.refusal})`);
+          } else {
+            segments.push(...read.segments);
+          }
+        }
+        return { series, volume, segments };
+      });
+      const labels = distinctLabels(parts.flatMap(({ segments }) => segments.map(s => s.label)));
+      if (!labels.length) {
+        notifyError(`No segment to export: ${leftOut.join('; ')}`);
+        return;
+      }
+
+      const rows: unknown[][] = [];
+      let labelIndex = 0;
+      for (const { series, volume, segments } of parts) {
+        const instance = series.instances?.[0];
+        const groups = allDimensionGroups(volume);
+        const times = getDimensionGroupTimes(volume);
+        // The study and the series, with an empty cell after each value.
+        rows.push(['Patient ID', instance?.PatientID, '']);
+        rows.push(['Study Date', instance?.StudyDate, '']);
+        rows.push(['StudyInstanceUID', instance?.StudyInstanceUID, '']);
+        rows.push(['StudyDescription', instance?.StudyDescription, '']);
+        rows.push(['SeriesInstanceUID', instance?.SeriesInstanceUID, '']);
+        // The time of each dimension group, over the column of its values.
+        if (times) {
+          rows.push([`${times.name} (${times.unit})`, '', ...times.values]);
+        }
+        rows.push([], []);
+
+        const groupHeaders = groups.map(group => `Dimension Group ${group}`);
+        for (const segment of segments) {
+          const label = labels[labelIndex++];
+          if (summaryStats) {
+            const summaries = groups.map((_, groupIndex) => summarize(segment.values, groupIndex));
+            rows.push(['Operation', 'Segmentation Label ID', ...groupHeaders]);
+            rows.push(['Mean', label, ...summaries.map(summary => summary?.mean)]);
+            rows.push(['Standard Deviation', label, ...summaries.map(summary => summary?.std)]);
+            rows.push(['Min', label, ...summaries.map(summary => summary?.min)]);
+            rows.push(['Max', label, ...summaries.map(summary => summary?.max)]);
+          } else {
+            rows.push(['Pixel Identifier (IJK)', 'Segmentation Label ID', ...groupHeaders]);
+            segment.values.forEach((values, voxel) => {
+              rows.push([segment.ijk[voxel].join('_'), label, ...values]);
+            });
+          }
+        }
+      }
+
+      const patientID = parts[0].series.instances?.[0]?.PatientID;
+      downloadCsv(rows.map(csvRow).join('\n'), {
+        filename: options.filename ?? `${patientID || 'TimeData'}.csv`,
+      });
+      if (leftOut.length) {
+        notifyWarning(`Not in the file: ${leftOut.join('; ')}`);
+      }
     },
+    /**
+     * Shows the computed image in the panes that show the 4D series. The
+     * panes that already show it are the catalog's: the computation told it
+     * whether they draw new values or mount a volume made anew.
+     */
+    swapDynamicWithComputedDisplaySet: ({ displaySet }: { displaySet: AppTypes.DisplaySet }) => {
+      const dynamicDisplaySetUID = displaySet?.referencedDisplaySetInstanceUID;
+      if (!dynamicDisplaySetUID) {
+        return undefined;
+      }
+      return openInPlaceOf(dynamicDisplaySetUID, displaySet.displaySetInstanceUID);
+    },
+    /** Shows the 4D series again in the panes that show its computed image. */
     swapComputedWithDynamicDisplaySet: () => {
-      // Todo: this assumes there is only one dynamic display set in the viewer
-      const dynamicDisplaySet = actions.getDynamic4DDisplaySet();
-
-      const { displaySetInstanceUID } = dynamicDisplaySet;
-      if (!displaySetService.getDisplaySetByUID(displaySetInstanceUID)) {
-        displaySetService._addDisplaySetsToCache([dynamicDisplaySet]);
-      }
-
-      // Get all viewports and their corresponding indices
-      const { viewports } = viewportGridService.getState();
-
-      // Get the computed 4D display set
-      const computed4DDisplaySet = actions.getComputedDisplaySets()[0];
-
-      const viewportsToUpdate = [];
-
-      for (const [key, value] of viewports) {
-        const viewport = value;
-        const viewportOptions = viewport.viewportOptions;
-        const { displaySetInstanceUIDs } = viewport;
-        const displaySetInstanceUIDIndex = displaySetInstanceUIDs.indexOf(
-          computed4DDisplaySet.displaySetInstanceUID
-        );
-        if (displaySetInstanceUIDIndex !== -1) {
-          const newViewport = {
-            viewportId: viewport.viewportId,
-            // merge the other displaySetInstanceUIDs with the new one
-            displaySetInstanceUIDs: [
-              ...displaySetInstanceUIDs.slice(0, displaySetInstanceUIDIndex),
-              displaySetInstanceUID,
-              ...displaySetInstanceUIDs.slice(displaySetInstanceUIDIndex + 1),
-            ],
-            viewportOptions: {
-              initialImageOptions: viewportOptions.initialImageOptions,
-              viewportType: 'volume',
-              orientation: viewportOptions.orientation,
-              background: viewportOptions.background,
-            },
-          };
-          viewportsToUpdate.push(newViewport);
-        }
-      }
-
-      commandsManager.run('setDisplaySetsForViewports', { viewportsToUpdate });
-    },
-    createNewLabelMapForDynamicVolume: async ({ label }) => {
-      const { viewports, activeViewportId } = viewportGridService.getState();
-
-      // get the dynamic 4D display set
       const dynamic4DDisplaySet = actions.getDynamic4DDisplaySet();
-      const dynamic4DDisplaySetInstanceUID = dynamic4DDisplaySet.displaySetInstanceUID;
-
-      // check if the dynamic 4D display set is in the display, if not we might have
-      // the computed volumes and we should choose them for the segmentation
-      // creation
-
-      let referenceDisplaySet;
-
-      const activeViewport = viewports.get(activeViewportId);
-      const activeDisplaySetInstanceUIDs = activeViewport.displaySetInstanceUIDs;
-      const dynamicIsInActiveViewport = activeDisplaySetInstanceUIDs.includes(
-        dynamic4DDisplaySetInstanceUID
+      const [computed] = actions.getComputedDisplaySets();
+      if (!dynamic4DDisplaySet || !computed) {
+        return undefined;
+      }
+      return openInPlaceOf(
+        computed.displaySetInstanceUID,
+        dynamic4DDisplaySet.displaySetInstanceUID
       );
-
-      if (dynamicIsInActiveViewport) {
-        referenceDisplaySet = dynamic4DDisplaySet;
+    },
+    /**
+     * Shows the chart of the segmentations: the mean of the 4D series in each
+     * one, by dimension group, in the chart pane of the 4D hanging protocol.
+     * It waits for the 4D series to load.
+     */
+    showSegmentationsChart: ({ viewportId }: { viewportId?: string } = {}) =>
+      showSegmentationsChart({ servicesManager, viewportId }),
+    /**
+     * Plays a 4D series in the active pane once every dimension group of it
+     * has loaded, and shows the first group that loads until then, unless the
+     * user plays or shows another dimension group first. Resolves whether it
+     * played.
+     */
+    playDynamicVolumeWhenLoaded: ({
+      displaySet,
+      frameRate,
+    }: {
+      displaySet: AppTypes.DisplaySet;
+      frameRate: number;
+    }) => playDynamicVolumeWhenLoaded({ servicesManager, displaySet, frameRate }),
+    /**
+     * Creates a labelmap that applies to every dimension group of the 4D
+     * series (or over its computed image, when the active pane shows that),
+     * and makes the active pane edit it.
+     */
+    createNewLabelMapForDynamicVolume: async ({ label }: { label?: string } = {}) => {
+      const viewportId = viewportGridService.getActiveViewportId();
+      const dynamic4DDisplaySet = actions.getDynamic4DDisplaySet();
+      if (!viewportId || !dynamic4DDisplaySet) {
+        notifyError('No 4D series to segment');
+        return;
       }
 
-      if (!referenceDisplaySet) {
-        // try to see if there is any derived displaySet in the active viewport
-        // which is referencing the dynamic 4D display set
-
-        // Todo: this is wrong but I don't have time to fix it now
-        const cachedDisplaySets = displaySetService.getDisplaySetCache();
-        for (const [key, displaySet] of cachedDisplaySets) {
-          if (displaySet.referenceDisplaySetUID === dynamic4DDisplaySetInstanceUID) {
-            referenceDisplaySet = displaySet;
-            break;
-          }
-        }
-      }
-
-      if (!referenceDisplaySet) {
-        throw new Error('No reference display set found based on the dynamic data');
-      }
-
-      const displaySet = displaySetService.getDisplaySetByUID(
-        referenceDisplaySet.displaySetInstanceUID
+      const shown = new Set(
+        cornerstoneViewportService
+          .getViewportDisplaySets(viewportId)
+          .map(displaySet => displaySet.displaySetInstanceUID)
       );
+      const [computed] = actions.getComputedDisplaySets();
+      const referenceDisplaySet =
+        !shown.has(dynamic4DDisplaySet.displaySetInstanceUID) &&
+        computed &&
+        shown.has(computed.displaySetInstanceUID)
+          ? computed
+          : dynamic4DDisplaySet;
 
-      const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
-        label,
+      return commandsManager.run('createLabelmapForViewport', {
+        viewportId,
+        options: {
+          displaySetInstanceUID: referenceDisplaySet.displaySetInstanceUID,
+          label,
+          // The kinetic analysis samples one mask in every dimension group.
+          dimensionGroupScope: 'all',
+        },
       });
-
-      const firstViewport = viewports.values().next().value;
-
-      await segmentationService.addSegmentationRepresentation(firstViewport.viewportId, {
-        segmentationId,
-      });
-
-      return segmentationId;
     },
   };
 
   const definitions = {
-    updateSegmentationsChartDisplaySet: {
-      commandFn: actions.updateSegmentationsChartDisplaySet,
+    showSegmentationsChart: {
+      commandFn: actions.showSegmentationsChart,
+      storeContexts: [],
+      options: {},
+    },
+    playDynamicVolumeWhenLoaded: {
+      commandFn: actions.playDynamicVolumeWhenLoaded,
       storeContexts: [],
       options: {},
     },

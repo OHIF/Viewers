@@ -4,72 +4,33 @@ export default {
   }: {
     servicesManager: AppTypes.ServicesManager;
   }) => {
-    const _areSelectorsValid = (
-      hp: AppTypes.HangingProtocol.Protocol,
-      displaySets: AppTypes.DisplaySet[],
-      hangingProtocolService: AppTypes.HangingProtocolService
-    ) => {
-      if (!hp.displaySetSelectors || Object.values(hp.displaySetSelectors).length === 0) {
-        return true;
-      }
+    const { hangingProtocolService, viewportGridService, displaySetService } =
+      servicesManager.services;
+    const viewportId = viewportGridService.getActiveViewportId();
+    const source = viewportId && viewportGridService.getAssignment(viewportId)?.source;
+    const displaySet = source && displaySetService.getDisplaySetByUID(source);
+    if (!displaySet) {
+      return [];
+    }
 
-      return hangingProtocolService.areRequiredSelectorsValid(
-        Object.values(hp.displaySetSelectors),
-        displaySets[0]
-      );
-    };
-
-    const generateAdvancedPresets = ({
-      servicesManager,
-    }: {
-      servicesManager: AppTypes.ServicesManager;
-    }) => {
-      const { hangingProtocolService, viewportGridService, displaySetService } =
-        servicesManager.services;
-
-      const hangingProtocols = Array.from(hangingProtocolService.protocols.values());
-
-      const viewportId = viewportGridService.getActiveViewportId();
-
-      if (!viewportId) {
-        return [];
-      }
-      const displaySetInstanceUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
-
-      if (!displaySetInstanceUIDs) {
-        return [];
-      }
-
-      const displaySets = displaySetInstanceUIDs.map(uid => {
-        const displaySet = displaySetService.getDisplaySetByUID(uid);
-        const referencedDisplaySetUID = displaySet?.measurements?.[0]?.displaySetInstanceUID;
-        if (displaySet.Modality === 'SR' && referencedDisplaySetUID) {
-          return displaySetService.getDisplaySetByUID(referencedDisplaySetUID);
-        }
-        return displaySet;
+    // Offer registered presets even when the mode limits automatic matching.
+    // Review panes already name their source in the grid assignment.
+    return Array.from(hangingProtocolService.protocols.values())
+      .filter(
+        (protocol): protocol is AppTypes.HangingProtocol.Protocol =>
+          typeof protocol !== 'function' && !!protocol.isPreset
+      )
+      .map(protocol => {
+        const selectors = Object.values(protocol.displaySetSelectors ?? {});
+        return {
+          icon: protocol.icon,
+          title: protocol.name,
+          commandOptions: { protocolId: protocol.id },
+          disabled:
+            selectors.length > 0 &&
+            !hangingProtocolService.areRequiredSelectorsValid(selectors, displaySet),
+        };
       });
-
-      return hangingProtocols
-        .map(hp => {
-          if (!hp.isPreset) {
-            return null;
-          }
-
-          const areValid = _areSelectorsValid(hp, displaySets, hangingProtocolService);
-
-          return {
-            icon: hp.icon,
-            title: hp.name,
-            commandOptions: {
-              protocolId: hp.id,
-            },
-            disabled: !areValid,
-          };
-        })
-        .filter(preset => preset !== null);
-    };
-
-    return generateAdvancedPresets({ servicesManager });
   },
   'layoutSelector.commonPresets': [
     {

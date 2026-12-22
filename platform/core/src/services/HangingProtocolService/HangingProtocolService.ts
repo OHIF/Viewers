@@ -3,8 +3,10 @@ import cloneDeep from 'lodash.clonedeep';
 import { PubSubService } from '../_shared/pubSubServiceInterface';
 import sortBy from '../../utils/sortBy';
 import ProtocolEngine from './ProtocolEngine';
+import ProtocolHistory from './ProtocolHistory';
+import type { GridViewport } from '../../types/ViewportGridType';
 import { StudyMetadata } from '../../types/StudyMetadata';
-import DisplaySet from '../DisplaySetService/DisplaySet';
+import type { DisplaySet } from '../../types/DisplaySet';
 import { CommandsManager } from '../../classes';
 import * as HangingProtocol from '../../types/HangingProtocol';
 import { isDisplaySetFromUrl, sopInstanceLocation } from './custom-attribute/isDisplaySetFromUrl';
@@ -18,7 +20,7 @@ type Protocol = HangingProtocol.Protocol | HangingProtocol.ProtocolGenerator;
 
 const DEFAULT_VIEWPORT_OPTIONS: HangingProtocol.ViewportOptions = {
   toolGroupId: 'default',
-  viewportType: 'stack',
+  viewportType: 'planar',
 };
 
 export default class HangingProtocolService extends PubSubService {
@@ -30,12 +32,9 @@ export default class HangingProtocolService extends PubSubService {
     // that an earlier state has been restored as part of a state update, but
     // is not being directly re-applied, but just restored.
     PROTOCOL_RESTORED: 'event::hanging_protocol_restore',
-    // The layout has been decided for the hanging protocol - deprecated
-    NEW_LAYOUT: 'event::hanging_protocol_new_layout',
     // Fired when the stages within the current protocol are known to have
     // the status set - that is, they are activated (or deactivated).
     STAGE_ACTIVATION: 'event::hanging_protocol_stage_activation',
-    CUSTOM_IMAGE_LOAD_PERFORMED: 'event::hanging_protocol_custom_image_load_performed',
   };
 
   public static REGISTRATION = {
@@ -46,6 +45,7 @@ export default class HangingProtocolService extends PubSubService {
     },
   };
 
+  private history: ProtocolHistory;
   studies: StudyMetadata[];
   // stores all the protocols (object or function that returns an object) in a map
   protocols: Map<string, Protocol>;
@@ -65,6 +65,7 @@ export default class HangingProtocolService extends PubSubService {
   protocolEngine: ProtocolEngine;
   customViewportSettings = [];
   displaySets: DisplaySet[] = [];
+  private fixedDisplaySets?: DisplaySet[];
   activeStudy: StudyMetadata;
   /** @deprecated Set the level of the `ohif.core.services.HangingProtocolService` logger. */
   debugLogging: false;
@@ -115,9 +116,6 @@ export default class HangingProtocolService extends PubSubService {
     },
   };
   listeners = {};
-  registeredImageLoadStrategies = {};
-  activeImageLoadStrategyName = null;
-  customImageLoadPerformed = false;
 
   /**
    * displaySetMatchDetails = <displaySetId, match>
@@ -143,11 +141,7 @@ export default class HangingProtocolService extends PubSubService {
     this._commandsManager = commandsManager;
     this._servicesManager = servicesManager;
     this.protocols = new Map();
-    this.protocolEngine = undefined;
-    this.protocol = undefined;
-    this.stageIndex = undefined;
-
-    this.studies = [];
+    this.reset();
   }
 
   public destroy(): void {
@@ -156,6 +150,11 @@ export default class HangingProtocolService extends PubSubService {
   }
 
   public reset(): void {
+    this.history = new ProtocolHistory();
+    this.activeStudy = undefined;
+    this.displaySets = [];
+    this.fixedDisplaySets = undefined;
+    this._originalProtocol = undefined;
     this.studies = [];
     this.viewportMatchDetails = new Map();
     this.displaySetMatchDetails = new Map();
@@ -166,6 +165,10 @@ export default class HangingProtocolService extends PubSubService {
 
   /** Leave the hanging protocol in the initialized state */
   public onModeEnter(): void {
+    this.reset();
+  }
+
+  public onModeExit(): void {
     this.reset();
   }
 
@@ -186,7 +189,6 @@ export default class HangingProtocolService extends PubSubService {
     activeStudy?: StudyMetadata;
     viewportMatchDetails: Map<string, HangingProtocol.ViewportMatchDetails>;
     displaySetMatchDetails: Map<string, HangingProtocol.DisplaySetMatchDetails>;
-    activeImageLoadStrategyName: string;
   } {
     return {
       protocol: this.protocol,
@@ -196,7 +198,6 @@ export default class HangingProtocolService extends PubSubService {
       activeStudy: this.activeStudy,
       viewportMatchDetails: this.viewportMatchDetails,
       displaySetMatchDetails: this.displaySetMatchDetails,
-      activeImageLoadStrategyName: this.activeImageLoadStrategyName,
     };
   }
 
@@ -420,6 +421,17 @@ export default class HangingProtocolService extends PubSubService {
   }
 
   /**
+   * Take a snapshot for one matching operation. Metadata can arrive after
+   * the first stage, and entries can leave the catalog. Neither event should
+   * re-hang a grid that a reader has already changed.
+   */
+  private _readCandidates() {
+    const sets =
+      this.fixedDisplaySets ?? this._servicesManager.services.displaySetService.getDisplaySets();
+    this.displaySets = sets.filter(set => !set.excludeFromHangingProtocol);
+  }
+
+  /**
    * Run the hanging protocol decisions tree on the active study,
    * studies list and display sets, firing a PROTOCOL_CHANGED event when
    * complete to indicate the hanging protocol is ready, and which stage
@@ -432,13 +444,26 @@ export default class HangingProtocolService extends PubSubService {
    * @param params.activeStudy is the "primary" study to hang  This may or may
    *        not be displayed by the actual viewports.
    * @param params.studies is the list of studies to hang.  If absent, will reuse the previous set.
-   * @param params.displaySets is the list of display sets associated with
-   *        the studies to display in viewports.
+   * @param params.displaySets optionally limits matching to an explicit list.
+   *        Omit to use the current catalog on each layout or protocol change.
    * @param protocol is a specific protocol to apply.
    */
-  public run({ studies, displaySets, activeStudy }, protocolId, options = {}) {
+  public run(
+    {
+      studies,
+      displaySets,
+      activeStudy,
+    }: {
+      studies?: StudyMetadata[];
+      displaySets?: DisplaySet[];
+      activeStudy?: StudyMetadata;
+    },
+    protocolId?: string | string[],
+    options: HangingProtocol.SetProtocolOptions = {}
+  ) {
     this.studies = [...(studies || this.studies)];
-    this.displaySets = displaySets;
+    this.fixedDisplaySets = displaySets;
+    this._readCandidates();
     this.setActiveStudyUID(
       activeStudy?.StudyInstanceUID || (activeStudy || this.studies[0])?.StudyInstanceUID
     );
@@ -458,59 +483,13 @@ export default class HangingProtocolService extends PubSubService {
       const matchedProtocol = this.protocolEngine.run({
         studies: this.studies,
         activeStudy,
-        displaySets,
+        displaySets: this.displaySets,
       });
       this._setProtocol(matchedProtocol);
     }
 
     if (this.protocol?.callbacks?.onProtocolEnter) {
       this._commandsManager.run(this.protocol?.callbacks?.onProtocolEnter);
-    }
-  }
-
-  /**
-   * Returns true, if the hangingProtocol has a custom loading strategy for the images
-   * and its callback has been added to the HangingProtocolService
-   * @returns A boolean indicating whether a custom image load strategy has been added or not.
-   */
-  public hasCustomImageLoadStrategy(): boolean {
-    return (
-      this.activeImageLoadStrategyName !== null &&
-      this.registeredImageLoadStrategies[this.activeImageLoadStrategyName] instanceof Function
-    );
-  }
-
-  /**
-   * Returns a boolean indicating whether a custom image load has been performed or not.
-   * A custom image load is performed when a custom image load strategy is used to load images.
-   * This method is used internally by the HangingProtocolService to determine whether to perform
-   * a custom image load or not.
-   *
-   * @returns A boolean indicating whether a custom image load has been performed or not.
-   */
-  private getCustomImageLoadPerformed(): boolean {
-    return this.customImageLoadPerformed;
-  }
-
-  /**
-   * Returns a boolean indicating whether a custom image load should be performed or not.
-   * A custom image load should be performed if a custom image load strategy has been added to the HangingProtocolService
-   * and it has not been performed yet.
-   *
-   * @returns A boolean indicating whether a custom image load should be performed or not.
-   */
-  public getShouldPerformCustomImageLoad(): boolean {
-    return this.hasCustomImageLoadStrategy() && !this.getCustomImageLoadPerformed();
-  }
-
-  /**
-   * Set the strategy callback for loading images to the HangingProtocolService
-   * @param {string} name strategy name
-   * @param {Function} callback image loader callback
-   */
-  public registerImageLoadStrategy(name, callback): void {
-    if (callback instanceof Function && name) {
-      this.registeredImageLoadStrategies[name] = callback;
     }
   }
 
@@ -535,30 +514,6 @@ export default class HangingProtocolService extends PubSubService {
       name: attributeName,
       callback,
     };
-  }
-
-  /**
-   * Executes the callback function for the custom loading strategy for the images
-   * if no strategy is set, the default strategy is used
-   */
-  runImageLoadStrategy(data): boolean {
-    const loader = this.registeredImageLoadStrategies[this.activeImageLoadStrategyName];
-    const loadedData = loader({
-      data,
-      displaySetsMatchDetails: this.displaySetMatchDetails,
-      viewportMatchDetails: this.viewportMatchDetails,
-    });
-
-    // if loader successfully re-arranged the data with the custom strategy
-    // and returned the new props, then broadcast them
-    if (!loadedData) {
-      hpLog.warn('Not able to load data with custom strategy');
-      return false;
-    }
-
-    this.customImageLoadPerformed = true;
-    this._broadcastEvent(this.EVENTS.CUSTOM_IMAGE_LOAD_PERFORMED, loadedData);
-    return true;
   }
 
   _validateProtocol(protocol: HangingProtocol.Protocol): HangingProtocol.Protocol {
@@ -588,10 +543,10 @@ export default class HangingProtocolService extends PubSubService {
         const { rows, columns } = stage.viewportStructure.properties;
 
         for (let i = 0; i < rows * columns; i++) {
-          const defaultViewport = stage.defaultViewport || protocol.defaultViewport || {};
+          const defaultViewport = stage.defaultViewport ?? protocol.defaultViewport;
           stage.viewports.push({
             viewportOptions: {
-              ...defaultViewport.viewportOptions,
+              ...defaultViewport?.viewportOptions,
               viewportId: i === 0 ? 'default' : uuidv4(),
             },
             displaySets: [],
@@ -600,13 +555,13 @@ export default class HangingProtocolService extends PubSubService {
       } else {
         // Clone each viewport to ensure independent objects
         stage.viewports = stage.viewports.map((viewport, index) => {
-          const defaultViewport = stage.defaultViewport || protocol.defaultViewport || {};
+          const defaultViewport = stage.defaultViewport ?? protocol.defaultViewport;
           const existingViewportId = viewport.viewportOptions?.viewportId;
 
           return {
             ...viewport,
             viewportOptions: {
-              ...defaultViewport.viewportOptions,
+              ...defaultViewport?.viewportOptions,
               ...viewport.viewportOptions,
               viewportId: existingViewportId
                 ? existingViewportId
@@ -644,23 +599,30 @@ export default class HangingProtocolService extends PubSubService {
   }
 
   /**
-   * This will return the viewports that need to be updated based on the
-   * hanging protocol layout and the displaySetInstanceUID that needs to be updated.
+   * Returns the viewports to update when `displaySetInstanceUID` goes into the
+   * viewport `viewportId`, with their display sets and their options.
    *
-   * This is useful, when for instance we drag and drop a displaySet into a viewport
-   * which is in MPR, and we need to update the other viewports that are showing the same
-   * layout.
+   * In a hanging protocol layout, the display set replaces the display set of
+   * one display set selector of the viewport: the first selector whose
+   * required rules it satisfies, the source first, so that a CT dropped on a
+   * fusion viewport replaces the CT and a PET replaces the PET. Every viewport
+   * of the stage that shows the same selector at the same match index takes
+   * it too (an MPR), with its options computed again from the protocol; the
+   * other display sets of those viewports stay.
    *
-   * However, sometimes since we get out of sync with the hanging protocol layout, when
-   * the user use the custom grid layout, we should not update the other viewports, and that is
-   * when the isHangingProtocolLayout is set to false.
+   * Outside a hanging protocol layout (a custom grid layout), only the given
+   * viewport changes.
    *
    * @param viewportId - the id of the viewport that needs to be updated
    * @param displaySetInstanceUID - the displaySetInstanceUID that needs to be updated
    * @param isHangingProtocolLayout - whether the layout is a hanging protocol layout
-   * @returns
+   * @throws when the display set satisfies the required rules of no selector of the viewport
    */
-  getViewportsRequireUpdate(viewportId, displaySetInstanceUID, isHangingProtocolLayout = true) {
+  getViewportsRequireUpdate(
+    viewportId: string,
+    displaySetInstanceUID: string,
+    isHangingProtocolLayout = true
+  ): HangingProtocol.ViewportUpdate[] {
     const newDisplaySetInstanceUID = displaySetInstanceUID;
     const defaultReturn = [
       {
@@ -679,15 +641,13 @@ export default class HangingProtocolService extends PubSubService {
       throw new Error('Unsupported displaySet');
     }
     // Overlays (SEG, RTSTRUCT) share selectors with referenced volumes but must not
-    // sync to every matched viewport before hydration (would replace e.g. 3D primary).
+    // sync to every matched viewport (would replace e.g. 3D primary).
     if (displaySet?.isOverlayDisplaySet) {
       return defaultReturn;
     }
 
     const protocol = this.protocol;
-    const protocolStage = protocol.stages[this.stageIndex];
-    const protocolViewports = protocolStage.viewports;
-
+    const protocolViewports = protocol?.stages?.[this.stageIndex]?.viewports;
     if (!protocolViewports) {
       return defaultReturn;
     }
@@ -698,20 +658,7 @@ export default class HangingProtocolService extends PubSubService {
 
     // if no viewport, then we can assume there is no predefined set of
     // rules that should be applied to this viewport while matching
-    if (!protocolViewport) {
-      return defaultReturn;
-    }
-
-    // no support for drag and drop into fusion viewports yet
-    // Todo: smart drag and drop would look at the displaySets and
-    // replace the same modality type, but later
-    if (protocolViewport.displaySets.length > 1) {
-      throw new Error('Cannot update viewport with multiple displaySets yet');
-    }
-
-    // If there is no displaySet, then we can assume that the viewport
-    // is empty and we can just add the new displaySet to it
-    if (protocolViewport.displaySets.length === 0) {
+    if (!protocolViewport || protocolViewport.displaySets.length === 0) {
       return defaultReturn;
     }
 
@@ -721,128 +668,158 @@ export default class HangingProtocolService extends PubSubService {
       return defaultReturn;
     }
 
-    // if the viewport is not empty, then we check the displaySets it is showing
-    // currently, which means we need to check if the requested updated displaySet
-    // follow the same rules as the current displaySets
-    const { id: displaySetSelectorId, matchedDisplaySetsIndex = 0 } =
-      protocolViewport.displaySets[0];
-    const displaySetSelector = protocol.displaySetSelectors[displaySetSelectorId];
-
-    // The display set can allow any view
-    if (!displaySetSelector || displaySetSelector.allowUnmatchedView) {
-      return defaultReturn;
-    }
-
-    // so let's check if the new displaySetInstanceUIDs follow the same rules
-    this._validateViewportSpecificMatch(
-      {
-        displaySetInstanceUIDs: [newDisplaySetInstanceUID],
-        viewportOptions: {},
-        displaySetOptions: [],
-      },
-      protocolViewport,
-      protocol.displaySetSelectors
-    );
-    // if we reach here, it means there are some rules that should be applied
-
-    // if we don't have any match details for the displaySetSelector the viewport
-    // is currently showing, then we can assume that the new displaySetInstanceUID
-    // does not
-    if (!this.displaySetMatchDetails.get(displaySetSelectorId)) {
-      return defaultReturn;
-    }
-
-    const originalProtocol = this._originalProtocol;
-    let originalProtocolStage;
-    if (!(originalProtocol instanceof Function)) {
-      originalProtocolStage = originalProtocol.stages[this.stageIndex];
-    }
-
-    // if we reach here, it means that the displaySetInstanceUIDs to be dropped
-    // for the desired viewportId are valid, and we can proceed with the update. However
-    // we need to check if the displaySets that the viewport were showing
-    // was also referenced by other viewports, and if so, we need to update those
-    // viewports as well
-
-    // check if displaySetSelectors are used by other viewports, and
-    // store the viewportId and displaySetInstanceUIDs that need to be updated
-    const viewportsToUpdate = [];
-    protocolViewports.forEach((viewport, index) => {
-      const viewportNeedsUpdate = viewport.displaySets.some(
-        displaySet =>
-          displaySet.id === displaySetSelectorId &&
-          (displaySet.matchedDisplaySetsIndex || 0) === matchedDisplaySetsIndex
+    const selectorIndex = this._findReplacedSelectorIndex(protocolViewport, displaySet);
+    if (selectorIndex === -1) {
+      throw new Error(
+        `The displaySetInstanceUID ${displaySetInstanceUID} does not satisfy the required seriesMatching criteria for the protocol`
       );
+    }
+    const replaced = protocolViewport.displaySets[selectorIndex];
+    const { id: displaySetSelectorId } = replaced;
+    const matchedDisplaySetsIndex = replaced.matchedDisplaySetsIndex || 0;
+    const displaySetSelector = protocol.displaySetSelectors[displaySetSelectorId];
+    const isSingle = protocolViewport.displaySets.length === 1;
 
-      if (viewportNeedsUpdate) {
-        // Try to recompute the viewport options based on the current
-        // viewportId that needs update but from its old/original un-computed
-        // viewport & displaySet options
-        if (originalProtocolStage) {
-          const originalViewport = originalProtocolStage.viewports[index];
-          const originalViewportOptions = originalViewport.viewportOptions;
-          const originalDisplaySetOptions = originalViewport.displaySets;
-
-          viewport.viewportOptions = this.getComputedOptions(originalViewportOptions, [
-            newDisplaySetInstanceUID,
-          ]);
-
-          viewport.displaySets = this.getComputedOptions(originalDisplaySetOptions, [
-            newDisplaySetInstanceUID,
-          ]);
-        }
-
-        const displaySetInstanceUIDs = [];
-        const displaySetOptions = [];
-
-        this._updateDisplaySetInstanceUIDs(
-          viewport,
-          displaySetSelectorId,
-          newDisplaySetInstanceUID,
-          this.displaySetMatchDetails,
-          displaySetInstanceUIDs,
-          displaySetOptions
-        );
-
-        viewportsToUpdate.push({
-          viewportId: viewport.viewportOptions.viewportId,
-          displaySetInstanceUIDs,
-          viewportOptions: viewport.viewportOptions,
-          displaySetOptions,
-        });
+    // A selector that allows any view, or that matched nothing, is the choice
+    // of this viewport alone.
+    if (
+      !displaySetSelector ||
+      displaySetSelector.allowUnmatchedView ||
+      !this.displaySetMatchDetails.get(displaySetSelectorId)
+    ) {
+      if (isSingle) {
+        return defaultReturn;
       }
+      const displaySetInstanceUIDs = this._getViewportDisplaySetUIDs(viewportId, protocolViewport);
+      displaySetInstanceUIDs[selectorIndex] = newDisplaySetInstanceUID;
+      return [
+        {
+          viewportId,
+          displaySetInstanceUIDs: displaySetInstanceUIDs.filter(Boolean),
+        },
+      ];
+    }
+
+    // The match details remember the choice for a stage change.
+    if (matchedDisplaySetsIndex === 0) {
+      this.displaySetMatchDetails.get(displaySetSelectorId).displaySetInstanceUID =
+        newDisplaySetInstanceUID;
+    }
+
+    const originalProtocolStage =
+      this._originalProtocol instanceof Function
+        ? undefined
+        : this._originalProtocol?.stages?.[this.stageIndex];
+
+    const viewportsToUpdate: HangingProtocol.ViewportUpdate[] = [];
+    protocolViewports.forEach((viewport, index) => {
+      const usesSelector = viewport.displaySets.some(
+        it =>
+          it.id === displaySetSelectorId &&
+          (it.matchedDisplaySetsIndex || 0) === matchedDisplaySetsIndex
+      );
+      if (!usesSelector) {
+        return;
+      }
+      const id = viewport.viewportOptions.viewportId;
+      const displaySetInstanceUIDs = this._getViewportDisplaySetUIDs(id, viewport);
+      viewport.displaySets.forEach((it, position) => {
+        if (
+          it.id === displaySetSelectorId &&
+          (it.matchedDisplaySetsIndex || 0) === matchedDisplaySetsIndex
+        ) {
+          displaySetInstanceUIDs[position] = newDisplaySetInstanceUID;
+        }
+      });
+
+      // The options are computed again for the new display sets, from the
+      // options of the protocol before any computation. The protocol itself
+      // does not change.
+      const original = originalProtocolStage?.viewports?.[index] ?? viewport;
+      const displaySetUIDs = displaySetInstanceUIDs.filter(Boolean);
+      const viewportOptions = this.getComputedOptions(
+        original.viewportOptions,
+        displaySetUIDs
+      ) as HangingProtocol.ViewportOptions;
+      const displaySetOptions = this.getComputedOptions(
+        original.displaySets,
+        displaySetUIDs
+      ) as HangingProtocol.DisplaySetOptions[];
+
+      viewportsToUpdate.push({
+        viewportId: id,
+        displaySetInstanceUIDs: displaySetUIDs,
+        viewportOptions: { ...viewportOptions, viewportId: id },
+        displaySetOptions: displaySetOptions.filter(
+          (_, position) => !!displaySetInstanceUIDs[position]
+        ),
+      });
     });
 
-    return viewportsToUpdate;
+    return viewportsToUpdate.length ? viewportsToUpdate : defaultReturn;
   }
 
   public runMatchingRules(metadataArray, matchingRules, options) {
     return this.protocolEngine.findMatch(metadataArray, matchingRules, options);
   }
 
-  private _updateDisplaySetInstanceUIDs(
-    viewport: HangingProtocol.Viewport,
-    displaySetSelectorId: string,
-    newDisplaySetInstanceUID: string,
-    displaySetMatchDetails: Map<string, HangingProtocol.DisplaySetMatchDetails>,
-    displaySetInstanceUIDs: string[],
-    displaySetOptions: HangingProtocol.DisplaySetOptions[]
-  ) {
-    viewport.displaySets.forEach(displaySet => {
-      const { id } = displaySet;
-      const displaySetMatchDetail = displaySetMatchDetails.get(id);
+  /**
+   * Returns the index of the display set of a protocol viewport that a display
+   * set replaces: the first selector whose required rules the display set
+   * satisfies, or that allows any view. -1 when there is none.
+   */
+  private _findReplacedSelectorIndex(
+    protocolViewport: HangingProtocol.Viewport,
+    displaySet: DisplaySet | undefined
+  ): number {
+    const { displaySetSelectors = {} } = this.protocol;
+    return protocolViewport.displaySets.findIndex(({ id }) => {
+      const selector = displaySetSelectors[id];
+      if (!selector || selector.allowUnmatchedView) {
+        return true;
+      }
+      if (!displaySet) {
+        return false;
+      }
+      try {
+        this._validateRequiredSelectors(selector, displaySet);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
 
-      const { displaySetInstanceUID: oldDisplaySetInstanceUID } = displaySetMatchDetail;
+  /**
+   * Returns the display sets that a viewport of the protocol shows now, one
+   * for each of its display set selectors, in the order of the protocol: the
+   * display set of the viewport grid for the selector, else the display set
+   * that the selector matched. An entry is undefined when neither has one.
+   */
+  private _getViewportDisplaySetUIDs(
+    viewportId: string,
+    protocolViewport: HangingProtocol.Viewport
+  ): string[] {
+    const gridViewport = this._servicesManager.services.viewportGridService
+      ?.getLayoutState()
+      ?.viewports?.get(viewportId);
+    const gridUIDs = gridViewport?.displaySetInstanceUIDs || [];
+    const gridOptions = (gridViewport?.displaySetOptions || []) as Array<{
+      id?: string;
+      matchedDisplaySetsIndex?: number;
+    }>;
 
-      const displaySetInstanceUID =
-        displaySet.id === displaySetSelectorId
-          ? newDisplaySetInstanceUID
-          : oldDisplaySetInstanceUID;
-
-      displaySetMatchDetail.displaySetInstanceUID = displaySetInstanceUID;
-
-      displaySetInstanceUIDs.push(displaySetInstanceUID);
-      displaySetOptions.push(displaySet);
+    return protocolViewport.displaySets.map(displaySetOptions => {
+      const { id } = displaySetOptions;
+      const index = displaySetOptions.matchedDisplaySetsIndex || 0;
+      const position = gridOptions.findIndex(
+        it => it?.id === id && (it.matchedDisplaySetsIndex || 0) === index
+      );
+      if (position !== -1 && gridUIDs[position]) {
+        return gridUIDs[position];
+      }
+      const match = this.findDeduplicatedMatchDetails(this.displaySetMatchDetails.get(id), index);
+      return match?.displaySetInstanceUID;
     });
   }
 
@@ -854,10 +831,7 @@ export default class HangingProtocolService extends PubSubService {
    * as long as the named functions are provided ahead of time, which is much
    * simpler than recomputing the entire protocol.
    */
-  public getComputedOptions(
-    options: Record<string, unknown> | Array<Record<string, unknown>>,
-    displaySetUIDs: string[]
-  ): any {
+  public getComputedOptions(options: unknown, displaySetUIDs: string[]): any {
     // Base case: if options is an array, map over the array and recursively call getComputedOptions
     if (Array.isArray(options)) {
       return options.map(option => this.getComputedOptions(option, displaySetUIDs));
@@ -871,7 +845,7 @@ export default class HangingProtocolService extends PubSubService {
     }
 
     // If options is an object with a custom attribute, compute a new options object
-    if (options.custom) {
+    if ('custom' in options && options.custom) {
       const displaySets = this.displaySets.filter(displaySet =>
         displaySetUIDs.includes(displaySet.displaySetInstanceUID)
       );
@@ -887,7 +861,7 @@ export default class HangingProtocolService extends PubSubService {
       let newOptions = callback.call(options, displaySets);
 
       if (newOptions === undefined) {
-        newOptions = options.defaultValue;
+        newOptions = 'defaultValue' in options ? options.defaultValue : undefined;
       }
 
       return this.getComputedOptions(newOptions, displaySetUIDs);
@@ -895,10 +869,9 @@ export default class HangingProtocolService extends PubSubService {
 
     // If options is an object without a custom attribute, recursively call getComputedOptions on its properties
     const newOptions = {} as Record<string, unknown>;
-    for (const key in options) {
-      // if not undefined
-      if (options[key] !== undefined) {
-        newOptions[key] = this.getComputedOptions(options[key], displaySetUIDs);
+    for (const [key, value] of Object.entries(options)) {
+      if (value !== undefined) {
+        newOptions[key] = this.getComputedOptions(value, displaySetUIDs);
       }
     }
 
@@ -906,57 +879,116 @@ export default class HangingProtocolService extends PubSubService {
   }
 
   /**
-   * It applied the protocol to the current studies and display sets based on the
-   * protocolId that is provided.
-   * @param protocolId - name of the registered protocol to be set
-   * @param options - options to be passed to the protocol, this is either an array
-   * of the displaySetInstanceUIDs to be set on ALL VIEWPORTS OF THE PROTOCOL or an object
-   * that contains viewportId as the key and displaySetInstanceUIDs as the value
-   * for each viewport that needs to be set.
-   * @param errorCallback - callback to be called if there is an error
-   * during the protocol application
-   *
-   * @returns boolean - true if the protocol was applied and no errors were found
+   * Move to a protocol or stage on a loaded study. Remember the whole grid
+   * behind one-up, but carry only the active pane into an activeDisplaySet selector.
    */
   public setProtocol(
-    protocolId: string,
-    options = {} as HangingProtocol.SetProtocolOptions,
-    errorCallback = null
+    protocolId = this.protocol?.id,
+    options: HangingProtocol.SetProtocolOptions = {},
+    errorCallback?: (error: unknown) => void
   ): void {
-    const foundProtocol = this._getCustomizedProtocol(protocolId) ?? this.protocols.get(protocolId);
+    this._navigate(protocolId, options, errorCallback);
+  }
 
-    if (!foundProtocol) {
-      hpLog.warn(
-        `ProtocolEngine::setProtocol - Protocol with id ${protocolId} not found - you should register it first via addProtocol`
-      );
-      return;
-    }
-
+  private _navigate(
+    protocolId: string,
+    options: HangingProtocol.SetProtocolOptions,
+    errorCallback?: (error: unknown) => void,
+    direction?: 1 | -1
+  ): boolean {
+    const previousStudy = this.activeStudy;
+    const previousSets = this.displaySets;
     try {
-      const protocol = this._validateProtocol(foundProtocol);
-
-      if (options) {
-        this._validateOptions(options);
+      const { viewportGridService } = this._servicesManager.services;
+      const current = this.getState();
+      const grid =
+        viewportGridService?.captureLayout?.() ?? viewportGridService?.getLayoutState?.();
+      if (current && grid) {
+        this.history.remember(current, this._getCurrentStageModel(), grid, (study, option) =>
+          this.getDisplaySetSelectorMapKey(study, option)
+        );
       }
 
-      this._setProtocol(protocol, options);
+      const study =
+        options.activeStudyUID || current?.activeStudyUID || previousStudy?.StudyInstanceUID;
+      const changingStudy = study !== previousStudy?.StudyInstanceUID;
+      if (changingStudy) {
+        if (!this.hasStudyUID(study)) {
+          throw new Error(`Study ${study} is not available`);
+        }
+        this.setActiveStudyUID(study);
+      }
+
+      const found = this._getCustomizedProtocol(protocolId) ?? this.protocols.get(protocolId);
+      if (!found) {
+        throw new Error(`No protocol ${protocolId} found`);
+      }
+      const protocol =
+        typeof found === 'function'
+          ? this._getProtocolFromGenerator(found).protocol
+          : this._validateProtocol(found);
+      this._validateOptions(options);
+      this._readCandidates();
+      const available = new Set(this.displaySets.map(set => set.displaySetInstanceUID));
+
+      const stageIndex =
+        options.stageIndex ??
+        (options.stageId == null && !options.reset
+          ? this.history.lastStage(study, protocolId)
+          : undefined);
+      const active = changingStudy ? undefined : grid?.viewports.get(grid.activeViewportId);
+      // A preset applies to its selected source. Additional layers use their
+      // own protocol selectors and must not inherit the source's 3D preset.
+      const activeSource = active?.assignment?.source ?? active?.displaySetInstanceUIDs?.[0];
+      const selectors = this.history.selectors(
+        study,
+        activeSource,
+        id => available.has(id),
+        options.reset
+      );
+
+      const applied = this._setProtocol(
+        protocol,
+        {
+          ...options,
+          stageIndex,
+          displaySetSelectorMap: { ...selectors, ...options.displaySetSelectorMap },
+          restoreCachedLayout:
+            !options.reset &&
+            options.restoreCachedLayout !== false &&
+            (direction != null ||
+              changingStudy ||
+              current?.protocolId !== protocolId ||
+              options.stageId != null ||
+              stageIndex !== current?.stageIndex),
+        },
+        changingStudy || options.reset,
+        active,
+        direction
+      );
+      if (!applied) {
+        return false;
+      }
     } catch (error) {
-      hpLog.warn(error);
-
-      if (errorCallback) {
-        errorCallback(error);
-      }
-
-      throw new Error(error);
+      this.activeStudy = previousStudy;
+      this.displaySets = previousSets;
+      errorCallback?.(error);
+      throw error;
     }
-
     this._commandsManager.run(this.protocol?.callbacks?.onProtocolEnter);
+    return true;
+  }
+
+  public toggleProtocol(protocolId: string, stageIndex?: number) {
+    const target = this.history.toggle(this.getState(), protocolId, stageIndex);
+    this.setProtocol(target.protocolId, { stageIndex: target.stageIndex, reset: target.reset });
   }
 
   protected matchActivation(
     matchedViewports: number,
     activation: HangingProtocol.StageActivation = {},
-    minViewportsMatched: number
+    minViewportsMatched: number,
+    matches = this.displaySetMatchDetails
   ): boolean {
     const { displaySetSelectors } = this.protocol;
 
@@ -967,7 +999,7 @@ export default class HangingProtocolService extends PubSubService {
         hpLog.warn('No display set selector for', dsName);
         return false;
       }
-      const { bestMatch } = this._matchImages(displaySetSelector);
+      const { bestMatch } = this._matchImages(displaySetSelector, this.protocol, matches);
       if (!bestMatch) {
         return false;
       }
@@ -995,10 +1027,15 @@ export default class HangingProtocolService extends PubSubService {
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i];
 
-      const { matchedViewports } = this._matchAllViewports(stage, options, new Map());
+      const { matchedViewports, displaySetMatchDetails } = this._matchAllViewports(
+        stage,
+        options,
+        new Map(),
+        new Map()
+      );
       const activation = stage.stageActivation || {};
-      if (this.matchActivation(matchedViewports, activation.passive, 0)) {
-        if (this.matchActivation(matchedViewports, activation.enabled, 1)) {
+      if (this.matchActivation(matchedViewports, activation.passive, 0, displaySetMatchDetails)) {
+        if (this.matchActivation(matchedViewports, activation.enabled, 1, displaySetMatchDetails)) {
           stage.status = 'enabled';
         } else {
           stage.status = 'passive';
@@ -1053,15 +1090,17 @@ export default class HangingProtocolService extends PubSubService {
 
   private _setProtocol(
     protocol: HangingProtocol.Protocol,
-    options = null as HangingProtocol.SetProtocolOptions
-  ): void {
+    options = null as HangingProtocol.SetProtocolOptions,
+    rematch = false,
+    activePane?: GridViewport,
+    direction?: 1 | -1
+  ): boolean {
     const old = this.getActiveProtocol();
 
     try {
-      if (!this.protocol || this.protocol.id !== protocol.id) {
+      if (rematch || !this.protocol || this.protocol.id !== protocol.id) {
         this.stageIndex = options?.stageIndex || 0;
         //Reset load performed to false to re-fire loading strategy at new study opening
-        this.customImageLoadPerformed = false;
         this._originalProtocol = this._copyProtocol(protocol);
 
         // before reassigning the protocol, we need to check if there is a callback
@@ -1072,22 +1111,15 @@ export default class HangingProtocolService extends PubSubService {
         }
 
         this.protocol = protocol;
-
-        const { imageLoadStrategy } = protocol;
-        if (imageLoadStrategy) {
-          // check if the imageLoadStrategy is a valid strategy
-          if (this.registeredImageLoadStrategies[imageLoadStrategy] instanceof Function) {
-            this.activeImageLoadStrategyName = imageLoadStrategy;
-          }
-        } else {
-          this.activeImageLoadStrategyName = null;
-        }
-
-        this._updateStageStatus(options);
       }
-
-      const stage = this._findStageIndex(options);
+      // Catalog rows grow in place. Re-evaluate eligibility once at navigation
+      // time even when the identities and number of display sets did not change.
+      this._updateStageStatus(options);
+      const stage = direction ? this._adjacentStage(direction) : this._findStageIndex(options);
       if (stage === undefined) {
+        if (direction) {
+          return false;
+        }
         throw new Error(`Protocol ${protocol.id} has no applicable stage for this study`);
       }
       this.stageIndex = stage as number;
@@ -1100,25 +1132,32 @@ export default class HangingProtocolService extends PubSubService {
     } catch (error) {
       hpLog.debug(error);
       Object.assign(this, old);
-      throw new Error(error);
+      throw error;
     }
 
-    if (options?.restoreProtocol !== true) {
-      this._broadcastEvent(HangingProtocolService.EVENTS.PROTOCOL_CHANGED, {
-        viewportMatchDetails: this.viewportMatchDetails,
-        displaySetMatchDetails: this.displaySetMatchDetails,
-        protocol: this.protocol,
-        stageIdx: this.stageIndex,
-        stage: this.protocol.stages[this.stageIndex],
-        activeStudyUID: this.activeStudy?.StudyInstanceUID,
-      });
+    const saved = options?.restoreCachedLayout ? this.history.layout(this.getState()) : undefined;
+    const commands = this.protocol.callbacks?.onViewportDataInitialized;
+    const onReady = commands?.length ? () => this._commandsManager.run(commands) : undefined;
+    if (!saved?.custom) {
+      this._applyStage(activePane, options?.restoreCachedLayout, onReady);
     } else {
+      this._servicesManager.services.viewportGridService.restoreLayout(saved.grid, onReady);
       this._broadcastEvent(HangingProtocolService.EVENTS.PROTOCOL_RESTORED, {
         protocol: this.protocol,
         stageIdx: this.stageIndex,
         stage: this.protocol.stages[this.stageIndex],
         activeStudyUID: this.activeStudy?.StudyInstanceUID,
       });
+    }
+    return true;
+  }
+
+  private _adjacentStage(direction: 1 | -1): number | undefined {
+    const { stages } = this.protocol;
+    for (let index = this.stageIndex + direction; stages[index]; index += direction) {
+      if (stages[index].status !== 'disabled') {
+        return index;
+      }
     }
   }
 
@@ -1157,33 +1196,33 @@ export default class HangingProtocolService extends PubSubService {
   }
 
   /**
-   * Gets a new viewport object for missing viewports.  Used to fill
-   * new viewports.
-   * Looks first for the stage, to see if there is a missingViewport defined,
-   * and secondly looks to the overall protocol.
-   *
-   * Returns a matchInfo object, which can be used to create the actual
-   * viewport object (which this class knows nothing about).
+   * Create a matcher for one grid resize. Rank the candidates once, on demand.
+   * Using the default template must never activate a different protocol or
+   * replace the active stage's selector matches.
    */
-  public getMissingViewport(
-    protocolId: string,
-    stageIdx: number,
-    options
-  ): HangingProtocol.ViewportMatchDetails {
-    if (this.protocol.id !== protocolId) {
-      hpLog.debug('setting protocol');
-      this.protocol = this.getProtocolById(protocolId);
-      this.stageIndex = 0;
-    }
-    const protocol = this.protocol;
-    const stage = protocol.stages[stageIdx] ?? protocol.stages[this.stageIndex];
-    const defaultViewport = stage.defaultViewport || protocol.defaultViewport;
-    if (!defaultViewport) {
-      return;
-    }
-
-    const useViewport = { ...defaultViewport };
-    return this._matchViewport(useViewport, options);
+  public createViewportMatcher({ useActiveProtocol = false } = {}): (
+    inDisplay: string[]
+  ) => Partial<GridViewport> {
+    const matches = new Map<string, HangingProtocol.DisplaySetMatchDetails>();
+    let template: HangingProtocol.Viewport;
+    return (inDisplay: string[]) => {
+      if (!template) {
+        const protocol = useActiveProtocol ? this.protocol : this.getDefaultProtocol();
+        const stage = protocol.stages[useActiveProtocol ? this.stageIndex : 0];
+        template = stage?.defaultViewport ?? protocol.defaultViewport;
+        if (!template) {
+          return {};
+        }
+        this._readCandidates();
+        this._matchSelectors(template, matches, protocol);
+      }
+      const viewport = this._layoutViewport(
+        this._resolveViewportMatch(template, { inDisplay }, matches)
+      );
+      // A repeatable template must not give every new cell the same id.
+      delete viewport.viewportOptions.viewportId;
+      return viewport;
+    };
   }
 
   /**
@@ -1229,7 +1268,6 @@ export default class HangingProtocolService extends PubSubService {
       return;
     }
 
-    const { layoutType } = stageModel.viewportStructure;
     // Retrieve the properties associated with the current display set's viewport structure template
     // If no such layout properties exist, stop here.
     const layoutProps = stageModel.viewportStructure.properties;
@@ -1237,22 +1275,6 @@ export default class HangingProtocolService extends PubSubService {
       hpLog.warn('No viewportStructure.properties in', stageModel);
       return;
     }
-
-    const { columns: numCols, rows: numRows, layoutOptions = [] } = layoutProps;
-
-    if (this.protocol?.callbacks?.onViewportDataInitialized) {
-      this._commandsManager.runCommand('attachProtocolViewportDataListener', {
-        protocol: this.protocol,
-        stageIndex: this.stageIndex,
-      });
-    }
-
-    this._broadcastEvent(this.EVENTS.NEW_LAYOUT, {
-      layoutType,
-      numRows,
-      numCols,
-      layoutOptions,
-    });
 
     // Loop through each viewport
     this._matchAllViewports(this.protocol.stages[this.stageIndex], options);
@@ -1272,12 +1294,8 @@ export default class HangingProtocolService extends PubSubService {
     let matchedViewports = 0;
     stageModel.viewports.forEach(viewport => {
       const viewportId = viewport.viewportOptions.viewportId;
-      const matchDetails = this._matchViewport(
-        viewport,
-        options,
-        viewportMatchDetails,
-        displaySetMatchDetails
-      );
+      this._matchSelectors(viewport, displaySetMatchDetails, this.protocol);
+      const matchDetails = this._resolveViewportMatch(viewport, options, displaySetMatchDetails);
       if (matchDetails) {
         if (
           matchDetails.displaySetsInfo?.length &&
@@ -1353,14 +1371,12 @@ export default class HangingProtocolService extends PubSubService {
     throw new Error(`Reused viewport details ${id} with ds ${displaySetUID} not valid`);
   }
 
-  protected _matchViewport(
+  private _matchSelectors(
     viewport: HangingProtocol.Viewport,
-    options: HangingProtocol.SetProtocolOptions,
-    viewportMatchDetails = this.viewportMatchDetails,
-    displaySetMatchDetails = this.displaySetMatchDetails
-  ): HangingProtocol.ViewportMatchDetails {
-    const displaySetSelectorMap = options?.displaySetSelectorMap || {};
-    const { displaySetSelectors = {} } = this.protocol;
+    displaySetMatchDetails: Map<string, HangingProtocol.DisplaySetMatchDetails>,
+    protocol: HangingProtocol.Protocol
+  ) {
+    const { displaySetSelectors = {} } = protocol;
 
     // Matching the displaySets
     for (const displaySet of viewport.displaySets) {
@@ -1372,15 +1388,25 @@ export default class HangingProtocolService extends PubSubService {
         hpLog.warn('No display set selector for', displaySetId);
         continue;
       }
-      const { bestMatch, matchingScores } = this._matchImages(displaySetSelector);
+      const { bestMatch, matchingScores } = this._matchImages(
+        displaySetSelector,
+        protocol,
+        displaySetMatchDetails
+      );
       displaySetMatchDetails.set(displaySetId, bestMatch);
 
       if (bestMatch) {
         bestMatch.matchingScores = matchingScores;
       }
     }
+  }
 
-    // Loop through each viewport
+  private _resolveViewportMatch(
+    viewport: HangingProtocol.Viewport,
+    options: HangingProtocol.SetProtocolOptions,
+    displaySetMatchDetails: Map<string, HangingProtocol.DisplaySetMatchDetails>
+  ): HangingProtocol.ViewportMatchDetails {
+    const displaySetSelectorMap = options?.displaySetSelectorMap || {};
     const { viewportOptions = DEFAULT_VIEWPORT_OPTIONS } = viewport;
     // DisplaySets for the viewport, Note: this is not the actual displaySet,
     // but it is a info to locate the displaySet from the displaySetService
@@ -1391,7 +1417,7 @@ export default class HangingProtocolService extends PubSubService {
       const reuseDisplaySetUIDs =
         id &&
         displaySetSelectorMap[this.getDisplaySetSelectorMapKey(activeStudyUID, displaySetOptions)];
-      const viewportDisplaySetMain = this.displaySetMatchDetails.get(id);
+      const viewportDisplaySetMain = displaySetMatchDetails.get(id);
 
       const viewportDisplaySet = this.findDeduplicatedMatchDetails(
         viewportDisplaySetMain,
@@ -1438,40 +1464,6 @@ export default class HangingProtocolService extends PubSubService {
       viewportOptions,
       displaySetsInfo,
     };
-  }
-
-  private _validateViewportSpecificMatch(
-    displaySetAndViewportOptions: HangingProtocol.DisplaySetAndViewportOptions,
-    protocolViewport: HangingProtocol.Viewport,
-    displaySetSelectors: Record<string, HangingProtocol.DisplaySetSelector>
-  ): void {
-    const { displaySetService } = this._servicesManager.services;
-    const protocolViewportDisplaySets = protocolViewport.displaySets;
-    const numDisplaySetsToSet = displaySetAndViewportOptions.displaySetInstanceUIDs.length;
-
-    if (
-      protocolViewportDisplaySets.length > 0 &&
-      numDisplaySetsToSet !== protocolViewportDisplaySets.length
-    ) {
-      throw new Error(
-        `The number of displaySets to set ${numDisplaySetsToSet} does not match the number of displaySets in the protocol ${protocolViewportDisplaySets} - not currently implemented`
-      );
-    }
-
-    displaySetAndViewportOptions.displaySetInstanceUIDs.forEach(displaySetInstanceUID => {
-      const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
-
-      const { displaySets: displaySetsInfo } = protocolViewport;
-
-      for (const displaySetInfo of displaySetsInfo) {
-        const displaySetSelector = displaySetSelectors[displaySetInfo.id];
-
-        if (!displaySetSelector) {
-          continue;
-        }
-        this._validateRequiredSelectors(displaySetSelector, displaySet);
-      }
-    });
   }
 
   public areRequiredSelectorsValid(
@@ -1542,12 +1534,13 @@ export default class HangingProtocolService extends PubSubService {
    */
   private _getSeriesMatchOptions(
     displaySet: DisplaySet,
-    studyDisplaySets = this._getStudyDisplaySets(displaySet.StudyInstanceUID)
+    studyDisplaySets = this._getStudyDisplaySets(displaySet.StudyInstanceUID),
+    displaySetMatchDetails = this.displaySetMatchDetails
   ) {
     return {
       studies: this.studies,
       instance: displaySet.images?.[0],
-      displaySetMatchDetails: this.displaySetMatchDetails,
+      displaySetMatchDetails,
       displaySets: studyDisplaySets,
     };
   }
@@ -1571,7 +1564,11 @@ export default class HangingProtocolService extends PubSubService {
   }
 
   // Match images given a list of Studies and a Viewport's image matching reqs
-  protected _matchImages(displaySetRules) {
+  protected _matchImages(
+    displaySetRules,
+    protocol = this.protocol,
+    displaySetMatchDetails = this.displaySetMatchDetails
+  ) {
     // TODO: matching is applied on study and series level, instance
     // level matching needs to be added in future
 
@@ -1582,7 +1579,7 @@ export default class HangingProtocolService extends PubSubService {
     let highestSeriesMatchingScore = 0;
 
     hpLog.debug('ProtocolEngine::matchImages', studyMatchingRules, seriesMatchingRules);
-    const matchActiveOnly = this.protocol.numberOfPriorsReferenced === -1;
+    const matchActiveOnly = protocol.numberOfPriorsReferenced === -1;
     this.studies.forEach((study, studyInstanceUIDsIndex) => {
       // Skip non-active if active only
       if (matchActiveOnly && this.activeStudy !== study) {
@@ -1595,7 +1592,7 @@ export default class HangingProtocolService extends PubSubService {
         studies: this.studies,
         displaySets: studyDisplaySets,
         allDisplaySets: this.displaySets,
-        displaySetMatchDetails: this.displaySetMatchDetails,
+        displaySetMatchDetails,
         studyInstanceUIDsIndex,
       });
 
@@ -1610,7 +1607,7 @@ export default class HangingProtocolService extends PubSubService {
         const seriesMatchDetails = this.protocolEngine.findMatch(
           displaySet,
           seriesMatchingRules,
-          this._getSeriesMatchOptions(displaySet, studyDisplaySets)
+          this._getSeriesMatchOptions(displaySet, studyDisplaySets, displaySetMatchDetails)
         );
 
         // Prevent bestMatch from being updated if the matchDetails' required attribute check has failed
@@ -1694,70 +1691,72 @@ export default class HangingProtocolService extends PubSubService {
     return { name: 'series' };
   }
 
-  /**
-   * Check if the next stage is available
-   * @return {Boolean} True if next stage is available or false otherwise
-   */
-  _isNextStageAvailable() {
-    const numberOfStages = this._getNumProtocolStages();
-
-    return this.stageIndex + 1 < numberOfStages;
-  }
-
-  /**
-   * Check if the previous stage is available
-   * @return {Boolean} True if previous stage is available or false otherwise
-   */
-  _isPreviousStageAvailable(): boolean {
-    return this.stageIndex - 1 >= 0;
-  }
-
-  /**
-   * Changes the current stage to a new stage index in the display set sequence.
-   * It checks if the next stage exists.
-   *
-   * @param {Integer} stageAction An integer value specifying whether next (1) or previous (-1) stage
-   * @return {Boolean} True if new stage has set or false, otherwise
-   */
-  _setCurrentProtocolStage(
-    stageAction: number,
-    options: HangingProtocol.SetProtocolOptions
-  ): boolean {
-    // Check if previous or next stage is available
-    let i;
-    for (
-      i = this.stageIndex + stageAction;
-      i >= 0 && i < this.protocol.stages.length;
-      i += stageAction
-    ) {
-      if (this.protocol.stages[i].status !== 'disabled') {
-        break;
-      }
-    }
-    if (i < 0 || i >= this.protocol.stages.length) {
+  /** Step over disabled stages, using the same restoration rules as direct navigation. */
+  public changeStage(direction: 1 | -1): boolean {
+    if (direction !== 1 && direction !== -1) {
       return false;
     }
+    return this._navigate(this.protocol.id, {}, undefined, direction);
+  }
 
-    // Sets the new stage
-    this.stageIndex = i;
+  private _layoutViewport(
+    match: HangingProtocol.ViewportMatchDetails
+  ): Pick<GridViewport, 'displaySetInstanceUIDs' | 'displaySetOptions' | 'viewportOptions'> {
+    if (!match) {
+      return;
+    }
+    const matched = match.displaySetsInfo.filter(item => item.displaySetInstanceUID);
+    const ids = matched.map(item => item.displaySetInstanceUID);
+    return {
+      displaySetInstanceUIDs: ids,
+      displaySetOptions: this.getComputedOptions(
+        matched.map(item => item.displaySetOptions),
+        ids
+      ),
+      viewportOptions: this.getComputedOptions(match.viewportOptions, ids),
+    };
+  }
 
-    // Log the new stage
-    this.debug(`ProtocolEngine::setCurrentProtocolStage stage = ${this.stageIndex}`);
-
-    // Since stage has changed, we need to update the viewports
-    // and redo matchings
-    this._updateViewports(options);
-
-    // Everything went well, broadcast the update, exactly identical to
-    // HP applied
+  private _applyStage(activePane?: GridViewport, useHistory = false, onReady?: () => void): void {
+    const { viewportGridService } = this._servicesManager.services;
+    const stage = this.protocol.stages[this.stageIndex];
+    const { layoutType, properties } = stage.viewportStructure;
+    const info = this.getState();
+    const matches = Array.from(this.viewportMatchDetails.values());
+    const origins = new Map<string, { pane: GridViewport; keepAddedLayers: boolean }>();
+    for (const match of matches) {
+      const first = match.displaySetsInfo.find(item => item.displaySetInstanceUID);
+      const slot = first?.displaySetOptions;
+      const viewportId = match.viewportOptions.viewportId;
+      const usesActive = slot?.id === 'activeDisplaySet';
+      const key = slot?.id
+        ? this.getDisplaySetSelectorMapKey(info.activeStudyUID, slot)
+        : undefined;
+      const saved = useHistory ? this.history.origin(info, viewportId, key) : undefined;
+      const sameSource = !!saved && saved.assignment?.source === first?.displaySetInstanceUID;
+      const pane = sameSource ? saved : usesActive ? activePane : undefined;
+      if (pane?.assignment && pane.assignment.source === first?.displaySetInstanceUID) {
+        origins.set(viewportId, { pane, keepAddedLayers: sameSource });
+      }
+    }
+    viewportGridService?.setLayout({
+      numRows: properties.rows,
+      numCols: properties.columns,
+      layoutOptions: properties.layoutOptions,
+      layoutType,
+      isHangingProtocolLayout: true,
+      findOrCreateViewport: position => this._layoutViewport(matches[position]),
+      origins,
+      onReady,
+    });
     this._broadcastEvent(this.EVENTS.PROTOCOL_CHANGED, {
       viewportMatchDetails: this.viewportMatchDetails,
       displaySetMatchDetails: this.displaySetMatchDetails,
       protocol: this.protocol,
       stageIdx: this.stageIndex,
-      stage: this.protocol.stages[this.stageIndex],
+      stage,
+      activeStudyUID: this.activeStudy?.StudyInstanceUID,
     });
-    return true;
   }
 
   /**

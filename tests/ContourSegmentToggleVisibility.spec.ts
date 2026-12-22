@@ -1,21 +1,13 @@
-import {
-  expect,
-  test,
-  visitStudyAndHydrate,
-  getSvgAttribute,
-  navigateWithViewportArrow,
-} from './utils';
-
-const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
+import { openEditableContours } from './utils/contourStructureSet';
+import { expect, test, getSvgAttribute, navigateWithViewportArrow } from './utils';
 
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
-    await visitStudyAndHydrate({
+    await openEditableContours({
       page,
       leftPanelPageObject,
       DOMOverlayPageObject,
-      studyInstanceUID,
-      modality: 'RTSTRUCT',
+      rightPanelPageObject,
     });
     await rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(0).click();
     await page.waitForTimeout(1000);

@@ -1,14 +1,20 @@
+import type { Types } from '@ohif/core';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toolbox } from '@ohif/extension-default';
 import PanelSegmentation from './panels/PanelSegmentation';
 import ActiveViewportWindowLevel from './components/ActiveViewportWindowLevel';
 import PanelMeasurement from './panels/PanelMeasurement';
-import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 import i18n from '@ohif/i18n';
 
-const getPanelModule = ({ commandsManager, servicesManager, extensionManager }: withAppTypes) => {
+const getPanelModule = ({
+  commandsManager,
+  servicesManager,
+  extensionManager,
+}: Types.Extensions.ExtensionParams) => {
   const { toolbarService } = servicesManager.services;
+  const { SegmentationRepresentations } = csToolsEnums;
 
   const toolSectionMap = {
     [SegmentationRepresentations.Labelmap]: toolbarService.sections.labelMapSegmentationToolbox,
@@ -71,7 +77,7 @@ const getPanelModule = ({ commandsManager, servicesManager, extensionManager }: 
     {
       name: 'activeViewportWindowLevel',
       component: () => {
-        return <ActiveViewportWindowLevel servicesManager={servicesManager} />;
+        return <ActiveViewportWindowLevel />;
       },
     },
     {

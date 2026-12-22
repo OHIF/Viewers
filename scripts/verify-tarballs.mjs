@@ -2,7 +2,7 @@
 //
 // Tarball verification harness for the published OHIF SDK packages.
 //
-// Three jobs:
+// Four jobs:
 //   1. Tier check: exactly the SDK set below is publishable. Every other
 //      package under extensions/, modes/, platform/ must carry private:true
 //      (platform/app excepted -- see note on SKIP_DIRS).
@@ -12,8 +12,13 @@
 //      With --tarballs, also assert that @ohif/app holds a built viewer.
 //   3. Pack check: for each SDK package, assert the tarball honors the
 //      plugin/package contract: dist UMD present, entry-point fields resolve to
-//      packed files, publishConfig overrides consumed, no react/react-dom
-//      bundled.
+//      packed files, the types entries name the declarations of dist/types
+//      (scripts/build-declarations.mjs), publishConfig overrides consumed, no
+//      react/react-dom bundled.
+//   4. Consumer type check: the SDK tarballs, installed into a scratch project,
+//      compile the fixture of scripts/sdk-types-fixture with the TypeScript
+//      settings of the plugin template, and their declarations hold with
+//      skipLibCheck off (scripts/verify-sdk-types.mjs).
 //
 // The tarballs come from scripts/pack-packages.mjs, which runs `pnpm pack`
 // (the same manifest transforms as `pnpm publish`) once per package:
@@ -25,7 +30,8 @@
 // The release packs once and passes the folder, so the tarballs checked here
 // are the ones that go to npm.
 //
-// Dependency-free by design: Node built-ins only. Run via
+// Node built-ins only, except the consumer type check, which takes the
+// workspace's TypeScript (node_modules/typescript). Run via
 // `pnpm run verify:tarballs` after building the package dists.
 
 import { spawnSync } from 'node:child_process';
@@ -34,10 +40,13 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { loadTypeScript } from './build-declarations.mjs';
+
 import { packPackages, readPackedPackages } from './pack-packages.mjs';
+import { checkSdkConsumerTypes } from './verify-sdk-types.mjs';
 import { PUBLISH_DIRS } from './workspace-packages.mjs';
 
 const require = createRequire(import.meta.url);
@@ -225,6 +234,62 @@ function targetSatisfied(target, entrySet, entries) {
   return entrySet.has(normalized);
 }
 
+const isDeclarationFile = target => typeof target === 'string' && target.endsWith('.d.ts');
+const isTypeScriptSource = target =>
+  typeof target === 'string' && /\.(ts|tsx|mts|cts)$/.test(target) && !/\.d\.[cm]?ts$/.test(target);
+
+/**
+ * The problems of the TypeScript entries of a packed manifest. A consumer
+ * compiles against the declarations of dist/types, which
+ * scripts/build-declarations.mjs writes, and never against the sources: those
+ * do not compile outside this repository (its path aliases, its own type
+ * errors). So `types` names a .d.ts file, the root of an exports map has a
+ * `types` condition, and so has every subpath that leads to TypeScript source.
+ * A `types` condition comes first: TypeScript takes the first condition that
+ * matches, and `default` always does. That the files exist is check (b).
+ *
+ * @returns {string[]}
+ */
+export function packedTypesProblems(packed) {
+  const problems = [];
+  if (!isDeclarationFile(packed.types)) {
+    problems.push(
+      `packed types is ${JSON.stringify(packed.types ?? null)}: it must name the root ` +
+        'declaration file (dist/types/index.d.ts)'
+    );
+  }
+  if (!packed.exports || typeof packed.exports !== 'object') {
+    return problems;
+  }
+  for (const [subpath, value] of Object.entries(packed.exports)) {
+    if (typeof value === 'string') {
+      if (subpath === '.' || isTypeScriptSource(value)) {
+        problems.push(
+          `exports['${subpath}'] is '${value}' with no types condition: TypeScript consumers ` +
+            (subpath === '.' ? 'get no declarations' : 'would compile the source')
+        );
+      }
+      continue;
+    }
+    if (!value || typeof value !== 'object') {
+      continue;
+    }
+    const needsTypes = subpath === '.' || collectExportTargets(value).some(isTypeScriptSource);
+    if (!needsTypes) {
+      continue;
+    }
+    if (!isDeclarationFile(value.types)) {
+      problems.push(`exports['${subpath}'] has no types condition that names a .d.ts file`);
+    } else if (Object.keys(value)[0] !== 'types') {
+      problems.push(
+        `exports['${subpath}']: the types condition must come first, or TypeScript takes ` +
+          `'${Object.keys(value)[0]}'`
+      );
+    }
+  }
+  return problems;
+}
+
 // ---------------------------------------------------------------------------
 // Per-tarball assertions, for every published package.
 // ---------------------------------------------------------------------------
@@ -340,6 +405,11 @@ function verifyTarball(pkg, tgzPath) {
         fail(name, `exports target '${target}' missing from tarball`);
       }
     }
+  }
+
+  // (b2) The TypeScript entries name declarations, never sources.
+  for (const problem of packedTypesProblems(packed)) {
+    fail(name, problem);
   }
 
   // (c) plugin-discovery keywords.
@@ -542,6 +612,8 @@ function main() {
 
   let packedCount = 0;
   let mainMissingCount = 0;
+  const sdkTarballs = [];
+  let sdkContractHolds = true;
   for (const tarball of tarballs) {
     const pkg = byDir.get(tarball.dir);
     if (!pkg) {
@@ -557,10 +629,32 @@ function main() {
       if (mainMissing) {
         mainMissingCount += 1;
       }
+      sdkTarballs.push({ name, path: tarball.path });
+      sdkContractHolds = sdkContractHolds && failures.length === failuresBefore;
     }
     if (failures.length === failuresBefore) {
       console.log(`OK ${name} (${tarball.file})`);
     }
+  }
+
+  // (4) The consumer type check, once every SDK tarball is there and holds
+  // the contract above: without its declarations, a package would only repeat
+  // here what its contract failure says.
+  if (tarballsLoaded && sdkContractHolds && sdkTarballs.length === SDK_PUBLISHED.length) {
+    try {
+      const ts = loadTypeScript();
+      const result = checkSdkConsumerTypes({ tarballs: sdkTarballs, ts, repoRoot });
+      for (const failure of result.failures) {
+        fail('consumer types', failure);
+      }
+      if (!result.failures.length) {
+        console.log(`OK ${result.summary}`);
+      }
+    } catch (error) {
+      fail('consumer types', error.message);
+    }
+  } else if (sdkTarballs.length) {
+    console.log('   consumer type check not run: the SDK tarballs fail the contract above');
   }
 
   if (failures.length > 0) {
@@ -573,15 +667,26 @@ function main() {
         '\nHint: every package is missing its built bundle. Run ' +
           "'pnpm run build:package-all && pnpm run build:package-all-1' first."
       );
+    } else if (
+      failures.some(failure => /: types target '.*' missing from tarball$/.test(failure))
+    ) {
+      console.error(
+        '\nHint: declarations are missing. The package build writes them (build:types, ' +
+          'scripts/build-declarations.mjs), and when it cannot, it says what stops it: run ' +
+          "'pnpm run build:types' in the package."
+      );
     }
     process.exit(1);
   }
 
   console.log(
     `\nAll checks passed: ${tarballs.length} published tarball(s) verified, ` +
-      `${sdkPackages.length} of them against the SDK contract; ` +
+      `${sdkPackages.length} of them against the SDK contract and its consumer types; ` +
       `${packages.length - tarballs.length} workspace package(s) confirmed private.`
   );
 }
 
-main();
+// Runs only when this file is the script, not when a test imports it.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

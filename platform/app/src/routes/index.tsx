@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, type RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '@ohif/ui-next';
 
 // Route Components
@@ -11,9 +11,8 @@ import DataSourceWrapper from './DataSourceWrapper';
 import Local from './Local';
 import Debug from './Debug';
 import NotFound from './NotFound';
-import buildModeRoutes from './buildModeRoutes';
+import buildModeRoutes, { type ModeRouteOptions } from './buildModeRoutes';
 import PrivateRoute from './PrivateRoute';
-import { routerBasename } from '../utils/publicUrl';
 import { useAppConfig } from '@state';
 import { history } from '../utils/history';
 
@@ -103,7 +102,7 @@ const createRoutes = ({
   commandsManager,
   hotkeysManager,
   showStudyList,
-}: withAppTypes) => {
+}: ModeRouteOptions & { showStudyList: boolean }): RouteObject[] => {
   const routes =
     buildModeRoutes({
       modes,
@@ -116,13 +115,6 @@ const createRoutes = ({
 
   const { customizationService } = servicesManager.services;
 
-  const path =
-    routerBasename.length > 1 && routerBasename.endsWith('/')
-      ? routerBasename.substring(0, routerBasename.length - 1)
-      : routerBasename;
-
-  console.log('Registering worklist route', routerBasename, path);
-
   const workListVariant = customizationService.getCustomization('workList.variant');
   const WorkListComponent = workListVariant === 'legacy' ? LegacyWorkList : WorkList;
 
@@ -133,7 +125,10 @@ const createRoutes = ({
     props: { children: WorkListComponent, servicesManager, extensionManager, commandsManager },
   };
 
-  const customRoutes = customizationService.getCustomization('routes.customRoutes');
+  const customRoutes = customizationService.getValue<{
+    routes?: typeof bakedInRoutes;
+    notFoundRoute?: typeof notFoundRoute;
+  }>('routes.customRoutes');
 
   const allRoutes = [
     ...routes,
@@ -157,7 +152,6 @@ const createRoutes = ({
       history.navigate = navigate;
     }, [navigate]);
 
-    // eslint-disable-next-line react/jsx-props-no-spreading
     return (
       <ErrorBoundary
         context={`Route ${route.path}`}
@@ -180,31 +174,22 @@ const createRoutes = ({
   // All routes are private by default and then we let the user auth service
   // to check if it is enabled or not
   // Todo: I think we can remove the second public return below
-  return (
-    <Routes>
-      {allRoutes.map((route, i) => {
-        return route.private === true ? (
-          <Route
-            key={i}
-            path={route.path}
-            element={
-              <PrivateRoute
-                handleUnauthenticated={() => userAuthenticationService.handleUnauthenticated()}
-              >
-                <RouteWithErrorBoundary route={route} />
-              </PrivateRoute>
-            }
-          ></Route>
+  return allRoutes.map(route => {
+    const element = <RouteWithErrorBoundary route={route} />;
+    return {
+      path: route.path,
+      element:
+        'private' in route && route.private ? (
+          <PrivateRoute
+            handleUnauthenticated={() => userAuthenticationService.handleUnauthenticated()}
+          >
+            {element}
+          </PrivateRoute>
         ) : (
-          <Route
-            key={i}
-            path={route.path}
-            element={<RouteWithErrorBoundary route={route} />}
-          />
-        );
-      })}
-    </Routes>
-  );
+          element
+        ),
+    };
+  });
 };
 
 export default createRoutes;

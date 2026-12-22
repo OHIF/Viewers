@@ -16,14 +16,15 @@ test('checks that segmentations created from series with no series description a
   await segmentationPanel.click();
 
   await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  await page.waitForTimeout(5000);
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
+  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  await expect(badge.locator).toContainText('RTSTRUCT · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
-  expect(rightPanelPageObject.contourSegmentationPanel.segmentationSelect.selectedValue).toHaveText(
-    'No description  S:4 RTSTRUCT'
-  );
+  await expect(
+    rightPanelPageObject.contourSegmentationPanel.segmentationSelect.selectedValue
+  ).toHaveText('No description  S:4 RTSTRUCT');
 
-  expect(
+  await expect(
     await rightPanelPageObject.contourSegmentationPanel.segmentationSelect.nthSegmentation(0)
   ).toHaveText('No description  S:4 RTSTRUCT');
 });

@@ -10,6 +10,23 @@ beforeEach(() => {
 });
 
 describe('MetadataProvider', () => {
+  it('supports one default across frames without erasing frame-specific metadata', () => {
+    const id = (frame: number, study = 'test') =>
+      `wadors:https://example.invalid/studies/${study}/series/1/instances/1/frames/${frame}?v=1`;
+    metadataProvider.addCustomMetadata(id(1), 'example', 2, { allFrames: true });
+    metadataProvider.addCustomMetadata(id(2), 'example', 0);
+    expect(metadataProvider.get('example', id(2))).toBe(0);
+    expect(metadataProvider.get('example', id(17))).toBe(2);
+    expect(metadataProvider.get('example', id(1, 'other'))).toBeUndefined();
+  });
+
+  it('resolves a registered instance for an image outside the DICOM store', () => {
+    const id = 'dicomfile:missing-seg';
+    const instance = { Modality: 'SEG', SOPInstanceUID: '1.2.3.405' };
+    metadataProvider.addCustomMetadata(id, 'instance', instance);
+    expect(metadataProvider.get('instance', id)).toBe(instance);
+  });
+
   it('uses the WADO frame query parameter as the frame number', () => {
     expect(
       metadataProvider.getUIDsFromImageID(

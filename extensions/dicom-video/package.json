@@ -30,16 +30,18 @@
   },
   "peerDependencies": {
     "@ohif/core": "workspace:*",
+    "@ohif/i18n": "workspace:*",
     "dicom-parser": "1.8.21",
     "hammerjs": "2.0.8",
     "react": "19.2.7"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/utils": "5.29.8",
+    "@cornerstonejs/core": "6.0.0-beta.20",
     "classnames": "2.5.1"
   },
   "devDependencies": {
+    "@cornerstonejs/metadata": "6.0.0-beta.20",
     "cross-env": "7.0.3"
   }
 }

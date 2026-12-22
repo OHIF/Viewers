@@ -1,4 +1,4 @@
-import { utils } from '@ohif/core';
+import { derivedDisplaySets, utils } from '@ohif/core';
 
 import createReportAsync from '../Actions/createReportAsync';
 import { createReportDialogPrompt } from '../Panels';
@@ -9,8 +9,8 @@ const { filterAnd, filterMeasurementsByStudyUID, filterMeasurementsBySeriesUID }
 
 async function promptSaveReport({ servicesManager, commandsManager, extensionManager }, ctx, evt) {
   const { measurementService, displaySetService } = servicesManager.services;
-  const viewportId = evt.viewportId === undefined ? evt.data.viewportId : evt.viewportId;
-  const isBackupSave = evt.isBackupSave === undefined ? evt.data.isBackupSave : evt.isBackupSave;
+  const viewportId = evt.viewportId ?? evt.data?.viewportId;
+  const isBackupSave = evt.isBackupSave ?? evt.data?.isBackupSave;
   const StudyInstanceUID = evt?.data?.StudyInstanceUID || ctx.trackedStudy;
   const SeriesInstanceUID = evt?.data?.SeriesInstanceUID;
   const { displaySetInstanceUID } = evt.data ?? evt;
@@ -26,8 +26,21 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
   } = ctx;
   let displaySetInstanceUIDs;
 
-  const measurementData = measurementService.getMeasurements(measurementFilter);
-  const predecessorImageId = findPredecessorImageId(measurementData);
+  // The current report and drawings on the same images have separate lifetimes.
+  const selected = measurement =>
+    (!measurement.collectionId || measurement.collectionId === 'default') &&
+    !measurement.isReadOnly &&
+    measurementFilter(measurement);
+  let savedMeasurementUIDs: string[] = [];
+  const copy =
+    ctx.workingCopyId &&
+    servicesManager.services.segmentationService.getWorkingCopy(ctx.workingCopyId);
+  const previous =
+    copy &&
+    derivedDisplaySets.findInstanceDisplaySet(displaySetService, copy.saved ?? copy.provenance);
+  const predecessorImageId =
+    previous?.predecessorImageId ??
+    (!copy ? findPredecessorImageId(measurementService.getMeasurements(selected)) : undefined);
 
   try {
     const promptResult = await createReportDialogPrompt({
@@ -44,21 +57,34 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
       const { series, seriesNumber, value: reportName, dataSourceName } = promptResult;
       const SeriesDescription = reportName || defaultSeriesDescription;
 
-      const getReport = async () =>
-        commandsManager.runCommand(
-          'storeMeasurements',
-          {
-            measurementData,
-            dataSource: dataSourceName,
-            additionalFindingTypes: ['ArrowAnnotate'],
-            options: {
-              SeriesDescription,
-              SeriesNumber: seriesNumber,
-              predecessorImageId: series,
-            },
+      // Capture rows after the dialog. Use this exact selection for export and
+      // cleanup, including when users edit while the store is in flight.
+      const pending = ctx.workingCopyId ? undefined : measurementService.beginSave(selected);
+      const getReport = async () => {
+        const common = {
+          dataSource: dataSourceName,
+          options: {
+            SeriesDescription,
+            SeriesNumber: seriesNumber,
+            predecessorImageId: series,
           },
+        };
+        // A working copy may include hidden or unrenderable findings that do
+        // not have a row in the measurements panel. Store the entire collection.
+        if (ctx.workingCopyId) {
+          const result = await commandsManager.runCommand(
+            'saveStructuredReportCopy',
+            { ...common, workingCopyId: ctx.workingCopyId },
+            'CORNERSTONE_STRUCTURED_REPORT'
+          );
+          return result?.receipt;
+        }
+        return commandsManager.runCommand(
+          'storeMeasurements',
+          { ...common, measurementData: pending.measurements },
           'CORNERSTONE_STRUCTURED_REPORT'
         );
+      };
 
       displaySetInstanceUIDs = await createReportAsync({
         servicesManager,
@@ -73,19 +99,22 @@ async function promptSaveReport({ servicesManager, commandsManager, extensionMan
         ? displaySetService.getDisplaySetByUID(displaySetInstanceUIDs[0])
         : undefined;
 
-      if (storedDisplaySet?.predecessorImageId) {
-        commandsManager.runCommand('recordMeasurementsPredecessor', {
-          measurements: measurementData,
-          predecessorImageId: storedDisplaySet.predecessorImageId,
-        });
+      if (storedDisplaySet && pending?.confirm()) {
+        savedMeasurementUIDs = pending.measurements.map(m => m.uid);
+        if (storedDisplaySet.predecessorImageId) {
+          commandsManager.runCommand('recordMeasurementsPredecessor', {
+            measurements: pending.measurements,
+            predecessorImageId: storedDisplaySet.predecessorImageId,
+          });
+        }
       }
-    } else if (promptResult.action === PROMPT_RESPONSES.CANCEL) {
-      // Do nothing
     }
 
     return {
-      userResponse: promptResult.action,
+      // A download or a clipboard export leaves the tracked work editable.
+      userResponse: displaySetInstanceUIDs?.length ? promptResult.action : PROMPT_RESPONSES.CANCEL,
       createdDisplaySetInstanceUIDs: displaySetInstanceUIDs,
+      savedMeasurementUIDs,
       StudyInstanceUID,
       SeriesInstanceUID,
       viewportId,

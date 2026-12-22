@@ -1,7 +1,6 @@
 // TODO: torn, can either bake this here; or have to create a whole new button type
 // Only ways that you can pass in a custom React component for render :l
-import type { Button } from '@ohif/core/types';
-import { EVENTS } from '@cornerstonejs/core';
+import type { Types } from '@ohif/core';
 import { ViewportGridService } from '@ohif/core';
 
 import { defaults } from '@ohif/core';
@@ -38,11 +37,11 @@ function _createWwwcPreset(preset, title, subtitle) {
 export const setToolActiveToolbar = {
   commandName: 'setToolActiveToolbar',
   commandOptions: {
-    toolGroupIds: ['default', 'mpr', 'SRToolGroup'],
+    toolGroupIds: ['default', 'mpr'],
   },
 };
 
-const toolbarButtons: Button[] = [
+const toolbarButtons: Types.Button[] = [
   {
     id: 'MeasurementTools',
     uiType: 'ohif.toolButtonList',
@@ -77,14 +76,14 @@ const toolbarButtons: Button[] = [
     },
   },
   {
-    id: 'modalityLoadBadge',
-    uiType: 'ohif.modalityLoadBadge',
+    id: 'findingsBadge',
+    uiType: 'ohif.findingsBadge',
     props: {
       icon: 'Status',
       label: i18n.t('Buttons:Status'),
       tooltip: i18n.t('Buttons:Status'),
       evaluate: {
-        name: 'evaluate.modalityLoadBadge',
+        name: 'evaluate.findingsBadge',
         hideWhenDisabled: true,
       },
     },
@@ -433,17 +432,11 @@ const toolbarButtons: Button[] = [
     props: {
       icon: 'link',
       label: i18n.t('Buttons:Image Slice Sync'),
-      tooltip: i18n.t('Buttons:Enable position synchronization on stack viewports'),
+      tooltip: i18n.t('Buttons:Enable position synchronization on planar viewports'),
       commands: {
         commandName: 'toggleSynchronizer',
         commandOptions: {
           type: 'imageSlice',
-        },
-      },
-      listeners: {
-        [EVENTS.VIEWPORT_NEW_IMAGE_SET]: {
-          commandName: 'toggleImageSliceSync',
-          commandOptions: { toggledState: true },
         },
       },
       evaluate: 'evaluate.cornerstone.synchronizer',

@@ -142,3 +142,39 @@ test('should open DICOM Tag Browser with active viewport series when viewport ha
   const seriesSelect = dicomTagBrowser.seriesSelect;
   await expectSelectedSeriesExistsInOptions(seriesSelect);
 });
+
+test('opens the tags of the SEG chosen for review and still offers its source CT', async ({
+  page,
+  mainToolbarPageObject,
+  DOMOverlayPageObject,
+  leftPanelPageObject,
+}) => {
+  await visitStudy(
+    page,
+    '1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458',
+    'viewer',
+    2000
+  );
+  await leftPanelPageObject.loadSeriesByModality('SEG');
+  await expect(DOMOverlayPageObject.viewport.findingsBadge('default').locator).toContainText(
+    'SEG · Read only',
+    { timeout: 30000 }
+  );
+  const order = () =>
+    page.evaluate(() =>
+      (window as any).services.displaySetService
+        .getActiveDisplaySets()
+        .map(ds => ds.displaySetInstanceUID)
+    );
+  const original = await order();
+  await mainToolbarPageObject.moreTools.tagBrowser.click();
+  const browser = DOMOverlayPageObject.dialog.dicomTagBrowser;
+  await browser.waitVisible();
+  const select = browser.seriesSelect;
+  await expect(select.value).toContainText('(SEG)');
+  await select.click();
+  await select.options.filter({ hasText: '(CT)' }).first().click();
+  await expect(select.value).toContainText('(CT)');
+  await expect(page.getByText('Instance Number', { exact: true })).toBeVisible();
+  expect(await order()).toEqual(original);
+});

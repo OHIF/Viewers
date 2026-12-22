@@ -7,7 +7,7 @@ import {
   ToolButtonListItem,
   ToolButtonListDivider,
 } from '@ohif/ui-next';
-import { useToolbar } from '@ohif/core/src';
+import { useToolbar } from '@ohif/core';
 
 interface ToolButtonListWrapperProps {
   buttonSection: string;

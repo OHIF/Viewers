@@ -14,7 +14,7 @@ window.config = {
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
   experimentalStudyBrowserSort: false,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   groupEnabledModesFirst: true,
   maxNumRequests: {
     interaction: 100,

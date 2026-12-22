@@ -3,21 +3,13 @@ import { Enums, OrientationControllerTool, ToolGroupManager } from '@cornerstone
 
 import ToolGroupService from './ToolGroupService';
 
-jest.mock('@cornerstonejs/tools', () => ({
-  ...jest.requireActual('@cornerstonejs/tools'),
-  ToolGroupManager: {
-    destroy: jest.fn(),
-    getAllToolGroups: jest.fn(() => []),
-  },
-}));
-
 const createService = () =>
   new ToolGroupService({
     services: {
       cornerstoneViewportService: {},
       viewportGridService: {},
       uiNotificationService: {},
-      customizationService: {},
+      customizationService: { getCustomization: jest.fn() },
     },
   } as unknown as AppTypes.ServicesManager);
 
@@ -48,8 +40,6 @@ describe('ToolGroupService tool activation across modes', () => {
 
     activatePrimaryTool('SphereBrush');
 
-    // Once, not twice: the constructor already registered the listener, and entering
-    // the first mode must not add a second copy.
     expect(onPrimary).toHaveBeenCalledTimes(1);
     expect(onPrimary).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'SphereBrush' }));
   });
@@ -83,26 +73,51 @@ describe('ToolGroupService tool activation across modes', () => {
   });
 });
 
-it('disables the orientation cube before it destroys the tool groups', () => {
-  const calls: string[] = [];
-  const createToolGroup = (id: string, tools: string[]) => ({
-    hasTool: (toolName: string) => tools.includes(toolName),
-    getToolInstance: (toolName: string) => ({
-      onSetToolDisabled: () => calls.push(`${id}: ${toolName}`),
-    }),
-  });
-  const { toolName } = OrientationControllerTool;
-  jest
-    .mocked(ToolGroupManager.getAllToolGroups)
-    .mockReturnValueOnce([
-      createToolGroup('default', ['Zoom']),
-      createToolGroup('volume3d', ['Zoom', toolName]),
-    ] as unknown as ReturnType<typeof ToolGroupManager.getAllToolGroups>);
-  jest.mocked(ToolGroupManager.destroy).mockImplementationOnce(() => {
-    calls.push('destroy');
+describe('mode ownership', () => {
+  let service: ToolGroupService;
+
+  beforeEach(() => {
+    service = createService();
   });
 
-  createService().destroy();
+  afterEach(() => {
+    service.destroy();
+    ToolGroupManager.destroy();
+  });
 
-  expect(calls).toEqual([`volume3d: ${toolName}`, 'destroy']);
+  it('starts listening on mode entry and never subscribes twice', () => {
+    const onPrimary = jest.fn();
+    service.subscribe(service.EVENTS.PRIMARY_TOOL_ACTIVATED, onPrimary);
+    activatePrimaryTool('Length');
+    expect(onPrimary).not.toHaveBeenCalled();
+    service.onModeEnter();
+    service.onModeEnter();
+    activatePrimaryTool('Length');
+    expect(onPrimary).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Cornerstone disable owned tools once, leaving independent groups alone', () => {
+    const preview = ToolGroupManager.createToolGroup('preview');
+    const group = service.createToolGroup('volume3d');
+    const onSetToolDisabled = jest.fn();
+    Object.assign(group.getToolInstances(), {
+      [OrientationControllerTool.toolName]: { mode: Enums.ToolModes.Enabled, onSetToolDisabled },
+    });
+
+    service.onModeExit();
+    expect(onSetToolDisabled).toHaveBeenCalledTimes(1);
+    expect(ToolGroupManager.getToolGroup('volume3d')).toBeUndefined();
+    expect(ToolGroupManager.getToolGroup('preview')).toBe(preview);
+    expect(service.getToolGroupIds()).toEqual([]);
+  });
+
+  it('a group recreated with the same id starts with no stale bindings', () => {
+    service.createToolGroup('reading');
+    service.setToolBindings('reading', 'WindowLevel', [
+      { mouseButton: Enums.MouseBindings.Primary },
+    ]);
+    service.destroyToolGroup('reading');
+    service.createToolGroup('reading');
+    expect(service.getToolBindings('reading', 'WindowLevel')).toBeUndefined();
+  });
 });

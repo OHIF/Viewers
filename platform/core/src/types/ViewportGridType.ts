@@ -1,29 +1,246 @@
+import type {
+  Enums,
+  Types as CornerstoneTypes,
+  PlanarDisplaySetAppearance,
+  Volume3DDisplaySetAppearance,
+} from '@cornerstonejs/core';
+
+type PaneOrientation = `${Enums.OrientationAxis}` | CornerstoneTypes.OrientationVectors;
+
+type LayerAppearance = Partial<PlanarDisplaySetAppearance> | Partial<Volume3DDisplaySetAppearance>;
+
+/** Synchronization membership belongs to the layout. A string uses the same id and type. */
+export type SyncGroup = {
+  type: string;
+  id?: string;
+  /** Keep membership when the source changes but never share VOI between unlike modalities. */
+  groupBy?: 'modality';
+  source?: boolean;
+  target?: boolean;
+  options?: Record<string, unknown>;
+};
+
 export interface GridViewportOptions {
   id?: string;
   viewportId?: string;
+  /** Viewport family, e.g. planar (acquired or reconstructed), volume3d, video, wholeslide or ecg. */
   viewportType?: string;
   toolGroupId?: string;
   presentationIds?: AppTypes.PresentationIds;
   flipHorizontal?: boolean;
   //
-  orientation?: string;
+  orientation?: PaneOrientation;
   allowUnmatchedView?: boolean;
-  needsRerendering?: boolean;
   background?: [number, number, number];
-  syncGroups?: unknown[];
+  syncGroups?: Array<SyncGroup | string>;
+  /** Initial findings policy supplied by the layout. */
+  display?: PaneDisplay;
   rotation?: number;
   initialImageOptions?: unknown;
   customViewportProps?: Record<string, unknown>;
   //
   displayArea?: unknown;
-  viewReference?: unknown;
+  viewReference?: CornerstoneTypes.ViewReference;
+}
+
+/**
+ * The access that a pane gives a collection of findings.
+ *
+ * - `view`: shown, and navigable, but not editable in this pane.
+ * - `edit`: shown and editable in this pane, subject to the pane's `editing`
+ *   and the locks of the data.
+ * - `hide`: an explicit choice of the user or the application to leave the
+ *   collection out of this pane. It is OHIF intent and never reaches
+ *   Cornerstone: the pane passes the collections without it (see
+ *   `ViewportGridService.getCornerstoneDisplay`). It keeps a shared collection
+ *   from coming back into the pane.
+ */
+export type CollectionAccess = 'view' | 'edit' | 'hide';
+
+/**
+ * Native scope rules are serializable pane intent. Registered predicates can
+ * supply additional keys without loading the tools package in platform/core.
+ */
+type PaneSourceRules = {
+  displaySet?: 'same';
+  dimensionGroup?: 'same';
+  ohifEligible?: true;
+  [key: string]: unknown;
+};
+
+type PaneFinding =
+  | { annotationUID: string; segmentationId?: never; segmentIndex?: never }
+  | { segmentationId: string; segmentIndex?: never; annotationUID?: never }
+  | { segmentationId: string; segmentIndex: number; annotationUID?: never };
+
+export type PaneScope = {
+  default?: PaneSourceRules;
+  annotation?: PaneSourceRules;
+  segmentation?: PaneSourceRules;
+  where?: Record<string, unknown> | null;
+  exclude?: readonly PaneFinding[];
+};
+
+/** A scalar layer drawn over the source of a pane, such as a parametric map or a PET of a fusion. */
+export interface PaneLayer {
+  /** The display set instance UID of the layer. */
+  displaySetId: string;
+  /**
+   * The Cornerstone appearance of the layer at its mount, in Cornerstone's
+   * keys (`colormap`, `opacity`, `voiRange`, ...). Unset, the host chooses the
+   * look of the layer from its modality.
+   */
+  appearance?: LayerAppearance;
+}
+
+/** What the pane looks at when it mounts its source. */
+export interface PaneView {
+  /** A Cornerstone orientation; unset, a planar pane shows the acquired images. */
+  orientation?: PaneOrientation;
+  /** The index of the image of the source to start on. */
+  initialImageIdIndex?: number;
+  /** A Cornerstone view reference to start on. */
+  initialViewReference?: CornerstoneTypes.ViewReference;
+  [key: string]: unknown;
+}
+
+/**
+ * The display settings of the pane, in the vocabulary of Cornerstone's
+ * `context.forViewport(viewport).configure(...)` and `view.scope.configure(...)`.
+ */
+export interface PaneDisplay {
+  /**
+   * The collections of findings in the pane, by collection id, and the
+   * access of each. A pane without a map keeps Cornerstone's default
+   * (`{ default: 'edit' }`). Cornerstone replaces it with a map, so the grid
+   * adds `default: 'edit'` to a map that does not name `default`;
+   * `default: 'hide'` leaves the default collection out of the pane.
+   */
+  collections?: Record<string, CollectionAccess>;
+  /** `false` makes the whole pane view-only. */
+  editing?: boolean;
+  /** The collection that a new drawing goes to. */
+  drawTo?: string;
+  /** The segmentation that the brush paints in this pane. */
+  activeSegmentationId?: string;
+  /** The scope of the pane, as `view.scope.configure` takes it. */
+  scope?: PaneScope;
+}
+
+/**
+ * What one pane of the grid shows. The grid keeps it as the durable intent of
+ * the pane: it survives a layout change, a one-up toggle and a pane that is
+ * made again, and the grid applies the current sharing to it each time. It
+ * holds no Cornerstone runtime state.
+ *
+ * The host of the pane gets it as its `assignment` prop, along with
+ * `displaySets` (the source, then the scalar layers that are loaded) and the
+ * `viewportOptions` of the pane.
+ */
+export interface PaneAssignment {
+  viewportId: string;
+  /**
+   * The display set that the user or a caller opened in this pane, when the
+   * pane draws another display set for it: a SEG, an RTSTRUCT or a measurement
+   * SR opened on the images it references, or a parametric map opened as a
+   * layer. Unset, the pane opened its source.
+   */
+  opened?: string;
+  /** The display set instance UID that the pane draws. */
+  source: string;
+  /**
+   * The scalar layers over the source, in draw order. An entry whose
+   * `displaySetId` is the source sets the appearance of the source and adds
+   * no layer.
+   */
+  layers?: PaneLayer[];
+  view?: PaneView;
+  display?: PaneDisplay;
+}
+
+/**
+ * The state of an `open` of a pane that has not finished, or that failed.
+ *
+ * - `resolving`: the grid is finding the display set that the opened display
+ *   set is shown on.
+ * - `loading`: the opened display set loads; `progress` is a fraction when
+ *   the loader reports one.
+ * - `ambiguous`: the opened display set references more than one display set
+ *   and the grid does not choose one: `candidates` lists them, and
+ *   `open(viewportId, opened, { source })` chooses.
+ * - `failed`: the open failed; `retry(viewportId)` runs it again.
+ */
+export type PaneLoadStatus = 'resolving' | 'loading' | 'ambiguous' | 'failed';
+
+export interface PaneLoadState {
+  viewportId: string;
+  /** The display set that the pane opens. */
+  displaySetId: string;
+  status: PaneLoadStatus;
+  progress?: number;
+  /** The display sets to choose from when `status` is `ambiguous`. */
+  candidates?: string[];
+  error?: { message: string; code?: string };
+}
+
+/** The options of `ViewportGridService.open`. */
+export interface OpenOptions {
+  /** The display set to show the opened display set on. Skips the resolution. */
+  source?: string;
+  /** The access of an opened collection. Defaults to `view`, a read-only review. */
+  access?: Exclude<CollectionAccess, 'hide'>;
+  /**
+   * Where an opened collection shows. `compatible` (the default) shares it with
+   * every pane, now and later, whose source it is eligible for; `pane` keeps it
+   * in the opened pane.
+   */
+  share?: 'pane' | 'compatible';
+  /** The `editing` of the opened pane for an opened collection. Defaults to `false`. */
+  editing?: boolean;
+  /** The collection to open, or the one a measurement jump belongs to. */
+  collectionId?: string;
+  /** The appearance of an opened layer. */
+  appearance?: LayerAppearance;
+  /** Overrides the view of the opened pane. */
+  view?: PaneView;
+}
+
+/** The result of `ViewportGridService.open`. */
+export type OpenResult =
+  | { status: 'opened'; assignments: PaneAssignment[] }
+  | { status: 'ambiguous'; candidates: string[] }
+  | { status: 'rejected'; reason: string; code: string }
+  | { status: 'failed'; error: Error }
+  | { status: 'aborted' };
+
+/**
+ * A collection that the grid shows in every pane whose source it is eligible
+ * for: the panes of the grid now, and the panes made later.
+ */
+export interface CollectionShare {
+  /** A working copy takes the place of this collection in shared panes.
+   * Explicitly opening the original always starts a separate review. */
+  replaces?: string;
+  collectionId: string;
+  /** The display set that holds the findings of the collection. */
+  displaySetId: string;
+  /** The display sets that the findings reference. */
+  sourceDisplaySetIds: string[];
+  access: Exclude<CollectionAccess, 'hide'>;
 }
 
 export interface GridViewport {
   viewportId: string;
+  /**
+   * The display sets that the host mounts: the source of the assignment,
+   * then its scalar layers that are loaded. Derived from `assignment`.
+   */
   displaySetInstanceUIDs: string[];
+  /** What the pane shows; unset for an empty pane. */
+  assignment?: PaneAssignment;
   viewportOptions: GridViewportOptions;
   displaySetSelectors: unknown[];
+  /** Per display set options, aligned with `displaySetInstanceUIDs`. */
   displaySetOptions: unknown[];
   x: number;
   y: number;
@@ -31,6 +248,19 @@ export interface GridViewport {
   height: number;
   viewportLabel: string | null;
   isReady: boolean;
+  positionId?: string;
+  /**
+   * The collections of `assignment.display.collections` that the grid added
+   * for its shares, rather than the caller of the pane. Internal: the grid
+   * takes them back when the shares change.
+   */
+  sharedCollectionIds?: string[];
+  /** One explicit collection open, retained across projections of that pane. */
+  reviewId?: Readonly<{ request: number }>;
+  /** The options of the layers that are not mounted yet. Internal. */
+  pendingDisplaySetOptions?: Record<string, unknown>;
+  /** Layout intent until a derived object resolves to a source or is dismissed. */
+  pendingDisplaySetIds?: string[];
 }
 
 export interface Layout {
@@ -41,30 +271,14 @@ export interface Layout {
 
 export type GridViewports = Map<string, GridViewport>;
 
+// Hidden cells are navigation state, never additional panes to render or load.
+export type ViewportGridSnapshot = ViewportGridState & {
+  hiddenByPosition?: ReadonlyMap<string, GridViewport>;
+};
+
 export interface ViewportGridState {
   activeViewportId: string | null;
   layout: Layout;
   isHangingProtocolLayout: boolean;
   viewports: GridViewports;
 }
-
-export type SetDisplaySetsForViewportsProps = Array<{
-  viewportId: string;
-  displaySetInstanceUIDs: string[];
-  viewportOptions?: AppTypes.ViewportGrid.GridViewportOptions;
-  displaySetOptions?: Array<{
-    id?: string;
-    voi?: {
-      windowWidth: number;
-      windowCenter: number;
-    };
-    voiInverted?: boolean;
-    blendMode?: string;
-    slabThickness?: number;
-    colormap?: {
-      name: string;
-      opacity?: number;
-    };
-    displayPreset?: string;
-  }>;
-}>;

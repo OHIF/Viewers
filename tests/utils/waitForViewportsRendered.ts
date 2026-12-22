@@ -7,7 +7,7 @@ type WaitForAnyViewportNeedsRenderOptions = {
 type WaitForViewportsRenderedOptions = {
   timeout?: number;
   /**
-   * If true (default), also waits for any volume actors referenced by the
+   * If true (default), also waits for volumes in the registry used by the
    * viewports to report loaded.
    */
   waitVolumeLoad?: boolean;
@@ -15,8 +15,8 @@ type WaitForViewportsRenderedOptions = {
    * If true (default), also waits until every viewport that reports fidelity
    * shows its final data: `shownState` is not `loading`, and no
    * transient (interaction or load) reduction is active. A standing lossy
-   * state, for example a device texture limit, does not block. Volume
-   * viewports must also have at least one actor.
+   * state, for example a device texture limit, does not block. Image panes
+   * must also have a committed source.
    */
   waitFidelity?: boolean;
   /**
@@ -38,7 +38,7 @@ type WaitForRenderCycleToCompleteOptions = {
    */
   renderedTimeout?: number;
   /**
-   * If true (default), also waits for any volume actors referenced by the
+   * If true (default), also waits for volumes in the registry used by the
    * viewports to report loaded during the rendered phase.
    */
   waitVolumeLoad?: boolean;
@@ -77,47 +77,63 @@ const waitForRenderCycleForAction = async (
 };
 
 /**
- * Waits until at least one viewport enters the 'needsRender' state, indicating
- * that a render has been requested but not yet started.
+ * Wait for a pending render or for the first image, annotation or mask draw.
  */
 const waitForAnyViewportNeedsRender = async (
   page: Page,
   options: WaitForAnyViewportNeedsRenderOptions = {}
 ) => {
   const { timeout = 5000 } = options;
-  await page.waitForFunction(
-    () => {
-      const cornerstone = (window as any).cornerstone;
-      if (!cornerstone?.getRenderingEngines) {
-        return false;
-      }
-
-      const renderingEngines = cornerstone.getRenderingEngines();
-      const viewports = renderingEngines.flatMap(engine =>
-        engine.getViewports ? engine.getViewports() : []
-      );
-
-      if (!viewports.length) {
-        return false;
-      }
-
-      const needsRender = viewports.some(viewport => viewport?.viewportStatus === 'needsRender');
-
-      return needsRender;
-    },
-    {},
-    { timeout }
+  // A contour edit can repaint only the SVG. A GPU render can also start
+  // and finish between polls. Subscribe before the action to catch both.
+  await page.evaluate(
+    timeout =>
+      new Promise<void>((resolve, reject) => {
+        const { cornerstone, cornerstoneTools } = window as Window & {
+          cornerstone: typeof import('@cornerstonejs/core');
+          cornerstoneTools: typeof import('@cornerstonejs/tools');
+        };
+        const events = [
+          cornerstone.Enums.Events.IMAGE_RENDERED,
+          cornerstoneTools.Enums.Events.ANNOTATION_RENDERED,
+          cornerstoneTools.Enums.Events.SEGMENTATION_RENDERED,
+        ];
+        const targets: EventTarget[] = [document, cornerstone.eventTarget];
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('No image, annotation or segmentation render was observed'));
+        }, timeout);
+        function cleanup() {
+          clearTimeout(timer);
+          for (const target of targets) {
+            for (const event of events) {
+              target.removeEventListener(event, rendered, true);
+            }
+          }
+        }
+        function rendered() {
+          cleanup();
+          resolve();
+        }
+        for (const target of targets) {
+          for (const event of events) {
+            target.addEventListener(event, rendered, true);
+          }
+        }
+        if (
+          cornerstone
+            .getEnabledElements()
+            .some(({ viewport }) => viewport.viewportStatus === 'needsRender')
+        ) {
+          rendered();
+        }
+      }),
+    timeout
   );
 };
 
 /**
- * Stabilize tests by waiting for a short tick, network idle, then viewport render completion.
- * To use this method safely, you may need to make changes to OHIF and/or CS3D
- * methods handling clicks (SHOULD be commands modules only).  These should set the
- * state to needs render synchronously so that this method can safely wait for the render to complete.
- * Examples such as changing the hanging protocol currently don't set such a state
- * and thus can't be rendered without a delay.
- *
+ * Waits for the committed source, its image layers and the final paint.
  * If options.waitVolumeLoad is not false, then this method will wait for all volumes
  * associated with viewports to be loaded.
  *
@@ -189,28 +205,29 @@ function notReadyReasons({
       continue;
     }
 
-    const actors = viewport.getActors ? viewport.getActors() : [];
+    const state = (window as any).services?.cornerstoneViewportService?.getViewportState(
+      viewport.id
+    );
+    if (state && state.status !== 'rendered' && state.status !== 'committed') {
+      reasons.push('Pane ' + name + ' is ' + state.status);
+      continue;
+    }
+    const layers = viewport.getDisplaySets?.({ includeSegmentations: false }) ?? [];
+    if (waitFidelity && ['planar', 'volume3d'].includes(viewport.type) && !layers.length) {
+      reasons.push(name + ' has no source display set');
+      continue;
+    }
     if (waitVolumeLoad) {
-      for (const actorEntry of actors) {
-        const id = actorEntry?.referencedId || actorEntry?.uid;
-        let volume: any;
-        try {
-          volume = id && cornerstone.cache?.getVolume?.(id);
-        } catch {
-          continue;
-        }
-        if (volume?.loadStatus?.loaded === false) {
-          reasons.push(`${name} volume ${id} is not loaded`);
+      for (const { displaySetId } of layers) {
+        const id = cornerstone.displaySetRegistry.get(displaySetId)?.volumeId;
+        const volume = id && cornerstone.cache.getVolume(id);
+        if (volume?.loadStatus?.loading && !volume.loadStatus.loaded) {
+          reasons.push(name + ' volume ' + id + ' is still loading');
         }
       }
     }
 
     if (!waitFidelity) {
-      continue;
-    }
-
-    if ((viewport.type === 'orthographic' || viewport.type === 'volume3d') && !actors.length) {
-      reasons.push(`${name} has no actors`);
       continue;
     }
 

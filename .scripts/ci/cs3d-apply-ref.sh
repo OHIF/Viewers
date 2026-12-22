@@ -122,7 +122,9 @@ case "$kind" in
     if grep -qx 'changed=true' "$changed_file"; then
       # No lockfile covers the new tree, so no install script of it may run.
       # The ordinary install before this script already ran the OHIF scripts.
-      pnpm install --no-frozen-lockfile --ignore-scripts
+      # A preview of a different release cannot use the version-specific
+      # core backport. Keep all ordinary frozen installs strict.
+      pnpm install --no-frozen-lockfile --ignore-scripts --config.allow-unused-patches=true
       touch "$MARKER"
       output "changed=true"
     else

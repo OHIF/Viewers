@@ -1,7 +1,7 @@
 import ViewerManager, { EVENTS as ViewerEvents } from '../tools/viewerManager';
 import RoiAnnotation, { EVENTS as AnnotationEvents } from '../utils/RoiAnnotation';
 import styles from '../utils/styles';
-import { DicomMetadataStore, PubSubService } from '@ohif/core';
+import { PubSubService } from '@ohif/core';
 
 const EVENTS = {
   ANNOTATION_UPDATED: 'annotationUpdated',
@@ -30,11 +30,16 @@ export default class MicroscopyService extends PubSubService {
 
   servicesManager: any;
 
-  managedViewers = new Set();
+  private readonly peerImport: (id: string) => Promise<typeof import('dicom-microscopy-viewer')>;
+  readonly managedViewers = new Set<ViewerManager>();
   roiUids = new Set();
   annotations = {};
   selectedAnnotation = null;
   pendingFocus = false;
+  /** Whether the ROIs of the managed viewers show. */
+  isROIsVisible = true;
+  /** The interactions that `activateInteractions` set last, as [name, options] pairs. */
+  activeInteractions?: [string, Record<string, any>][];
 
   constructor({ servicesManager, extensionManager }) {
     super(EVENTS);
@@ -45,7 +50,6 @@ export default class MicroscopyService extends PubSubService {
     this._onRoiRemoved = this._onRoiRemoved.bind(this);
     this._onRoiUpdated = this._onRoiUpdated.bind(this);
     this._onRoiSelected = this._onRoiSelected.bind(this);
-    this.isROIsVisible = true;
   }
 
   /**
@@ -53,30 +57,34 @@ export default class MicroscopyService extends PubSubService {
    * to its initial state
    */
   clear() {
-    this.managedViewers.forEach(managedViewer => managedViewer.destroy());
-    this.managedViewers.clear();
+    this.managedViewers.forEach(viewer => this.removeViewer(viewer));
     for (const key in this.annotations) {
+      this.annotations[key].destroy();
       delete this.annotations[key];
     }
 
     this.roiUids.clear();
     this.selectedAnnotation = null;
     this.pendingFocus = false;
+    this.isROIsVisible = true;
+    this.activeInteractions = undefined;
   }
 
-  clearAnnotations() {
-    Object.keys(this.annotations).forEach(uid => {
-      this.removeAnnotation(this.annotations[uid]);
-    });
+  /**
+   * The annotations, the slide viewers and the interactions of a mode end
+   * with it: the next mode starts with none.
+   */
+  public onModeExit(): void {
+    this.clear();
   }
 
-  public importDicomMicroscopyViewer(): Promise<any> {
+  public importDicomMicroscopyViewer() {
     return this.peerImport('dicom-microscopy-viewer');
   }
 
   /**
    * Observes when a ROI graphic is added, creating the correspondent annotation
-   * with the current graphic and view state.
+   * from the current graphic.
    * Creates a subscription for label updating for the created annotation and
    * publishes an ANNOTATION_UPDATED event when it happens.
    * Also triggers the relabel process after the graphic is placed.
@@ -87,16 +95,7 @@ export default class MicroscopyService extends PubSubService {
    */
   _onRoiAdded(data) {
     const { roiGraphic, managedViewer, label } = data;
-    const { studyInstanceUID, seriesInstanceUID } = managedViewer;
-    const viewState = managedViewer.getViewState();
-
-    const roiAnnotation = new RoiAnnotation(
-      roiGraphic,
-      studyInstanceUID,
-      seriesInstanceUID,
-      '',
-      viewState
-    );
+    const roiAnnotation = new RoiAnnotation(roiGraphic, managedViewer);
 
     this.roiUids.add(roiGraphic.uid);
     this.annotations[roiGraphic.uid] = roiAnnotation;
@@ -119,7 +118,7 @@ export default class MicroscopyService extends PubSubService {
 
   /**
    * Observes when a ROI graphic is modified, updating the correspondent
-   * annotation with the current graphic and view state.
+   * annotation from the current graphic.
    *
    * @param {Object} data The published data
    * @param {Object} data.roiGraphic The modified ROI graphic object
@@ -127,11 +126,14 @@ export default class MicroscopyService extends PubSubService {
   _onRoiModified(data) {
     const { roiGraphic, managedViewer } = data;
     const roiAnnotation = this.getAnnotation(roiGraphic.uid);
-    if (!roiAnnotation) {
+    if (
+      !roiAnnotation ||
+      roiAnnotation.readOnly ||
+      roiAnnotation.displaySetId !== managedViewer.displaySetId
+    ) {
       return;
     }
     roiAnnotation.setRoiGraphic(roiGraphic);
-    roiAnnotation.setViewState(managedViewer.getViewState());
   }
 
   /**
@@ -142,9 +144,17 @@ export default class MicroscopyService extends PubSubService {
    * @param {Object} data.roiGraphic The removed ROI graphic object
    */
   _onRoiRemoved(data) {
-    const { roiGraphic } = data;
+    const { roiGraphic, managedViewer } = data;
+    const annotation = this.annotations[roiGraphic.uid];
+    if (
+      !annotation ||
+      annotation.readOnly ||
+      annotation.displaySetId !== managedViewer.displaySetId
+    ) {
+      return;
+    }
     this.roiUids.delete(roiGraphic.uid);
-    this.annotations[roiGraphic.uid].destroy();
+    annotation.destroy();
     delete this.annotations[roiGraphic.uid];
     this._broadcastEvent(EVENTS.ANNOTATION_REMOVED, roiGraphic);
   }
@@ -173,9 +183,13 @@ export default class MicroscopyService extends PubSubService {
    * @param {ViewerManager} data.managedViewer The origin viewer for the event
    */
   _onRoiSelected(data) {
-    const { roiGraphic } = data;
-    const selectedAnnotation = this.getAnnotation(roiGraphic.uid);
-    if (selectedAnnotation && selectedAnnotation !== this.getSelectedAnnotation()) {
+    const { roiGraphic, managedViewer } = data;
+    const selectedAnnotation = this.getAnnotation(roiGraphic?.uid);
+    if (
+      selectedAnnotation &&
+      selectedAnnotation.displaySetId === managedViewer.displaySetId &&
+      selectedAnnotation !== this.getSelectedAnnotation()
+    ) {
       if (this.selectedAnnotation) {
         this.clearSelection();
       }
@@ -207,7 +221,7 @@ export default class MicroscopyService extends PubSubService {
       this._onRoiUpdated
     );
     managedViewer._roiSelectedSubscription = managedViewer.subscribe(
-      ViewerEvents.UPDATED,
+      ViewerEvents.SELECTED,
       this._onRoiSelected
     );
   }
@@ -231,38 +245,8 @@ export default class MicroscopyService extends PubSubService {
     managedViewer._roiSelectedSubscription = null;
   }
 
-  /**
-   * Returns the managed viewers that are displaying the image with the given
-   * study and series UIDs
-   *
-   * @param {String} studyInstanceUID UID for the study
-   * @param {String} seriesInstanceUID UID for the series
-   *
-   * @returns {Array} The managed viewers for the given series UID
-   */
-  _getManagedViewersForSeries(studyInstanceUID, seriesInstanceUID) {
-    const filter = managedViewer =>
-      managedViewer.studyInstanceUID === studyInstanceUID &&
-      managedViewer.seriesInstanceUID === seriesInstanceUID;
-    return Array.from(this.managedViewers).filter(filter);
-  }
-
-  /**
-   * Returns the managed viewers that are displaying the image with the given
-   * study UID
-   *
-   * @param {String} studyInstanceUID UID for the study
-   *
-   * @returns {Array} The managed viewers for the given series UID
-   */
-  getManagedViewersForStudy(studyInstanceUID) {
-    const filter = managedViewer => managedViewer.studyInstanceUID === studyInstanceUID;
-    return Array.from(this.managedViewers).filter(filter);
-  }
-
-  getManagedViewersForViewport(viewportId) {
-    const filter = managedViewer => managedViewer.viewportId === viewportId;
-    return Array.from(this.managedViewers).filter(filter);
+  private viewersForDisplaySet(displaySetId: string) {
+    return Array.from(this.managedViewers).filter(viewer => viewer.displaySetId === displaySetId);
   }
 
   /**
@@ -271,8 +255,7 @@ export default class MicroscopyService extends PubSubService {
    * @param {ViewerManager} managedViewer The viewer being added
    */
   _restoreAnnotations(managedViewer) {
-    const { studyInstanceUID, seriesInstanceUID } = managedViewer;
-    const annotations = this.getAnnotationsForSeries(studyInstanceUID, seriesInstanceUID);
+    const annotations = this.getAnnotationsForDisplaySet(managedViewer.displaySetId);
     annotations.forEach(roiAnnotation => {
       managedViewer.addRoiGraphic(roiAnnotation.roiGraphic);
     });
@@ -294,30 +277,27 @@ export default class MicroscopyService extends PubSubService {
    *
    * @returns {ViewerManager} managed viewer
    */
-  addViewer(viewer, viewportId, container, studyInstanceUID, seriesInstanceUID) {
+  addViewer(viewer, viewportId: string, container: HTMLElement, displaySet: AppTypes.DisplaySet) {
     // Check if a viewer already exists for this viewportId
     const existingViewer = Array.from(this.managedViewers).find(mv => mv.viewportId === viewportId);
     if (existingViewer) {
       // If a viewer exists, remove it first
-      this.removeViewer(existingViewer.viewer);
+      this.removeViewer(existingViewer);
     }
 
-    const managedViewer = new ViewerManager(
-      viewer,
-      viewportId,
-      container,
-      studyInstanceUID,
-      seriesInstanceUID
-    );
+    const managedViewer = new ViewerManager(viewer, viewportId, container, displaySet);
 
     this._restoreAnnotations(managedViewer);
-    viewer._manager = managedViewer;
     this.managedViewers.add(managedViewer);
-
-    // this._potentiallyLoadSR(studyInstanceUID, displaySets);
     this._addManagedViewerSubscriptions(managedViewer);
+    if (!this.isROIsVisible) {
+      managedViewer.hideROIs();
+    }
+    if (this.activeInteractions) {
+      managedViewer.activateInteractions(this.activeInteractions);
+    }
 
-    if (this.pendingFocus) {
+    if (this.pendingFocus && this.selectedAnnotation?.displaySetId === managedViewer.displaySetId) {
       this.pendingFocus = false;
       this.focusAnnotation(this.selectedAnnotation, viewportId);
     }
@@ -325,69 +305,12 @@ export default class MicroscopyService extends PubSubService {
     return managedViewer;
   }
 
-  _potentiallyLoadSR(StudyInstanceUID, displaySets) {
-    const studyMetadata = DicomMetadataStore.getStudy(StudyInstanceUID);
-    const smDisplaySet = displaySets.find(ds => ds.Modality === 'SM');
-
-    const { FrameOfReferenceUID, othersFrameOfReferenceUID } = smDisplaySet;
-
-    if (!studyMetadata) {
-      return;
+  /** A delayed cleanup must never release a newer viewer in the same pane. */
+  removeViewer(managedViewer: ViewerManager) {
+    if (this.managedViewers.delete(managedViewer)) {
+      this._removeManagedViewerSubscriptions(managedViewer);
+      managedViewer.destroy();
     }
-
-    let derivedDisplaySets = FrameOfReferenceUID
-      ? displaySets.filter(
-          ds =>
-            ds.ReferencedFrameOfReferenceUID === FrameOfReferenceUID ||
-            // sometimes each depth instance has the different FrameOfReferenceID
-            othersFrameOfReferenceUID.includes(ds.ReferencedFrameOfReferenceUID)
-        )
-      : [];
-
-    if (!derivedDisplaySets.length) {
-      return;
-    }
-
-    derivedDisplaySets = derivedDisplaySets.filter(ds => ds.Modality === 'SR');
-
-    if (derivedDisplaySets.some(ds => ds.isLoaded === true)) {
-      // Don't auto load
-      return;
-    }
-
-    // find most recent and load it.
-    let recentDateTime = 0;
-    let recentDisplaySet = derivedDisplaySets[0];
-
-    derivedDisplaySets.forEach(ds => {
-      const dateTime = Number(`${ds.SeriesDate}${ds.SeriesTime}`);
-      if (dateTime > recentDateTime) {
-        recentDateTime = dateTime;
-        recentDisplaySet = ds;
-      }
-    });
-
-    if (recentDisplaySet.isLoading) {
-      return;
-    }
-
-    recentDisplaySet.isLoading = true;
-
-    recentDisplaySet.load(smDisplaySet);
-  }
-
-  /**
-   * Removes the given third-party viewer API's object from the managed viewers
-   * and clears all its event subscriptions
-   *
-   * @param {Object} viewer Third-party viewer API's object to be removed
-   */
-  removeViewer(viewer) {
-    const managedViewer = viewer._manager;
-
-    this._removeManagedViewerSubscriptions(managedViewer);
-    managedViewer.destroy();
-    this.managedViewers.delete(managedViewer);
   }
 
   /**
@@ -427,35 +350,15 @@ export default class MicroscopyService extends PubSubService {
    * @returns {Array} All RoiAnnotation instances
    */
   getAnnotations() {
-    const annotations = [];
+    const annotations: RoiAnnotation[] = [];
     Object.keys(this.annotations).forEach(uid => {
       annotations.push(this.getAnnotation(uid));
     });
     return annotations;
   }
 
-  /**
-   * Returns the RoiAnnotation instances registered with the given study UID
-   *
-   * @param {String} studyInstanceUID UID for the study
-   */
-  getAnnotationsForStudy(studyInstanceUID) {
-    const filter = a => a.studyInstanceUID === studyInstanceUID;
-    return this.getAnnotations().filter(filter);
-  }
-
-  /**
-   * Returns the RoiAnnotation instances registered with the given study and
-   * series UIDs
-   *
-   * @param {String} studyInstanceUID UID for the study
-   * @param {String} seriesInstanceUID UID for the series
-   */
-  getAnnotationsForSeries(studyInstanceUID, seriesInstanceUID) {
-    const filter = annotation =>
-      annotation.studyInstanceUID === studyInstanceUID &&
-      annotation.seriesInstanceUID === seriesInstanceUID;
-    return this.getAnnotations().filter(filter);
+  getAnnotationsForDisplaySet(displaySetId: string) {
+    return this.getAnnotations().filter(annotation => annotation.displaySetId === displaySetId);
   }
 
   /**
@@ -518,13 +421,15 @@ export default class MicroscopyService extends PubSubService {
    * @param {RoiAnnotation} roiAnnotation The instance to be removed
    */
   removeAnnotation(roiAnnotation) {
-    const { uid, studyInstanceUID, seriesInstanceUID } = roiAnnotation;
-    const filter = managedViewer =>
-      managedViewer.studyInstanceUID === studyInstanceUID &&
-      managedViewer.seriesInstanceUID === seriesInstanceUID;
-
-    const managedViewers = Array.from(this.managedViewers).filter(filter);
-
+    if (
+      !roiAnnotation ||
+      roiAnnotation.readOnly ||
+      this.annotations[roiAnnotation.uid] !== roiAnnotation
+    ) {
+      return;
+    }
+    const { uid, displaySetId } = roiAnnotation;
+    const managedViewers = this.viewersForDisplaySet(displaySetId);
     managedViewers.forEach(managedViewer => managedViewer.removeRoiGraphic(uid));
 
     if (this.annotations[uid]) {
@@ -537,7 +442,7 @@ export default class MicroscopyService extends PubSubService {
   }
 
   /**
-   * Focus the given RoiAnnotation instance by changing the OpenLayers' Map view
+   * Focus the given RoiAnnotation instance by changing the slide view
    * state of the managed viewer with the given viewport index.
    * If the image for the given annotation is not yet loaded into the viewport,
    * it will set a pendingFocus flag to true in order to perform the focus when
@@ -549,7 +454,7 @@ export default class MicroscopyService extends PubSubService {
   focusAnnotation(roiAnnotation, viewportId) {
     const filter = mv => mv.viewportId === viewportId;
     const managedViewer = Array.from(this.managedViewers).find(filter);
-    if (managedViewer) {
+    if (managedViewer?.displaySetId === roiAnnotation.displaySetId) {
       managedViewer.setViewStateByExtent(roiAnnotation);
     } else {
       this.pendingFocus = true;
@@ -563,25 +468,18 @@ export default class MicroscopyService extends PubSubService {
    * @param {ViewerManager} baseManagedViewer Reference managed viewer
    */
   synchronizeViewers(baseManagedViewer) {
-    const { studyInstanceUID, seriesInstanceUID } = baseManagedViewer;
-    const managedViewers = this._getManagedViewersForSeries(studyInstanceUID, seriesInstanceUID);
-
-    // Prevent infinite loops arrising from updates.
-    managedViewers.forEach(managedViewer => this._removeManagedViewerSubscriptions(managedViewer));
-
-    managedViewers.forEach(managedViewer => {
-      if (managedViewer === baseManagedViewer) {
-        return;
+    const managedViewers = this.viewersForDisplaySet(baseManagedViewer.displaySetId);
+    if (managedViewers.length <= 1) {
+      return;
+    }
+    const annotations = this.getAnnotationsForDisplaySet(baseManagedViewer.displaySetId);
+    for (const managedViewer of managedViewers) {
+      if (managedViewer !== baseManagedViewer) {
+        // These calls suppress only the target's ROI events while restoring it.
+        managedViewer.clearRoiGraphics();
+        annotations.forEach(annotation => managedViewer.addRoiGraphic(annotation.roiGraphic));
       }
-
-      const annotations = this.getAnnotationsForSeries(studyInstanceUID, seriesInstanceUID);
-      managedViewer.clearRoiGraphics();
-      annotations.forEach(roiAnnotation => {
-        managedViewer.addRoiGraphic(roiAnnotation.roiGraphic);
-      });
-    });
-
-    managedViewers.forEach(managedViewer => this._addManagedViewerSubscriptions(managedViewer));
+    }
   }
 
   /**
@@ -605,10 +503,14 @@ export default class MicroscopyService extends PubSubService {
    * @param {RoiAnnotation} roiAnnotation The instance to be relabelled
    * @param {boolean} newAnnotation Whether the annotation is newly drawn (so it deletes on cancel).
    */
-  triggerRelabel(roiAnnotation, newAnnotation = false, onRelabel) {
+  triggerRelabel(
+    roiAnnotation,
+    newAnnotation = false,
+    onRelabel?: (properties: { label: string }) => void
+  ) {
     if (!onRelabel) {
       onRelabel = ({ label }) =>
-        this.managedViewers.forEach(mv =>
+        this.viewersForDisplaySet(roiAnnotation.displaySetId).forEach(mv =>
           mv.updateROIProperties({
             uid: roiAnnotation.uid,
             properties: { label },
@@ -647,7 +549,12 @@ export default class MicroscopyService extends PubSubService {
    * @param {object*} styleOptions.image - Style options for image
    */
   setROIStyle(uid, styleOptions) {
-    this.managedViewers.forEach(mv => mv.setROIStyle(uid, styleOptions));
+    const annotation = this.getAnnotation(uid);
+    if (annotation) {
+      this.viewersForDisplaySet(annotation.displaySetId).forEach(mv =>
+        mv.setROIStyle(uid, styleOptions)
+      );
+    }
   }
 
   /**

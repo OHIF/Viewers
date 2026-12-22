@@ -1,0 +1,463 @@
+import { PlanarViewport, type Types as CoreTypes } from '@cornerstonejs/core';
+import {
+  createMeasurementNavigator,
+  frameMeasurement,
+  viewReferenceOf,
+} from './measurementNavigation';
+
+type Listener = (event: { viewportId: string }) => void;
+
+/** A grid and a viewport service that commit only when the test says so. */
+function createViewer({
+  panes = { left: 'planar', right: 'planar' } as Record<string, string>,
+  activeViewportId = 'left',
+  sources = {} as Record<string, string>,
+} = {}) {
+  const listeners = new Map<string, Set<Listener>>();
+  const subscribe = (event: string, listener: Listener) => {
+    const set = listeners.get(event) ?? new Set();
+    set.add(listener);
+    listeners.set(event, set);
+    return { unsubscribe: () => set.delete(listener) };
+  };
+  const emit = (event: string, payload) => listeners.get(event)?.forEach(fn => fn(payload));
+
+  const assignments = new Map<string, AppTypes.ViewportGrid.PaneAssignment>(
+    Object.entries(sources).map(([viewportId, source]) => [viewportId, { viewportId, source }])
+  );
+  const states = new Map<string, any>();
+  const viewports = new Map<string, any>();
+  const opens: Array<[string, string, any]> = [];
+
+  const makeViewport = (viewportId: string, viewable: (reference) => boolean) => {
+    const viewport = {
+      id: viewportId,
+      isReferenceViewable: jest.fn(viewable),
+      setViewReference: jest.fn(),
+      render: jest.fn(),
+    };
+    viewports.set(viewportId, viewport);
+    return viewport;
+  };
+
+  const viewportGridService = {
+    EVENTS: { GRID_STATE_CHANGED: 'grid' },
+    subscribe,
+    getActiveViewportId: () => activeViewportId,
+    getState: () => ({
+      viewports: new Map(Object.keys(panes).map(id => [id, { viewportId: id }])),
+    }),
+    getViewportState: (viewportId: string) => ({
+      viewportOptions: { viewportType: panes[viewportId] },
+    }),
+    getAssignment: (viewportId: string) => assignments.get(viewportId),
+    setAssignments: jest.fn(async (changed: Array<{ viewportId: string; source: string }>) => {
+      changed.forEach(assignment => assignments.set(assignment.viewportId, assignment));
+    }),
+    open: jest.fn(async (viewportId: string, displaySetId: string, options) => {
+      opens.push([viewportId, displaySetId, options]);
+      assignments.set(viewportId, { viewportId, source: displaySetId, view: options.view });
+      emit('grid', {});
+      return { status: 'opened', assignments: [assignments.get(viewportId)] };
+    }),
+  };
+
+  const cornerstoneViewportService = {
+    EVENTS: { VIEWPORT_STATE_CHANGED: 'state', VIEWPORT_DATA_CHANGED: 'data' },
+    subscribe,
+    findNavigationCompatibleViewportId: jest.fn(() => null),
+    getCornerstoneViewport: (viewportId: string) => viewports.get(viewportId) ?? null,
+    getViewportState: (viewportId: string) => states.get(viewportId),
+  };
+
+  /** The pane's host asked for its assignment, and Cornerstone did as `status` says. */
+  const commit = (viewportId: string, source: string, status = 'committed') => {
+    states.set(viewportId, {
+      viewportId,
+      status,
+      requested: { viewportId, source },
+      committed: status === 'failed' ? undefined : { displaySetIds: [source] },
+    });
+    emit('state', { viewportId });
+  };
+
+  return {
+    services: { viewportGridService, cornerstoneViewportService } as never,
+    viewportGridService,
+    cornerstoneViewportService,
+    assignments,
+    opens,
+    makeViewport,
+    commit,
+    emit,
+  };
+}
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+const reference: CoreTypes.ViewReference = {
+  FrameOfReferenceUID: 'FOR-1',
+  referencedImageId: 'ref:5',
+  viewPlaneNormal: [0, 0, 1],
+};
+
+describe('frameMeasurement', () => {
+  const createPane = () => ({
+    worldToCanvas: ([x, y]) => [y, x],
+    element: { clientWidth: 500, clientHeight: 400 },
+    getScale: () => [4, 2],
+    setViewState: jest.fn(),
+  });
+
+  it('keeps the zoom and anchor for a visible finding', () => {
+    const pane = createPane();
+    frameMeasurement(pane as never, [[200, 250, 3]]);
+    expect(pane.setViewState).not.toHaveBeenCalled();
+  });
+
+  it('centers a clipped finding and preserves the pixel aspect ratio', () => {
+    const pane = createPane();
+    frameMeasurement(pane as never, [
+      [-100, 250, 3],
+      [300, 250, 3],
+    ]);
+    expect(pane.setViewState).toHaveBeenCalledWith({
+      anchorWorld: [100, 250, 3],
+      anchorCanvas: [0.5, 0.5],
+      scale: [2, 1],
+    });
+  });
+});
+
+describe('viewReferenceOf', () => {
+  it('keeps the view reference of annotation metadata as a plain copy', () => {
+    const metadata = {
+      toolName: 'Length',
+      segmentColor: [1, 2, 3],
+      referencedImageId: 'ref:1',
+      viewPlaneNormal: [0, 0, 1],
+      viewUp: null,
+      dimensionGroupNumber: 10,
+    };
+    const copy = viewReferenceOf(metadata);
+
+    expect(copy).toEqual({
+      referencedImageId: 'ref:1',
+      viewPlaneNormal: [0, 0, 1],
+      dimensionGroupNumber: 10,
+    });
+    expect(copy.viewPlaneNormal).not.toBe(metadata.viewPlaneNormal);
+    expect(viewReferenceOf(undefined)).toBeUndefined();
+    expect(viewReferenceOf({ toolName: 'Length' })).toBeUndefined();
+  });
+});
+
+describe('createMeasurementNavigator', () => {
+  it('turns a pane that can navigate to the measurement, opening nothing', async () => {
+    const viewer = createViewer();
+    const right = viewer.makeViewport('right', () => true);
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
+    const navigator = createMeasurementNavigator(viewer.services);
+
+    await expect(navigator.navigate({ reference, displaySetId: 'ct-1' })).resolves.toEqual({
+      status: 'navigated',
+      viewportId: 'right',
+    });
+    expect(
+      viewer.cornerstoneViewportService.findNavigationCompatibleViewportId
+    ).toHaveBeenCalledWith('left', reference);
+    expect(right.setViewReference).toHaveBeenCalledWith(reference);
+    expect(right.render).toHaveBeenCalled();
+    expect(viewer.viewportGridService.open).not.toHaveBeenCalled();
+  });
+
+  it('opens the display set at the measurement and waits for its commit', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+
+    const navigation = navigator.navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    expect(viewer.opens).toEqual([['left', 'ct-1', { view: { initialViewReference: reference } }]]);
+
+    // The viewport still reports its previous request: the host of the pane
+    // has not applied the new assignment yet. The navigation waits.
+    viewer.commit('left', 'pet-1', 'rendered');
+    let settled = false;
+    navigation.then(() => (settled = true));
+    await flush();
+    expect(settled).toBe(false);
+
+    viewer.commit('left', 'ct-1');
+    await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'left' });
+  });
+
+  it('turns to the measurement once the pane committed its display set', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+
+    const navigation = navigator.navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    const left = viewer.makeViewport('left', () => true);
+    viewer.commit('left', 'ct-1', 'requested');
+    await flush();
+    expect(left.setViewReference).not.toHaveBeenCalled();
+
+    viewer.commit('left', 'ct-1', 'rendered');
+    await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'left' });
+    expect(left.setViewReference).toHaveBeenCalledWith(reference);
+  });
+
+  /** A planar viewport of a CT that shows `plane` and turns to the plane of a reference. */
+  function planarPane(viewportId: string, plane: unknown) {
+    const viewState = { orientation: plane };
+    const viewport = Object.assign(Object.create(PlanarViewport.prototype), {
+      isReferenceViewable: jest.fn(() => true),
+      setViewReference: jest.fn(({ viewPlaneNormal, viewUp }) => {
+        if (viewPlaneNormal) {
+          viewState.orientation = { viewPlaneNormal, viewUp };
+        }
+      }),
+      getViewState: () => viewState,
+      getSourceDisplaySetId: () => 'ct-1',
+      render: jest.fn(),
+    });
+    Object.defineProperty(viewport, 'id', { value: viewportId });
+    return viewport;
+  }
+
+  it('gives the grid the plane that a jump turned a pane to, so the menu can turn it back', async () => {
+    const viewer = createViewer({ sources: { left: 'ct-1' } });
+    viewer.assignments.set('left', {
+      viewportId: 'left',
+      source: 'ct-1',
+      view: { orientation: 'axial', initialImageIdIndex: 3 },
+    } as never);
+    const left = planarPane('left', 'axial');
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('left');
+    viewer.cornerstoneViewportService.getCornerstoneViewport = () => left;
+    const sagittal: CoreTypes.ViewReference = {
+      ...reference,
+      viewPlaneNormal: [1, 0, 0],
+      viewUp: [0, 0, 1],
+    };
+
+    await expect(
+      createMeasurementNavigator(viewer.services).navigate({ reference: sagittal })
+    ).resolves.toEqual({ status: 'navigated', viewportId: 'left' });
+
+    expect(left.setViewReference).toHaveBeenCalledWith(sagittal);
+    expect(viewer.viewportGridService.setAssignments).toHaveBeenCalledWith([
+      {
+        viewportId: 'left',
+        source: 'ct-1',
+        view: {
+          orientation: { viewPlaneNormal: [1, 0, 0], viewUp: [0, 0, 1] },
+          initialImageIdIndex: 3,
+        },
+      },
+    ]);
+  });
+
+  it('leaves the grid alone for a jump within the plane of the pane', async () => {
+    const viewer = createViewer({ sources: { left: 'ct-1' } });
+    // The grid names the plane, the viewport has it as vectors.
+    viewer.assignments.set('left', {
+      viewportId: 'left',
+      source: 'ct-1',
+      view: { orientation: 'axial_reformat' },
+    } as never);
+    const left = planarPane('left', { viewPlaneNormal: [0, 0, -1], viewUp: [0, -1, 0] });
+    left.setViewReference.mockImplementation(() => undefined);
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('left');
+    viewer.cornerstoneViewportService.getCornerstoneViewport = () => left;
+
+    await createMeasurementNavigator(viewer.services).navigate({ reference });
+    expect(left.setViewReference).toHaveBeenCalledWith(reference);
+    expect(viewer.viewportGridService.setAssignments).not.toHaveBeenCalled();
+  });
+
+  it('gives a waiting navigation up for a newer one', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+    const left = viewer.makeViewport('left', () => true);
+
+    const first = navigator.navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    const second = navigator.navigate({ reference, displaySetId: 'mr-1' });
+
+    await expect(first).resolves.toEqual({ status: 'superseded' });
+    await flush();
+    viewer.commit('left', 'mr-1');
+    await expect(second).resolves.toEqual({ status: 'opened', viewportId: 'left' });
+    expect(left.setViewReference).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves its pane alone once a newer navigation went to another pane', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+    const left = viewer.makeViewport('left', () => true);
+    const right = viewer.makeViewport('right', () => true);
+
+    const first = navigator.navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
+    await expect(navigator.navigate({ reference, displaySetId: 'mr-1' })).resolves.toEqual({
+      status: 'navigated',
+      viewportId: 'right',
+    });
+
+    // The older open still commits in its pane, but turns nothing there.
+    viewer.commit('left', 'ct-1');
+    await expect(first).resolves.toEqual({ status: 'superseded' });
+    expect(left.setViewReference).not.toHaveBeenCalled();
+    expect(right.setViewReference).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up when the pane is given something else while it waits', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+    const left = viewer.makeViewport('left', () => true);
+
+    const navigation = navigator.navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    viewer.assignments.set('left', { viewportId: 'left', source: 'us-1' });
+    viewer.emit('grid', {});
+
+    await expect(navigation).resolves.toEqual({ status: 'superseded' });
+    viewer.commit('left', 'ct-1');
+    expect(left.setViewReference).not.toHaveBeenCalled();
+  });
+
+  it('reports a mount that failed', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+
+    const navigation = navigator.navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    viewer.commit('left', 'ct-1', 'failed');
+
+    await expect(navigation).resolves.toEqual({ status: 'failed', reason: 'mount' });
+  });
+
+  it('opens in a pane that already has the display set, and never in a 3D pane', async () => {
+    const showing = createViewer({ sources: { right: 'ct-1' } });
+    createMeasurementNavigator(showing.services).navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    expect(showing.opens[0][0]).toBe('right');
+
+    const threeD = createViewer({ panes: { left: 'volume3d', right: 'planar' } });
+    createMeasurementNavigator(threeD.services).navigate({ reference, displaySetId: 'ct-1' });
+    await flush();
+    expect(threeD.opens[0][0]).toBe('right');
+  });
+
+  it('fails without a reference or a display set to open', async () => {
+    const viewer = createViewer();
+    const navigator = createMeasurementNavigator(viewer.services);
+
+    await expect(
+      navigator.navigate({ reference: undefined, displaySetId: 'ct-1' })
+    ).resolves.toEqual({
+      status: 'failed',
+      reason: 'noReference',
+    });
+    await expect(navigator.navigate({ reference })).resolves.toEqual({
+      status: 'failed',
+      reason: 'noDisplaySet',
+    });
+  });
+
+  it('gives up after the timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      const viewer = createViewer();
+      const navigator = createMeasurementNavigator(viewer.services, { timeoutMs: 1000 });
+      const navigation = navigator.navigate({ reference, displaySetId: 'ct-1' });
+      await jest.advanceTimersByTimeAsync(999);
+      let settled = false;
+      navigation.then(() => (settled = true));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(navigation).resolves.toEqual({ status: 'superseded' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+it('jumps inside the report editor when an independent read-only pane also has that source', async () => {
+  const viewer = createViewer({ sources: { left: 'ct-2', right: 'ct-1' } });
+  const editor: AppTypes.ViewportGrid.PaneAssignment = {
+    viewportId: 'left',
+    source: 'ct-2',
+    opened: 'sr',
+    display: { editing: true, drawTo: 'copy', collections: { sr: 'hide', copy: 'edit' } },
+  };
+  viewer.assignments.set('left', editor);
+  viewer.makeViewport('right', () => true);
+  viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
+  const navigator = createMeasurementNavigator(viewer.services);
+  const navigation = navigator.navigate({ reference, displaySetId: 'ct-1', collectionId: 'copy' });
+  await flush();
+  expect(viewer.opens).toEqual([
+    ['left', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'copy' }],
+  ]);
+  viewer.commit('left', 'ct-1');
+  await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'left' });
+});
+
+it('keeps a stored finding in the active review even if a copy editor already shows that series', async () => {
+  const viewer = createViewer({ sources: { left: 'ct-2', right: 'ct-1' } });
+  viewer.assignments.set('left', {
+    viewportId: 'left',
+    source: 'ct-2',
+    opened: 'sr',
+    display: { editing: false, collections: { sr: 'view' } },
+  });
+  viewer.assignments.set('right', {
+    viewportId: 'right',
+    source: 'ct-1',
+    opened: 'sr',
+    display: { editing: true, drawTo: 'copy', collections: { sr: 'hide', copy: 'edit' } },
+  });
+  viewer.makeViewport('right', () => true);
+  viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('right');
+  const navigator = createMeasurementNavigator(viewer.services);
+  const navigation = navigator.navigate({ reference, displaySetId: 'ct-1', collectionId: 'sr' });
+  await flush();
+  expect(viewer.opens).toEqual([
+    ['left', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'sr' }],
+  ]);
+  viewer.commit('left', 'ct-1');
+  await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'left' });
+});
+
+it('does not replace a separate read-only review with a hidden copy when a panel lists both', async () => {
+  const viewer = createViewer({
+    sources: { left: 'ct-1', right: 'ct-2', free: 'ct-4' },
+    panes: { left: 'planar', right: 'planar', free: 'planar' },
+  });
+  viewer.assignments.set('left', {
+    viewportId: 'left',
+    source: 'ct-1',
+    opened: 'sr',
+    display: { editing: false, collections: { sr: 'view' } },
+  });
+  viewer.assignments.set('right', {
+    viewportId: 'right',
+    source: 'ct-2',
+    opened: 'sr',
+    display: { editing: true, drawTo: 'copy', collections: { sr: 'hide', copy: 'edit' } },
+  });
+  viewer.makeViewport('left', () => true);
+  viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('left');
+  const navigator = createMeasurementNavigator(viewer.services);
+  const navigation = navigator.navigate({ reference, displaySetId: 'ct-1', collectionId: 'copy' });
+  await flush();
+  expect(viewer.opens).toEqual([
+    ['free', 'ct-1', { view: { initialViewReference: reference }, collectionId: 'copy' }],
+  ]);
+  viewer.commit('free', 'ct-1');
+  await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'free' });
+});

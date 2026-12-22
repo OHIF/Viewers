@@ -8,44 +8,36 @@ export const AddSegmentRow: React.FC<{ children?: React.ReactNode }> = ({ childr
   const {
     activeRepresentation,
     disableEditing,
-    activeSegmentationId,
+    activeSegmentation,
     onSegmentAdd,
     onToggleSegmentationRepresentationVisibility,
     data,
     showAddSegment,
-    segmentationRepresentationTypes
+    segmentationRepresentationTypes,
   } = useSegmentationTableContext('AddSegmentRow');
 
-  // Prefer the expanded context when this row is rendered inside one and it is
-  // active; otherwise fall back to the active segmentation from the table context.
-  const expandedContext = useSegmentationExpanded();
-  const useExpanded = expandedContext?.isActive === true;
-  const segmentationId = useExpanded
-    ? expandedContext.segmentation.segmentationId
-    : activeSegmentationId;
-  const representation = useExpanded ? expandedContext.representation : activeRepresentation;
+  // Inside an expanded table the row belongs to its own segmentation,
+  // including when another row currently has the edit target.
+  const expanded = useSegmentationExpanded();
+  const segmentation = expanded?.segmentation ?? activeSegmentation;
+  const segmentationId = segmentation?.segmentationId;
+  const representation = expanded?.representation ?? activeRepresentation;
 
   // If no segmentations, don't render
   if (!data?.length) {
     return null;
   }
 
-  // Check if all segments are visible
-  const allSegmentsVisible = Object.values(representation?.segments || {}).every(
-    segment => segment?.visible !== false
-  );
+  // This button toggles the parent eye. Individual segment choices are
+  // retained when it closes and opens again.
+  const visible = representation?.visible !== false;
+  const Icon = visible ? <Icons.Hide className="h-6 w-6" /> : <Icons.Show className="h-6 w-6" />;
 
-  const Icon = allSegmentsVisible ? (
-    <Icons.Hide className="h-6 w-6" />
-  ) : (
-    <Icons.Show className="h-6 w-6" />
-  );
-
-  const allowAddSegment = showAddSegment && !disableEditing;
+  const allowAddSegment = showAddSegment && !disableEditing && segmentation?.editable !== false;
 
   const dataCyTypeSuffix = segmentationRepresentationTypes
-  ? `-${segmentationRepresentationTypes[0]}`
-  : '';
+    ? `-${segmentationRepresentationTypes[0]}`
+    : '';
 
   return (
     <div className="my-px flex h-7 w-full items-center justify-between rounded pl-0.5 pr-7">
@@ -65,6 +57,8 @@ export const AddSegmentRow: React.FC<{ children?: React.ReactNode }> = ({ childr
       <Button
         size="icon"
         variant="ghost"
+        aria-pressed={visible}
+        aria-label={visible ? t('Hide segmentation') : t('Show segmentation')}
         data-cy={`all-segments-visibility-toggle${dataCyTypeSuffix}`}
         onClick={() =>
           onToggleSegmentationRepresentationVisibility(segmentationId, representation?.type)

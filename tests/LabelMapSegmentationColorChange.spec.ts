@@ -24,8 +24,11 @@ test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
   await leftPanelPageObject.loadSeriesByModality('SEG');
   await waitForViewportsRendered(page);
 
-  await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
+  const badge = DOMOverlayPageObject.viewport.findingsBadge('default');
+  await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
+  await badge.editCopy.click();
+  await expect(badge.locator).toContainText('Editing copy');
 });
 
 test('opens the color edit popup when "Change Color" is clicked', async ({

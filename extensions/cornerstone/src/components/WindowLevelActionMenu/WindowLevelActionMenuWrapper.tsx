@@ -45,7 +45,7 @@ export function WindowLevelActionMenuWrapper(
   const { servicesManager } = useSystem();
   const { toolbarService } = servicesManager.services;
   const { IconContainer, className: iconClassName, containerProps } = useIconPresentation();
-  const { hasColorbar, toggleColorbar } = useViewportRendering(viewportId);
+  const { hasColorbar, toggleColorbar } = useViewportRendering(viewportIdToUse);
 
   const handleOpenChange = (openState: boolean) => {
     const shouldToggleColorbar = hasColorbar && !isEmbedded;
@@ -70,9 +70,8 @@ export function WindowLevelActionMenuWrapper(
 
   const { align, side } = toolbarService.getAlignAndSide(location);
 
-  const modalities = displaySets.map(displaySet => displaySet.supportsWindowLevel);
-
-  if (modalities.length === 0) {
+  // Nothing to adjust until the pane shows an image layer.
+  if (!displaySets.length) {
     return null;
   }
 

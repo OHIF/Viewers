@@ -120,21 +120,21 @@ describe('generateSegmentationCSVReport', () => {
   });
 
   it('should handle segments with basic properties', () => {
+    // Cornerstone keeps the selected segment on the segmentation.
     const segmentationData = {
       segmentationId: 'seg-123',
       label: 'Test Segmentation',
+      activeSegmentIndex: 2,
       segments: {
         '1': {
           segmentIndex: 1,
           label: 'Segment 1',
           locked: true,
-          active: false,
         },
         '2': {
           segmentIndex: 2,
           label: 'Segment 2',
           locked: false,
-          active: true,
         },
       },
     };
@@ -146,6 +146,26 @@ describe('generateSegmentationCSVReport', () => {
     expect(csvContent).toContain('Segment Index,1,2');
     expect(csvContent).toContain('Locked,Yes,No');
     expect(csvContent).toContain('Active,No,Yes');
+    expect(csvContent).not.toContain('Dimension Group');
+  });
+
+  it('names the dimension group of the statistics of a 4D series', () => {
+    const segmentationData = {
+      segmentationId: 'seg-4d',
+      label: '4D',
+      segments: {
+        '1': {
+          segmentIndex: 1,
+          label: 'Segment 1',
+          cachedStats: { dimensionGroupNumber: 7, namedStats: {} },
+        },
+      },
+    };
+
+    generateSegmentationCSVReport(segmentationData, mockInfo);
+
+    const csvContent = (global.Blob as jest.Mock).mock.calls[0][0][0];
+    expect(csvContent).toContain('Dimension Group,7');
   });
 
   it('should handle segments with statistics', () => {
@@ -275,6 +295,63 @@ describe('generateSegmentationCSVReport', () => {
     expect(csvContent).toContain('"seg,with,commas"');
     expect(csvContent).toContain('"Test ""quoted"" label"');
     expect(csvContent).toContain('"Segment\nwith\nnewlines"');
+  });
+
+  it('keeps each value in its cell, a label a text and a statistic a number', () => {
+    const segmentationData = {
+      segmentationId: 'seg-1',
+      label: '=HYPERLINK("http://x","y")',
+      activeSegmentIndex: 1,
+      segments: {
+        '1': {
+          segmentIndex: 1,
+          label: 'Liver\rleft',
+          cachedStats: {
+            namedStats: {
+              min: { name: 'min', label: 'Min', value: -1000.5, unit: 'HU' },
+              center: { name: 'center', label: 'Center', value: [-1.5, 2, 3], unit: 'mm' },
+            },
+          },
+        },
+        '2': {
+          segmentIndex: 2,
+          label: '-ve margin',
+          locked: true,
+          cachedStats: {
+            namedStats: { min: { name: 'min', label: 'Min', value: '-0.25', unit: 'HU' } },
+          },
+        },
+      },
+    };
+
+    generateSegmentationCSVReport(segmentationData, mockInfo);
+
+    expect((global.Blob as jest.Mock).mock.calls[0][0][0]).toBe(
+      [
+        'Segmentation ID,seg-1',
+        // A formula does not run.
+        `Segmentation Label,"'=HYPERLINK(""http://x"",""y"")"`,
+        '',
+        'reference Series Number,1',
+        'reference Series Instance UID,series-uid-123',
+        'reference Study Instance UID,study-uid-456',
+        'reference Series Date,20231201',
+        'reference Series Time,120000',
+        'reference Series Description,Test Series',
+        '',
+        'Segments Statistics',
+        // A carriage return stays in its cell, and a label that starts with a
+        // minus sign stays a text.
+        `Label,"Liver\rleft",'-ve margin`,
+        'Segment Index,1,2',
+        'Locked,No,Yes',
+        'Active,Yes,No',
+        // A negative number, and a text that is one, stay numbers.
+        'Min (HU),-1000.5,-0.25',
+        `Center (mm),"'-1.5,2,3",`,
+        '',
+      ].join('\n')
+    );
   });
 
   it('should create download link with correct attributes', () => {

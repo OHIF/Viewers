@@ -63,8 +63,12 @@ export class DOMOverlayPageObject {
       get captureViewport() {
         const includeAnnotations = page.getByTestId('capture-include-annotations');
         const cancelButton = page.getByTestId('capture-cancel-btn');
+        const saveButton = page.getByTestId('capture-save-btn');
         return {
           includeAnnotations,
+          width: page.getByPlaceholder('Width', { exact: true }),
+          height: page.getByPlaceholder('Height', { exact: true }),
+          saveButton,
           cancelButton,
           toggleAnnotations: async () => {
             await includeAnnotations.click();
@@ -169,30 +173,33 @@ export class DOMOverlayPageObject {
           },
         };
       },
-      get segmentationHydration() {
-        const noButton = page.getByTestId('no-hydrate-btn');
-        const yesButton = page.getByTestId('yes-hydrate-btn');
+      get findingsBadges() {
+        return page.locator('css=div[data-cy^="FindingsBadge-"]');
+      },
+      /**
+       * Every prompt shown over a viewport. Opening a SEG, RTSTRUCT or SR shows
+       * its findings read-only with no prompt, so a spec expects none.
+       */
+      get notifications() {
+        return page.getByTestId('viewport-notification');
+      },
+      /**
+       * The badge of the findings that a pane opened ("SEG · Read only"), with
+       * its "Edit a copy" button. The button shows while the pane reviews what
+       * it opened. The badge identifies an editing copy separately.
+       */
+      findingsBadge(viewportId: string) {
+        const locator = page.getByTestId(`FindingsBadge-${viewportId}`);
+        const editCopyButton = locator.getByTestId('edit-finding-copy');
         return {
-          locator: page.getByTestId('viewport-notification'),
-          no: {
-            button: noButton,
+          locator,
+          editCopy: {
+            button: editCopyButton,
             click: async () => {
-              await noButton.click();
-            },
-          },
-          yes: {
-            button: yesButton,
-            click: async () => {
-              await yesButton.click();
+              await editCopyButton.click();
             },
           },
         };
-      },
-      get modalityLoadBadges() {
-        return page.locator('css=div[data-cy^="ModalityLoadBadge-"]');
-      },
-      async getModalityLoadBadgeCount() {
-        return await this.modalityLoadBadges.count();
       },
     };
   }

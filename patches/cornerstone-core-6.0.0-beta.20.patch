@@ -1,0 +1,551 @@
+diff --git a/dist/esm/RenderingEngine/Viewports/Video/VideoViewport.js b/dist/esm/RenderingEngine/Viewports/Video/VideoViewport.js
+--- a/dist/esm/RenderingEngine/Viewports/Video/VideoViewport.js
++++ b/dist/esm/RenderingEngine/Viewports/Video/VideoViewport.js
+@@ -686,6 +686,7 @@
+             this.syncCameraCurrentTimeFromElement();
+         };
+         const onSeeked = () => {
++            this.frameScalarData = undefined;
+             this.triggerFrameEvents();
+         };
+         element.addEventListener('loadedmetadata', syncCurrentTime);
+@@ -707,16 +708,19 @@
+         this.trackedVideoElement = undefined;
+     }
+     getFrameScalarData() {
+-        const frameNumber = this.getFrameNumber();
+-        if (this.frameScalarData?.frameNumber === frameNumber) {
+-            return this.frameScalarData;
+-        }
+         const element = this.getVideoElement();
+-        if (!element?.videoWidth || !element.videoHeight) {
++        if (!element?.videoWidth ||
++            !element.videoHeight ||
++            element.seeking ||
++            element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+             const emptyData = new Uint8ClampedArray();
+             emptyData.getRange = () => [0, 255];
+             emptyData.frameNumber = -1;
+             return emptyData;
++        }
++        const frameNumber = this.getFrameNumber();
++        if (this.frameScalarData?.frameNumber === frameNumber) {
++            return this.frameScalarData;
+         }
+         const canvas = document.createElement('canvas');
+         canvas.width = element.videoWidth;
+diff --git a/dist/esm/cache/cache.js b/dist/esm/cache/cache.js
+--- a/dist/esm/cache/cache.js
++++ b/dist/esm/cache/cache.js
+@@ -68,6 +68,8 @@
+             }
+             const { volumeLoadObject, volume } = cachedVolume;
+             if (!volume) {
++                this._volumeCache.delete(volumeId);
++                volumeLoadObject.cancelFn?.();
+                 return;
+             }
+             if (volume.cancelLoading) {
+@@ -95,7 +97,6 @@
+                     break;
+                 }
+                 this.removeImageLoadObject(imageId, { force: true });
+-                triggerEvent(eventTarget, Events.IMAGE_CACHE_IMAGE_REMOVED, { imageId });
+             }
+         };
+         this.purgeVolumeCache = () => {
+@@ -106,9 +107,6 @@
+                     break;
+                 }
+                 this.removeVolumeLoadObject(volumeId);
+-                triggerEvent(eventTarget, Events.VOLUME_CACHE_VOLUME_REMOVED, {
+-                    volumeId,
+-                });
+             }
+         };
+         this.getVolumeLoadObject = (volumeId) => {
+@@ -156,7 +154,9 @@
+             })
+                 .catch((error) => {
+                 log.debug(`Error caching geometry ${geometryId}:`, error);
+-                this._geometryCache.delete(geometryId);
++                if (this._geometryCache.get(geometryId) === cachedGeometry) {
++                    this._geometryCache.delete(geometryId);
++                }
+                 throw error;
+             });
+         };
+@@ -330,41 +330,33 @@
+         if (bytesAvailable >= numBytes) {
+             return bytesAvailable;
+         }
+-        const cachedImages = Array.from(this._imageCache.values()).filter((cachedImage) => !cachedImage.sharedCacheKey);
+-        function compare(a, b) {
+-            if (a.timeStamp > b.timeStamp) {
+-                return 1;
+-            }
+-            if (a.timeStamp < b.timeStamp) {
+-                return -1;
+-            }
+-            return 0;
+-        }
+-        cachedImages.sort(compare);
+-        const cachedImageIds = cachedImages.map((im) => im.imageId);
+-        let imageIdsToPurge = cachedImageIds;
+-        if (volumeImageIds) {
+-            imageIdsToPurge = cachedImageIds.filter((id) => !volumeImageIds.includes(id));
+-        }
+-        for (const imageId of imageIdsToPurge) {
+-            this.removeImageLoadObject(imageId);
+-            triggerEvent(eventTarget, Events.IMAGE_CACHE_IMAGE_REMOVED, { imageId });
++        const candidates = Array.from(this._imageCache.values()).filter((entry) => !entry.sharedCacheKey && entry.sizeInBytes > 0);
++        const requested = volumeImageIds?.length
++            ? new Set(volumeImageIds)
++            : undefined;
++        candidates.sort((a, b) => {
++            if (requested) {
++                const group = Number(requested.has(a.imageId)) - Number(requested.has(b.imageId));
++                if (group) {
++                    return group;
++                }
++            }
++            return a.timeStamp - b.timeStamp;
++        });
++        for (const entry of candidates) {
++            if (this._imageCache.get(entry.imageId) !== entry ||
++                entry.sharedCacheKey) {
++                continue;
++            }
++            this.removeImageLoadObject(entry.imageId);
+             bytesAvailable = this.getBytesAvailable();
+             if (bytesAvailable >= numBytes) {
+                 return bytesAvailable;
+             }
+         }
+-        for (const imageId of cachedImageIds) {
+-            this.removeImageLoadObject(imageId);
+-            triggerEvent(eventTarget, Events.IMAGE_CACHE_IMAGE_REMOVED, { imageId });
+-            bytesAvailable = this.getBytesAvailable();
+-            if (bytesAvailable >= numBytes) {
+-                return bytesAvailable;
+-            }
+-        }
+     }
+     _putImageCommon(imageId, image, cachedImage) {
+-        if (!this._imageCache.has(imageId)) {
++        if (this._imageCache.get(imageId) !== cachedImage) {
+             log.warn('The image was purged from the cache before it completed loading.');
+             return;
+         }
+@@ -387,6 +379,9 @@
+             throw new Error(Events.CACHE_SIZE_EXCEEDED);
+         }
+         this.decacheIfNecessaryUntilBytesAvailable(image.sizeInBytes);
++        if (this._imageCache.get(imageId) !== cachedImage) {
++            return;
++        }
+         cachedImage.loaded = true;
+         cachedImage.image = image;
+         this._imageGeneration++;
+@@ -531,7 +526,7 @@
+         }
+     }
+     _putVolumeCommon(volumeId, volume, cachedVolume) {
+-        if (!this._volumeCache.get(volumeId)) {
++        if (this._volumeCache.get(volumeId) !== cachedVolume) {
+             log.warn('The volume was purged from the cache before it completed loading.');
+             return;
+         }
+@@ -602,15 +597,19 @@
+             }
+             catch (error) {
+                 log.error(`Error in _putVolumeCommon for volume ${volumeId}:`, error);
+-                this._volumeCache.delete(volumeId);
++                if (this._volumeCache.get(volumeId) === cachedVolume) {
++                    this._volumeCache.delete(volumeId);
++                }
+             }
+         })
+             .catch(() => {
+-            this._volumeCache.delete(volumeId);
++            if (this._volumeCache.get(volumeId) === cachedVolume) {
++                this._volumeCache.delete(volumeId);
++            }
+         });
+     }
+     _putGeometryCommon(geometryId, geometry, cachedGeometry) {
+-        if (!this._geometryCache.get(geometryId)) {
++        if (this._geometryCache.get(geometryId) !== cachedGeometry) {
+             log.warn('The geometry was purged from the cache before it completed loading.');
+             return;
+         }
+@@ -629,6 +628,9 @@
+             throw new Error(Events.CACHE_SIZE_EXCEEDED);
+         }
+         this.decacheIfNecessaryUntilBytesAvailable(geometry.sizeInBytes);
++        if (this._geometryCache.get(geometryId) !== cachedGeometry) {
++            return;
++        }
+         cachedGeometry.loaded = true;
+         cachedGeometry.geometry = geometry;
+         cachedGeometry.sizeInBytes = geometry.sizeInBytes;
+diff --git a/dist/esm/cache/classes/BaseStreamingImageVolume.d.ts b/dist/esm/cache/classes/BaseStreamingImageVolume.d.ts
+--- a/dist/esm/cache/classes/BaseStreamingImageVolume.d.ts
++++ b/dist/esm/cache/classes/BaseStreamingImageVolume.d.ts
+@@ -8,6 +8,7 @@
+     protected cachedFrames: any[];
+     private markOnImageCached;
+     private takeInGeneration;
++    private progressiveLoad?;
+     private volumeModifiedPending;
+     loadStatus: {
+         loaded: boolean;
+diff --git a/dist/esm/cache/classes/BaseStreamingImageVolume.js b/dist/esm/cache/classes/BaseStreamingImageVolume.js
+--- a/dist/esm/cache/classes/BaseStreamingImageVolume.js
++++ b/dist/esm/cache/classes/BaseStreamingImageVolume.js
+@@ -40,6 +40,7 @@
+             }
+             loadStatus.loading = false;
+             loadStatus.cancelled = true;
++            this.progressiveLoad?.abort();
+             this.stopListeningForCachedImages();
+             this.clearLoadCallbacks();
+             const filterFunction = ({ additionalDetails }) => {
+@@ -279,6 +280,7 @@
+             }
+             return;
+         }
++        loadStatus.cancelled = false;
+         this.listenForCachedImages();
+         if (callback) {
+             this.loadStatus.callbacks.push(callback);
+@@ -332,6 +334,7 @@
+             !imageIds.has(additionalDetails?.imageId));
+     }
+     destroy() {
++        this.progressiveLoad?.abort();
+         this.stopListeningForCachedImages();
+         super.destroy();
+     }
+@@ -458,7 +461,10 @@
+     loadImages() {
+         this.loadStatus.loading = true;
+         const requests = this.getImageLoadRequests(5);
+-        requests.reverse().forEach((request) => {
++        if (!this.isDynamicVolume()) {
++            requests.reverse();
++        }
++        requests.forEach((request) => {
+             if (!request) {
+                 return;
+             }
+@@ -471,7 +477,11 @@
+         this.loadStatus.loading = true;
+         const imageIds = [...this.getImageIdsToLoad()];
+         this.totalNumFrames = this.imageIds.length;
+-        return this.imagesLoader.loadImages(imageIds, this).catch((e) => {
++        this.progressiveLoad =
++            this.imagesLoader === this ? undefined : new AbortController();
++        return this.imagesLoader
++            .loadImages(imageIds, this, this.progressiveLoad?.signal)
++            .catch((e) => {
+             log.debug('progressive loading failed to complete', e);
+         });
+     }
+diff --git a/dist/esm/cache/classes/ImageVolume.d.ts b/dist/esm/cache/classes/ImageVolume.d.ts
+--- a/dist/esm/cache/classes/ImageVolume.d.ts
++++ b/dist/esm/cache/classes/ImageVolume.d.ts
+@@ -57,7 +57,6 @@
+     dataType?: PixelDataTypedArrayString;
+     private _compositeVoxelManager?;
+     private _numberOfComponents;
+-    numFrames: number;
+     suppressWarnings: boolean;
+     constructor(props: ImageVolumeProps);
+     get sizeInBytes(): number;
+@@ -101,7 +100,7 @@
+     modified(): void;
+     removeFromCache(): void;
+     getScalarDataLength(): number;
+-    private _getNumFrames;
++    get numFrames(): number;
+     protected imageIdIndexToFrameIndex(imageIdIndex: number): number;
+     getCornerstoneImages(): IImage[];
+ }
+diff --git a/dist/esm/cache/classes/ImageVolume.js b/dist/esm/cache/classes/ImageVolume.js
+--- a/dist/esm/cache/classes/ImageVolume.js
++++ b/dist/esm/cache/classes/ImageVolume.js
+@@ -24,7 +24,6 @@
+         this._imageURIsIndexMap = new Map();
+         this.cornerstoneImageMetaData = null;
+         this.isPreScaled = false;
+-        this.numFrames = null;
+         const { imageIds, scaling, dimensions, spacing, origin, direction, dataType, volumeId, referencedVolumeId, metadata, referencedImageIds, additionalDetails, voxelManager, numberOfComponents, reductionStatistic, } = props;
+         if (!dataType) {
+             throw new Error('Data type is required, please provide a data type as string such as "Uint8Array", "Float32Array", etc.');
+@@ -74,7 +73,6 @@
+             hasScalarVolume: false,
+         }, this.suppressWarnings);
+         this.imageData = imageData;
+-        this.numFrames = this._getNumFrames();
+         this._reprocessImageIds();
+         if (scaling) {
+             this.scaling = scaling;
+@@ -283,7 +281,6 @@
+     modified() {
+         this.imageData.modified();
+         this.markAllTexturesDirty();
+-        this.numFrames = this._getNumFrames();
+     }
+     removeFromCache() {
+         cache.removeVolumeLoadObject(this.volumeId);
+@@ -291,11 +288,8 @@
+     getScalarDataLength() {
+         return this.voxelManager.getScalarDataLength();
+     }
+-    _getNumFrames() {
+-        if (!this.isDynamicVolume()) {
+-            return this.imageIds.length;
+-        }
+-        return this.numDimensionGroups;
++    get numFrames() {
++        return this.imageIds.length;
+     }
+     imageIdIndexToFrameIndex(imageIdIndex) {
+         return imageIdIndex % this.numFrames;
+diff --git a/dist/esm/cache/classes/StreamingDynamicImageVolume.d.ts b/dist/esm/cache/classes/StreamingDynamicImageVolume.d.ts
+--- a/dist/esm/cache/classes/StreamingDynamicImageVolume.d.ts
++++ b/dist/esm/cache/classes/StreamingDynamicImageVolume.d.ts
+@@ -10,6 +10,7 @@
+         splittingTag: string;
+         imageIdGroups: string[][];
+     }, streamingProperties: IStreamingVolumeProperties);
++    get numFrames(): number;
+     private _getImageIdsToLoad;
+     private _getImageIdRequests;
+     getImageIdsToLoad(): string[];
+diff --git a/dist/esm/cache/classes/StreamingDynamicImageVolume.js b/dist/esm/cache/classes/StreamingDynamicImageVolume.js
+--- a/dist/esm/cache/classes/StreamingDynamicImageVolume.js
++++ b/dist/esm/cache/classes/StreamingDynamicImageVolume.js
+@@ -19,6 +19,9 @@
+         this._splittingTag = splittingTag;
+         this._imageIdGroups = imageIdGroups;
+         this.numDimensionGroups = this._imageIdGroups.length;
++    }
++    get numFrames() {
++        return this.dimensions[2];
+     }
+     _getImageIdsToLoad() {
+         const imageIdGroups = this._imageIdGroups;
+@@ -78,14 +81,14 @@
+         return this._imageIdGroups[dimensionGroupNumber - 1] ?? [];
+     }
+     flatImageIdIndexToDimensionGroupNumber(flatImageIdIndex) {
+-        return Math.floor(flatImageIdIndex / this._imageIdGroups[0].length) + 1;
++        return Math.floor(flatImageIdIndex / this.numFrames) + 1;
+     }
+     isInCurrentDimensionGroup(flatImageIdIndex) {
+         return (this.flatImageIdIndexToDimensionGroupNumber(flatImageIdIndex) ===
+             this._dimensionGroupNumber);
+     }
+     flatImageIdIndexToImageIdIndex(flatImageIdIndex) {
+-        return flatImageIdIndex % this._imageIdGroups[0].length;
++        return this.imageIdIndexToFrameIndex(flatImageIdIndex);
+     }
+     get splittingTag() {
+         return this._splittingTag;
+diff --git a/dist/esm/cache/classes/StreamingImageVolume.js b/dist/esm/cache/classes/StreamingImageVolume.js
+--- a/dist/esm/cache/classes/StreamingImageVolume.js
++++ b/dist/esm/cache/classes/StreamingImageVolume.js
+@@ -6,9 +6,7 @@
+         }
+         super(imageVolumeProperties, streamingProperties);
+         this.getImageIdsToLoad = () => {
+-            const { imageIds } = this;
+-            this.numFrames = imageIds.length;
+-            return imageIds;
++            return this.imageIds;
+         };
+     }
+     getScalarData() {
+diff --git a/dist/esm/loaders/ProgressiveRetrieveImages.d.ts b/dist/esm/loaders/ProgressiveRetrieveImages.d.ts
+--- a/dist/esm/loaders/ProgressiveRetrieveImages.d.ts
++++ b/dist/esm/loaders/ProgressiveRetrieveImages.d.ts
+@@ -1,4 +1,4 @@
+-import type { IRetrieveConfiguration, IImagesLoader, RetrieveStage, ImageLoadListener, RetrieveOptions } from '../types/index.js';
++import type { IRetrieveConfiguration, IImagesLoader, IImage, RetrieveStage, ImageLoadListener, RetrieveOptions } from '../types/index.js';
+ import singleRetrieveStages from './configuration/singleRetrieve.js';
+ import sequentialRetrieveStages from './configuration/sequentialRetrieve.js';
+ import interleavedRetrieveStages from './configuration/interleavedRetrieve.js';
+@@ -36,7 +36,7 @@
+     stages: RetrieveStage[];
+     retrieveOptions: Record<string, RetrieveOptions>;
+     constructor(imageRetrieveConfiguration: IRetrieveConfiguration);
+-    loadImages(imageIds: string[], listener: ImageLoadListener): Promise<any>;
++    loadImages(imageIds: string[], listener: ImageLoadListener, signal?: AbortSignal): Promise<void | IImage>;
+ }
+ export declare function createProgressive(configuration: IRetrieveConfiguration): ProgressiveRetrieveImages;
+ export default ProgressiveRetrieveImages;
+diff --git a/dist/esm/loaders/ProgressiveRetrieveImages.js b/dist/esm/loaders/ProgressiveRetrieveImages.js
+--- a/dist/esm/loaders/ProgressiveRetrieveImages.js
++++ b/dist/esm/loaders/ProgressiveRetrieveImages.js
+@@ -21,8 +21,8 @@
+         this.stages = imageRetrieveConfiguration.stages || singleRetrieveStages;
+         this.retrieveOptions = imageRetrieveConfiguration.retrieveOptions || {};
+     }
+-    loadImages(imageIds, listener) {
+-        const instance = new ProgressiveRetrieveImagesInstance(this, imageIds, listener);
++    loadImages(imageIds, listener, signal) {
++        const instance = new ProgressiveRetrieveImagesInstance(this, imageIds, listener, signal);
+         return instance.loadImages();
+     }
+ }
+@@ -41,7 +41,8 @@
+     stages: sequentialRetrieveStages,
+ };
+ class ProgressiveRetrieveImagesInstance {
+-    constructor(configuration, imageIds, listener) {
++    constructor(configuration, imageIds, listener, signal) {
++        this.signal = signal;
+         this.outstandingRequests = 0;
+         this.stageStatusMap = new Map();
+         this.displayedIterator = new ProgressiveIterator('displayed');
+@@ -51,19 +52,36 @@
+         this.listener = listener;
+     }
+     async loadImages() {
+-        const interleaved = this.createStageRequests();
+-        this.outstandingRequests = interleaved.length;
+-        for (const request of interleaved) {
+-            this.addRequest(request);
+-        }
+-        if (this.outstandingRequests === 0) {
+-            return Promise.resolve(null);
+-        }
+-        return this.displayedIterator.getDonePromise();
++        if (this.signal?.aborted) {
++            return null;
++        }
++        const finish = () => this.displayedIterator.resolve();
++        this.signal?.addEventListener('abort', finish);
++        try {
++            const interleaved = this.createStageRequests();
++            this.outstandingRequests = interleaved.length;
++            for (const request of interleaved) {
++                this.addRequest(request);
++            }
++            if (this.outstandingRequests === 0) {
++                return null;
++            }
++            return await this.displayedIterator.getDonePromise();
++        }
++        finally {
++            this.signal?.removeEventListener('abort', finish);
++        }
+     }
+     sendRequest(request, options) {
++        const { signal } = this;
++        if (signal?.aborted) {
++            return Promise.resolve();
++        }
+         const { imageId, next } = request;
+         const errorCallback = (reason, done) => {
++            if (signal?.aborted) {
++                return;
++            }
+             reported = true;
+             this.listener.errorCallback(imageId, complete || !next, reason);
+             if (done) {
+@@ -76,6 +94,9 @@
+         let reported = false;
+         uncompressedIterator
+             .forEach(async (image, done) => {
++            if (signal?.aborted) {
++                return;
++            }
+             const oldStatus = cache.getImageQuality(imageId);
+             if (!image) {
+                 log.warn('No image retrieved', imageId);
+@@ -90,15 +111,21 @@
+             }
+             if (done) {
+                 await untilImageCached(loadedPromise);
++                if (signal?.aborted) {
++                    return;
++                }
+             }
+             this.listener.successCallback(imageId, image);
+             this.displayedIterator.add(image);
+             if (done) {
+                 this.updateStageStatus(request.stage);
+             }
+-            fillNearbyFrames(this.listener, request, image);
++            fillNearbyFrames(this.listener, request, image, signal);
+         }, errorCallback)
+             .finally(() => {
++            if (signal?.aborted) {
++                return;
++            }
+             if (!complete && next) {
+                 cache.setPartialImage(imageId, undefined, true);
+                 this.addRequest(next, options.streamingData);
+@@ -126,6 +153,9 @@
+         return doneLoad.catch((e) => null);
+     }
+     addRequest(request, streamingData = {}) {
++        if (this.signal?.aborted) {
++            return;
++        }
+         const { imageId, stage } = request;
+         const baseOptions = this.listener.getLoaderImageOptions(imageId);
+         if (!baseOptions) {
+diff --git a/dist/esm/loaders/fillNearbyFrames.d.ts b/dist/esm/loaders/fillNearbyFrames.d.ts
+--- a/dist/esm/loaders/fillNearbyFrames.d.ts
++++ b/dist/esm/loaders/fillNearbyFrames.d.ts
+@@ -1,2 +1,2 @@
+ import type { ImageLoadListener } from '../types/index.js';
+-export declare function fillNearbyFrames(listener: ImageLoadListener, request: any, image: any): void;
++export declare function fillNearbyFrames(listener: ImageLoadListener, request: any, image: any, signal?: AbortSignal): void;
+diff --git a/dist/esm/loaders/fillNearbyFrames.js b/dist/esm/loaders/fillNearbyFrames.js
+--- a/dist/esm/loaders/fillNearbyFrames.js
++++ b/dist/esm/loaders/fillNearbyFrames.js
+@@ -1,11 +1,14 @@
+ import cache from '../cache/cache.js';
+ import { coreLog } from '../utilities/logger.js';
+ const log = coreLog.getLogger('loaders', 'fillNearbyFrames');
+-export function fillNearbyFrames(listener, request, image) {
++export function fillNearbyFrames(listener, request, image, signal) {
+     if (!request?.nearbyRequests?.length) {
+         return;
+     }
+     for (const nearbyItem of request.nearbyRequests) {
++        if (signal?.aborted) {
++            return;
++        }
+         try {
+             const { itemId: targetId, imageQualityStatus } = nearbyItem;
+             const nearbyImage = {
+diff --git a/dist/esm/types/IRetrieveConfiguration.d.ts b/dist/esm/types/IRetrieveConfiguration.d.ts
+--- a/dist/esm/types/IRetrieveConfiguration.d.ts
++++ b/dist/esm/types/IRetrieveConfiguration.d.ts
+@@ -36,5 +36,5 @@
+     stages?: RetrieveStage[];
+ }
+ export interface IImagesLoader {
+-    loadImages: (imageIds: string[], listener: ImageLoadListener) => Promise<unknown>;
++    loadImages: (imageIds: string[], listener: ImageLoadListener, signal?: AbortSignal) => Promise<unknown>;
+ }
+diff --git a/dist/esm/utilities/VoxelManager.js b/dist/esm/utilities/VoxelManager.js
+--- a/dist/esm/utilities/VoxelManager.js
++++ b/dist/esm/utilities/VoxelManager.js
+@@ -1005,9 +1005,7 @@
+         onVolumePromotion(voxelManager, () => {
+             voxelGroups.forEach(promoteVolumeToFloat);
+         });
+-        voxelManager.getScalarDataLength = () => {
+-            return voxelGroups[activeDimensionGroup].getScalarDataLength();
+-        };
++        voxelManager.getScalarDataLength = () => dimensions[0] * dimensions[1] * dimensions[2] * numberOfComponents;
+         voxelManager.getConstructor = () => {
+             return voxelGroups[activeDimensionGroup].getConstructor();
+         };

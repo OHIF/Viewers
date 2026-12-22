@@ -4,8 +4,12 @@ import {
   waitForViewportRenderCycle,
   checkForViewportScreenshot,
   screenShotPaths,
-  visitStudyAndHydrate,
 } from './utils';
+import {
+  editRTStructureSetCopy,
+  getStoredContours,
+  openRTStructureSet,
+} from './utils/contourStructureSet';
 
 const segments = {
   bigSphere: 'Big Sphere',
@@ -13,19 +17,34 @@ const segments = {
   result: 'Segment 5',
 } as const;
 
+let originalId: string;
+let originalContours: Awaited<ReturnType<typeof getStoredContours>>;
+
+// Combining segments edits the RTSTRUCT, so each test edits a copy of it.
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
-    const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
-
-    await visitStudyAndHydrate({
+    await openRTStructureSet({
       page,
       leftPanelPageObject,
       DOMOverlayPageObject,
-      studyInstanceUID,
-      modality: 'RTSTRUCT',
+      rightPanelPageObject,
     });
+    ({ originalId } = await editRTStructureSetCopy({
+      page,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    }));
+    originalContours = await getStoredContours(page, originalId);
   }
 );
+
+// The combined segment is added to the copy; the RTSTRUCT that was opened keeps its four.
+test.afterEach(async ({ page }) => {
+  expect(
+    await getStoredContours(page, originalId),
+    'Expected the original RTSTRUCT to be unchanged'
+  ).toEqual(originalContours);
+});
 
 test.describe('Intersect operation', () => {
   test('intersect Big Sphere with Small Sphere (nested, no edge crossing) produces Small Sphere', async ({

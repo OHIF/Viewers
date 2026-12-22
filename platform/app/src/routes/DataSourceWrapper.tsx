@@ -1,11 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState, type ComponentType } from 'react';
 import { ExtensionManager, MODULE_TYPES } from '@ohif/core';
-//
-import { extensionManager } from '../App';
 import { useParams } from 'react-router';
 import useSearchParams from '../hooks/useSearchParams';
 import { useAppConfig } from '@state';
 import { useStudyListQuery } from '../hooks';
+
+export type WorkListProps = withAppTypes & {
+  data: any[];
+  dataTotal: number;
+  dataSource: any;
+  isLoadingData: boolean;
+  hasFetchedOnce?: boolean;
+  isDataSourceInitialized?: boolean;
+  dataPath?: string;
+  onRefresh: () => void;
+};
 
 /**
  * Uses route properties to determine the data source that should be passed
@@ -15,115 +24,82 @@ import { useStudyListQuery } from '../hooks';
  * @param {object} props
  * @param {function} props.children - Layout Template React Component
  */
-function DataSourceWrapper(props: withAppTypes) {
-  const { servicesManager } = props;
+function DataSourceWrapper(props: withAppTypes<{ children: ComponentType<WorkListProps> }>) {
+  const { servicesManager, extensionManager } = props;
   const { children: LayoutTemplate, ...rest } = props;
   const params = useParams();
   const lowerCaseSearchParams = useSearchParams({ lowerCaseKeys: true });
   const query = useSearchParams();
   const [appConfig] = useAppConfig();
 
-  // Route props --> studies.mapParams
-  // mapParams --> studies.search
-  // studies.search --> studies.processResults
-  // studies.processResults --> <LayoutTemplate studies={} />
-  // But only for LayoutTemplate type of 'list'?
-  // Or no data fetching here, and just hand down my source
-
-  const getInitialDataSourceName = () => {
-    // TODO - get the variable from the props all the time...
-    let dataSourceName = lowerCaseSearchParams.get('datasources');
-
-    if (!dataSourceName && appConfig.defaultDataSourceName) {
-      return '';
-    }
-
-    if (!dataSourceName) {
-      // Gets the first defined datasource with the right name
-      // Mostly for historical reasons - new configs should use the defaultDataSourceName
-      const dataSourceModules = extensionManager.modules[MODULE_TYPES.DATA_SOURCE];
-      // TODO: Good usecase for flatmap?
-      const webApiDataSources = dataSourceModules.reduce((acc, curr) => {
-        const mods = [];
-        curr.module.forEach(mod => {
-          if (mod.type === 'webApi') {
-            mods.push(mod);
-          }
-        });
-        return acc.concat(mods);
-      }, []);
-      dataSourceName = webApiDataSources
+  // Keep the source and the path used to open studies in one selection.
+  // A configuration update may replace a source without changing its name.
+  const [selection, setSelection] = useState(() => {
+    let name = lowerCaseSearchParams.get('datasources');
+    if (!name && !appConfig.defaultDataSourceName) {
+      // Historical configurations may omit a default.
+      name = extensionManager
+        .getModulesByType(MODULE_TYPES.DATA_SOURCE)
+        .flatMap(({ module }) => module)
+        .filter(ds => ds.type === 'webApi')
         .map(ds => ds.name)
-        .find(it => extensionManager.getDataSources(it)?.[0] !== undefined);
+        .find(id => extensionManager.getDataSources(id)?.[0]);
     }
-
-    return dataSourceName;
-  };
-
-  const [isDataSourceInitialized, setIsDataSourceInitialized] = useState(false);
-
-  // The path to the data source to be used in the URL for a mode (e.g. mode/dataSourcePath?StudyIntanceUIDs=1.2.3)
-  const [dataSourcePath, setDataSourcePath] = useState(() => {
-    const dataSourceName = getInitialDataSourceName();
-    return dataSourceName ? `/${dataSourceName}` : '';
+    const source = name
+      ? extensionManager.getDataSources(name)?.[0]
+      : extensionManager.getActiveDataSource()?.[0];
+    if (!source) {
+      throw new Error(`No data source found for ${name || 'the worklist'}`);
+    }
+    return { dataSource: source, dataSourcePath: name ? `/${name}` : '' };
   });
-
-  const [dataSource, setDataSource] = useState(() => {
-    const dataSourceName = getInitialDataSourceName();
-
-    if (!dataSourceName) {
-      return extensionManager.getActiveDataSource()[0];
-    }
-
-    const dataSource = extensionManager.getDataSources(dataSourceName)?.[0];
-    if (!dataSource) {
-      throw new Error(`No data source found for ${dataSourceName}`);
-    }
-
-    return dataSource;
-  });
-
+  const { dataSource, dataSourcePath } = selection;
+  const [initialized, setInitialized] = useState<typeof selection>();
+  const [failure, setFailure] = useState<{ selection: typeof selection; error: unknown }>();
+  const isDataSourceInitialized = initialized === selection;
   const { studies, isLoading, hasFetchedOnce, refresh } = useStudyListQuery({
     dataSource,
     isDataSourceInitialized,
     servicesManager,
   });
 
-  /**
-   * The effect to initialize the data source whenever it changes. Similar to
-   * whenever a different Mode is entered, the Mode's data source is initialized, so
-   * too this DataSourceWrapper must initialize its data source whenever a different
-   * data source is activated. Furthermore, a data source might be initialized
-   * several times as it gets activated/deactivated because the location URL
-   * might change and data sources initialize based on the URL.
-   */
+  // Read the URL on activation. Updating search filters alone does not
+  // require the server to initialize again.
+  const initialize = useEffectEvent(async source => source.initialize({ params, query }));
   useEffect(() => {
-    const initializeDataSource = async () => {
-      await dataSource.initialize({ params, query });
-      setIsDataSourceInitialized(true);
+    let current = true;
+    initialize(selection.dataSource).then(
+      () => {
+        if (current) {
+          setInitialized(selection);
+        }
+      },
+      error => {
+        if (current) {
+          setFailure({ selection, error });
+        }
+      }
+    );
+    return () => {
+      current = false;
     };
-
-    initializeDataSource();
-  }, [dataSource]);
+  }, [selection]);
 
   useEffect(() => {
-    const dataSourceChangedCallback = () => {
-      setIsDataSourceInitialized(false);
-      setDataSourcePath('');
-      setDataSource(extensionManager.getActiveDataSource()[0]);
-      // Resets the cached data, the loading flag, and the first-fetch gate,
-      // then triggers a new query just like the initial load.
-      refresh();
-    };
-
     const sub = extensionManager.subscribe(
       ExtensionManager.EVENTS.ACTIVE_DATA_SOURCE_CHANGED,
-      dataSourceChangedCallback
+      () => {
+        refresh();
+        setSelection({ dataSource: extensionManager.getActiveDataSource()[0], dataSourcePath: '' });
+      }
     );
     return () => sub.unsubscribe();
-  }, []);
+  }, [extensionManager, refresh]);
 
-  // TODO: Better way to pass DataSource?
+  if (failure?.selection === selection) {
+    throw failure.error;
+  }
+
   return (
     <LayoutTemplate
       {...rest}

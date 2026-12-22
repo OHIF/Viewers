@@ -1,4 +1,4 @@
-import React from 'react';
+import getViewportModule, { OHIFCornerstoneViewport } from './getViewportModule';
 import * as cornerstone from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import {
@@ -12,6 +12,8 @@ import { Types } from '@ohif/core';
 import Enums from './enums';
 
 import init from './init';
+import { setUpSegmentationEventHandlers } from './utils/segmentationHandlers';
+import { registerEligibility } from './services/ViewportService/scope';
 import getCustomizationModule from './getCustomizationModule';
 import getCommandsModule from './commandsModule';
 import getHangingProtocolModule from './getHangingProtocolModule';
@@ -19,48 +21,25 @@ import getToolbarModule from './getToolbarModule';
 import ToolGroupService from './services/ToolGroupService';
 import SyncGroupService from './services/SyncGroupService';
 import SegmentationService from './services/SegmentationService';
-import CornerstoneCacheService from './services/CornerstoneCacheService';
 import CornerstoneViewportService from './services/ViewportService/CornerstoneViewportService';
 import ColorbarService from './services/ColorbarService';
 import ViewedDataService from './services/ViewedDataService';
 import * as CornerstoneExtensionTypes from './types';
 
 import { toolNames } from './initCornerstoneTools';
-import { getEnabledElement, reset as enabledElementReset, setEnabledElement } from './state';
-import dicomLoaderService from './utils/dicomLoaderService';
+import { referenceLineColor } from './utils/referenceLineColor';
 import getActiveViewportEnabledElement from './utils/getActiveViewportEnabledElement';
 
 import { id } from './id';
 import { measurementMappingUtils } from './utils/measurementServiceMappings';
 import PlanarFreehandROI from './utils/measurementServiceMappings/PlanarFreehandROI';
 import RectangleROI from './utils/measurementServiceMappings/RectangleROI';
-import type { PublicViewportOptions } from './services/ViewportService/Viewport';
 import ImageOverlayViewerTool from './tools/ImageOverlayViewerTool';
 import getSOPInstanceAttributes from './utils/measurementServiceMappings/utils/getSOPInstanceAttributes';
-import {
-  getViewportAdapter,
-  getViewportFocalPoint,
-  isNextViewport,
-  isVolumeRenderingViewport,
-} from './services/ViewportService/adapter';
-import { isNextViewportsEnabled } from './utils/nextViewports';
-import {
-  NEXT_FUSION_PT_OPACITY,
-  NEXT_OVERLAY_OPACITY,
-  getHydrationViewportTypeForModality,
-} from './utils/nextViewportPolicies';
 import { findNearbyToolData } from './utils/findNearbyToolData';
 import { createFrameViewSynchronizer } from './synchronizers/frameViewSynchronizer';
 import { getSopClassHandlerModule } from './getSopClassHandlerModule';
-import { getDynamicVolumeInfo } from '@cornerstonejs/core/utilities';
-import {
-  useLutPresentationStore,
-  usePositionPresentationStore,
-  useSegmentationPresentationStore,
-  useSynchronizersStore,
-  useSelectedSegmentationsForViewportStore,
-} from './stores';
-import { useToggleOneUpViewportGridStore } from '@ohif/extension-default';
+import { useLutPresentationStore, usePositionPresentationStore } from './stores';
 import { useActiveViewportSegmentationRepresentations } from './hooks/useActiveViewportSegmentationRepresentations';
 import { useMeasurements } from './hooks/useMeasurements';
 import getPanelModule from './getPanelModule';
@@ -71,24 +50,11 @@ import { StudySummaryFromMetadata } from './components/StudySummaryFromMetadata'
 import CornerstoneViewportDownloadForm from './utils/CornerstoneViewportDownloadForm';
 import utils from './utils';
 import { useMeasurementTracking } from './hooks/useMeasurementTracking';
-import { setUpSegmentationEventHandlers } from './utils/setUpSegmentationEventHandlers';
 import { setUpAnnotationEventHandlers } from './utils/setUpAnnotationEventHandlers';
 import update from 'immutability-helper';
 export * from './components';
 
 const { imageRetrieveMetadataProvider } = cornerstone.utilities;
-
-const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './Viewport/OHIFCornerstoneViewport');
-});
-
-const OHIFCornerstoneViewport = props => {
-  return (
-    <React.Suspense fallback={<div>Loading...</div>}>
-      <Component {...props} />
-    </React.Suspense>
-  );
-};
 
 const DEFAULT_STACK_RETRIEVE_OPTIONS = {
   retrieveOptions: {
@@ -105,46 +71,21 @@ const toUpdateSpec = (obj: object) =>
     ? obj
     : { $merge: (obj ?? {}) as object };
 
-const unsubscriptions = [];
-/**
- *
- */
+const unsubscriptions: Array<() => void> = [];
 const cornerstoneExtension: Types.Extensions.Extension = {
   /**
    * Only required property. Should be a unique value across all extensions.
    */
   id,
 
-  onModeEnter: ({ servicesManager, commandsManager, extensionManager }: withAppTypes): void => {
-    const {
-      cornerstoneViewportService,
-      toolbarService,
-      segmentationService,
-      customizationService,
-    } = servicesManager.services;
+  onModeEnter: ({ servicesManager, extensionManager, commandsManager }: withAppTypes): void => {
+    const { customizationService } = servicesManager.services;
 
-    const { unsubscriptions: segmentationUnsubscriptions } = setUpSegmentationEventHandlers({
-      servicesManager,
-      commandsManager,
-    });
-    unsubscriptions.push(...segmentationUnsubscriptions);
-
+    unsubscriptions.push(registerEligibility(servicesManager.services.viewportGridService));
     const annotationUnsubscriptions = setUpAnnotationEventHandlers();
     unsubscriptions.push(...annotationUnsubscriptions);
-
-    toolbarService.registerEventForToolbarUpdate(cornerstoneViewportService, [
-      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
-    ]);
-
-    toolbarService.registerEventForToolbarUpdate(segmentationService, [
-      segmentationService.EVENTS.SEGMENTATION_REMOVED,
-      segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-      segmentationService.EVENTS.SEGMENTATION_ANNOTATION_CUT_MERGE_PROCESS_COMPLETED,
-    ]);
-
-    toolbarService.registerEventForToolbarUpdate(cornerstone.eventTarget, [
-      cornerstoneTools.Enums.Events.TOOL_ACTIVATED,
-    ]);
+    const statistics = setUpSegmentationEventHandlers({ servicesManager, commandsManager });
+    unsubscriptions.push(...statistics.unsubscriptions);
 
     // Apply the undo/redo history size on mode entry rather than in
     // preRegistration, because the global customizations are applied after
@@ -194,7 +135,7 @@ const cornerstoneExtension: Types.Extensions.Extension = {
     // Clear the unsubscriptions
     unsubscriptions.length = 0;
 
-    const { cineService, segmentationService } = servicesManager.services;
+    const { cineService } = servicesManager.services;
     // Empty out the image load and retrieval pools to prevent memory leaks
     // on the mode exits
     Object.values(cs3DEnums.RequestType).forEach(type => {
@@ -209,18 +150,23 @@ const cornerstoneExtension: Types.Extensions.Extension = {
 
     cineService.setIsCineEnabled(false);
 
-    enabledElementReset();
-
     useLutPresentationStore.getState().clearLutPresentationStore();
     usePositionPresentationStore.getState().clearPositionPresentationStore();
-    useSynchronizersStore.getState().clearSynchronizersStore();
-    useToggleOneUpViewportGridStore.getState().clearToggleOneUpViewportGridStore();
-    useSegmentationPresentationStore.getState().clearSegmentationPresentationStore();
-    useSelectedSegmentationsForViewportStore
-      .getState()
-      .clearSelectedSegmentationsForViewportStore();
     servicesManager.services.viewedDataService?.clearViewedData();
-    segmentationService.removeAllSegmentations();
+    // A mode can own protected imports as well as editable records. A normal
+    // delete deliberately refuses to remove protected records.
+    const { annotation, segmentation, unload } = cornerstoneTools;
+    const collections = new Set<string>(['default']);
+    for (const record of [
+      ...annotation.state.getAnnotations(),
+      ...segmentation.state.getSegmentations(),
+    ]) {
+      if (record.collectionId) {
+        collections.add(record.collectionId);
+      }
+    }
+    collections.forEach(collectionId => unload({ collectionId }));
+    cornerstone.utilities.HistoryMemo.DefaultHistoryMemo.clear();
   },
 
   /**
@@ -234,7 +180,6 @@ const cornerstoneExtension: Types.Extensions.Extension = {
     servicesManager.registerService(ToolGroupService.REGISTRATION);
     servicesManager.registerService(SyncGroupService.REGISTRATION);
     servicesManager.registerService(SegmentationService.REGISTRATION);
-    servicesManager.registerService(CornerstoneCacheService.REGISTRATION);
     servicesManager.registerService(ColorbarService.REGISTRATION);
     servicesManager.registerService(ViewedDataService.REGISTRATION);
 
@@ -245,28 +190,7 @@ const cornerstoneExtension: Types.Extensions.Extension = {
   },
   getToolbarModule,
   getHangingProtocolModule,
-  getViewportModule({ servicesManager, commandsManager }) {
-    const ExtendedOHIFCornerstoneViewport = props => {
-      const { toolbarService } = servicesManager.services;
-
-      return (
-        <OHIFCornerstoneViewport
-          {...props}
-          toolbarService={toolbarService}
-          servicesManager={servicesManager}
-          commandsManager={commandsManager}
-        />
-      );
-    };
-
-    return [
-      {
-        name: 'cornerstone',
-        component: ExtendedOHIFCornerstoneViewport,
-        isReferenceViewable: utils.isReferenceViewable.bind(null, servicesManager),
-      },
-    ];
-  },
+  getViewportModule,
   getCommandsModule,
   getCustomizationModule,
   getUtilityModule({ servicesManager }) {
@@ -277,8 +201,6 @@ const cornerstoneExtension: Types.Extensions.Extension = {
           getCornerstoneLibraries: () => {
             return { cornerstone, cornerstoneTools };
           },
-          getEnabledElement,
-          dicomLoaderService,
         },
       },
       {
@@ -291,15 +213,9 @@ const cornerstoneExtension: Types.Extensions.Extension = {
         name: 'tools',
         exports: {
           toolNames,
+          getReferenceLineColor: (viewportId: string) =>
+            referenceLineColor(servicesManager.services.viewportGridService, viewportId),
           Enums: cs3DToolsEnums,
-          // Lets a mode leave out tools that do not support generic ("next") viewports.
-          isNextViewportsEnabled,
-        },
-      },
-      {
-        name: 'volumeLoader',
-        exports: {
-          getDynamicVolumeInfo,
         },
       },
     ];
@@ -307,7 +223,6 @@ const cornerstoneExtension: Types.Extensions.Extension = {
   getSopClassHandlerModule,
 };
 
-export type { PublicViewportOptions };
 export {
   measurementMappingUtils,
   PlanarFreehandROI,
@@ -315,26 +230,12 @@ export {
   CornerstoneExtensionTypes as Types,
   toolNames,
   getActiveViewportEnabledElement,
-  setEnabledElement,
   findNearbyToolData,
-  getEnabledElement,
   ImageOverlayViewerTool,
   getSOPInstanceAttributes,
-  getViewportAdapter,
-  getViewportFocalPoint,
-  isNextViewport,
-  isVolumeRenderingViewport,
-  isNextViewportsEnabled,
-  NEXT_FUSION_PT_OPACITY,
-  NEXT_OVERLAY_OPACITY,
-  getHydrationViewportTypeForModality,
-  dicomLoaderService,
   // Export all stores
   useLutPresentationStore,
   usePositionPresentationStore,
-  useSegmentationPresentationStore,
-  useSynchronizersStore,
-  useSelectedSegmentationsForViewportStore,
   Enums,
   useMeasurements,
   useActiveViewportSegmentationRepresentations,
@@ -350,5 +251,19 @@ export {
 
 // Export constants
 export { VOLUME_LOADER_SCHEME, DYNAMIC_VOLUME_LOADER_SCHEME } from './constants';
+export {
+  createMeasurementMapping,
+  getAnnotationDisplaySet,
+} from './utils/measurementServiceMappings/createMeasurementMapping';
+export type {
+  MeasurementContext,
+  MeasurementMappingSpec,
+} from './utils/measurementServiceMappings/createMeasurementMapping';
+export { roiSpec } from './utils/measurementServiceMappings/roiSpec';
+
 export default cornerstoneExtension;
 export { extensionCornerstoneLog } from './log';
+
+export { useViewportDisplaySets } from './hooks/useViewportDisplaySets';
+export { useViewportSegmentations } from './hooks/useViewportSegmentations';
+export { useViewportHover } from './hooks/useViewportHover';

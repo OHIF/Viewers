@@ -1,11 +1,11 @@
 import React, { useReducer } from 'react';
+import { useAssignedPet, usePetUnit } from './useAssignedPet';
 import { Button } from '@ohif/ui-next';
 import ROIThresholdConfiguration, {
   ROI_STAT,
 } from './PanelROIThresholdSegmentation/ROIThresholdConfiguration';
-import * as cs3dTools from '@cornerstonejs/tools';
 import { useSystem } from '@ohif/core';
-import { useSegmentations } from '@ohif/extension-cornerstone';
+import { useActiveViewportSegmentationRepresentations } from '@ohif/extension-cornerstone';
 import { useTranslation } from 'react-i18next';
 
 const LOWER_CT_THRESHOLD_DEFAULT = -1024;
@@ -28,10 +28,10 @@ function reducer(state, action) {
     case 'setThreshold':
       return {
         ...state,
-        ctLower: ctLower ? ctLower : state.ctLower,
-        ctUpper: ctUpper ? ctUpper : state.ctUpper,
-        ptLower: ptLower ? ptLower : state.ptLower,
-        ptUpper: ptUpper ? ptUpper : state.ptUpper,
+        ctLower: ctLower ?? state.ctLower,
+        ctUpper: ctUpper ?? state.ctUpper,
+        ptLower: ptLower ?? state.ptLower,
+        ptUpper: ptUpper ?? state.ptUpper,
       };
     case 'setWeight':
       return {
@@ -43,10 +43,29 @@ function reducer(state, action) {
   }
 }
 
+/**
+ * The options of the rectangle threshold: the strategy and its ranges, and
+ * Run, which fills the selected segment of the segmentation that the active
+ * pane edits.
+ */
 function RectangleROIOptions() {
+  const pet = useAssignedPet();
+  const unit = usePetUnit(pet);
+  return pet ? (
+    <ThresholdOptions
+      key={pet.displaySetInstanceUID + '-' + unit}
+      unit={unit}
+    />
+  ) : null;
+}
+
+function ThresholdOptions({ unit }: { unit: 'SUV' | 'native' }) {
   const { commandsManager } = useSystem();
-  const segmentations = useSegmentations();
-  const activeSegmentation = segmentations[0];
+  const { segmentationsWithRepresentations, activeSegmentationId } =
+    useActiveViewportSegmentationRepresentations();
+  const activeSegmentation = segmentationsWithRepresentations.find(
+    ({ segmentation }) => segmentation.segmentationId === activeSegmentationId
+  )?.segmentation;
   const { t } = useTranslation('ROIThresholdConfiguration');
 
   const runCommand = (commandName, commandOptions = {}) => {
@@ -57,8 +76,9 @@ function RectangleROIOptions() {
     strategy: DEFAULT_STRATEGY,
     ctLower: LOWER_CT_THRESHOLD_DEFAULT,
     ctUpper: UPPER_CT_THRESHOLD_DEFAULT,
-    ptLower: LOWER_PT_THRESHOLD_DEFAULT,
-    ptUpper: UPPER_PT_THRESHOLD_DEFAULT,
+    ptUnit: unit,
+    ptLower: unit === 'SUV' ? LOWER_PT_THRESHOLD_DEFAULT : '',
+    ptUpper: unit === 'SUV' ? UPPER_PT_THRESHOLD_DEFAULT : '',
     weight: WEIGHT_DEFAULT,
   });
 
@@ -67,14 +87,10 @@ function RectangleROIOptions() {
       return;
     }
 
-    const segmentationId = activeSegmentation.segmentationId;
-    const activeSegmentIndex =
-      cs3dTools.segmentation.segmentIndex.getActiveSegmentIndex(segmentationId);
-
     runCommand('thresholdSegmentationByRectangleROITool', {
-      segmentationId,
+      segmentationId: activeSegmentation.segmentationId,
       config,
-      segmentIndex: activeSegmentIndex,
+      segmentIndex: activeSegmentation.activeSegmentIndex ?? 1,
     });
   };
 
@@ -89,6 +105,7 @@ function RectangleROIOptions() {
         <Button
           variant="default"
           className="my-3 mr-auto w-20"
+          dataCY="apply-rectangle-threshold"
           onClick={handleROIThresholding}
         >
           {t('Run')}

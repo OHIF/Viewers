@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useAppConfig } from '@state';
 import { utils } from '@ohif/core';
-import { thumbnailNoImageModalities } from '@ohif/core/src/utils/thumbnailNoImageModalities';
 import {
   PreviewThumbnailStatusState,
   type PreviewThumbnailStatus,
   type StudyRow,
 } from '@ohif/ui-next';
+
+const { thumbnailNoImageModalities } = utils;
 
 // A series row carries arbitrary DICOM fields plus the thumbnail status this
 // panel tracks. Only the latter is typed; the rest stays open.

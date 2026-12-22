@@ -1,12 +1,26 @@
 import { utils } from '@ohif/core';
 
-const { downloadCsv } = utils;
+const { downloadCsv, csvRow } = utils;
+
+type ReportStat = { name?: string; label?: string; unit?: string | null; value?: unknown };
+type ReportSegment = {
+  segmentIndex?: number;
+  label?: string;
+  locked?: boolean;
+  cachedStats?: { namedStats?: Record<string, ReportStat>; dimensionGroupNumber?: number };
+};
+type ReportSegmentation = {
+  segmentationId?: string;
+  label?: string;
+  activeSegmentIndex?: number;
+  segments?: Record<string, ReportSegment>;
+};
 
 export function generateSegmentationCSVReport(
-  segmentationData,
+  segmentationData: ReportSegmentation,
   info: {
     reference: {
-      SeriesNumber: string;
+      SeriesNumber: number | string;
       SeriesInstanceUID: string;
       StudyInstanceUID: string;
       SeriesDate: string;
@@ -67,12 +81,23 @@ export function generateSegmentationCSVReport(
     ]);
     csvRows.push([
       'Active',
-      ...Object.values(segmentationData.segments).map(s => (s.active ? 'Yes' : 'No')),
+      ...Object.values(segmentationData.segments).map(s =>
+        s.segmentIndex === segmentationData.activeSegmentIndex ? 'Yes' : 'No'
+      ),
     ]);
+    // A 4D series: the dimension group each segment's statistics describe.
+    if (Object.values(segmentationData.segments).some(s => s.cachedStats?.dimensionGroupNumber)) {
+      csvRows.push([
+        'Dimension Group',
+        ...Object.values(segmentationData.segments).map(
+          s => s.cachedStats?.dimensionGroupNumber ?? ''
+        ),
+      ]);
+    }
 
     // Add segment statistics
     // First, collect all unique statistics across all segments
-    const allStats = new Set();
+    const allStats = new Set<string>();
     for (const segment of Object.values(segmentationData.segments)) {
       if (segment.cachedStats && segment.cachedStats.namedStats) {
         for (const statKey in segment.cachedStats.namedStats) {
@@ -86,10 +111,10 @@ export function generateSegmentationCSVReport(
 
     // Then create a row for each statistic
     for (const statName of allStats) {
-      const statRow = [statName];
+      const statRow: unknown[] = [statName];
 
       for (const segment of Object.values(segmentationData.segments)) {
-        let statValue = '';
+        let statValue: unknown = '';
 
         if (segment.cachedStats && segment.cachedStats.namedStats) {
           for (const statKey in segment.cachedStats.namedStats) {
@@ -110,20 +135,10 @@ export function generateSegmentationCSVReport(
     }
   }
 
-  // Convert to CSV string
-  let csvString = '';
-  for (const row of csvRows) {
-    const formattedRow = row.map(cell => {
-      // Handle values that need to be quoted (contain commas, quotes, or newlines)
-      const cellValue = cell !== undefined && cell !== null ? cell.toString() : '';
-      if (cellValue.includes(',') || cellValue.includes('"') || cellValue.includes('\n')) {
-        // Escape quotes and wrap in quotes
-        return '"' + cellValue.replace(/"/g, '""') + '"';
-      }
-      return cellValue;
-    });
-    csvString += formattedRow.join(',') + '\n';
-  }
+  // Convert to CSV string: each row ends with a line break, and each cell is
+  // escaped (`csvRow`) so that a comma, a quote, a line break or a formula in
+  // a label stays in its cell, as text.
+  const csvString = csvRows.map(row => `${csvRow(row)}\n`).join('');
 
   downloadCsv(csvString, {
     filename: `${segmentationData.label || 'Segmentation'}_Report_${new Date().toISOString().split('T')[0]}.csv`,

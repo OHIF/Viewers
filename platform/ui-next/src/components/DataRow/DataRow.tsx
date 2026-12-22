@@ -85,7 +85,6 @@ import { useTranslation } from 'react-i18next';
 interface DataRowProps {
   number: number | null;
   disableEditing: boolean;
-  description: string;
   details?: { primary: string[]; secondary: string[] };
   //
   /** Primary selection: selected and in the active segmentation */

@@ -1,6 +1,5 @@
-import type { Button } from '@ohif/core/types';
+import type { Types } from '@ohif/core';
 
-import { EVENTS } from '@cornerstonejs/core';
 import { ViewportGridService } from '@ohif/core';
 import i18n from 'i18next';
 
@@ -16,43 +15,43 @@ const callbacks = (toolName: string) => [
 export const setToolActiveToolbar = {
   commandName: 'setToolActiveToolbar',
   commandOptions: {
-    toolGroupIds: ['default', 'mpr', 'SRToolGroup', 'volume3d'],
+    toolGroupIds: ['default', 'mpr', 'volume3d'],
   },
 };
 
-const toolbarButtons: Button[] = [
-  // sections
+const toolbarButtons: Types.Button[] = [
+  // sections: each shows the toolbar section named by its id
   {
     id: 'MeasurementTools',
     uiType: 'ohif.toolButtonList',
     props: {
-      buttonSection: 'measurementSection',
+      buttonSection: true,
     },
   },
   {
     id: 'MoreTools',
     uiType: 'ohif.toolButtonList',
     props: {
-      buttonSection: 'moreToolsSection',
+      buttonSection: true,
     },
   },
   {
     id: 'AdvancedRenderingControls',
     uiType: 'ohif.advancedRenderingControls',
     props: {
-      buttonSection: 'advancedRenderingControlsSection',
+      buttonSection: true,
     },
   },
   // tool defs
   {
-    id: 'modalityLoadBadge',
-    uiType: 'ohif.modalityLoadBadge',
+    id: 'findingsBadge',
+    uiType: 'ohif.findingsBadge',
     props: {
       icon: 'Status',
       label: i18n.t('Buttons:Status'),
       tooltip: i18n.t('Buttons:Status'),
       evaluate: {
-        name: 'evaluate.modalityLoadBadge',
+        name: 'evaluate.findingsBadge',
         hideWhenDisabled: true,
       },
     },
@@ -230,17 +229,11 @@ const toolbarButtons: Button[] = [
     props: {
       icon: 'link',
       label: i18n.t('Buttons:Image Slice Sync'),
-      tooltip: i18n.t('Buttons:Enable position synchronization on stack viewports'),
+      tooltip: i18n.t('Buttons:Enable position synchronization on planar viewports'),
       commands: {
         commandName: 'toggleSynchronizer',
         commandOptions: {
           type: 'imageSlice',
-        },
-      },
-      listeners: {
-        [EVENTS.VIEWPORT_NEW_IMAGE_SET]: {
-          commandName: 'toggleImageSliceSync',
-          commandOptions: { toggledState: true },
         },
       },
       evaluate: [

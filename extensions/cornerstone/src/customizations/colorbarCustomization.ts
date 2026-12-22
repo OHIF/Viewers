@@ -1,14 +1,12 @@
 import { colormaps } from '../utils/colormaps';
 import {
   ColorbarPositionType,
-  TickPositionType,
   PositionStylesMapType,
   PositionTickStylesMapType,
   ContainerStyleType,
   TickStyleType,
   ColorbarProperties,
 } from '../types/Colorbar';
-import { ColorMapPreset } from '../types/Colormap';
 
 const defaultPosition: ColorbarPositionType = 'bottom';
 const DefaultColormap = 'Grayscale';
@@ -19,8 +17,8 @@ const positionStyles: PositionStylesMapType = {
   bottom: { height: '15px' },
 };
 
-// Typed position-specific tick styles
-const positionTickStyles: PositionTickStylesMapType = {
+// The ticks of each colorbar position, on the side that faces the image.
+const positionTickStyles = {
   bottom: {
     position: 'top',
     style: {
@@ -46,22 +44,7 @@ const positionTickStyles: PositionTickStylesMapType = {
       labelMargin: 5,
     },
   },
-};
-
-// Get recommended tick position for a given colorbar position
-const getTickPositionForPosition = (position: ColorbarPositionType): TickPositionType => {
-  if (position === 'bottom') {
-    return 'top';
-  } else if (position === 'top') {
-    return 'bottom';
-  } else if (position === 'left') {
-    return 'right';
-  } else if (position === 'right') {
-    return 'left';
-  }
-
-  return positionTickStyles[position]?.position || 'top';
-};
+} satisfies PositionTickStylesMapType;
 
 // Container styles for colorbar
 const containerStyles: ContainerStyleType = {
@@ -77,9 +60,9 @@ const tickStyles: TickStyleType = {
   tickWidth: 1,
 };
 
-const colorbarConfig: Partial<ColorbarProperties> = {
-  colorbarTickPosition: getTickPositionForPosition(defaultPosition),
-  colormaps: colormaps as unknown as Record<string, ColorMapPreset>,
+const colorbarConfig: ColorbarProperties = {
+  colorbarTickPosition: positionTickStyles[defaultPosition].position,
+  colormaps,
   colorbarContainerPosition: defaultPosition,
   colorbarInitialColormap: DefaultColormap,
   positionStyles,

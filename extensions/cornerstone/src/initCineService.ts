@@ -1,75 +1,55 @@
-import { cache, Types } from '@cornerstonejs/core';
+import {
+  cache,
+  PlanarViewport,
+  VolumeViewport3D,
+  StreamingDynamicImageVolume,
+  type Types,
+} from '@cornerstonejs/core';
 import { utilities } from '@cornerstonejs/tools';
 
-function _getVolumeFromViewport(viewport: Types.IBaseVolumeViewport) {
-  // Handle non-volume viewports that don't have getAllVolumeIds
-  if (!viewport?.getAllVolumeIds) {
-    return null;
+export function dynamicSource(viewport: Types.IViewport | undefined) {
+  if (!(viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D)) {
+    return;
   }
-
-  const volumeIds = viewport.getAllVolumeIds();
-  const volumes = volumeIds.map(id => cache.getVolume(id));
-  const dynamicVolume = volumes.find(volume => volume.isDynamicVolume());
-
-  return dynamicVolume ?? volumes[0];
+  for (const id of viewport.getVolumeIds({ includeSegmentations: false })) {
+    const volume = cache.getVolume(id);
+    if (volume instanceof StreamingDynamicImageVolume) {
+      const group = viewport.getViewState().dimensionGroupNumber;
+      const independent =
+        Number.isInteger(group) && group >= 1 && group <= volume.numDimensionGroups;
+      return {
+        viewport,
+        volume,
+        independent,
+        group: independent ? group : volume.dimensionGroupNumber,
+      };
+    }
+  }
 }
 
-/**
- * Return all viewports that needs to be synchronized with the source
- * viewport passed as parameter when cine is updated.
- * @param servicesManager ServiceManager
- * @param srcViewportIndex Source viewport index
- * @returns array with viewport information.
- */
-function _getSyncedViewports(servicesManager: AppTypes.ServicesManager, srcViewportId) {
-  const { viewportGridService, cornerstoneViewportService } = servicesManager.services;
-
-  const { viewports: viewportsStates } = viewportGridService.getState();
-  const srcViewportState = viewportsStates.get(srcViewportId);
-
-  if (srcViewportState?.viewportOptions?.viewportType !== 'volume') {
-    return [];
-  }
-
-  const srcViewport = cornerstoneViewportService.getCornerstoneViewport(srcViewportId);
-
-  const srcVolume = srcViewport ? _getVolumeFromViewport(srcViewport) : null;
-
-  if (!srcVolume?.isDynamicVolume()) {
-    return [];
-  }
-
-  const { volumeId: srcVolumeId } = srcVolume;
-
-  return Array.from(viewportsStates.values())
-    .filter(({ viewportId }) => {
-      const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-      return viewportId !== srcViewportId && viewport?.hasVolumeId?.(srcVolumeId);
-    })
-    .map(({ viewportId }) => ({ viewportId }));
-}
-
-function initCineService(servicesManager: AppTypes.ServicesManager) {
-  const { cineService } = servicesManager.services;
-
-  const getSyncedViewports = viewportId => {
-    return _getSyncedViewports(servicesManager, viewportId);
-  };
-
-  const playClip = (element, playClipOptions) => {
-    return utilities.cine.playClip(element, playClipOptions);
-  };
-
-  const stopClip = (element, stopClipOptions) => {
-    return utilities.cine.stopClip(element, stopClipOptions);
-  };
-
+export default function initCineService({ services }: AppTypes.ServicesManager) {
+  const { cineService, cornerstoneViewportService } = services;
+  const source = (id: string) =>
+    dynamicSource(cornerstoneViewportService.getCornerstoneViewport(id));
   cineService.setServiceImplementation({
-    getSyncedViewports,
-    playClip,
-    stopClip,
+    getSyncedViewports(id) {
+      const current = source(id);
+      if (!current || current.independent) {
+        return [];
+      }
+      return cornerstoneViewportService
+        .getViewportIds()
+        .filter(other => {
+          if (other === id) {
+            return false;
+          }
+          const candidate = source(other);
+          return candidate?.volume === current.volume && !candidate.independent;
+        })
+        .map(viewportId => ({ viewportId }));
+    },
+    playClip: (element, options) => utilities.cine.playClip(element, options),
+    stopClip: (element, options) =>
+      utilities.cine.stopClip(element, { ...options, stopDynamicCine: false }),
   });
 }
-
-export default initCineService;

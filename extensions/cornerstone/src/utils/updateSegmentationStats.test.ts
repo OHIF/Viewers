@@ -1,942 +1,304 @@
-import { Types as cstTypes, utilities as cstUtilities } from '@cornerstonejs/tools';
+import { imageLoader, metaData, utilities as csUtils } from '@cornerstonejs/core';
+import { addTool, annotation, SegmentBidirectionalTool } from '@cornerstonejs/tools';
 import {
-  updateSegmentationStats,
-  updateSegmentBidirectionalStats,
+  getBidirectionalMeasurement,
+  getPixelArea,
+  getSegmentBidirectionalAnnotations,
+  getSharedPixelArea,
+  toNamedStats,
+  withBidirectionalStats,
+  withoutBidirectionalStats,
+  withPlanarSize,
+  withSegmentStatistics,
 } from './updateSegmentationStats';
 
-jest.mock('@cornerstonejs/tools', () => ({
-  utilities: {
-    segmentation: {
-      getStatistics: jest.fn(),
-    },
-  },
-}));
+const readableText = {
+  mean: 'Mean Value',
+  max: 'Max Value',
+  volume: 'Volume',
+};
 
-describe('updateSegmentationStats', () => {
-  const mockSegmentation = {
-    segments: {
-      '1': {
-        segmentIndex: 1,
-        label: 'Segment 1',
-      },
-      '2': {
-        segmentIndex: 2,
-        label: 'Segment 2',
-      },
-    },
-  };
+const stats = {
+  array: [
+    { name: 'mean', value: 100.5, unit: 'HU' },
+    { name: 'max', value: 300, unit: 'HU' },
+    { name: 'kurtosis', value: 2, unit: null },
+  ],
+  volume: { name: 'volume', value: 12, unit: 'mm³' },
+} as never;
 
-  const mockReadableText = {
-    mean: 'Mean',
-    stdDev: 'Standard Deviation',
-    volume: 'Volume',
-    max: 'Maximum',
-  };
-
-  const mockStats = {
-    '1': {
-      array: [
-        {
-          name: 'mean',
-          value: 100.5,
-          unit: 'HU',
-        },
-      ],
-    } as cstTypes.NamedStatistics,
-  };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('should return null if no segmentation is provided', async () => {
-    const result = await updateSegmentationStats({
-      segmentation: null,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result).toBe(null);
-    expect(cstUtilities.segmentation.getStatistics).not.toHaveBeenCalled();
-  });
-
-  it('should return null if segmentation is undefined', async () => {
-    const result = await updateSegmentationStats({
-      segmentation: undefined,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null if no segments found (empty segments)', async () => {
-    const segmentationWithEmptySegments = {
-      segments: {},
-    };
-
-    const result = await updateSegmentationStats({
-      segmentation: segmentationWithEmptySegments,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result).toBe(null);
-    expect(cstUtilities.segmentation.getStatistics).not.toHaveBeenCalled();
-  });
-
-  it('should return null if no segments found (only segment 0)', async () => {
-    const segmentationWithOnlyBackground = {
-      segments: {
-        '0': {
-          segmentIndex: 0,
-          label: 'Background',
-        },
-      },
-    };
-
-    const result = await updateSegmentationStats({
-      segmentation: segmentationWithOnlyBackground,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result).toBe(null);
-    expect(cstUtilities.segmentation.getStatistics).not.toHaveBeenCalled();
-  });
-
-  it('should return null if getStatistics returns null', async () => {
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(null);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(cstUtilities.segmentation.getStatistics).toHaveBeenCalledWith({
-      segmentationId: 'test-id',
-      segmentIndices: [1, 2],
-      mode: 'individual',
-    });
-    expect(result).toBe(null);
-  });
-
-  it('should return null if getStatistics returns undefined', async () => {
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(undefined);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should initialize cachedStats if not present', async () => {
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStats);
-
-    const segmentationWithoutCachedStats = {
-      segments: {
-        '1': {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    const result = await updateSegmentationStats({
-      segmentation: segmentationWithoutCachedStats,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats).toBeDefined();
-    expect(result.segments['1'].cachedStats.namedStats).toBeDefined();
-    expect(result.segments['1'].cachedStats.namedStats.mean).toEqual({
-      name: mockStats['1'].array[0].name,
-      label: mockReadableText.mean,
-      value: mockStats['1'].array[0].value,
-      unit: mockStats['1'].array[0].unit,
-      order: 0,
+describe('toNamedStats', () => {
+  it('keeps the statistics readableText names, labelled and in its order', () => {
+    expect(toNamedStats(stats, readableText)).toEqual({
+      mean: { name: 'mean', label: 'Mean Value', value: 100.5, unit: 'HU', order: 0 },
+      max: { name: 'max', label: 'Max Value', value: 300, unit: 'HU', order: 1 },
+      volume: { name: 'volume', label: 'Volume', value: 12, unit: 'mm³', order: 2 },
     });
   });
 
-  it('should preserve existing cachedStats and add namedStats', async () => {
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStats);
-
-    const segmentationWithExistingCachedStats = {
-      segments: {
-        '1': {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            existingData: 'test',
-          },
-        },
-      },
-    };
-
-    const result = await updateSegmentationStats({
-      segmentation: segmentationWithExistingCachedStats,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.existingData).toBe('test');
-    expect(result.segments['1'].cachedStats.namedStats.mean).toEqual({
-      name: mockStats['1'].array[0].name,
-      label: mockReadableText.mean,
-      value: mockStats['1'].array[0].value,
-      unit: mockStats['1'].array[0].unit,
-      order: 0,
-    });
+  it('gives nothing without statistics or names', () => {
+    expect(toNamedStats(undefined, readableText)).toEqual({});
+    expect(toNamedStats(stats, undefined)).toEqual({});
   });
 
-  it('should preserve existing namedStats and merge with new stats', async () => {
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStats);
+  it('shows the area of a planar segment where readableText names the volume', () => {
+    const area = { name: 'area', value: 40, unit: 'mm² User' };
+    const planar = { array: [{ name: 'mean', value: 100.5, unit: 'HU' }, area], area } as never;
 
-    const segmentationWithExistingNamedStats = {
-      segments: {
-        '1': {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            namedStats: {
-              existingStat: {
-                name: 'existingStat',
-                value: 'existing',
-              },
-            },
-          },
-        },
-      },
-    };
-
-    const result = await updateSegmentationStats({
-      segmentation: segmentationWithExistingNamedStats,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.existingStat).toEqual({
-      name: 'existingStat',
-      value: 'existing',
-    });
-    expect(result.segments['1'].cachedStats.namedStats.mean).toEqual({
-      name: mockStats['1'].array[0].name,
-      label: mockReadableText.mean,
-      value: mockStats['1'].array[0].value,
-      unit: mockStats['1'].array[0].unit,
-      order: 0,
-    });
-  });
-
-  it('should skip stats not in readableText', async () => {
-    const mockStatsWithUnknownStat = {
-      '1': {
-        array: [
-          ...mockStats['1'].array,
-          {
-            name: 'unknownStat',
-            value: 50,
-            unit: 'mm',
-          },
-        ],
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest
-      .spyOn(cstUtilities.segmentation, 'getStatistics')
-      .mockResolvedValue(mockStatsWithUnknownStat);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.mean).toBeDefined();
-    expect(result.segments['1'].cachedStats.namedStats.unknownStat).toBeUndefined();
-  });
-
-  it('should skip stats with invalid name', async () => {
-    const mockStatsWithInvalidName = {
-      '1': {
-        array: [
-          ...mockStats['1'].array,
-          {
-            name: null,
-            value: 50,
-            unit: 'mm',
-          },
-          {
-            value: 25,
-            unit: 'cm',
-          },
-        ],
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest
-      .spyOn(cstUtilities.segmentation, 'getStatistics')
-      .mockResolvedValue(mockStatsWithInvalidName);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.mean).toBeDefined();
-    expect(Object.keys(result.segments['1'].cachedStats.namedStats)).toHaveLength(1);
-  });
-
-  it('should add volume stat when volume exists in segmentStats and readableText', async () => {
-    console.log('mockSegmentation', mockSegmentation);
-
-    const mockStatsWithVolume = {
-      '1': {
-        array: [...mockStats['1'].array],
-        volume: {
-          value: 250.75,
-          unit: 'mm³',
-        },
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStatsWithVolume);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.volume).toEqual({
-      name: 'volume',
-      label: mockReadableText.volume,
-      value: mockStatsWithVolume['1'].volume.value,
-      unit: mockStatsWithVolume['1'].volume.unit,
+    expect(toNamedStats(planar, readableText).area).toEqual({
+      name: 'area',
+      label: 'Area',
+      value: 40,
+      unit: 'mm² User',
       order: 2,
     });
-  });
-
-  it('should not add volume stat when volume not in readableText', async () => {
-    console.log('mockSegmentation', mockSegmentation);
-
-    const mockStatsWithVolume = {
-      '1': {
-        array: [...mockStats['1'].array],
-        volume: {
-          value: 250.75,
-          unit: 'mm³',
-        },
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStatsWithVolume);
-
-    const readableTextWithoutVolume = {
-      mean: 'Mean',
-      stdDev: 'Standard Deviation',
-    };
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: readableTextWithoutVolume,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.volume).toBeUndefined();
-  });
-
-  it('should not add volume stat when volume already exists in namedStats', async () => {
-    const mockStatsWithVolume = {
-      '1': {
-        array: [
-          {
-            name: 'volume',
-            value: 200.5,
-            unit: 'mm³',
-          },
-        ],
-        volume: {
-          value: 250.75,
-          unit: 'mm³',
-        },
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStatsWithVolume);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.volume).toEqual({
-      name: 'volume',
-      label: mockReadableText.volume,
-      value: mockStatsWithVolume['1'].array[0].value,
-      unit: mockStatsWithVolume['1'].volume.unit,
-      order: 2,
-    });
-  });
-
-  it('should not add volume stat when segmentStats.volume is missing', async () => {
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStats);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.volume).toBeUndefined();
-  });
-
-  it('should handle multiple segments with different stats', async () => {
-    const mockStatsWithMax = {
-      '1': {
-        array: [
-          ...mockStats['1'].array,
-          {
-            name: 'max',
-            value: 200,
-            unit: 'HU',
-          },
-        ],
-      } as cstTypes.NamedStatistics,
-      '2': {
-        array: [
-          {
-            name: 'stdDev',
-            value: 15.2,
-            unit: 'HU',
-          },
-        ],
-        volume: {
-          value: 150.25,
-          unit: 'mm³',
-        },
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStatsWithMax);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats.mean).toEqual({
-      name: mockStatsWithMax['1'].array[0].name,
-      label: mockReadableText.mean,
-      value: mockStatsWithMax['1'].array[0].value,
-      unit: mockStatsWithMax['1'].array[0].unit,
+    expect(toNamedStats(planar, { area: 'Size', mean: 'Mean' }).area).toMatchObject({
+      label: 'Size',
       order: 0,
     });
-    expect(result.segments['1'].cachedStats.namedStats.max).toEqual({
-      name: mockStatsWithMax['1'].array[1].name,
-      label: mockReadableText.max,
-      value: mockStatsWithMax['1'].array[1].value,
-      unit: mockStatsWithMax['1'].array[1].unit,
-      order: 3,
-    });
-    expect(result.segments['2'].cachedStats.namedStats.stdDev).toEqual({
-      name: mockStatsWithMax['2'].array[0].name,
-      label: mockReadableText.stdDev,
-      value: mockStatsWithMax['2'].array[0].value,
-      unit: mockStatsWithMax['2'].array[0].unit,
-      order: 1,
-    });
-    expect(result.segments['2'].cachedStats.namedStats.volume).toEqual({
-      name: 'volume',
-      label: mockReadableText.volume,
-      value: mockStatsWithMax['2'].volume.value,
-      unit: mockStatsWithMax['2'].volume.unit,
-      order: 2,
-    });
-  });
-
-  it('should add empty namedStats when no stats are returned(empty array)', async () => {
-    const mockStatsWithEmptyArray = {
-      '1': {
-        array: [],
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest
-      .spyOn(cstUtilities.segmentation, 'getStatistics')
-      .mockResolvedValue(mockStatsWithEmptyArray);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats).toEqual({});
-  });
-
-  it('should only initialize namedStats when no matching stats are found', async () => {
-    const mockStatsWithUnknownStat = {
-      '1': {
-        array: [
-          {
-            name: 'unknownStat',
-            value: 100,
-            unit: 'unit',
-          },
-        ],
-      } as cstTypes.NamedStatistics,
-    };
-
-    jest
-      .spyOn(cstUtilities.segmentation, 'getStatistics')
-      .mockResolvedValue(mockStatsWithUnknownStat);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats.namedStats).toEqual({});
-  });
-
-  it('should handle segments without array property by initializing cachedStats', async () => {
-    const mockStatsWithNoArray = {
-      '1': {} as cstTypes.NamedStatistics,
-    };
-
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStatsWithNoArray);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentation,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result.segments['1'].cachedStats).toEqual({});
-  });
-
-  it('should not update segment if cachedStats is already initialized and no matching stats are found', async () => {
-    const mockSegmentationWithCachedStats = {
-      segments: {
-        '1': {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            namedStats: {
-              existingStat: {
-                name: 'existing',
-                value: 'test',
-              },
-            },
-          },
-        },
-      },
-    };
-
-    const mockStatsWithNoArray = {
-      '1': {} as cstTypes.NamedStatistics,
-    };
-
-    jest.spyOn(cstUtilities.segmentation, 'getStatistics').mockResolvedValue(mockStatsWithNoArray);
-
-    const result = await updateSegmentationStats({
-      segmentation: mockSegmentationWithCachedStats,
-      segmentationId: 'test-id',
-      readableText: mockReadableText,
-    });
-
-    expect(result).toBe(null);
+    expect(toNamedStats(planar, { mean: 'Mean' })).not.toHaveProperty('area');
   });
 });
 
-describe('updateSegmentBidirectionalStats', () => {
-  const mockSegmentationService = {
-    getSegmentation: jest.fn(),
-  };
+describe('withPlanarSize', () => {
+  const planeStats = {
+    count: { name: 'count', value: 100, unit: null },
+    volume: { name: 'volume', value: 0.1, unit: 'mm³' },
+    lesionGlycolysis: { name: 'lesionGlycolysis', value: 1, unit: 'mm³·SUV' },
+    array: [
+      { name: 'mean', value: 3, unit: 'HU' },
+      { name: 'count', value: 100, unit: null },
+      { name: 'volume', value: 0.1, unit: 'mm³' },
+      { name: 'lesionGlycolysis', value: 1, unit: 'mm³·SUV' },
+    ],
+  } as never;
 
-  const mockAnnotation = {
-    annotationUID: 'test-annotation-uid',
-  };
+  it('gives a plane an area of its pixels instead of a volume of a nominal thickness', () => {
+    const next = withPlanarSize(planeStats, { value: 0.25, unit: 'mm² User' });
 
-  const mockBidirectionalData = {
-    majorAxis: { length: 20.5 },
-    minorAxis: { length: 15.3 },
-    maxMajor: 20.5,
-    maxMinor: 15.3,
-  };
-
-  const defaultParameters = {
-    segmentationId: 'test-id',
-    segmentIndex: 1,
-    bidirectionalData: mockBidirectionalData,
-    // @ts-expect-error - only part of the SegmentationService is needed
-    segmentationService: mockSegmentationService as AppTypes.SegmentationService,
-    annotation: mockAnnotation,
-  };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
+    expect(next.area).toEqual({ name: 'area', label: 'Area', value: 25, unit: 'mm² User' });
+    expect(next.array.map(stat => stat.name)).toEqual(['mean', 'count', 'area']);
+    expect(next).not.toHaveProperty('volume');
+    expect(next).not.toHaveProperty('lesionGlycolysis');
+    expect(Object.keys(toNamedStats(next, readableText))).toEqual(['mean', 'area']);
   });
 
-  it('should return null when segmentationId is missing', () => {
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      segmentationId: '',
-    });
+  it('gives no size without one pixel area', () => {
+    const next = withPlanarSize(planeStats, undefined);
 
-    expect(result).toBe(null);
-    expect(mockSegmentationService.getSegmentation).not.toHaveBeenCalled();
+    expect(next.array.map(stat => stat.name)).toEqual(['mean', 'count']);
+    expect(next).not.toHaveProperty('area');
+    expect(next).not.toHaveProperty('volume');
+  });
+});
+
+describe('getPixelArea', () => {
+  const plain = 'calibrationtest:plain';
+  const other = 'calibrationtest:other';
+  const ultrasound = 'calibrationtest:ultrasound';
+  const region = (minX: number, maxX: number, delta: number) => ({
+    regionLocationMinX0: minX,
+    regionLocationMaxX1: maxX,
+    regionLocationMinY0: 0,
+    regionLocationMaxY1: 9,
+    regionDataType: 1,
+    physicalUnitsXDirection: 3,
+    physicalUnitsYDirection: 3,
+    physicalDeltaX: delta,
+    physicalDeltaY: delta,
   });
 
-  it('should return null when segmentationId is null', () => {
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      segmentationId: null,
-    });
+  beforeAll(() => {
+    // The providers that cornerstone's init registers in the viewer.
+    metaData.addProvider(
+      (type: string, imageId: string) =>
+        csUtils.calibratedPixelSpacingMetadataProvider.get(type, imageId),
+      11000
+    );
+    metaData.addProvider((type: string, imageId: string) =>
+      type === 'calibrationModule' && imageId === ultrasound
+        ? { sequenceOfUltrasoundRegions: [region(0, 4, 0.1), region(5, 9, 0.2)] }
+        : undefined
+    );
+    for (const imageId of [plain, other, ultrasound]) {
+      imageLoader.createAndCacheLocalImage(imageId, {
+        scalarData: new Uint8Array(100),
+        dimensions: [10, 10],
+        spacing: [0.5, 0.25],
+        origin: [0, 0, 0],
+        direction: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      });
+    }
+  });
+  afterEach(() => csUtils.calibratedPixelSpacingMetadataProvider.clear());
 
-    expect(result).toBe(null);
+  it('is the pixel spacing of an image, as the ROI tools measure it', () => {
+    expect(getPixelArea(plain)).toEqual({ value: 0.125, unit: 'mm²' });
   });
 
-  it('should return null when segmentIndex is undefined', () => {
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      segmentIndex: undefined,
-    });
+  it('follows a user calibration of the image', () => {
+    // The calibration line measured 4 mm where the user says 2 mm: scale 4 / 2.
+    csUtils.calibratedPixelSpacingMetadataProvider.add(plain, { type: 'User', scale: 2 } as never);
 
-    expect(result).toBe(null);
+    expect(getPixelArea(plain)).toEqual({ value: 0.125 / 4, unit: 'mm² User' });
+    expect(getPixelArea(other)).toEqual({ value: 0.125, unit: 'mm²' });
   });
 
-  it('should return null when bidirectionalData is missing', () => {
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: null,
+  it('reads the ultrasound region that contains the point', () => {
+    // World x 1 mm is column 2, in the first region; x 3 mm is column 6, in the second.
+    expect(getPixelArea(ultrasound, [[1, 1, 0]])).toEqual({
+      value: expect.closeTo(0.01, 12),
+      unit: 'cm² US Region',
     });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null when segmentation is not found', () => {
-    mockSegmentationService.getSegmentation.mockReturnValue(null);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-    });
-
-    expect(mockSegmentationService.getSegmentation).toHaveBeenCalledWith('test-id');
-    expect(result).toBe(null);
-  });
-
-  it('should return null when segment is not found', () => {
-    const mockSegmentation = {
-      segments: {},
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null when majorAxis is missing', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    const bidirectionalDataWithoutMajorAxis = {
-      majorAxis: null,
-      minorAxis: { length: 15.3 },
-      maxMajor: 20.5,
-      maxMinor: 15.3,
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: bidirectionalDataWithoutMajorAxis,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null when minorAxis is missing', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    const bidirectionalDataWithoutMinorAxis = {
-      majorAxis: { length: 20.5 },
-      minorAxis: null,
-      maxMajor: 20.5,
-      maxMinor: 15.3,
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: bidirectionalDataWithoutMinorAxis,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null when maxMajor is zero', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    const bidirectionalDataWithZeroMajor = {
-      majorAxis: { length: 20.5 },
-      minorAxis: { length: 15.3 },
-      maxMajor: 0,
-      maxMinor: 15.3,
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: bidirectionalDataWithZeroMajor,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null when maxMinor is zero', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    const bidirectionalDataWithZeroMinor = {
-      majorAxis: { length: 20.5 },
-      minorAxis: { length: 15.3 },
-      maxMajor: 20.5,
-      maxMinor: 0,
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: bidirectionalDataWithZeroMinor,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should return null when maxMajor is negative', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    const bidirectionalDataWithNegativeMajor = {
-      majorAxis: { length: 20.5 },
-      minorAxis: { length: 15.3 },
-      maxMajor: -5,
-      maxMinor: 15.3,
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: bidirectionalDataWithNegativeMajor,
-    });
-
-    expect(result).toBe(null);
-  });
-
-  it('should initialize cachedStats when segment has no cachedStats', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-        },
-      },
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-    });
-
-    expect(result.segments[1].cachedStats).toEqual({
-      namedStats: {
-        bidirectional: {
-          name: 'bidirectional',
-          label: 'Bidirectional',
-          annotationUID: 'test-annotation-uid',
-          value: {
-            ...mockBidirectionalData,
-          },
-          unit: 'mm',
-        },
-      },
+    expect(getPixelArea(ultrasound, [[3, 1, 0]])).toEqual({
+      value: expect.closeTo(0.04, 12),
+      unit: 'cm² US Region',
     });
   });
 
-  it('should initialize namedStats when segment has cachedStats but no namedStats', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            existingData: 'test',
-          },
-        },
-      },
-    };
+  it('is undefined for an image that is not loaded', () => {
+    expect(getPixelArea('calibrationtest:missing')).toBeUndefined();
+  });
 
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
+  it('is shared only while every image has the same pixel area', () => {
+    expect(getSharedPixelArea([plain, other])).toEqual({ value: 0.125, unit: 'mm²' });
+    csUtils.calibratedPixelSpacingMetadataProvider.add(other, { type: 'User', scale: 2 } as never);
+    expect(getSharedPixelArea([plain, other])).toBeUndefined();
+    csUtils.calibratedPixelSpacingMetadataProvider.add(plain, { type: 'User', scale: 2 } as never);
+    expect(getSharedPixelArea([plain, other])).toEqual({ value: 0.125 / 4, unit: 'mm² User' });
+    expect(getSharedPixelArea([plain, 'calibrationtest:missing'])).toBeUndefined();
+  });
+});
 
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
+describe('withSegmentStatistics', () => {
+  it('returns new statistics and keeps the other entries', () => {
+    const cachedStats = Object.freeze({
+      center: { world: [1, 2, 3] },
+      bidirectional: { annotationUID: 'b' },
+      namedStats: { old: { name: 'old' } },
     });
 
-    expect(result.segments[1].cachedStats.existingData).toBe('test');
-    expect(result.segments[1].cachedStats.namedStats).toEqual({
+    const next = withSegmentStatistics(cachedStats, stats, readableText);
+
+    expect(next).not.toBe(cachedStats);
+    expect(next.center).toEqual({ world: [1, 2, 3] });
+    expect(next.bidirectional).toEqual({ annotationUID: 'b' });
+    expect(Object.keys(next.namedStats)).toEqual(['mean', 'max', 'volume']);
+    expect(next).not.toHaveProperty('dimensionGroupNumber');
+  });
+
+  it('names the dimension group the statistics describe', () => {
+    const next = withSegmentStatistics({ dimensionGroupNumber: 2 }, stats, readableText, 5);
+    expect(next.dimensionGroupNumber).toBe(5);
+    expect(withSegmentStatistics(next, stats, readableText)).not.toHaveProperty(
+      'dimensionGroupNumber'
+    );
+  });
+
+  it('changes nothing without statistics', () => {
+    expect(withSegmentStatistics({}, undefined, readableText)).toBeUndefined();
+  });
+});
+
+describe('withBidirectionalStats', () => {
+  // A calibration line said the image measures half of its pixel spacing.
+  const measurement = { length: 36, width: 14, unit: 'mm User' };
+
+  it('keeps the annotation and its measurement, in its unit, beside the statistics', () => {
+    const cachedStats = Object.freeze({ namedStats: { mean: { name: 'mean' } } });
+    const next = withBidirectionalStats(cachedStats, 'bidi', measurement);
+
+    expect(next).toEqual({
+      namedStats: { mean: { name: 'mean' } },
       bidirectional: {
-        name: 'bidirectional',
-        label: 'Bidirectional',
-        annotationUID: 'test-annotation-uid',
-        value: {
-          ...mockBidirectionalData,
-        },
-        unit: 'mm',
+        annotationUID: 'bidi',
+        unit: 'mm User',
+        value: { maxMajor: 36, maxMinor: 14 },
       },
     });
   });
 
-  it('should add bidirectional stats to existing namedStats', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            namedStats: {
-              existingStat: {
-                name: 'existing',
-                value: 'test',
-              },
-            },
-          },
-        },
+  it('refuses a measurement without lengths, unit or annotation', () => {
+    expect(withBidirectionalStats({}, 'bidi', { ...measurement, width: 0 })).toBeUndefined();
+    expect(withBidirectionalStats({}, 'bidi', { ...measurement, length: NaN })).toBeUndefined();
+    expect(withBidirectionalStats({}, 'bidi', { ...measurement, unit: '' })).toBeUndefined();
+    expect(withBidirectionalStats({}, undefined, measurement)).toBeUndefined();
+    expect(withBidirectionalStats({}, 'bidi', undefined)).toBeUndefined();
+  });
+
+  it('removes a measurement', () => {
+    expect(withoutBidirectionalStats({ a: 1, bidirectional: {} })).toEqual({ a: 1 });
+    expect(withoutBidirectionalStats({ a: 1 })).toBeUndefined();
+  });
+});
+
+describe('the bidirectional annotations of a segment', () => {
+  const frameOfReference = 'calibrationtest-frame';
+  const points = [
+    [0, 0, 0],
+    [30, 0, 0],
+    [15, -5, 0],
+    [15, 5, 0],
+  ];
+  /** A segment bidirectional as Cornerstone stores it once a pane measured it. */
+  const record = (
+    annotationUID: string,
+    segmentIndex: number,
+    measured: Record<string, unknown> | undefined,
+    toolName = SegmentBidirectionalTool.toolName
+  ) =>
+    ({
+      annotationUID,
+      invalidated: false,
+      metadata: {
+        toolName,
+        FrameOfReferenceUID: frameOfReference,
+        referencedImageId: 'calibrationtest:plain',
+        segmentationId: 'seg',
+        segmentIndex,
       },
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-    });
-
-    expect(
-      (result.segments[1].cachedStats.namedStats as { existingStat: cstTypes.NamedStatistics })
-        .existingStat
-    ).toEqual({
-      name: 'existing',
-      value: 'test',
-    });
-    expect(
-      (result.segments[1].cachedStats.namedStats as { bidirectional: cstTypes.NamedStatistics })
-        .bidirectional
-    ).toEqual({
-      name: 'bidirectional',
-      label: 'Bidirectional',
-      annotationUID: 'test-annotation-uid',
-      value: {
-        ...mockBidirectionalData,
+      data: {
+        handles: { points: points.map(point => [...point]) },
+        cachedStats: measured ? { 'imageId:calibrationtest:plain': measured } : {},
       },
-      unit: 'mm',
+    }) as never;
+
+  beforeAll(() => addTool(SegmentBidirectionalTool));
+  afterEach(() => annotation.state.removeAllAnnotations());
+
+  it('are found by segment, and only those of the segment bidirectional tool', () => {
+    annotation.state.addAnnotation(record('one', 1, undefined));
+    annotation.state.addAnnotation(record('two', 2, undefined));
+    annotation.state.addAnnotation(record('length', 1, undefined, 'Length'));
+
+    expect(getSegmentBidirectionalAnnotations('seg', 1).map(a => a.annotationUID)).toEqual(['one']);
+    expect(getSegmentBidirectionalAnnotations('seg').map(a => a.annotationUID)).toEqual([
+      'one',
+      'two',
+    ]);
+    expect(getSegmentBidirectionalAnnotations('other')).toEqual([]);
+  });
+
+  it('give the measurement the annotation shows, in the unit of its calibration', () => {
+    annotation.state.addAnnotation(
+      record('measured', 1, { length: 30.5, width: 10, unit: 'mm User' })
+    );
+
+    expect(getBidirectionalMeasurement('measured')).toEqual({
+      length: 30.5,
+      width: 10,
+      unit: 'mm User',
     });
   });
 
-  it('should update bidirectional stats with correct data structure', () => {
-    const mockSegmentation = {
-      segments: {
-        1: {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            namedStats: {},
-          },
-        },
-      },
-    };
+  it('give no measurement before a pane measured the current handles', () => {
+    annotation.state.addAnnotation(record('pending', 1, undefined));
+    annotation.state.addAnnotation(record('moved', 2, { length: 30, width: 10, unit: 'mm' }));
+    // A drag of a handle: the stored result is of the old handles.
+    annotation.state.getAnnotation('moved').data.handles.points[1] = [40, 0, 0];
 
-    const customBidirectionalData = {
-      majorAxis: { length: 25.7 },
-      minorAxis: { length: 18.9 },
-      maxMajor: 25.7,
-      maxMinor: 18.9,
-    };
-
-    const customAnnotation = {
-      annotationUID: 'custom-annotation-uid',
-    };
-
-    mockSegmentationService.getSegmentation.mockReturnValue(mockSegmentation);
-
-    const result = updateSegmentBidirectionalStats({
-      ...defaultParameters,
-      bidirectionalData: customBidirectionalData,
-      annotation: customAnnotation,
-    });
-
-    expect(
-      (result.segments[1].cachedStats.namedStats as { bidirectional: cstTypes.NamedStatistics })
-        .bidirectional
-    ).toEqual({
-      name: 'bidirectional',
-      label: 'Bidirectional',
-      annotationUID: 'custom-annotation-uid',
-      value: {
-        ...customBidirectionalData,
-      },
-      unit: 'mm',
-    });
+    expect(getBidirectionalMeasurement('pending')).toBeUndefined();
+    expect(getBidirectionalMeasurement('moved')).toBeUndefined();
+    expect(getBidirectionalMeasurement('missing')).toBeUndefined();
   });
 });

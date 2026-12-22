@@ -3,18 +3,17 @@ import { CommandsManager, HotkeysManager } from '../classes';
 import { ExtensionManager } from '../extensions';
 import { ServicesManager } from '../services';
 
-interface SystemContextProviderProps {
-  children: React.ReactNode | React.ReactNode[] | ((...args: any[]) => React.ReactNode);
+interface SystemContext {
   servicesManager: ServicesManager;
   commandsManager: CommandsManager;
   extensionManager: ExtensionManager;
   hotkeysManager: HotkeysManager;
 }
 
-const systemContext = createContext(null);
+const systemContext = createContext<SystemContext>(null);
 const { Provider } = systemContext;
 
-export const useSystem = () => useContext<SystemContextProviderProps>(systemContext);
+export const useSystem = () => useContext(systemContext);
 
 export function SystemContextProvider({
   children,
@@ -22,7 +21,7 @@ export function SystemContextProvider({
   commandsManager,
   extensionManager,
   hotkeysManager,
-}: SystemContextProviderProps) {
+}: React.PropsWithChildren<SystemContext>) {
   return (
     <Provider value={{ servicesManager, commandsManager, extensionManager, hotkeysManager }}>
       {children}

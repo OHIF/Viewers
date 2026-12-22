@@ -22,7 +22,8 @@
   ],
   "publishConfig": {
     "access": "public",
-    "module": "dist/ohif-extension-default.umd.js"
+    "module": "dist/ohif-extension-default.umd.js",
+    "types": "dist/types/index.d.ts"
   },
   "scripts": {
     "clean": "shx rm -rf dist",
@@ -30,18 +31,23 @@
     "dev": "cross-env NODE_ENV=development rspack build --config .rspack/rspack.dev.js --watch",
     "dev:dicom-pdf": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
-    "build:package-1": "pnpm run build",
+    "build:types": "node ../../scripts/build-declarations.mjs",
+    "build:package-1": "pnpm run build && pnpm run build:types",
     "start": "pnpm run dev",
     "test:unit": "jest --watchAll",
     "test:unit:ci": "jest --ci --runInBand --collectCoverage --passWithNoTests"
   },
   "peerDependencies": {
-    "@cornerstonejs/metadata": "5.29.8",
+    "@cornerstonejs/core": "6.0.0-beta.20",
+    "@cornerstonejs/dicom-image-loader": "6.0.0-beta.20",
+    "@cornerstonejs/metadata": "6.0.0-beta.20",
+    "@cornerstonejs/tools": "6.0.0-beta.20",
     "@ohif/core": "workspace:*",
     "@ohif/i18n": "workspace:*",
     "@ohif/ui-next": "workspace:*",
     "dcmjs": "1.1.0",
     "dicomweb-client": "0.10.4",
+    "gl-matrix": "3.4.3",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-i18next": "12.3.1",
@@ -51,11 +57,14 @@
   "dependencies": {
     "@babel/runtime": "7.29.7",
     "@cornerstonejs/calculate-suv": "1.1.0",
-    "@cornerstonejs/utils": "5.29.8",
+    "@cornerstonejs/utils": "6.0.0-beta.20",
+    "@tanstack/table-core": "9.1.2",
     "lodash.get": "4.4.2",
     "lodash.uniqby": "4.7.0",
     "query-string": "10.0.0",
-    "react-color": "2.19.3"
+    "react-color": "2.19.3",
+    "react-resizable-panels": "2.1.9",
+    "zustand": "4.5.5"
   },
   "devDependencies": {
     "cross-env": "7.0.3",
