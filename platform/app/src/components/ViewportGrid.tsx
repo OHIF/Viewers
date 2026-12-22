@@ -189,8 +189,11 @@ function getSourceComponent(
   );
 }
 
-function UnsupportedViewport() {
+function UnsupportedViewport({ onViewportReady }: { onViewportReady?: () => void }) {
   const { t } = useTranslation('Messages');
+  React.useEffect(() => {
+    onViewportReady?.();
+  }, [onViewportReady]);
   return (
     <div
       role="status"

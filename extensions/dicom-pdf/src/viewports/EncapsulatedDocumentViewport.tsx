@@ -81,11 +81,13 @@ function DocumentContent({
 }) {
   const { t } = useTranslation('EncapsulatedDocument');
   const { getDocument } = source;
+  // A new revision gives the same display set another document, so the loaded
+  // one is known by its loader. Its object URL is revoked with that loader.
   const [loadedFor, setLoadedFor] = useState<{
-    source: DocumentDisplaySet;
+    getDocument: DocumentDisplaySet['getDocument'];
     result: LoadedDocument;
   }>();
-  const result = loadedFor?.source === source ? loadedFor.result : undefined;
+  const result = loadedFor?.getDocument === getDocument ? loadedFor.result : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,21 +103,23 @@ function DocumentContent({
         if (loaded.ok) {
           revoke = loaded.revoke;
         }
-        setLoadedFor({ source, result: loaded });
+        setLoadedFor({ getDocument, result: loaded });
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setLoadedFor({ source, result: { ok: false, reason: 'retrieve-failed' } });
+          setLoadedFor({ getDocument, result: { ok: false, reason: 'retrieve-failed' } });
         }
       });
     return () => {
       controller.abort();
       revoke?.();
     };
-  }, [getDocument, source]);
+  }, [getDocument]);
 
+  // A document that cannot be shown is final too: the pane says why, and has no
+  // retry. It must not keep the rest of the layout from being ready.
   useEffect(() => {
-    if (result?.ok) {
+    if (result) {
       onViewportReady?.();
     }
   }, [result, onViewportReady]);

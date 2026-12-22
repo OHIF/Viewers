@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import ViewportGridService from '@ohif/core/src/services/ViewportGridService';
 import EncapsulatedDocumentViewport from './EncapsulatedDocumentViewport';
 import type { LoadedDocument } from '../utils/loadDisplayableDocument';
 
@@ -18,6 +19,7 @@ function request(uid: string) {
   const getDocument = jest.fn((_options: { signal: AbortSignal }) => pending);
   const source = { displaySetInstanceUID: uid, label: uid, getDocument };
   return {
+    source,
     resolve,
     getDocument,
     render: (onViewportReady: () => void) =>
@@ -73,8 +75,10 @@ test('a replacement row with the same UID never shows the prior document or its 
   const { container, rerender } = render(a.render(ready));
   await act(async () => a.resolve({ ok: false, reason: 'signature-mismatch' }));
   expect(screen.getByText('Document content does not match its declared type')).toBeTruthy();
+  ready.mockClear();
   rerender(b.render(ready));
   expect(screen.getByText('Loading document...')).toBeTruthy();
+  expect(ready).not.toHaveBeenCalled();
   await act(async () =>
     b.resolve({
       ok: true,
@@ -86,5 +90,48 @@ test('a replacement row with the same UID never shows the prior document or its 
   const frame = container.querySelector('iframe');
   expect(frame.getAttribute('sandbox')).toBe('');
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(ready).toHaveBeenCalledTimes(1);
+});
+
+test('a document that cannot be shown does not hold back the rest of the layout', async () => {
+  const displaySets = { ct: {}, pdf: {} };
+  const displaySetService = { getDisplaySetByUID: (id: string) => displaySets[id] };
+  const grid = new ViewportGridService({
+    servicesManager: { services: { displaySetService } } as never,
+  });
+  const onReady = jest.fn();
+  grid.setLayout({
+    numRows: 1,
+    numCols: 2,
+    onReady,
+    findOrCreateViewport: position => ({
+      viewportOptions: { viewportId: ['ct', 'pdf'][position] },
+      displaySetInstanceUIDs: [['ct', 'pdf'][position]],
+    }),
+  });
+  const document = request('pdf');
+  render(document.render(() => grid.markViewportReady('pdf', grid.getAssignment('pdf'))));
+  grid.markViewportReady('ct', grid.getAssignment('ct'));
+  expect(onReady).not.toHaveBeenCalled();
+  await act(async () => document.resolve({ ok: false, reason: 'retrieve-failed' }));
+  expect(screen.getByText('Unable to retrieve this document')).toBeTruthy();
+  expect(onReady).toHaveBeenCalledTimes(1);
+});
+
+test('a new revision of the open document never leaves the revoked one on screen', async () => {
+  const first = request('uid');
+  const next = request('uid');
+  const { container, rerender } = render(first.render(jest.fn()));
+  const old = pdf('first');
+  await act(async () => first.resolve(old));
+  // An update keeps the display set and gives it the document of the new revision.
+  first.source.getDocument = next.getDocument;
+  const ready = jest.fn();
+  rerender(first.render(ready));
+  expect(old.revoke).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('object')).toBeNull();
+  expect(ready).not.toHaveBeenCalled();
+  await act(async () => next.resolve(pdf('next')));
+  expect(container.querySelector('object').getAttribute('data')).toBe('blob:next');
   expect(ready).toHaveBeenCalledTimes(1);
 });

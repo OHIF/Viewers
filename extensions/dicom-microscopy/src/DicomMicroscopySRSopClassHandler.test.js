@@ -95,6 +95,31 @@ describe('DicomMicroscopySRSopClassHandler extendDisplaySet', () => {
     expect(displaySet.resolveReferences()).toEqual([slide.displaySetInstanceUID]);
   });
 
+  it('finds its slide by its first region, although its first group has none', () => {
+    const slide = id => ({
+      displaySetInstanceUID: id,
+      Modality: 'SM',
+      StudyInstanceUID: 'study-1',
+      SeriesInstanceUID: id,
+      FrameOfReferenceUID: id + '-frame',
+    });
+    const displaySetService = { getActiveDisplaySets: () => [slide('a'), slide('b')] };
+    const stored = report('sr-1', 'b-frame');
+    const [measurements] = stored.ContentSequence;
+    measurements.ContentSequence.unshift({
+      ConceptNameCodeSequence: { CodeValue: '125007' },
+      ContentSequence: [],
+    });
+    const displaySet = { displaySetInstanceUID: 'sr-ds', instances: [stored] };
+
+    getDicomMicroscopySRSopClassHandler().extendDisplaySet(displaySet, {
+      servicesManager: { services: { displaySetService, microscopyService: {} } },
+      extensionManager: {},
+    });
+
+    expect(displaySet.resolveReferences()).toEqual(['b']);
+  });
+
   // `DisplaySetService.load` calls the load with its options; the report draws
   // on the slide that it references.
   it('loads on its source display set whatever options the service passes', async () => {

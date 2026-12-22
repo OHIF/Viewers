@@ -155,7 +155,7 @@ function DicomMicroscopyViewport({
   ]);
 
   useEffect(() => {
-    if (status === 'ready') {
+    if (status !== 'loading') {
       onViewportReady?.();
     }
   }, [status, onViewportReady]);

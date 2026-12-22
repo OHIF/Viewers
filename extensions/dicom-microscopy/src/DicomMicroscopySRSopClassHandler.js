@@ -1,5 +1,5 @@
 import loadSR from './utils/loadSR';
-import toArray from './utils/toArray';
+import { getContentItems, getMeasurementGroups } from './utils/contentItems';
 import DCM_CODE_VALUES from './utils/dcmCodeValues';
 import { configureSlideOverlay } from './utils/getSourceDisplaySet';
 
@@ -29,22 +29,11 @@ function _extendDisplaySet(displaySet, options) {
   _applyFields(displaySet, options);
 }
 
+/** The frame of reference of the first region in the report. A measurement group can have none. */
 function _getReferencedFrameOfReferenceUID(naturalizedDataset) {
-  const { ContentSequence } = naturalizedDataset;
-
-  const imagingMeasurementsContentItem = toArray(ContentSequence).find(
-    ci => ci?.ConceptNameCodeSequence?.CodeValue === DCM_CODE_VALUES.IMAGING_MEASUREMENTS
-  );
-
-  const firstMeasurementGroupContentItem = toArray(
-    imagingMeasurementsContentItem?.ContentSequence
-  ).find(ci => ci?.ConceptNameCodeSequence?.CodeValue === DCM_CODE_VALUES.MEASUREMENT_GROUP);
-
-  const imageRegionContentItem = toArray(firstMeasurementGroupContentItem?.ContentSequence).find(
-    ci => ci?.ConceptNameCodeSequence?.CodeValue === DCM_CODE_VALUES.IMAGE_REGION
-  );
-
-  return imageRegionContentItem?.ReferencedFrameOfReferenceUID;
+  return getMeasurementGroups(naturalizedDataset)
+    .flatMap(group => getContentItems(group, DCM_CODE_VALUES.IMAGE_REGION))
+    .find(region => region.ReferencedFrameOfReferenceUID)?.ReferencedFrameOfReferenceUID;
 }
 
 /**

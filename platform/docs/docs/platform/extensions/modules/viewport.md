@@ -94,18 +94,19 @@ The extension's wrapper adds the managers, for example `servicesManager` and
 
 ## Ready and committed
 
-A pane is ready when its host shows the current assignment. The host calls
-`onViewportReady()` then; the grid marks the pane ready for that assignment
+A pane is ready when its host shows the current assignment or a final error.
+The host calls `onViewportReady()` once that result is visible. The grid marks the pane ready for that assignment
 (`viewportGridService.markViewportReady`). When every pane of a layout is ready,
 the grid fires `VIEWPORTS_READY` and the layout's `onReady` runs, for example
 the `onViewportDataInitialized` callbacks of a hanging protocol. A host that
 never calls it keeps the layout from being ready.
 
-The PDF host calls it once its document loaded:
+For example, the PDF host reports both a loaded document and a failure that
+the user can see. While the document is loading, `result` is undefined.
 
 ```jsx title="extensions/dicom-pdf/src/viewports/EncapsulatedDocumentViewport.tsx (simplified)"
 useEffect(() => {
-  if (result?.ok) {
+  if (result) {
     onViewportReady?.();
   }
 }, [result, onViewportReady]);

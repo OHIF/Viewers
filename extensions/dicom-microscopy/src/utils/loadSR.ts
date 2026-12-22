@@ -1,156 +1,141 @@
-import dcmjs from 'dcmjs';
-
+import { getContentItems, getMeasurementGroups } from './contentItems';
 import DCM_CODE_VALUES from './dcmCodeValues';
 import toArray from './toArray';
 
-const MeasurementReport = dcmjs.adapters.DICOMMicroscopyViewer.MeasurementReport;
+/** The scoord3d classes of the slide viewer, by the Graphic Type of the regions they draw. */
+const SHAPES = {
+  ELLIPSE: 'Ellipse',
+  POINT: 'Point',
+  POLYGON: 'Polygon',
+  POLYLINE: 'Polyline',
+};
 
+/**
+ * Prepares the regions of a stored report for its slide, each with the label of
+ * its own measurement group. A finding that cannot be drawn does not reject the
+ * others: the user is told which findings are not shown.
+ */
 // Define as async so that it returns a promise, expected by the ViewportGrid
 export default async function loadSR(
   microscopyService,
   microscopySRDisplaySet,
   referencedDisplaySet
 ) {
+  const { instance } = microscopySRDisplaySet;
+  if (
+    toArray(instance.ContentTemplateSequence)[0]?.TemplateIdentifier !== '1500' ||
+    !getContentItems(instance, DCM_CODE_VALUES.IMAGING_MEASUREMENTS).length
+  ) {
+    throw new Error('Only the imaging measurements of a TID 1500 report can be shown on a slide.');
+  }
   const frame =
     microscopySRDisplaySet.ReferencedFrameOfReferenceUID ??
     referencedDisplaySet.FrameOfReferenceUID;
-  return _getROIsFromToolState(microscopyService, microscopySRDisplaySet.instance, frame);
-}
-
-async function _getROIsFromToolState(microscopyService, naturalizedDataset, FrameOfReferenceUID) {
-  const toolState = MeasurementReport.generateToolState(naturalizedDataset);
-  const tools = Object.getOwnPropertyNames(toolState);
+  // Each level of a slide can have its own frame of reference.
+  const slideFrames = [referencedDisplaySet, ...(referencedDisplaySet.instances ?? [])].map(
+    level => level.FrameOfReferenceUID
+  );
   // Does a dynamic import to prevent the bundler from rebuilding the library
   const DICOMMicroscopyViewer = await microscopyService.importDicomMicroscopyViewer();
 
-  const measurementGroupContentItems = _getMeasurementGroups(naturalizedDataset);
-
   const rois = [];
   const labels = [];
-
-  tools.forEach(t => {
-    const toolSpecificToolState = toolState[t];
-    let scoord3d;
-
-    const capsToolType = t.toUpperCase();
-
-    const measurementGroupContentItemsForTool = measurementGroupContentItems.filter(mg => {
-      const imageRegionContentItem = toArray(mg.ContentSequence).find(
-        ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.IMAGE_REGION
-      );
-
-      return imageRegionContentItem.GraphicType === capsToolType;
-    });
-
-    toolSpecificToolState.forEach((coordinates, index) => {
-      const properties: Record<string, unknown> = {};
-
-      const options = {
-        coordinates,
-        frameOfReferenceUID: FrameOfReferenceUID,
-      };
-
-      if (t === 'Polygon') {
-        scoord3d = new DICOMMicroscopyViewer.scoord3d.Polygon(options);
-      } else if (t === 'Polyline') {
-        scoord3d = new DICOMMicroscopyViewer.scoord3d.Polyline(options);
-      } else if (t === 'Point') {
-        scoord3d = new DICOMMicroscopyViewer.scoord3d.Point(options);
-      } else if (t === 'Ellipse') {
-        scoord3d = new DICOMMicroscopyViewer.scoord3d.Ellipse(options);
-      } else {
-        throw new Error('Unsupported tool type');
-      }
-
-      const measurementGroup = measurementGroupContentItemsForTool[index];
-      const findingGroup = toArray(measurementGroup.ContentSequence).find(
-        ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.FINDING
-      );
-
-      const trackingGroup = toArray(measurementGroup.ContentSequence).find(
-        ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.TRACKING_UNIQUE_IDENTIFIER
-      );
-
-      /**
-       * Extract presentation state from tracking identifier.
-       * Currently is stored in SR but should be stored in its tags.
-       */
-      if (trackingGroup) {
-        const regExp = /\(([^)]+)\)/;
-        const matches = regExp.exec(trackingGroup.TextValue);
-        if (matches && matches[1]) {
-          const state = JSON.parse(matches[1]);
-          properties.presentationState = state;
-          properties.marker = state.marker;
+  const notShown: string[] = [];
+  getMeasurementGroups(instance).forEach((group, index) => {
+    const [finding] = getContentItems(group, DCM_CODE_VALUES.FINDING);
+    // An undefined label would ask the user to label the stored region.
+    const label = finding?.ConceptCodeSequence?.CodeValue ?? '';
+    const name = `"${label || `Finding ${index + 1}`}"`;
+    const regions = getContentItems(group, DCM_CODE_VALUES.IMAGE_REGION);
+    if (!regions.length) {
+      notShown.push(`${name} (no region)`);
+    }
+    regions.forEach(region => {
+      const { ReferencedFrameOfReferenceUID: regionFrame } = region;
+      try {
+        if (regionFrame && !slideFrames.includes(regionFrame)) {
+          throw new Error('region on another slide');
         }
-      }
-
-      let measurements = toArray(measurementGroup.ContentSequence).filter(ci =>
-        [
-          DCM_CODE_VALUES.LENGTH,
-          DCM_CODE_VALUES.AREA,
-          DCM_CODE_VALUES.SHORT_AXIS,
-          DCM_CODE_VALUES.LONG_AXIS,
-          DCM_CODE_VALUES.ELLIPSE_AREA,
-        ].includes(ci.ConceptNameCodeSequence.CodeValue)
-      );
-
-      let evaluations = toArray(measurementGroup.ContentSequence).filter(ci =>
-        [DCM_CODE_VALUES.TRACKING_UNIQUE_IDENTIFIER].includes(ci.ConceptNameCodeSequence.CodeValue)
-      );
-
-      /**
-       * TODO: Resolve bug in DCMJS.
-       * ConceptNameCodeSequence should be a sequence with only one item.
-       */
-      evaluations = evaluations.map(evaluation => {
-        const e = { ...evaluation };
-        e.ConceptNameCodeSequence = toArray(e.ConceptNameCodeSequence);
-        return e;
-      });
-
-      /**
-       * TODO: Resolve bug in DCMJS.
-       * ConceptNameCodeSequence should be a sequence with only one item.
-       */
-      measurements = measurements.map(measurement => {
-        const m = { ...measurement };
-        m.ConceptNameCodeSequence = toArray(m.ConceptNameCodeSequence);
-        return m;
-      });
-
-      if (measurements && measurements.length) {
-        properties.measurements = measurements;
-      }
-
-      if (evaluations && evaluations.length) {
-        properties.evaluations = evaluations;
-      }
-
-      const roi = new DICOMMicroscopyViewer.roi.ROI({ scoord3d, properties });
-      rois.push(roi);
-
-      if (findingGroup) {
-        labels.push(findingGroup.ConceptCodeSequence.CodeValue);
-      } else {
-        labels.push('');
+        rois.push(createROI(DICOMMicroscopyViewer, group, region, regionFrame || frame));
+        labels.push(label);
+      } catch (error) {
+        notShown.push(`${name} (${error.message})`);
       }
     });
   });
 
+  if (notShown.length) {
+    const message = `The viewer cannot show these findings on the slide: ${notShown.join('; ')}.`;
+    console.warn(message);
+    microscopyService.servicesManager.services.uiNotificationService?.show({
+      title: 'Microscopy findings not shown',
+      message,
+      type: 'warning',
+    });
+  }
   return { rois, labels };
 }
 
-function _getMeasurementGroups(naturalizedDataset) {
-  const { ContentSequence } = naturalizedDataset;
+/** @throws when the slide viewer cannot draw the region. */
+function createROI({ roi, scoord3d }, group, region, frameOfReferenceUID: string) {
+  const { GraphicData, GraphicType, ValueType } = region;
+  const shape = SHAPES[GraphicType];
+  // A 2D region is in the pixels of one image, not in slide coordinates.
+  if (!shape || ValueType === 'SCOORD') {
+    throw new Error(`unsupported ${ValueType} ${GraphicType} region`);
+  }
+  // A missing value is null in DICOM JSON, and Number(null) is a coordinate: 0.
+  const numbers = Array.from(GraphicData ?? [], value => {
+    if (typeof value === 'number') {
+      return value;
+    }
+    return typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  });
+  if (!numbers.length || numbers.length % 3 || !numbers.every(Number.isFinite)) {
+    throw new Error('region with missing coordinates');
+  }
+  const points: number[][] = [];
+  for (let i = 0; i < numbers.length; i += 3) {
+    points.push(numbers.slice(i, i + 3));
+  }
 
-  const imagingMeasurementsContentItem = toArray(ContentSequence).find(
-    ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.IMAGING_MEASUREMENTS
+  const [tracking] = getContentItems(group, DCM_CODE_VALUES.TRACKING_UNIQUE_IDENTIFIER);
+  const presentationState = getPresentationState(tracking?.TextValue);
+  const measurements = getContentItems(
+    group,
+    DCM_CODE_VALUES.LENGTH,
+    DCM_CODE_VALUES.AREA,
+    DCM_CODE_VALUES.SHORT_AXIS,
+    DCM_CODE_VALUES.LONG_AXIS,
+    DCM_CODE_VALUES.ELLIPSE_AREA
   );
+  return new roi.ROI({
+    scoord3d: new scoord3d[shape]({
+      coordinates: shape === 'Point' ? numbers : points,
+      frameOfReferenceUID,
+    }),
+    // Do not pass the tracking name as an evaluation. The slide viewer takes a
+    // region with an evaluation and no measurements for a text, and hides its shape.
+    properties: {
+      ...(presentationState && { presentationState, marker: presentationState.marker }),
+      // The slide viewer reads the concept name as a list.
+      measurements: measurements.map(item => ({
+        ...item,
+        ConceptNameCodeSequence: toArray(item.ConceptNameCodeSequence),
+      })),
+    },
+  });
+}
 
-  const measurementGroupContentItems = toArray(
-    imagingMeasurementsContentItem.ContentSequence
-  ).filter(ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.MEASUREMENT_GROUP);
-
-  return measurementGroupContentItems;
+/**
+ * OHIF stored the presentation state of a region at the end of its tracking
+ * name, as in `ROI #1({"marker":"arrow"})`. Other parentheses are part of the name.
+ */
+function getPresentationState(trackingName: string) {
+  const [, json] = /\((\{.*\})\)$/s.exec(trackingName) ?? [];
+  try {
+    return json && JSON.parse(json);
+  } catch {
+    return undefined;
+  }
 }
