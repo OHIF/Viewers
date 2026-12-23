@@ -272,7 +272,7 @@ class CornerstoneViewportService
     try {
       this.renderingEngine?.destroy?.();
     } catch (e) {
-      OHIF.log.warn('Rendering engine not destroyed', e);
+      OHIF.log.warn('Rendering engine not destroyed:', e);
     }
     this.viewportsDisplaySets.clear();
     this.renderingEngine = null;
@@ -1682,7 +1682,7 @@ class CornerstoneViewportService
       renderingEngine.render();
     } catch (e) {
       // This can happen if the resize is too close to navigation or shutdown
-      OHIF.log.warn('Caught resize exception', e);
+      OHIF.log.warn('Caught resize exception:', e);
     }
   }
 
