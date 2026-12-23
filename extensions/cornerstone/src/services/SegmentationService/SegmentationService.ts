@@ -138,9 +138,6 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
   // segment that is not selected has no entry. Each highlight runs as a
   // requestAnimationFrame loop that stops as soon as its entry is no longer current.
   private _segmentHighlights = new Map<string, SegmentHighlight>();
-  private _inFlightRepresentationAdds = new Map<string, Promise<void>>();
-  private _inFlightStackToVolumeConversions = new Map<string, Promise<void>>();
-  private _generation = 0;
   readonly EVENTS = EVENTS;
 
   constructor({ servicesManager }) {
@@ -177,13 +174,6 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
 
   public onModeExit(): void {
     this.destroy();
-  }
-
-  public reset(): void {
-    super.reset();
-    this._generation += 1;
-    this._inFlightRepresentationAdds.clear();
-    this._inFlightStackToVolumeConversions.clear();
   }
 
   /**
@@ -384,103 +374,57 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
       );
     }
 
-    const startGeneration = this._generation;
+    const colorLUTIndex = this._segmentationIdToColorLUTIndexMap.get(segmentationId);
+
+    let isConverted = false;
 
     const defaultRepresentationType: csToolsEnums.SegmentationRepresentations =
       isVolume3DViewportType(csViewport) ? SURFACE : LABELMAP;
     let representationTypeToUse = type || defaultRepresentationType;
-    const inFlightKey = `${viewportId}:${segmentationId}:${representationTypeToUse}`;
-    let existingAdd = this._inFlightRepresentationAdds.get(inFlightKey);
 
-    while (existingAdd) {
-      try {
-        await existingAdd;
-        return;
-      } catch (error) {
+    if (representationTypeToUse === LABELMAP) {
+      ({ representationTypeToUse, isConverted } = await this._segBackend(
+        csViewport
+      ).classifyAndPrepareLabelmapAdd(
+        csViewport,
+        segmentation,
+        viewportId,
+        segmentationId,
+        representationTypeToUse
+      ));
+
+      // Overlap precondition: an overlapping SEG is registered as multiple labelmap
+      // layers, but cornerstone only stacks them (slice rendering) when the viewport
+      // renders as a volume slice (VTK_VOLUME_SLICE) — i.e. an MPR/volume viewport. On
+      // a stack/acquisition viewport the render plan falls back to a single layer, so
+      // only the primary group is visible. Warn rather than fail silently.
+      const labelmapLayers = segmentation?.representationData?.[LABELMAP]?.labelmaps;
+      const isOverlapping = labelmapLayers && Object.keys(labelmapLayers).length > 1;
+      if (
+        isOverlapping &&
+        isNextViewport(csViewport) &&
+        !csUtils.viewportIsInVolumeMode(csViewport)
+      ) {
         console.warn(
-          `Concurrent addSegmentationRepresentation failed for "${inFlightKey}", retrying:`,
-          error
+          `Overlapping segmentation ${segmentationId} has multiple labelmap layers, but ` +
+            `viewport ${viewportId} does not render as a volume slice (VTK_VOLUME_SLICE); ` +
+            `only the primary layer will be visible. Display the segmentation in an ` +
+            `MPR/volume layout to see all overlapping segments.`
         );
-        if (this._generation !== startGeneration) {
-          return;
-        }
-        existingAdd = this._inFlightRepresentationAdds.get(inFlightKey);
       }
     }
 
-    const addPromise = (async () => {
-      const colorLUTIndex = this._segmentationIdToColorLUTIndexMap.get(segmentationId);
+    await this._addSegmentationRepresentation(
+      viewportId,
+      segmentationId,
+      representationTypeToUse,
+      colorLUTIndex,
+      isConverted,
+      config
+    );
 
-      let isConverted = false;
-
-      if (representationTypeToUse === LABELMAP) {
-        ({ representationTypeToUse, isConverted } = await this._segBackend(
-          csViewport
-        ).classifyAndPrepareLabelmapAdd(
-          csViewport,
-          segmentation,
-          viewportId,
-          segmentationId,
-          representationTypeToUse
-        ));
-
-        if (this._generation !== startGeneration) {
-          return;
-        }
-
-        // Overlap precondition: an overlapping SEG is registered as multiple labelmap
-        // layers, but cornerstone only stacks them (slice rendering) when the viewport
-        // renders as a volume slice (VTK_VOLUME_SLICE) — i.e. an MPR/volume viewport. On
-        // a stack/acquisition viewport the render plan falls back to a single layer, so
-        // only the primary group is visible. Warn rather than fail silently.
-        const labelmapLayers = segmentation?.representationData?.[LABELMAP]?.labelmaps;
-        const isOverlapping = labelmapLayers && Object.keys(labelmapLayers).length > 1;
-        if (
-          isOverlapping &&
-          isNextViewport(csViewport) &&
-          !csUtils.viewportIsInVolumeMode(csViewport)
-        ) {
-          console.warn(
-            `Overlapping segmentation ${segmentationId} has multiple labelmap layers, but ` +
-              `viewport ${viewportId} does not render as a volume slice (VTK_VOLUME_SLICE); ` +
-              `only the primary layer will be visible. Display the segmentation in an ` +
-              `MPR/volume layout to see all overlapping segments.`
-          );
-        }
-      }
-
-      if (this._generation !== startGeneration) {
-        return;
-      }
-
-      await this._addSegmentationRepresentation(
-        viewportId,
-        segmentationId,
-        representationTypeToUse,
-        colorLUTIndex,
-        isConverted,
-        config
-      );
-
-      if (this._generation !== startGeneration) {
-        return;
-      }
-
-      if (!suppressEvents) {
-        this._broadcastEvent(this.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, {
-          segmentationId,
-        });
-      }
-    })();
-
-    this._inFlightRepresentationAdds.set(inFlightKey, addPromise);
-
-    try {
-      await addPromise;
-    } finally {
-      if (this._inFlightRepresentationAdds.get(inFlightKey) === addPromise) {
-        this._inFlightRepresentationAdds.delete(inFlightKey);
-      }
+    if (!suppressEvents) {
+      this._broadcastEvent(this.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED, { segmentationId });
     }
   }
 
@@ -1917,8 +1861,6 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     segmentation: SegmentationData,
     isVolumeSegmentation: boolean
   ): Promise<void> {
-    const startGeneration = this._generation;
-
     if (isVolumeSegmentation) {
       return; // Volume Labelmap on Volume Viewport is natively supported
     }
@@ -1927,41 +1869,8 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     const imageIds = getLabelmapImageIds(segmentation.segmentationId);
     const segImage = cache.getImage(imageIds[0]);
 
-    if (segImage?.FrameOfReferenceUID !== frameOfReferenceUID) {
-      return;
-    }
-
-    const conversionKey = segmentation.segmentationId;
-    let existingConversion = this._inFlightStackToVolumeConversions.get(conversionKey);
-
-    while (existingConversion) {
-      try {
-        await existingConversion;
-        return;
-      } catch (error) {
-        console.warn(
-          `Concurrent stack-to-volume labelmap conversion failed for "${conversionKey}", retrying:`,
-          error
-        );
-        if (this._generation !== startGeneration) {
-          return;
-        }
-        existingConversion = this._inFlightStackToVolumeConversions.get(conversionKey);
-      }
-    }
-
-    const conversionPromise = (async () => {
+    if (segImage?.FrameOfReferenceUID === frameOfReferenceUID) {
       await convertStackToVolumeLabelmap(segmentation);
-    })();
-
-    this._inFlightStackToVolumeConversions.set(conversionKey, conversionPromise);
-
-    try {
-      await conversionPromise;
-    } finally {
-      if (this._inFlightStackToVolumeConversions.get(conversionKey) === conversionPromise) {
-        this._inFlightStackToVolumeConversions.delete(conversionKey);
-      }
     }
   }
 

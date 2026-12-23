@@ -14,7 +14,10 @@ jest.mock('@cornerstonejs/core', () => ({
 jest.mock('@cornerstonejs/tools', () => ({
   Enums: {
     WorkerTypes: {
-      COMPUTE_STATISTICS: 'COMPUTE_STATISTICS',
+      COMPUTE_STATISTICS: 'Computing Statistics',
+      POLYSEG_LABELMAP_TO_SURFACE: 'Converting Labelmap to Surface',
+      POLYSEG_CONTOUR_TO_SURFACE: 'Converting Contour to Surface',
+      SURFACE_CLIPPING: 'Clipping Surfaces',
     },
   },
 }));
@@ -26,11 +29,13 @@ describe('initializeWebWorkerProgressHandler', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUINotificationService.show.mockReset();
     jest.spyOn(console, 'error').mockImplementation();
     jest.spyOn(console, 'debug').mockImplementation();
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -263,27 +268,35 @@ describe('initializeWebWorkerProgressHandler', () => {
     jest.restoreAllMocks();
   });
 
-  it('should handle intermediate progress values', () => {
+  it('should handle fractional and object intermediate progress values without breaking tracking', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
+
     initializeWebWorkerProgressHandler(mockUINotificationService);
 
     const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
 
-    const startDetail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 50, type, id: 1 } });
+    eventHandler({ detail: { progress: { progress: 0.5 }, type, id: 1 } });
 
-    eventHandler({ detail: startDetail });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
 
-    const intermediateDetail = {
-      progress: 50,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
+    let settled = false;
+    promises[0].then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
 
-    eventHandler({ detail: intermediateDetail });
+    expect(settled).toBe(false);
 
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
   });
 
@@ -380,57 +393,73 @@ describe('initializeWebWorkerProgressHandler', () => {
   });
 
   it('should only show one notification for sequential task cycles within the deduplication interval', () => {
-    let now = 1_000_000;
-    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
 
     initializeWebWorkerProgressHandler(mockUINotificationService);
 
     const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
 
-    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' } });
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' },
-    });
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
 
-    now += 1000;
+    jest.advanceTimersByTime(1000);
 
-    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' } });
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' },
-    });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
 
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
     expect(console.debug).toHaveBeenCalledWith(
-      'Skipping duplicate notification for "CONVERT_LABELMAP_TO_SURFACE" task within deduplication interval'
+      `Skipping duplicate notification for "${type}" task within deduplication interval`
     );
   });
 
-  it('should show a new notification after the deduplication interval elapses', () => {
-    let now = 1_000_000;
-    jest.spyOn(Date, 'now').mockImplementation(() => now);
+  it('should anchor the deduplication cooldown to task completion for a task longer than 60 seconds', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
 
     initializeWebWorkerProgressHandler(mockUINotificationService);
 
     const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
 
-    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' } });
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-1' },
-    });
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    jest.advanceTimersByTime(90000);
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
 
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
 
-    now += 60000;
+    jest.advanceTimersByTime(10000);
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
 
-    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' } });
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'segment-2' },
-    });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('should show a new notification after the deduplication interval elapses', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(60000);
+
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
 
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
   });
 
-  it('should keep the notification active until all concurrent tasks of the same type complete', async () => {
+  it('should keep the notification active until concurrent contour-to-surface tasks complete', async () => {
     const promises: Promise<unknown>[] = [];
     mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
       promises.push(promise);
@@ -439,9 +468,10 @@ describe('initializeWebWorkerProgressHandler', () => {
     initializeWebWorkerProgressHandler(mockUINotificationService);
 
     const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
 
-    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-1' } });
-    eventHandler({ detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-2' } });
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
 
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
 
@@ -450,32 +480,21 @@ describe('initializeWebWorkerProgressHandler', () => {
       settled = true;
     });
 
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-1' },
-    });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
 
     await Promise.resolve();
     await Promise.resolve();
 
     expect(settled).toBe(false);
-    expect(console.debug).not.toHaveBeenCalledWith(
-      'Worker task "CONVERT_LABELMAP_TO_SURFACE" completed successfully'
-    );
+    expect(console.debug).not.toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
 
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: 'task-2' },
-    });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
 
-    await expect(promises[0]).resolves.toEqual({
-      progress: 100,
-      type: 'CONVERT_LABELMAP_TO_SURFACE',
-    });
-    expect(console.debug).toHaveBeenCalledWith(
-      'Worker task "CONVERT_LABELMAP_TO_SURFACE" completed successfully'
-    );
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+    expect(console.debug).toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
   });
 
-  it('should reject the notification promise when a notified task reports an error', async () => {
+  it('should ignore duplicate completions for concurrent contour-to-surface tasks', async () => {
     const promises: Promise<unknown>[] = [];
     mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
       promises.push(promise);
@@ -484,60 +503,164 @@ describe('initializeWebWorkerProgressHandler', () => {
     initializeWebWorkerProgressHandler(mockUINotificationService);
 
     const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const workerError = new Error('Worker failed');
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
 
-    eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
-    eventHandler({
-      detail: { progress: 100, type: 'TEST_WORKER', id: 'task-1', error: workerError },
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 5, type, id: 1 } });
+
+    // Segment 1 emits a WASM completion followed by the wrapper's duplicate 100.
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    let settled = false;
+    promises[0].then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+    expect(console.debug).not.toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
+
+    // Segment 2 emits its own duplicate pair; completion happens on the first.
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
+
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+    expect(console.debug).toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
+  });
+
+  it('should keep live tracking when the sibling error notification throws', async () => {
+    const promises: Promise<unknown>[] = [];
+    const toastError = new Error('Error notification failed');
+    mockUINotificationService.show
+      .mockImplementationOnce(({ promise }) => {
+        promises.push(promise);
+      })
+      .mockImplementationOnce(() => {
+        throw toastError;
+      });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+
+    const workerError = 'The 3D surface of segment 1 failed (300 MiB).';
+    expect(() =>
+      eventHandler({ detail: { progress: 100, type, id: 1, error: workerError } })
+    ).not.toThrow();
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(console.error).toHaveBeenCalledWith(
+      `Error showing web worker error notification for type "${type}":`,
+      toastError
+    );
+
+    let settled = false;
+    promises[0].then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
+
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('should reject the notification promise when a notified task reports a string error', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
     });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
+    const workerError = 'The 3D surface of segment 1 failed (12 MiB).';
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1, error: workerError } });
 
     await expect(promises[0]).rejects.toBe(workerError);
-    expect(console.debug).toHaveBeenCalledWith('Worker task "TEST_WORKER" failed', workerError);
-    expect(console.debug).not.toHaveBeenCalledWith(
-      'Worker task "TEST_WORKER" completed successfully'
-    );
+    expect(console.debug).toHaveBeenCalledWith(`Worker task "${type}" failed`, workerError);
+    expect(console.debug).not.toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
   });
 
-  it('should not create an orphan rejected promise for an error within the deduplication interval', async () => {
-    let now = 1_000_000;
-    jest.spyOn(Date, 'now').mockImplementation(() => now);
+  it('should surface a worker error reported at progress 100 within the deduplication interval', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
 
-    const promises: Promise<unknown>[] = [];
-    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
-      promises.push(promise);
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
+    const normalizedKey = 'worker-task-converting-labelmap-to-surface';
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    jest.advanceTimersByTime(1000);
+
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    const workerError = 'The 3D surface of segment 2 failed (12 MiB).';
+    eventHandler({ detail: { progress: 100, type, id: 2, error: workerError } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(mockUINotificationService.show).toHaveBeenNthCalledWith(2, {
+      id: `${normalizedKey}-error`,
+      title: type,
+      message: workerError,
+      type: 'error',
+      allowDuplicates: false,
+      deduplicationInterval: 60000,
     });
-
-    const unhandledRejection = jest.fn();
-    process.on('unhandledRejection', unhandledRejection);
-
-    try {
-      initializeWebWorkerProgressHandler(mockUINotificationService);
-
-      const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
-      eventHandler({ detail: { progress: 100, type: 'TEST_WORKER', id: 'task-1' } });
-
-      now += 1000;
-
-      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-2' } });
-      const workerError = new Error('Worker failed');
-      eventHandler({
-        detail: { progress: 100, type: 'TEST_WORKER', id: 'task-2', error: workerError },
-      });
-
-      expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
-      expect(promises).toHaveLength(1);
-      expect(console.debug).toHaveBeenCalledWith('Worker task "TEST_WORKER" failed', workerError);
-
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(unhandledRejection).not.toHaveBeenCalled();
-    } finally {
-      process.off('unhandledRejection', unhandledRejection);
-    }
   });
 
-  it('should keep the notification pending for concurrent id-less tasks until all complete', async () => {
+  it('should surface an oversize segment error reported at progress 100 without a start event', () => {
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
+    const normalizedKey = 'worker-task-converting-labelmap-to-surface';
+    const workerError = 'Segment 3 is too large for a 3D surface (4096 MiB, limit 2048 MiB).';
+
+    eventHandler({ detail: { progress: 100, type, id: 3, error: workerError } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+    expect(mockUINotificationService.show).toHaveBeenCalledWith({
+      id: `${normalizedKey}-error`,
+      title: type,
+      message: workerError,
+      type: 'error',
+      allowDuplicates: false,
+      deduplicationInterval: 60000,
+    });
+  });
+
+  it('should surface a concurrent sibling error immediately without aborting the remaining task', async () => {
     const promises: Promise<unknown>[] = [];
     mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
       promises.push(promise);
@@ -546,113 +669,172 @@ describe('initializeWebWorkerProgressHandler', () => {
     initializeWebWorkerProgressHandler(mockUINotificationService);
 
     const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
+    const normalizedKey = 'worker-task-converting-contour-to-surface';
 
-    eventHandler({
-      detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
-    });
-    eventHandler({
-      detail: { progress: 0, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
-    });
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
 
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
 
-    let settled = false;
-    promises[0].then(() => {
-      settled = true;
+    const workerError = 'The 3D surface of segment 1 failed (300 MiB).';
+    eventHandler({ detail: { progress: 100, type, id: 1, error: workerError } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(mockUINotificationService.show).toHaveBeenNthCalledWith(2, {
+      id: `${normalizedKey}-error`,
+      title: type,
+      message: workerError,
+      type: 'error',
+      allowDuplicates: false,
+      deduplicationInterval: 60000,
     });
 
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
-    });
+    let settled = false;
+    promises[0].then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
 
     await Promise.resolve();
     await Promise.resolve();
 
     expect(settled).toBe(false);
 
-    eventHandler({
-      detail: { progress: 100, type: 'CONVERT_LABELMAP_TO_SURFACE', id: undefined },
-    });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
 
-    await expect(promises[0]).resolves.toEqual({
-      progress: 100,
-      type: 'CONVERT_LABELMAP_TO_SURFACE',
-    });
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
   });
 
-  it('should refresh the timeout window when a concurrent task starts', async () => {
-    jest.useFakeTimers();
+  it('should keep the notification pending for concurrent id-less surface clipping tasks until all complete', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
 
-    try {
-      const promises: Promise<unknown>[] = [];
-      mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
-        promises.push(promise);
-      });
+    initializeWebWorkerProgressHandler(mockUINotificationService);
 
-      initializeWebWorkerProgressHandler(mockUINotificationService);
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.SURFACE_CLIPPING;
 
-      const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    eventHandler({ detail: { progress: 0, type, id: undefined } });
+    eventHandler({ detail: { progress: 0, type, id: undefined } });
 
-      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
 
-      let settled = false;
-      promises[0].then(
-        () => {
-          settled = true;
-        },
-        () => {
-          settled = true;
-        }
-      );
+    let settled = false;
+    promises[0].then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
 
-      jest.advanceTimersByTime(90000);
-      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-2' } });
+    eventHandler({ detail: { progress: 100, type, id: undefined } });
 
-      jest.advanceTimersByTime(60000);
-      await Promise.resolve();
-      await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
 
-      expect(settled).toBe(false);
+    expect(settled).toBe(false);
 
-      jest.advanceTimersByTime(60000);
+    eventHandler({ detail: { progress: 100, type, id: undefined } });
 
-      const error = await promises[0].catch(err => err);
-      expect(error).toBeInstanceOf(Error);
-      expect((error as Error).message).toBe('Worker task "TEST_WORKER" timed out');
-    } finally {
-      jest.useRealTimers();
-    }
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
   });
 
-  it('should clean up and reject a task that times out without progress 100', async () => {
+  it('should not reject a healthy long-running task after 120 seconds', async () => {
     jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
 
-    try {
-      const promises: Promise<unknown>[] = [];
-      mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementationOnce(({ promise }) => {
+      promises.push(promise);
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+
+    const outcome = promises[0].then(
+      value => ({ value }),
+      error => ({ error })
+    );
+
+    jest.advanceTimersByTime(180000);
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    await expect(outcome).resolves.toEqual({ value: { progress: 100, type } });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('should keep subsequent tasks healthy after a long-running task and a stray completion event', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
         promises.push(promise);
-      });
+      }
+    });
 
-      initializeWebWorkerProgressHandler(mockUINotificationService);
+    initializeWebWorkerProgressHandler(mockUINotificationService);
 
-      const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
 
-      eventHandler({ detail: { progress: 0, type: 'TEST_WORKER', id: 'task-1' } });
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
 
-      const rejection = promises[0].catch(error => error);
+    const firstOutcome = promises[0].then(
+      value => ({ value }),
+      error => ({ error })
+    );
 
-      jest.advanceTimersByTime(120000);
+    jest.advanceTimersByTime(180000);
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
 
-      const error = await rejection;
-      expect(error).toBeInstanceOf(Error);
-      expect((error as Error).message).toBe('Worker task "TEST_WORKER" timed out');
+    await expect(firstOutcome).resolves.toEqual({ value: { progress: 100, type } });
 
-      eventHandler({ detail: { progress: 100, type: 'TEST_WORKER', id: 'task-1' } });
-      expect(console.debug).not.toHaveBeenCalledWith(
-        'Worker task "TEST_WORKER" completed successfully'
-      );
-    } finally {
-      jest.useRealTimers();
-    }
+    // A stray extra completion event after the task finished must not corrupt
+    // tracking or surface a spurious error.
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(60001);
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(promises).toHaveLength(2);
+
+    let secondSettled = false;
+    promises[1].then(
+      () => {
+        secondSettled = true;
+      },
+      () => {
+        secondSettled = true;
+      }
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(secondSettled).toBe(false);
+
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
+
+    await expect(promises[1]).resolves.toEqual({ progress: 100, type });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
   });
 });
