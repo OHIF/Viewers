@@ -1,4 +1,4 @@
-import { utils } from '@ohif/core';
+import OHIF, { utils } from '@ohif/core';
 import i18n from '@ohif/i18n';
 const { getDateTimeSortKey } = utils;
 
@@ -75,7 +75,7 @@ export default {
               isHangingProtocolLayout
             );
           } catch (error) {
-            console.warn(error);
+            OHIF.log.warn(error);
             uiNotificationService.show({
               title: i18n.t('StudyBrowser:Thumbnail Double Click'),
               message: i18n.t(

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router';
-import { Enums, log } from '@ohif/core';
+import OHIF, { Enums, log } from '@ohif/core';
 import { Button } from '@ohif/ui-next';
 import { shallowEqualIgnoringArrayOrder } from '../utils/shallowEqualIgnoringArrayOrder';
 import { URL_KEYS, getUrlParam } from '../utils/studyListFilterContract';
@@ -44,7 +44,7 @@ async function fetchStudies({
     log.timeEnd(Enums.TimingEnum.SCRIPT_TO_VIEW);
     log.timeEnd(Enums.TimingEnum.SEARCH_TO_LIST);
   } catch (e) {
-    console.error(e);
+    OHIF.log.error(e);
     // Record that we attempted these filter values even though the fetch
     // failed. Without this, the effect's `filtersChanged` check would
     // remain true on the next render and immediately retry the same

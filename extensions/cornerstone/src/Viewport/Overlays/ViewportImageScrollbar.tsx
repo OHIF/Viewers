@@ -9,6 +9,7 @@ import { utilities as csUtils } from '@cornerstonejs/core';
 import { ImageScrollbar } from '@ohif/ui-next';
 import { isVolume3DViewportType } from '../../utils/getLegacyViewportType';
 import { getSliceEventName, getViewportSliceCount } from '../../utils/viewportDataShape';
+import OHIF from '@ohif/core';
 
 function CornerstoneImageScrollbar({
   viewportData,
@@ -60,7 +61,7 @@ function CornerstoneImageScrollbar({
         numberOfSlices,
       });
     } catch (error) {
-      console.warn(error);
+      OHIF.log.warn(error);
     }
   }, [viewportId, viewportData]);
 
@@ -100,7 +101,5 @@ function CornerstoneImageScrollbar({
     />
   );
 }
-
-
 
 export default CornerstoneImageScrollbar;
