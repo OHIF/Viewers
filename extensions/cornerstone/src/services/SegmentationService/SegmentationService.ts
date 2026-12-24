@@ -31,7 +31,7 @@ import i18n from '@ohif/i18n';
 import { EasingFunctionEnum, EasingFunctionMap } from '../../utils/transitions';
 import { mapROIContoursToRTStructData } from './RTSTRUCT/mapROIContoursToRTStructData';
 import { createImageIdLookup } from './RTSTRUCT/contourImageReferences';
-import { noteImportedLines } from './RTSTRUCT/heldContours';
+import { noteImportedLines, wasImportedWithHole } from './RTSTRUCT/heldContours';
 import {
   RT_ROI_PROVENANCE,
   RT_STRUCTURE_SET_PROVENANCE,
@@ -619,7 +619,8 @@ class SegmentationService extends PubSubService {
    * `RTSTRUCT/rtStructProvenance`), so that a save writes the same ROI
    * numbers, observations, generation algorithms and contour references. The
    * contours that are not given to Cornerstone (POINT, OPEN_NONPLANAR) are kept
-   * there too, not shown: `rtDisplaySet.carriedContours` lists them by ROI.
+   * there too, not shown: `rtDisplaySet.carriedContours` lists them by ROI, and
+   * says whether the ROI has a hole, beside which no save can write them.
    */
   public async createSegmentationForRTDisplaySet(
     rtDisplaySet,
@@ -669,7 +670,12 @@ class SegmentationService extends PubSubService {
     const segments: Record<number, SegmentRow> = {};
     const geometryIds: string[] = [];
     const allocated: string[] = [];
-    const carriedContours: { ROINumber: number; ROIName?: string; types: string[] }[] = [];
+    const carriedContours: {
+      ROINumber: number;
+      ROIName?: string;
+      types: string[];
+      hasHole: boolean;
+    }[] = [];
     try {
       rois.forEach(({ data, id, color, segmentIndex, geometryId, group, provenance }, index) => {
         let center: { world: csTypes.Point3 } | undefined;
@@ -691,15 +697,6 @@ class SegmentationService extends PubSubService {
           }
           center = { world: (geometry.data as csTypes.IContourSet).centroid };
           geometryIds.push(geometryId);
-        }
-        if (provenance.carriedContours.length) {
-          carriedContours.push({
-            ROINumber: provenance.ROINumber,
-            ROIName: provenance.ROIName,
-            types: provenance.carriedContours.map(({ item }) =>
-              String(item.ContourGeometricType ?? '')
-            ),
-          });
         }
         segments[segmentIndex] = {
           segmentIndex,
@@ -760,8 +757,19 @@ class SegmentationService extends PubSubService {
           const provenance = readROIProvenance(
             this.getSegmentation(segmentationId)?.segments[segmentIndex]
           );
-          if (provenance) {
-            noteImportedLines(segmentationId, provenance, data);
+          if (!provenance) {
+            continue;
+          }
+          noteImportedLines(segmentationId, provenance, data);
+          if (provenance.carriedContours.length) {
+            carriedContours.push({
+              ROINumber: provenance.ROINumber,
+              ROIName: provenance.ROIName,
+              types: provenance.carriedContours.map(({ item }) =>
+                String(item.ContourGeometricType ?? '')
+              ),
+              hasHole: wasImportedWithHole(provenance),
+            });
           }
         }
       } catch (error) {

@@ -23,7 +23,10 @@
  * change: such an ROI loses ROIVolume and ROIDateTime, and an AUTOMATIC
  * generation algorithm becomes SEMIAUTOMATIC. Its closed contours then get the
  * type that Cornerstone writes for the ROI as it is now, because
- * CLOSEDPLANAR_XOR holds for a whole ROI or not at all (PS3.3 C.8.8.6.1).
+ * CLOSEDPLANAR_XOR holds for a whole ROI or not at all (PS3.3 C.8.8.6.1). So do
+ * those of an ROI with contours that OHIF did not give to Cornerstone: a file
+ * can call rings CLOSEDPLANAR_XOR that have no hole, and beside a marker only
+ * CLOSED_PLANAR is allowed. An ROI with a hole and a marker cannot be written.
  *
  * The coordinates of a contour that Cornerstone holds are written as it holds
  * them: on their slice, with four decimals.
@@ -32,6 +35,7 @@ import dcmjs from 'dcmjs';
 
 import {
   compareWithImport,
+  wasImportedWithHole,
   type SegmentLines,
 } from '../../../cornerstone/src/services/SegmentationService/RTSTRUCT/heldContours';
 import {
@@ -293,9 +297,6 @@ export function applyRTStructProvenance(
       }
       fresh.push(item);
     }
-    if (geometryChanged || fresh.length) {
-      kept.forEach(({ item, writtenType }) => (item.ContourGeometricType = writtenType));
-    }
     const carried = (provenance?.carriedContours ?? []).map(({ index, item }) => {
       const copy = copyProvenance(item);
       copy.ContourData = asArray<number>(copy.ContourData).map(value =>
@@ -303,23 +304,23 @@ export function applyRTStructProvenance(
       );
       return { index, item: copy };
     });
-    // Cornerstone's writer refuses this for the contours that it has (`normalizeContourTypes`).
+    if (geometryChanged || fresh.length || carried.length) {
+      kept.forEach(({ item, writtenType }) => (item.ContourGeometricType = writtenType));
+    }
+    // CLOSEDPLANAR_XOR is now the type of an ROI with a hole only. Cornerstone's writer
+    // refuses the same for the contours that it has (`normalizeContourTypes`).
     if (
       carried.length &&
       [...kept.map(({ item }) => item), ...fresh].some(
         item => item.ContourGeometricType === 'CLOSEDPLANAR_XOR'
       )
     ) {
-      const inFile = provenance.contours.some(
-        ({ attributes }) => attributes.ContourGeometricType === 'CLOSEDPLANAR_XOR'
-      );
       throw new Error(
-        inFile
+        wasImportedWithHole(provenance)
           ? 'Nothing was saved. The conflict is in the RTSTRUCT file that was opened: its structure ' +
-            `"${label}" has contours of the type CLOSEDPLANAR_XOR, which is for holes, and also ` +
-            'markers or open lines, which the viewer does not show. DICOM does not allow both in ' +
-            'one structure, and Undo does not correct the file. Your edits stay open, unsaved. ' +
-            'Ask the source of the file for a corrected one.'
+            `"${label}" has a hole, and also markers or open lines, which the viewer does not ` +
+            'show. DICOM does not allow both in one structure, and Undo does not correct the ' +
+            'file. Your edits stay open, unsaved. Ask the source of the file for a corrected one.'
           : `The structure "${label}" was not saved. It has a hole, and it also has markers or open ` +
             'lines, which the viewer does not show. DICOM does not allow both in one structure. ' +
             'Undo or fill the hole, or draw the contour with the hole in a new structure.'

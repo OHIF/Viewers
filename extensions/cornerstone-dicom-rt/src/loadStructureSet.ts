@@ -129,12 +129,19 @@ export async function loadStructureSet(
 }
 
 /** The contours of an RTSTRUCT that the viewer keeps but does not show, by ROI. */
-type CarriedContours = { ROINumber: number; ROIName?: string; types: string[] }[];
+type CarriedContours = {
+  ROINumber: number;
+  ROIName?: string;
+  types: string[];
+  /** The ROI has a hole too. DICOM allows no other contours beside one. */
+  hasHole?: boolean;
+}[];
 
 /**
  * Tells the user which contours of the RTSTRUCT are not shown: the viewer gives
  * Cornerstone closed and open planar contours only. They are not lost: a save
- * that succeeds includes them. It is refused for a marker and a hole in one ROI.
+ * that succeeds includes them. It is refused for a marker and a hole in one ROI,
+ * so a file that has both is named before anyone edits it.
  */
 function warnOfCarriedContours(
   servicesManager: AppTypes.ServicesManager,
@@ -144,15 +151,24 @@ function warnOfCarriedContours(
   if (!carried?.length) {
     return;
   }
-  const rois = carried.map(({ ROINumber, ROIName, types }) => {
+  const nameOf = ({ ROINumber, ROIName }: CarriedContours[number]) =>
+    `"${ROIName || `ROI ${ROINumber}`}"`;
+  const rois = carried.map(roi => {
+    const { types } = roi;
     const counts = new Map<string, number>();
     types.forEach(type => counts.set(type || 'untyped', (counts.get(type || 'untyped') ?? 0) + 1));
     const kinds = [...counts].map(([type, count]) => `${count} ${type}`).join(', ');
-    return `"${ROIName || `ROI ${ROINumber}`}" (${kinds})`;
+    return `${nameOf(roi)} (${kinds})`;
   });
+  const conflicts = carried.filter(({ hasHole }) => hasHole).map(nameOf);
   const message =
     `${what} has contours that the viewer cannot show: ${rois.join('; ')}. ` +
-    'They are kept, and a successful save of the structure set includes them.';
+    (conflicts.length
+      ? `${conflicts.join(', ')} ${conflicts.length === 1 ? 'has a hole' : 'have holes'} too, ` +
+        'and DICOM does not allow both in one structure. You can view the file, but it cannot be ' +
+        'saved or downloaded, also after edits of other structures. Ask its source for a ' +
+        'corrected one.'
+      : 'They are kept, and a successful save of the structure set includes them.');
   console.warn(message);
   servicesManager.services.uiNotificationService?.show({
     title: 'RTSTRUCT contours not shown',

@@ -1639,6 +1639,10 @@ describe('contours that Cornerstone changes on its own', () => {
       const id = await loadForEditing(stored);
       const provenance = () => JSON.stringify(service.getSegmentation(id).segments[7]);
       const imported = provenance();
+      // The reader learns it when the file opens, not at the first save.
+      expect(openingWarning()).toMatch(
+        /"GTV" has a hole too.*cannot be saved or downloaded.*corrected/
+      );
       const refusal =
         /^(?!.*Undo or fill).*file that was opened: its structure "GTV".*edits stay open.*corrected/;
       await expectRefused(id, refusal);
@@ -1650,6 +1654,95 @@ describe('contours that Cornerstone changes on its own', () => {
       await expectRefused(id, refusal);
       expect(annotation.state.getAnnotation(drawn).data.contour.polyline).toEqual(outline);
       expect(provenance()).toBe(imported);
+    }
+  );
+
+  /** The warning that a structure set shows when it opens. */
+  const openingWarning = () =>
+    notifications.find(({ title }) => title === 'RTSTRUCT contours not shown')?.message;
+
+  describe.each([
+    ['POINT', [[1, 1]]],
+    [
+      'OPEN_NONPLANAR',
+      [
+        [0, 0],
+        [1, 2],
+        [2, 1],
+      ],
+    ],
+  ])(
+    'a file with CLOSEDPLANAR_XOR rings, none of them a hole, and a %s in one ROI',
+    (type, points) => {
+      const ring = { ContourGeometricType: 'CLOSEDPLANAR_XOR' };
+      const withoutHole = () =>
+        structureSetWith([
+          { ...ring, slice: 1, points: box(0, 6) },
+          { slice: 2, points, ContourGeometricType: type },
+          { ...ring, slice: 3, points: box(0, 6) },
+        ]);
+
+      it('is saved after an edit of another structure, with types that DICOM allows', async () => {
+        const stored = withoutHole();
+        const id = await loadForEditing(stored);
+        // Nothing to warn about but the contour that is not shown.
+        expect(openingWarning()).toContain(`"GTV" (1 ${type})`);
+        expect(openingWarning()).not.toContain('hole');
+
+        drawContour(
+          id,
+          41,
+          box(1, 4).map(point => onSlice(2, point)),
+          'ct:2'
+        );
+        const { saved, warnings } = await save(id);
+        expect(warnings).toEqual([]);
+        const [before, after] = [roisOf(stored), roisOf(saved)];
+        expect(contoursOf(after.get(0))).toHaveLength(contoursOf(before.get(0)).length + 1);
+        // The structure that nobody touched: as stored, but for the type of its rings.
+        expect(after.get(7).structureSetROI).toEqual(before.get(7).structureSetROI);
+        expect(contoursOf(after.get(7))).toEqual(
+          contoursOf(before.get(7)).map(contour => ({
+            ...contour,
+            type: contour.type === 'CLOSEDPLANAR_XOR' ? 'CLOSED_PLANAR' : contour.type,
+          }))
+        );
+        await expectStableReload(saved);
+
+        // The commands that the reader calls store it and download it.
+        const { createReportDialogPrompt } = jest.requireMock('@ohif/extension-default');
+        const storeFn = jest.fn(async () => ({ kind: 'download' }));
+        const { actions } = commandsModule({
+          servicesManager,
+          extensionManager,
+          commandsManager: { runCommand: () => storeFn },
+        } as never);
+        createReportDialogPrompt.mockResolvedValue({
+          value: 'Plan',
+          dataSourceName: 'dicomweb',
+          action: 1,
+        });
+        await actions.storeSegmentation({ segmentationId: id, modality: 'RTSTRUCT' });
+        await actions.downloadRTSS({ segmentationId: id });
+        expect(storeFn).toHaveBeenCalledTimes(2);
+      });
+
+      it('is refused for a hole that the reader made, and the message does not blame the file', async () => {
+        const id = await loadForEditing(withoutHole());
+        const cutter = service.addSegment(id, { label: 'Cutter' }) as number;
+        drawContour(
+          id,
+          cutter,
+          box(2, 4).map(point => onSlice(1, point)),
+          'ct:1'
+        );
+        cstUtilities.contourSegmentation.subtract(
+          { segmentationId: id, segmentIndex: 7 },
+          { segmentationId: id, segmentIndex: cutter },
+          { segmentationId: id, segmentIndex: 7 }
+        );
+        await expectRefused(id, /^(?!.*file that was opened).*"GTV" was not saved.*Undo or fill/);
+      });
     }
   );
 

@@ -302,6 +302,46 @@ describe('RTSTRUCT load', () => {
     }
   });
 
+  it.each([
+    ['a hole', [0, 6], [2, 4], true],
+    ['two islands', [0, 2], [4, 6], false],
+  ])(
+    'tells at once whether a structure of %s and a marker can be saved, whatever its type says',
+    async (_, outer, inner, hasHole) => {
+      const show = jest.fn();
+      Object.assign(servicesManager.services, { uiNotificationService: { show } });
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const ring = ([from, to]: number[]) => ({
+          ContourGeometricType: 'CLOSEDPLANAR_XOR',
+          NumberOfContourPoints: 4,
+          ContourData: [from, from, 1, to, from, 1, to, to, 1, from, to, 1],
+          ContourImageSequence: { ReferencedSOPInstanceUID: sopOf(1) },
+        });
+        const marker = {
+          ContourGeometricType: 'POINT',
+          NumberOfContourPoints: 1,
+          ContourData: [1, 1, 1],
+          ContourImageSequence: { ReferencedSOPInstanceUID: sopOf(1) },
+        };
+        const instance = rtInstance('1.2.3.4.rt.conflict');
+        instance.ROIContourSequence[0].ContourSequence = [ring(outer), ring(inner), marker];
+        await rtDisplaySet(instance).load({});
+
+        expect(show).toHaveBeenCalledTimes(1);
+        const [{ type, message }] = show.mock.calls[0];
+        expect(type).toBe('warning');
+        expect(message.includes('"GTV" has a hole too')).toBe(hasHole);
+        expect(message.includes('cannot be saved or downloaded')).toBe(hasHole);
+        expect(message.includes('a successful save of the structure set includes them')).toBe(
+          !hasHole
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    }
+  );
+
   it('refuses contours whose images no display set holds, rather than use another series', async () => {
     catalog = [];
     const displaySet = rtDisplaySet();

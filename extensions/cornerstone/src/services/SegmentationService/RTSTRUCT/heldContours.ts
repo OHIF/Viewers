@@ -52,6 +52,9 @@ export type SegmentLines = {
  */
 const MAX_IMPORT_SHIFT = 0.1;
 
+/** What the key of a hole starts with. */
+const HOLE = 'hole ';
+
 function getContours(segmentationId: string, segmentIndex: number): cstTypes.Annotation[] {
   const uids = cstSegmentation.utilities
     .getAnnotationsUIDMapFromSegmentation(segmentationId)
@@ -81,7 +84,7 @@ function linesOf({ data, metadata }: cstTypes.Annotation): HeldLine[] {
   });
   return [
     line(polyline, data.contour.closed !== false),
-    ...(holes ?? []).map(hole => line(hole.polyline, true, 'hole ')),
+    ...(holes ?? []).map(hole => line(hole.polyline, true, HOLE)),
   ];
 }
 
@@ -107,6 +110,17 @@ export function noteImportedLines(
   });
   const paired = new Set(pairs.values());
   provenance.unpairedKeys = held.filter(line => !paired.has(line)).map(line => line.key);
+}
+
+/**
+ * Whether an ROI had a hole when it was imported. The contour type of the file
+ * does not tell: CLOSEDPLANAR_XOR rings that do not lie in one another have none.
+ * Ask it after `noteImportedLines`.
+ */
+export function wasImportedWithHole({ contours, unpairedKeys }: RTROIProvenance): boolean {
+  return [...contours.map(({ key }) => key), ...(unpairedKeys ?? [])].some(key =>
+    key?.startsWith(HOLE)
+  );
 }
 
 /**
