@@ -18,6 +18,17 @@ Some calls still compile and now do something else. Read
 
 ## The services side by side
 
+<BeforeAfter wide>
+
+[![OHIF 3.14 with five jobs and the parts that do them. Loading a SEG and saying what a viewport shows have two owners each](../../../assets/img/migration-3p15/diagram-services-before.svg)](../../../assets/img/migration-3p15/diagram-services-before.svg)
+Loading a SEG has two owners, and so does saying what a viewport shows.
+
+[![OHIF 3.15 with the same five jobs and one owner for each. The owners are displaySetService, viewportGridService and cornerstoneViewportService](../../../assets/img/migration-3p15/diagram-services-after.svg)](../../../assets/img/migration-3p15/diagram-services-after.svg)
+`displaySetService` finds, loads and registers the data, `viewportGridService` holds what each
+viewport shows, and `cornerstoneViewportService` mounts it.
+
+</BeforeAfter>
+
 | Service | Before | After |
 | --- | --- | --- |
 | `cornerstoneCacheService` | Prepares stack or volume data for a viewport | [Gone](#cornerstonecacheservice-is-gone). You only say which series to show. |
@@ -53,8 +64,8 @@ The examples below take the services from `servicesManager.services`. `ctId`, `p
 `cornerstoneCacheService` never cached images. It prepared stack or volume data for a
 viewport. Cornerstone's `cache` holds the images, before and after.
 
-One viewport now draws stacks and volumes, so there is nothing left to prepare. Both
-examples open the CT at image 41.
+One viewport now draws stacks and volumes, so there is no stack or volume data to prepare.
+Both examples open the CT at image 41.
 
 ```ts title="Before"
 const viewportOptions = { viewportType: 'stack' };

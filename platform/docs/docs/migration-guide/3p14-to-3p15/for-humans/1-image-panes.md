@@ -17,6 +17,16 @@ In OHIF 3.15, one viewport draws all of these. It shows the slices as they were 
 and cuts any other plane from the same series. When the user changes the plane, the
 viewport stays, and so do its tools and overlays.
 
+<BeforeAfter wide>
+
+[![OHIF 3.14 draws a CT in an image viewport and replaces it with a SEG viewport when the user opens a SEG. An RTSTRUCT, an SR and a parametric map have one viewport each](../../../assets/img/migration-3p15/diagram-viewport-before.svg)](../../../assets/img/migration-3p15/diagram-viewport-before.svg)
+Opening a SEG replaces the viewport of the CT with another one.
+
+[![OHIF 3.15 draws the series, its layers and the segmentations and measurements in one planar viewport, which stays when a SEG opens and when the plane changes](../../../assets/img/migration-3p15/diagram-viewport-after.svg)](../../../assets/img/migration-3p15/diagram-viewport-after.svg)
+The viewport stays, and the SEG is drawn on the images in it.
+
+</BeforeAfter>
+
 ## Code that you can delete
 
 The Basic Viewer needed a tracked viewport for images that the basic mode could already

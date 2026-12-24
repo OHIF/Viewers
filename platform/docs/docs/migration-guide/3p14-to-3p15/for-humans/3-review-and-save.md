@@ -15,6 +15,18 @@ or report.
 In OHIF 3.15, it opens read-only and asks nothing. **Close** puts it away. **Load** keeps
 it, and the user can work with it.
 
+<BeforeAfter wide>
+
+[![OHIF 3.14 asks "Do you want to open this Segmentation?" when a SEG opens, and after Yes the SEG shows only in the left of two viewports](../../../assets/img/migration-3p15/diagram-open-load-close-before.svg)](../../../assets/img/migration-3p15/diagram-open-load-close-before.svg)
+The viewer asks first, and with two series side by side only the viewport that opened the
+SEG shows it.
+
+[![OHIF 3.15 opens the SEG read-only. Close returns to the earlier series and slice, and Load shows the SEG in both viewports](../../../assets/img/migration-3p15/diagram-open-load-close-after.svg)](../../../assets/img/migration-3p15/diagram-open-load-close-after.svg)
+**Close** goes back to the earlier series and slice, and **Load** shows the SEG in every
+viewport with matching images.
+
+</BeforeAfter>
+
 ## Open
 
 A SEG, an RTSTRUCT and a measurement SR open the same way. OHIF finds the images that the
@@ -107,6 +119,16 @@ await viewportGridService.open(viewportId, segId, { share: 'compatible' });
 
 **Load** unlocks the object that is already open. After that, it works like a segmentation
 or measurement that was made in the viewer. The stored file does not change.
+
+<BeforeAfter wide>
+
+[![In OHIF 3.14 a loaded report was edited to 31 mm, but its row still shows the stored 24 mm. The row of a saved report opens a separate object, and leaving the viewer asks nothing](../../../assets/img/migration-3p15/diagram-edit-and-save-before.svg)](../../../assets/img/migration-3p15/diagram-edit-and-save-before.svg)
+The row of the report still shows the stored length, and unsaved edits are lost without a question.
+
+[![In OHIF 3.15 the loaded report and its row show the same edited 31 mm. The row of a saved report opens the same object, and the viewer asks before the user leaves](../../../assets/img/migration-3p15/diagram-edit-and-save-after.svg)](../../../assets/img/migration-3p15/diagram-edit-and-save-after.svg)
+The row shows the report with its edits, and the viewer asks before unsaved edits are lost.
+
+</BeforeAfter>
 
 - In **Basic Viewer**, a loaded SEG or RTSTRUCT stays locked. The user can look at it and
   step through it.

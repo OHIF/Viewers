@@ -116,6 +116,16 @@ who plan with exported contours, on which day you upgrade.
 
 ## Missing images
 
+<BeforeAfter wide>
+
+[![In OHIF 3.14 one slice of a CT did not load. The viewer shows no message, and the segment statistics count the slice as 0, so the mean of the example is 75 HU and not 100 HU](../../../assets/img/migration-3p15/diagram-missing-images-before.svg)](../../../assets/img/migration-3p15/diagram-missing-images-before.svg)
+A slice that does not load still counts in the statistics, usually as 0, and no message says so.
+
+[![In OHIF 3.15 the viewport says that some images are not loaded and offers Retry, and the segment statistics show no numbers until the slice is there](../../../assets/img/migration-3p15/diagram-missing-images-after.svg)](../../../assets/img/migration-3p15/diagram-missing-images-after.svg)
+The viewport offers **Retry**, and the statistics wait until every image is there.
+
+</BeforeAfter>
+
 If images of a series do not load, the viewport says **Some images are not loaded.** or **The
 images are not loaded.** and offers **Retry**. One click asks for the missing images only. The
 slice, the zoom and all edits stay, and every viewport with this series gets the images.

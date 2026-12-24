@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-services-before-title diagram-services-before-desc">
+  <title id="diagram-services-before-title">In OHIF 3.14 some jobs have two owners</title>
+  <desc id="diagram-services-before-desc">On the left are five jobs. They are to find the images of a SEG, load the SEG, prepare the Cornerstone data, say what a viewport shows and draw the viewport. On the right are their owners in OHIF 3.14. The SEG, RTSTRUCT, SR and parametric map extensions each find their images and keep their own loads. cornerstoneCacheService starts loads too, and builds stack or volume data. viewportGridService knows the display sets of a viewport, but isHydrated and a store decide which SEG shows. cornerstoneViewportService has one path for stacks and one for volumes. Two jobs have two owners each, loading a SEG and saying what a viewport shows.</desc>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <!-- left: the jobs (identical in both files) -->
+    <rect x="16" y="16" width="224" height="308" rx="12" fill="#16263d" stroke="#2b4566"/>
+    <text x="128" y="45" font-size="17" font-weight="700" text-anchor="middle">Job</text>
+    <rect x="28" y="65" width="200" height="38" rx="9" fill="#0f1b2d" stroke="#2b4566"/><text x="42" y="89" font-size="14">Find the images of a SEG</text>
+    <rect x="28" y="114" width="200" height="38" rx="9" fill="#0f1b2d" stroke="#2b4566"/><text x="42" y="138" font-size="14">Load the SEG</text>
+    <rect x="28" y="163" width="200" height="38" rx="9" fill="#0f1b2d" stroke="#2b4566"/><text x="42" y="187" font-size="14">Prepare Cornerstone data</text>
+    <rect x="28" y="212" width="200" height="38" rx="9" fill="#0f1b2d" stroke="#2b4566"/><text x="42" y="236" font-size="14">Say what a viewport shows</text>
+    <rect x="28" y="261" width="200" height="38" rx="9" fill="#0f1b2d" stroke="#2b4566"/><text x="42" y="285" font-size="14">Draw the viewport</text>
+
+    <!-- right: 3.14 -->
+    <rect x="252" y="16" width="412" height="308" rx="12" fill="#16263d" stroke="#2b4566"/>
+    <rect x="268" y="28" width="46" height="24" rx="12" fill="#2e1c22" stroke="#c95d44"/><text x="291" y="45" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">3.14</text>
+    <text x="330" y="46" font-size="17.5" font-weight="700">Some jobs have two owners</text>
+
+    <rect x="330" y="62" width="318" height="44" rx="9" fill="#0f1b2d" stroke="#2b4566" stroke-width="1.5"/><text x="346" y="81" font-size="14.5" font-weight="700">SEG, RTSTRUCT, SR, parametric map</text><text x="346" y="98.5" font-size="13" fill="#8ea8c9">each extension finds and loads its own</text>
+    <rect x="330" y="111" width="318" height="44" rx="9" fill="#0f1b2d" stroke="#2b4566" stroke-width="1.5"/><text x="346" y="130" font-size="15" font-weight="700">cornerstoneCacheService</text><text x="346" y="147.5" font-size="13" fill="#8ea8c9">starts loads, builds stack or volume data</text>
+    <rect x="330" y="160" width="318" height="44" rx="9" fill="#0f1b2d" stroke="#2b4566" stroke-width="1.5"/><text x="346" y="179" font-size="15" font-weight="700">viewportGridService</text><text x="346" y="196.5" font-size="13" fill="#8ea8c9">the display sets of a viewport</text>
+    <rect x="330" y="209" width="318" height="44" rx="9" fill="#0f1b2d" stroke="#2b4566" stroke-width="1.5"/><text x="346" y="228" font-size="15" font-weight="700">isHydrated + presentation store</text><text x="346" y="245.5" font-size="13" fill="#8ea8c9">which SEG shows</text>
+    <rect x="330" y="258" width="318" height="44" rx="9" fill="#0f1b2d" stroke="#2b4566" stroke-width="1.5"/><text x="346" y="277" font-size="15" font-weight="700">cornerstoneViewportService</text><text x="346" y="294.5" font-size="13" fill="#8ea8c9">a stack path and a volume path</text>
+
+    <path d="M228 84H330" fill="none" stroke="#8ea8c9" stroke-width="2"/><circle cx="228" cy="84" r="3.5" fill="#8ea8c9"/><circle cx="330" cy="84" r="3.5" fill="#8ea8c9"/>
+    <path d="M228 182C276 182 282 133 330 133" fill="none" stroke="#8ea8c9" stroke-width="2"/><circle cx="228" cy="182" r="3.5" fill="#8ea8c9"/><circle cx="330" cy="133" r="3.5" fill="#8ea8c9"/>
+    <path d="M228 280H330" fill="none" stroke="#8ea8c9" stroke-width="2"/><circle cx="228" cy="280" r="3.5" fill="#8ea8c9"/><circle cx="330" cy="280" r="3.5" fill="#8ea8c9"/>
+    <path d="M228 133C276 133 282 84 330 84" fill="none" stroke="#f08060" stroke-width="2"/><circle cx="228" cy="133" r="3.5" fill="#f08060"/><circle cx="330" cy="84" r="3.5" fill="#f08060"/>
+    <path d="M228 133H330" fill="none" stroke="#f08060" stroke-width="2"/><circle cx="228" cy="133" r="3.5" fill="#f08060"/><circle cx="330" cy="133" r="3.5" fill="#f08060"/>
+    <path d="M228 231C276 231 282 182 330 182" fill="none" stroke="#f08060" stroke-width="2"/><circle cx="228" cy="231" r="3.5" fill="#f08060"/><circle cx="330" cy="182" r="3.5" fill="#f08060"/>
+    <path d="M228 231H330" fill="none" stroke="#f08060" stroke-width="2"/><circle cx="228" cy="231" r="3.5" fill="#f08060"/><circle cx="330" cy="231" r="3.5" fill="#f08060"/>
+  </g>
+</svg>

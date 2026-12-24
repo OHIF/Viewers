@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-edit-and-save-before-title diagram-edit-and-save-before-desc">
+  <title id="diagram-edit-and-save-before-title">In OHIF 3.14 loading a report makes a second set of its measurements</title>
+  <desc id="diagram-edit-and-save-before-desc">Two viewports show the same lesion. On the left the report is loaded and its length was edited from 24 to 31 mm. On the right the row of the report was opened again. It still shows the stored 24 mm, dashed and read-only, because loading made a second, editable set. A save stores a new DICOM instance, and the row of that instance opens a separate object. When the user leaves the viewer with unsaved work, no question appears and the edits are lost.</desc>
+  <defs>
+    <clipPath id="crop"><rect width="316" height="116" rx="8"/></clipPath>
+    <g id="lesion" clip-path="url(#crop)">
+      <rect width="316" height="116" fill="#0a0f15"/>
+      <path d="M0 116V74C30 92 60 100 96 104S150 116 150 116Z" fill="#3c4651"/>
+      <path d="M316 0V60C292 44 276 22 268 0Z" fill="#3c4651"/>
+      <path d="M20 40l44 14 30-10M64 54l14 26M316 88l-52-8-26 14M210 116l14-22" stroke="#28323d" stroke-width="2.4" fill="none"/>
+      <path d="M118 62C116 44 136 34 156 36S206 40 208 60 190 88 162 88 120 82 118 62Z" fill="#8b97a5" stroke="#aab4bf" stroke-width="1.5"/>
+      <path d="M140 58C146 48 162 50 172 54S186 70 172 74 134 70 140 58Z" fill="#a9b4c0"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <rect x="16" y="13" width="50" height="24" rx="12" fill="#2e1c22" stroke="#c95d44" stroke-width="1"/>
+    <text x="41" y="30" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">3.14</text>
+    <text x="78" y="31" font-size="17" font-weight="700">Loading a report makes a second set</text>
+    <use href="#lesion" x="16" y="48"/>
+    <rect x="16.5" y="48.5" width="315" height="115" rx="8" fill="none" stroke="#2b4566" stroke-width="1"/>
+    <text x="26" y="67" font-size="14" font-weight="700">Loaded and edited</text>
+    <use href="#lesion" x="348" y="48"/>
+    <rect x="348.5" y="48.5" width="315" height="115" rx="8" fill="none" stroke="#2b4566" stroke-width="1"/>
+    <text x="358" y="67" font-size="14" font-weight="700">The report’s row, opened again</text>
+    <path d="M134 110H224" stroke="#5acce6" stroke-width="2.8"/><circle cx="134" cy="110" r="3.6" fill="#5acce6"/><circle cx="224" cy="110" r="3.6" fill="#5acce6"/>
+    <text x="238" y="115" font-size="16" font-weight="700" fill="#5acce6">31 mm</text>
+    <path d="M478 110H544" stroke="#ffe49a" stroke-width="2.8" stroke-dasharray="5 4"/><circle cx="478" cy="110" r="3.6" fill="#ffe49a"/><circle cx="544" cy="110" r="3.6" fill="#ffe49a"/>
+    <text x="570" y="115" font-size="16" font-weight="700" fill="#ffe49a">24 mm</text>
+    <path d="M174 164V174M506 164V174" stroke="#f08060" stroke-width="1.6"/>
+    <rect x="86.0" y="173" width="176" height="24" rx="12" fill="#2e1c22" stroke="#c95d44" stroke-width="1"/>
+    <text x="174" y="190" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">Second set, editable</text>
+    <rect x="418.0" y="173" width="176" height="24" rx="12" fill="#2e1c22" stroke="#c95d44" stroke-width="1"/>
+    <text x="506" y="190" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">First set, as stored</text>
+    <text x="340" y="192" font-size="20" font-weight="700" text-anchor="middle" fill="#f08060">≠</text>
+    <rect x="16" y="209" width="316" height="117" rx="10" fill="#16263d" stroke="#2b4566" stroke-width="1"/>
+    <text x="32" y="233" font-size="16" font-weight="700">Save</text>
+    <path d="M34 250h15l7 7v23h-22z" fill="#0d2c3d" stroke="#5acce6" stroke-width="1.6" stroke-linejoin="round"/><path d="M49 250v7h7" fill="none" stroke="#5acce6" stroke-width="1.6"/>
+    <text x="70" y="270" font-size="14.5">A new DICOM instance</text>
+    <path d="M44 294l9 16h-18z" fill="#f08060"/><path d="M44 299.5v5M44 307v.2" stroke="#16263d" stroke-width="1.8" stroke-linecap="round"/>
+    <text x="70" y="307" font-size="14.5" font-weight="700" fill="#f08060">Its row opens a separate object</text>
+    <rect x="348" y="209" width="316" height="117" rx="10" fill="#16263d" stroke="#2b4566" stroke-width="1"/>
+    <text x="364" y="233" font-size="16" font-weight="700">Leave with unsaved work</text>
+    <rect x="364" y="244" width="284" height="72" rx="8" fill="none" stroke="#c95d44" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <path d="M385 272l9 16h-18z" fill="#f08060"/><path d="M385 277.5v5M385 285v.2" stroke="#16263d" stroke-width="1.8" stroke-linecap="round"/>
+    <text x="406" y="275" font-size="14.5" font-weight="700" fill="#f08060">No question.</text>
+    <text x="406" y="296" font-size="14.5" font-weight="700" fill="#f08060">The edits are lost.</text>
+  </g>
+</svg>
