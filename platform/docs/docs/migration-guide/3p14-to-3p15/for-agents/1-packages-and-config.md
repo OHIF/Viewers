@@ -20,19 +20,24 @@ The viewer supplies one instance each of `@cornerstonejs/core`,
 Leave them external in a runtime plugin. A bundled second copy has its own
 registries, tool groups and annotations, and none of them reach the viewer.
 
-While the viewer uses `6.0.0-beta.30`, develop against that exact release and
-include it in the peer range.
+The viewer pins `6.0.0-beta.31` exactly. Develop a plugin against that release,
+and give it a caret range as its peer, so that it also accepts a later 6.0 release.
 
 ```json title="package.json"
 {
   "peerDependencies": {
-    "@cornerstonejs/core": "^6.0.0-beta.30",
-    "@cornerstonejs/tools": "^6.0.0-beta.30"
+    "@cornerstonejs/core": "^6.0.0-beta.31",
+    "@cornerstonejs/tools": "^6.0.0-beta.31"
   }
 }
 ```
 
-A stable `^6.0.0` range excludes the beta. Three other packages need attention.
+A stable `^6.0.0` range excludes the beta. For a standalone plugin on an older major version,
+`create-ohif migrate` writes `^6.0.0-beta.30`, which accepts beta.31. It keeps a range that is already on
+version 6, even one that excludes beta.31, such as `^6.0.0`. Check each range that it keeps. Use
+`^6.0.0-beta.31` if your plugin calls an API that is new in beta.31.
+
+Three other packages need attention.
 
 - **Unshared Cornerstone packages.** Adapters, image loaders and segmentation
   packages have no runtime global. Match the release of the viewer, and compile
@@ -137,9 +142,13 @@ for GPU and retrieval options.
 ## Build and check a host
 
 This section is for a fork or a standalone build of the viewer. Pin all
-Cornerstone packages to one release. The viewer uses `6.0.0-beta.30`, which
-includes fixes for dynamic volumes, progressive loading, cache ID reuse, slice
-prefetch after eviction and video seeking.
+Cornerstone packages to exactly `6.0.0-beta.31`, in every manifest. One forgotten
+manifest installs a second Cornerstone, and pnpm does not warn. The two do not share
+their cache, events or tools. This search has to print one line.
+
+```sh
+grep -oE '@cornerstonejs/core@6[0-9a-z.-]*' pnpm-lock.yaml | sort -u
+```
 
 In an OHIF checkout, update the lockfile, build both package groups and run the
 two contract checks.
@@ -155,6 +164,10 @@ pnpm run verify:umd
 `verify:tarballs` packs the SDK, checks the manifests and type checks a consumer
 of the packed packages. `verify:umd` builds one extension, loads its UMD bundle in
 Chromium against stand-ins for the host globals and confirms that it registers.
+
+The build also ships the files for the interpolation between slices. If you build the viewer
+with your own configuration, read
+[Files for slice interpolation](../../../deployment/build-for-production.md#files-for-slice-interpolation).
 
 A fork that changes the shared package list has to update every place that names
 it. [Sharing more libraries from a fork](../../../deployment/runtime-plugins.md#sharing-more-libraries-from-a-fork)

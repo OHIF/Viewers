@@ -59,6 +59,9 @@ Both reconstructions show it.
 | Opens a measurement SR | A prompt asks whether to track the measurements. | The measurements show read-only on their images. **Load** adds them to the session. |
 | Changes the plane of a viewport | The viewport is replaced with a volume viewport. | The same viewport draws the new plane. |
 | Leaves the viewer with unsaved work | The viewer does not ask. | The viewer asks first. This covers changed segmentations and reports, and tracked measurements. |
+| Presses **Undo** | Some edits cannot be undone. | One history covers strokes, AI masks, contours, measurements and names. **Undo** takes back the last one. |
+| Tries an edit that is not allowed | The viewer does not say why. | A message says why, for example that the segment is locked or hidden. |
+| Opens a series with images that do not load | There is no button to try again. | The viewport says so and offers **Retry**. |
 | Downloads a report or segmentation | It also appears in the study browser. | The file downloads and the study browser stays as it was. The changes still count as unsaved. |
 | Views PET in TMTV mode | The PET opens with a fixed window. | Cornerstone picks the window from the units of the data. |
 | Exports a 4D CSV report | The columns are `Time Point 0`, `Time Point 1` and so on. | The columns are `Dimension Group 1`, `Dimension Group 2` and so on. |

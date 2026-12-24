@@ -46,11 +46,11 @@ createLabelmapForDisplaySet(
     },
     // The selected segment. Defaults to the first segment.
     activeSegmentIndex?: number,
-    // 4D display sets only. 'all' (default): one labelmap of one dimension group.
-    // 'each': a labelmap for every frame.
+    // 4D display sets only. 'all' (default): one labelmap that every dimension
+    // group shares. 'each': a labelmap for every dimension group.
     dimensionGroupScope?: 'all' | 'each',
-    // 4D display sets with 'all' only: the one-based dimension group of the
-    // labelmap images. The default is the middle dimension group.
+    // 4D display sets with 'all' only: the one-based dimension group whose
+    // images the labelmap refers to. The default is the middle one.
     dimensionGroupNumber?: number,
   }
 )
@@ -72,7 +72,8 @@ createContourForDisplaySet(
 Both resolve with the segmentation ID. A new segmentation in the default
 collection appears in every compatible viewport that shows that collection. The
 `createLabelmapForViewport` and `createContourForViewport` commands also
-select the new segmentation as the edit target of the requested viewport.
+select the new segmentation as the edit target of the requested viewport. On a 4D
+series, the first one refers to the dimension group on the screen.
 
 ### SEG and RTSTRUCT
 
@@ -217,10 +218,27 @@ edit returns `false`. If the session has no grid, the service checks the
 permissions of the data alone. A viewport that is missing from the grid cannot
 authorize edits.
 
-Editable labelmaps use 16-bit labels. Index zero represents background.
+Every edit of a segment is one undo step, also a lock or a new name. Statistics take
+no step.
+
 `addSegment` accepts indices from 1 through 65535 and returns the assigned
 index. Automatic allocation continues after the highest index and reuses
-gaps when it reaches the limit. A full labelmap cannot accept a new segment.
+gaps when it reaches the limit. It throws a `RangeError` when the cache has no room
+for the layer that the segment needs. The `addSegment` command shows a message
+and returns `false`.
+
+The number in the voxels can differ from the segment number, for example for segment
+256. Cornerstone adds a layer when one has no free label or when segments overlap. Read
+the layer and the label after an edit, and do not store them.
+
+```ts
+const { segmentBindings } =
+  segmentationService.getSegmentation(segmentationId)?.representationData.Labelmap ?? {};
+const { labelmapId, labelValue } = segmentBindings?.[segmentIndex] ?? {};
+```
+
+To change voxels from your code, use `modifySegment` of `@cornerstonejs/tools`. See
+[Edit segments from your code](../../../migration-guide/3p14-to-3p15/for-agents/5-panes-and-findings.md#edit-segments-from-your-code).
 
 `setSegmentColor` updates editable data and records history. For a segmentation
 that the viewport cannot edit, it changes the color in that viewport only. The

@@ -118,6 +118,7 @@ The viewer reads these settings from the top level of `window.config`.
 | --- | --- |
 | `renderBackend` | The default `'auto'` lets Cornerstone select a planar renderer. Use `'cpu'` or `'gpu'` to request one explicitly. A custom backend must be registered before initialization. The URL parameter `?renderBackend=cpu` overrides the site setting for that visit. |
 | `showCPUFallbackMessage` | Shows a notice when automatic selection chooses CPU rendering. An explicit CPU request skips the notice. |
+| `segmentation.overwriteMode` | Which unlocked segments can lose voxels to a brush, an eraser, scissors, an AI mask or `modifySegment`. `'all'` is the default. `'visible'` keeps hidden segments, and `'none'` lets segments overlap. |
 | `strictSliceSpacing` | Defaults to `true`. Set `false` to let Cornerstone fall back to metadata such as Spacing Between Slices when image positions give no usable spacing. |
 
 In 3.15 the viewer reports a configuration error at startup if it finds
@@ -636,7 +637,7 @@ packages, and get the host's copies when they load:
 | `react-router`, `react-router-dom` | 7 |
 | `i18next` | 19 |
 | `react-i18next` | 12 |
-| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 6 (6.0.0-beta.30) |
+| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 6 (6.0.0-beta.31) |
 | `dcmjs` | 1 |
 | `loglevel` | 1 |
 | `gl-matrix` | 3 |

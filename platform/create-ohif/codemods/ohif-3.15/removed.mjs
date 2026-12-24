@@ -372,7 +372,7 @@ const REMOVED = [
   {
     strings: ['triggerCreateAnnotationMemo'],
     advice:
-      'is gone. Cornerstone records the undo step: pass recordHistory: true to the call that edits',
+      'is gone. Pass recordHistory: true to an annotation call for a user action, such as annotation.state.removeAnnotation. A segment or contour edit is always an undo step and takes no such option',
   },
   {
     strings: [

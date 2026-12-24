@@ -14,7 +14,7 @@ see [Service API changes](../for-humans/5-services.md).
 
 `grid` stands for `viewportGridService`, and `share` takes `'viewport'` or
 `'compatible'`. For calls into Cornerstone itself, use the
-[Cornerstone 5.x API map](https://github.com/cornerstonejs/cornerstone3D/blob/ba5b5eac93fe235c1791f69636d754750724eb30/packages/docs/docs/migration-guides/6x/for-agents/3-api-map.md).
+[Cornerstone 5.x API map](https://github.com/cornerstonejs/cornerstone3D/blob/v6.0.0-beta.31/packages/docs/docs/migration-guides/6x/for-agents/3-api-map.md).
 
 ## Module IDs
 
@@ -77,7 +77,7 @@ workflow steps by name.
 | `getVolumeIdForDisplaySet` | `displaySet.volumeId` |
 | `updateStoredPositionPresentation` | `view.initialViewReference` in the options of `grid.open` |
 | `updateStoredSegmentationPresentation` | Remove it. The grid keeps the `display` of each viewport. Change it with `grid.update` or `grid.setCollectionAccess`. |
-| `triggerCreateAnnotationMemo` | Remove it. Pass `recordHistory: true` to the Cornerstone edit. |
+| `triggerCreateAnnotationMemo` | Remove it. Pass `recordHistory: true` to the annotation call, such as `annotation.state.removeAnnotation`. Segment and contour edits [always record a step](./5-panes-and-findings.md#edit-segments-from-your-code). |
 | `attachProtocolViewportDataListener` | Remove it. `callbacks.onViewportDataInitialized` runs when every viewport is ready. |
 | `setVolumeRenderingQulaity` | `setVolumeRenderingQuality`. The old name had a typo. |
 | `updateSegmentationsChartDisplaySet` | `showSegmentationsChart`. Run it after the stage shows its chart viewport. |
@@ -101,13 +101,15 @@ These commands kept their name and changed their contract.
 | `removeSegmentationFromViewport` | `segmentationId` is a segmentation ID and not a display set UID. It affects the given viewport only. |
 | `deleteSegmentation` | Asks first when there are unsaved changes, and resolves with whether it deleted anything. A saved SEG or RTSTRUCT stays in the study, and opening its row shows it as stored. |
 | `generateSegmentation`, `downloadSegmentation` | Return a promise |
+| `interpolateLabelmap` | Resolves with whether it stored something. On a 4D series the result goes to the dimension group where it started. |
 | `createStoreFunction` | The function it returns resolves with `{ kind: 'stored', instance }`, or with `{ kind: 'download' }` or `{ kind: 'copyToClipboard' }` for a local export |
+| `downloadCSVMeasurementsReport` | Writes no file while a selected [segment bidirectional is outdated](./5-panes-and-findings.md#read-measurements-from-their-source), and tells the user. |
 | `storeMeasurements` | Resolves with the same receipt. It can write a whole collection with `collectionId`. |
 | `setViewportColormap` | Leaves the opacity alone when you omit it, and has no `immediate` option |
 | `jumpToMeasurement` | Takes `{ uid }` and has no `displayMeasurements` option |
 | `arrowTextCallback` | Also receives `eventDetails` |
 | `toggleSegmentVisibility`, `toggleSegmentationVisibility` | No longer take a `type`. They change the eye in one viewport, the active one unless you pass a `viewportId`. |
-| `addSegment`, `deleteSegment`, `toggleSegmentLock` and the label and color commands | Accept a `viewportId` and check whether that viewport may make the change |
+| `addSegment`, `deleteSegment`, `toggleSegmentLock` and the label and color commands | Accept a `viewportId` and check whether that viewport may make the change. A refused add, delete or rename returns `false`, and OHIF tells the user why. |
 | `setActiveSegmentation` | Accepts a `viewportId`, and the choice lasts when the layout changes |
 
 ## Customizations
@@ -167,7 +169,11 @@ of the caller, or the user sees two.
 The event `RENDER_STATE_CHANGED` is new. It reports when the request of a viewport is
 made, committed, rendered, failed or cancelled. A custom Cornerstone host calls
 `attachElement`, `mount(viewportId, { content, displaySets, viewportOptions, displaySetOptions })`
-and `detachElement`. `retryMount(viewportId)` runs a failed request again.
+and `detachElement`.
+
+`retryMount(viewportId)` runs a failed request again, and loads a video that stopped again.
+`retryImages(viewportId)` loads the images that are missing from a viewport that did mount.
+See [Missing images](./5-panes-and-findings.md#missing-images).
 
 ## Cornerstone cache service
 
@@ -222,6 +228,7 @@ viewport now draws stacks and volumes, so nothing has to be prepared.
 | `jumpToSegmentCenter`, `jumpToSegmentNext`, `highlightSegment` | `jumpToSegment(id, index, { viewportId, direction, highlight })`. The positional alpha, highlight flag, length and easing are now `opacity`, `enabled`, `durationMs` and `easing` of `highlight`. |
 | `getSegmentationGroupStats`, `setSegmentationGroupStats` | `computeSegmentStatistics(id, index, viewportId)` |
 | Events `SEGMENTATION_LOADING_COMPLETE`, `SEGMENT_LOADING_COMPLETE` | `onProgress` of `displaySetService.load`, or `grid.getLoadState(viewportId)` |
+| Code that adds a labelmap layer for segment 256 or for an overlap | Remove it. Cornerstone adds the layer. Read `segmentBindings` [after the edit](./5-panes-and-findings.md#edit-segments-from-your-code). |
 | Your own record of the active segmentation of each viewport | `setActiveSegmentation(viewportId, id)`. The name is the same, and the grid remembers the choice after a layout change. |
 
 `getSaveState(id)` returns `{ dirty, saved }` for any segmentation, and `SAVE_STATE_CHANGED`

@@ -2,7 +2,7 @@
 id: pet-4d-and-playback
 sidebar_position: 4
 title: PET, 4D and playback
-summary: The changes in OHIF 3.15 that can alter a picture, an SUV or an exported file without an error. Covers PET windows, SUV scaling, TMTV thresholds and MIPs, measurements across series, 4D dimension groups, CSV files, calibration and cine.
+summary: The changes in OHIF 3.15 that can alter a picture, an SUV or an exported file without an error. Covers PET windows, SUV scaling, TMTV thresholds and MIPs, measurements across series, 4D dimension groups, missing images, the SUV peak, CSV files, calibration, cine and video.
 ---
 
 import Screenshots, { BeforeAfter } from '@site/src/components/Screenshots';
@@ -71,11 +71,46 @@ A PET series is scaled to SUV as a whole or not at all.
   units. OHIF 3.14 scaled them as if they were `START`, so **their numbers change in
   3.15**.
 - SUV data that is not based on body weight is no longer labeled as body-weight SUV.
+- If some images are on another SUV scale, for example because they loaded before a correction,
+  the SUV panel says so and no threshold runs. **Reload Data** puts all of them on one scale.
 
 The rules follow
 [DICOM PS3.3 C.8.9](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.9.html)
 and the
 [QIBA SUV calculation](https://qibawiki.rsna.org/images/8/86/SUV_vendorneutral_pseudocode_20180626_DAC.pdf).
+
+### The SUV peak
+
+The SUV peak is the mean in a sphere of 1 cm³. On a complete series the viewer tries the ten
+hottest voxels and takes the highest mean, as 3.14 did. If a slice is missing, the spacing is
+uneven or the mask covers only some slices, it takes the sphere around the hottest voxel. The
+result is usually lower.
+
+A saved peak can therefore change when it is measured again. It can also change when a missing slice
+arrives or the mask changes. Do not compare the two kinds in one trend without a note.
+
+## Missing images
+
+If images of a series do not load, the viewport says **Some images are not loaded.** or **The
+images are not loaded.** and offers **Retry**. One click asks for the missing images only. The
+slice, the zoom and all edits stay, and every viewport with this series gets the images.
+Opening the series again in a viewport that already shows it does not ask for them. Opening it in
+another viewport can ask for them.
+
+A missing image never counts as zero. Until it is there, the viewer holds back the results.
+
+| Result | While images are missing |
+| --- | --- |
+| Segment statistics and the histogram | They are not calculated, also for a segment on other slices. In a 4D series this affects only the group with the missing image. |
+| TMTV threshold | It stops with a message, and the mask stays as it was. |
+| 4D chart | It shows by itself after **Retry**. |
+| 4D CSV file and computed image | They wait, and the viewer says why. |
+| PET/CT fusion | A sagittal or coronal plane can show the CT alone, while an axial slice still shows the PET. |
+
+**Retry** cannot help when a 4D series never had an image at that position. The CSV cell is
+then empty and the chart has no point for that group. To compute an image, choose a range without
+the group. **Reload Data** is something else. It loads the whole PET again with the corrected
+patient data.
 
 ## TMTV thresholds have units
 
@@ -145,8 +180,47 @@ The 4D panel shows how many groups have loaded. **Generate** waits for the ones 
 | Several segments | Merged into one | One block for each segment |
 | A mask on another voxel grid | Not checked | Named in the report and left out of the values |
 
-`dimensionGroupScope` replaces `timePointScope`, with `'all'` or `'each'`. The chart and the
-4D CSV file need a mask for `'all'` groups.
+### One mask for all groups, or one for each
+
+The viewer asks when the user adds a segmentation to a 4D series. In code,
+`dimensionGroupScope` replaces `timePointScope`, with `'all'` or `'each'`.
+
+| | All dimension groups | Each dimension group |
+| --- | --- | --- |
+| An edit changes | The shape in every group | The group on the screen |
+| Statistics are measured in | The group on the screen | The group on the screen |
+| The largest bidirectional | Belongs to the shared shape | Belongs to one group and shows only there |
+| A slow command, such as interpolation, writes to | The shared shape | The group where it started, also when cine moves on |
+| Chart and 4D CSV file | Available | Not available |
+
+On some multiframe 4D files, a mask that was drawn on the series itself counts as the second
+kind, and the chart says that it needs a shared 3D mask. Draw it on a computed image instead.
+
+### When a shared mask changes in another group
+
+Every edit that changes the voxels of a segment puts its largest bidirectional out of date at once.
+This is true for any mask. If all groups share the shape, it applies to the lines of that segment in
+every group. If each group has a shape of its own, it applies to the edited group. Switching groups
+alone leaves each measurement's status unchanged.
+
+For an outdated measurement the list shows **Segment changed** and **Select to review** in place of the
+numbers. OHIF blocks a measurement CSV that would include that row. The 4D CSV contains no bidirectional
+measurements, so you can still export it.
+
+On the image, **Segment changed** appears after the dimensions, even when the line is locked. Those
+numbers describe the line as drawn.
+
+If the line still fits, its numbers come back and it stays in place. If not, the viewer has to measure a
+new line, which can be on another slice. Its numbers appear when that slice shows.
+
+1. Click the row to go to the old line.
+2. If the row still reads **Segment changed**, click it again to go to the new one.
+
+A hidden or locked line cannot move. You can still edit the segment while its line is locked. Show a hidden line and
+unlock a locked one. If the row does not recover, choose **Compute Largest Bidirectional** in the card of
+the segment. The card offers this when the user can edit the segmentation.
+
+A measurement SR cannot hold a line of this kind, and the viewer says so.
 
 ## CSV files
 
@@ -172,9 +246,15 @@ parser.
 
 </BeforeAfter>
 
+- **Units without a pixel size.** Lengths, areas and segments on such an image are in `px`,
+  `px²` and `voxels` until the user calibrates it. A spacing of 1 mm that the file states stays in
+  mm. The TMTV report needs a size in mm.
 - **`FrameTime`** is in milliseconds, and cine works in frames per second. Convert the value
   if your code passes one to the other.
 - **4D playback** keeps all viewports of a series in step. Preclinical 4D mode starts when
   every group has loaded, so no frame is blank.
+- **A video frame that the browser cannot show.** The last good frame stays, with a message and
+  **Retry**. Retry loads the video again in that viewport only and returns to the frame on the
+  screen. Right after a jump to a damaged frame it can take a second click.
 - **The cache** is 3 GB by default. The 4D extension no longer raises it to 5 GB. If your 4D
   studies need more, set `maxCacheSize` in bytes in your site configuration.

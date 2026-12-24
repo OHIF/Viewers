@@ -1037,6 +1037,13 @@ test('a removed name is reported with its replacement', () => {
   );
 });
 
+test('only annotation calls are told to record an undo step', () => {
+  const { flags } = run("commandsManager.run('triggerCreateAnnotationMemo', { annotation });");
+  assert.equal(flags.length, 1);
+  assert.match(flags[0].message, /recordHistory: true to an annotation call/);
+  assert.match(flags[0].message, /segment or contour edit .* takes no such option/);
+});
+
 test('addMapping is flagged for the arguments of 3.14, and only on the measurement service', () => {
   for (const code of [
     "measurementService.addMapping(source, 'Length', [{ points: 2 }], () => null, toMeasurement);",

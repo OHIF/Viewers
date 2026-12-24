@@ -60,6 +60,14 @@ slider changes `dimensionGroupNumber`, starting at 1, while retaining the
 slice. The 4D workflow waits for all groups to load before starting automatic
 playback.
 
+A jump to a measurement in the group on the screen changes nothing here. The viewport goes on
+following the others, or stays in the group of its own. A jump to a measurement in another group
+moves only that viewport, which then has its own group, and the slider moves it alone. A jump that
+opens another series in the viewport can do the same. A viewport has one dimension group for all of
+its layers, so two dynamic layers move together.
+
+A video that stops at a frame that the browser cannot show also stops playing.
+
 The viewport host releases playback when the viewport unmounts. Removing an
 owner stops its followers. Leaving the mode stops all clips.
 

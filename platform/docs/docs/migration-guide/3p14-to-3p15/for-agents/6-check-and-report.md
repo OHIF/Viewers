@@ -114,6 +114,7 @@ and compare each result with what you recorded in 3.14.
 | --- | --- | --- |
 | Images | Open a CT. Switch to MPR and back. Change the layout twice. | The same slice, zoom and window as before, and no empty viewport |
 | Navigation | Open a series from the list, by drag and drop, and with next and previous stage | The active viewport changes, and the user's series choices survive a stage change |
+| Frame View | Scroll to image 31, choose Frame View, then turn the wheel by one step | Neighboring images from 31, then from 32 |
 | Open | Open a SEG, an RTSTRUCT and a measurement SR, with two viewports on the same CT | Each one is read-only, and it shows only in the viewport where you opened it unless you asked for `'compatible'` |
 | Several versions | Open two SEG or SR instances from one series | Each one shows its own content |
 | Close and Load | Press **Close**, open the same row again, then press **Load** | **Close** restores the earlier series and slice. **Load** shows the object in every viewport with matching images, and it can be edited only where the mode allows it. |
@@ -122,10 +123,12 @@ and compare each result with what you recorded in 3.14.
 | Unsaved changes | Draw a new segmentation, then leave the viewer | A question before the drawing is lost |
 | Failed save | Repeat the save with a server that refuses the instance, then leave the viewer | An error, changes that are still unsaved, and a question before they are lost |
 | Missing images | Open a SEG whose images are not in the study | One message that says so, and the viewport stays as it was |
+| Missing image | Let the server refuse one image of a CT with a mask, then press **Retry** | A message in the viewport and no statistics. After **Retry** the numbers are there, and the slice, the zoom and the mask are as before. |
+| Undo | Paint, measure and rename a segment. Undo to the start and redo to the end. | Each press takes back the last action, whatever made it |
 | PET | Open a scaled and an unscaled PET. Read a value and export a report. | The units are named, and the numbers match the baseline for the scaled series |
 | TMTV | Rotate the PET MIP by one wheel step and let it settle. Repeat on CPU. | The view turns 5°. A projection that fits reaches `done`. Above the CPU limit, expect `lossy` with `transient: false` until the view fits again. |
 | 4D and video | Play, seek, change the dimension group, then leave during a load | Playback follows, and nothing from the first study shows up in the next one |
-| Calibration | Calibrate a directly displayed image, then measure on it | The Length uses the new spacing |
+| Calibration | Measure on a radiograph without a pixel size, calibrate it, then measure again | The Length is in `px` before and in `mm` after |
 | Custom viewport | Open its content, then switch to another item before it has loaded | The second item shows, and the layout finishes loading |
 | Slow load | Change the orientation while a SEG loads, and while the viewport asks which series to use | The SEG still opens, and the question stays |
 | Leaving | Enter and leave the mode three times | No leftover dialog, tool, measurement or listener |
@@ -149,6 +152,14 @@ and good to copy from.
   measurements once.
 - `tests/UnsavedChangesNavigation.spec.ts` checks the question before unsaved
   changes are lost.
+- `tests/SegmentationEditTimeline.spec.ts` checks undo, refused edits and late results. It uses
+  a stand-in for the AI model, so test your own model too.
+- `tests/DynamicCine.spec.ts` checks the dimension slider, and the row and CSV of a segment
+  bidirectional after its mask changed in another group.
+- `tests/MissingImagesRetry.spec.ts` blocks images, retries them and compares the statistics.
+- `tests/SEGSegmentLimit.spec.ts` paints, saves and opens a SEG with segment 256.
+- `tests/FrameView.spec.ts` checks where a filmstrip starts and how it scrolls.
+- `tests/VideoPlayback.spec.ts` checks playback and a frame that the browser cannot decode.
 - `tests/SRDownload.spec.ts` checks which measurements go into CSV and DICOM SR.
 - `tests/Crosshairs.spec.ts` checks the projection and rotation of linked planes.
 - `tests/TMTVRendering.spec.ts` compares the rendered PET pixels with maxima

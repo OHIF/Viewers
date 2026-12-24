@@ -151,6 +151,7 @@ const shown = state?.committed?.sourceDisplaySetId;
 | Is something loading, or did it fail? | `getLoadState(viewportId)` of `viewportGridService` |
 | Which series and layers are on the screen? | `getViewportDisplaySets(viewportId)` of `cornerstoneViewportService`, with the series first |
 | Which slice and plane is the user on? | `getViewReference()` of the viewport that `cornerstoneViewportService.getCornerstoneViewport(viewportId)` returns |
+| Did all images arrive? | `missingImages` of `getRenderState(viewportId)`. `retryImages(viewportId)` asks for them again. |
 | Has the new picture been drawn? | The `RENDER_STATE_CHANGED` event of `cornerstoneViewportService`, when its `status` is `'rendered'` |
 
 If you wrote your own Cornerstone component, it now calls `attachElement`, `mount` and
@@ -317,6 +318,21 @@ edits. **Close** calls `viewportGridService.close(viewportId)`.
 
 [Open, load and save](./3-review-and-save.md) shows all of this from the user's side.
 
+### Edit with your own code
+
+In 3.14, code wrote voxels into the mask and built its own undo step. In 3.15, `modifySegment` of
+`@cornerstonejs/tools` does both. It respects locks, and every viewport follows.
+
+```ts title="After"
+const segment = segmentation.get(segmentationId)?.segment(1);
+if (segment) {
+  await segmentation.modifySegment(segment, 'add', { grid: volume, data }, { viewport });
+}
+```
+
+It returns `false` when the edit is refused, and the viewer tells the user why. The guide for agents
+covers [slow edits, 4D masks and overlap](../for-agents/5-panes-and-findings.md#edit-segments-from-your-code).
+
 ### Save with your own code
 
 The viewer warns about unsaved changes in every segmentation, also in a new one. The
@@ -411,7 +427,7 @@ You can delete your own code for these.
 | --- | --- |
 | Turning a stack into a volume, `determineTargetViewportType` | The viewport draws any plane. Use `volume3d` only for 3D. |
 | `registerImageLoadStrategy`, `runImageLoadStrategy` | Cornerstone orders the requests. Tune them with `volumeRetrieveOptions` of your data source. |
-| `createSegmentIndexMemo`, `triggerCreateAnnotationMemo` | `segmentationService` records the undo steps. Pass `recordHistory: true` when you call Cornerstone yourself. |
+| `createSegmentIndexMemo`, `triggerCreateAnnotationMemo` | Segment and contour edits are always undo steps. Pass `recordHistory: true` only to annotation calls. |
 | `unRegisterSpatialRegistration` | Cornerstone does this when a viewport changes. |
 | `getToolConfiguration`, `setToolConfiguration` of `toolGroupService` | The same methods of `toolGroupService.getToolGroup(toolGroupId)` |
 

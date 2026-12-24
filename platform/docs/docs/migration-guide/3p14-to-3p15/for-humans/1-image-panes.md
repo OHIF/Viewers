@@ -126,6 +126,19 @@ Here is the same CT in MPR, on the CPU in both versions.
 
 </BeforeAfter>
 
+## Frame View
+
+Frame View shows neighboring images side by side. It starts with the image that the user is
+on. From image 31, a 4 × 4 grid shows images 31 to 46. One step of the mouse wheel moves all of
+them, to 32 to 47. Past the end of the series, the last image repeats.
+
+## Livewire on a series scanned at an angle
+
+Some series, such as many head MRs, are scanned at an angle to the patient. An MPR plane can then
+cut across the rows and columns of the images. The Livewire tool draws nothing in such a plane, and
+the viewer shows no message. Draw on the acquired images, or use a freehand contour. On an upright
+CT, Livewire works in the axial and coronal planes.
+
 ## Small differences in the picture
 
 Pictures from 3.14 and 3.15 are not identical. Cornerstone 6 applies the opacity of
@@ -134,5 +147,5 @@ first window from the pixel data.
 
 Before you report a difference, compare the same series, plane, slice and window. Ask a
 clinician or a QA reviewer before you replace a reference image in your visual tests. The
-[Cornerstone rendering notes](https://github.com/cornerstonejs/cornerstone3D/blob/ba5b5eac93fe235c1791f69636d754750724eb30/packages/docs/docs/migration-guides/6x/for-agents/2-rendering-changes.md)
+[Cornerstone rendering notes](https://github.com/cornerstonejs/cornerstone3D/blob/v6.0.0-beta.31/packages/docs/docs/migration-guides/6x/for-agents/2-rendering-changes.md)
 list every intended change.

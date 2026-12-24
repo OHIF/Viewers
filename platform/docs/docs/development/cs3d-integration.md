@@ -34,7 +34,7 @@ CS3D_REF: main
 or
 
 ```
-CS3D_REF: 6.0.0-beta.30
+CS3D_REF: 6.0.0-beta.31
 ```
 
 The line itself is the request. There is no label, and there is no default: a PR with no
@@ -103,13 +103,13 @@ run the ordinary suite.
 |-------|----------|
 | *(empty)* | Run the ordinary suite against the pinned CS3D version |
 | `6.0.0` | Install exact version 6.0.0 |
-| `6.0.0-beta.30` | Install exact prerelease |
+| `6.0.0-beta.31` | Install exact prerelease |
 | `6.0.x` | Install latest 6.0.x release |
 | `6.x` | Install latest published 6.x release |
 | `6.0+` | Install the latest 6.0.0 or later release within major version 6 |
 | `main` | Clone and build the `cornerstonejs/cornerstone3D` `main` branch from source |
 
-The version forms are exactly these five: `6.0.0`, `6.0.0-beta.30`, `6.0.x`, `6.x` and
+The version forms are exactly these five: `6.0.0`, `6.0.0-beta.31`, `6.0.x`, `6.x` and
 `6.0+`. A value that is written only from digits, dots, `x` and `+`, and that is not one of
 the five, is rejected by the gate with a message that names the accepted forms. A two-part
 number such as `6.0` is the common mistake: write `6.0.x` for the latest 6.0 release, or
@@ -247,7 +247,7 @@ reason the pinned version moved, and once the repo pins that version or somethin
 line stops changing the run — no rewrite and no reinstall. The merge
 guard also passes, because what the PR depends on is a published release.
 
-The version after `now` must be one concrete release, such as `6.0.0` or `6.0.0-beta.30`.
+The version after `now` must be one concrete release, such as `6.0.0` or `6.0.0-beta.31`.
 A range is rejected, because it would resolve to a different version on a later run and the
 record would stop meaning what it said.
 

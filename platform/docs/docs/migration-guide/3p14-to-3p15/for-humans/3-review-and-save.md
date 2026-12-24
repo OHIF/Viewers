@@ -120,6 +120,11 @@ In an editable viewport, open the overlay menu. Choose **Load** from the report'
 Every viewport shows the same object, so an edit appears in all of them. The segmentation
 panel says when there is something to save.
 
+A viewport keeps the segmentation that it edits when the user adds or removes an overlay. When
+another series replaces the one in the viewport, the brush in Segmentation mode can be off and say
+**Select a segmentation**, even if an editable segmentation still shows. Choose the segmentation in
+the panel again, or click a segment row.
+
 [![Segmentation mode with a brush stroke on the liver in three viewports, and the panel reads Unsaved changes](../../../assets/img/migration-3p15/segmentation-edits.webp)](../../../assets/img/migration-3p15/segmentation-edits.webp)
 The brush stroke was drawn in the left viewport. The other two show it too, and the panel
 says **Unsaved changes**.
@@ -135,6 +140,49 @@ opening that row shows the stored contours.
 To get the stored version back, delete the loaded object in the panel and open the row
 again. If there are unsaved changes, the viewer asks before it deletes them. OHIF 3.15 does
 not show the stored version and the edited one side by side.
+
+### Undo and previews
+
+Strokes, AI masks, contours, measurements and names share one history. **Undo** takes back
+what the user saw last. If that is locked now, **Undo** stops there until it is unlocked.
+
+An AI mask shows as a preview first. **Enter** accepts it and **Esc** rejects it, in every
+viewport that shows a preview. **Undo** after **Enter** brings the preview back, and the model
+does not run again. **Esc** also stops an interpolation that is still
+running. It does not in a PET/CT fusion when the mask has a shape for each dimension group. Use
+**Undo** there when the result is in.
+
+:::warning An open preview is not saved
+A save, an export and the statistics leave it out. A preview stays open when the user selects
+another segmentation or goes to another 4D group, and then no viewport shows it. Accept or
+reject each preview before you save.
+:::
+
+### When an edit is refused
+
+| The viewer says | What to do |
+| --- | --- |
+| This item is read-only. Load it to make changes. | Choose **Load** |
+| Unlock this item before changing it. | Unlock the segment or the measurement |
+| Show this item before changing it. | Turn on its eye |
+| A mask is still pending in this viewport. | Wait for the AI mask, then accept or reject it |
+| This item or its view changed in the meantime, so nothing was applied. | Run the command again. While it was running, the segmentation was edited, the viewport went to another 4D group, or the server confirmed a save. |
+
+An interpolation that fails on its own, for example because its files are missing on the server,
+ends without a message. The mask does not change, and the user can try again.
+
+### Segments that touch
+
+`segmentation.overwriteMode` in the site configuration decides which segments lose voxels
+under a brush, an eraser, scissors or an AI mask.
+
+| Value | Who can lose voxels |
+| --- | --- |
+| `'all'`, the default | Every unlocked segment, also a hidden one |
+| `'visible'` | Unlocked segments that show in the viewport |
+| `'none'` | Only the segment that the user edits. Segments can overlap. |
+
+A locked segment keeps its voxels in every mode.
 
 ### Tracked measurements beside a report
 
@@ -152,9 +200,17 @@ other drawings. Removing a report leaves the stored file in the archive.
 
 :::note Contours that the viewer cannot draw
 OHIF does not draw the `POINT` and `OPEN_NONPLANAR` contours of an RTSTRUCT. It tells the
-user when the file opens, and a save writes them back unchanged. When the user changes the
+user when the file opens, and a save writes them back. When the user changes the
 shape of a structure, a save leaves out its old volume and date, and marks an automatic
 structure as semiautomatic.
+
+DICOM does not allow such a contour and a hole in one structure. If the user cuts a hole there,
+the save stops, names the structure and keeps the edit. Undo or fill the hole, or draw the
+contour with the hole in a new structure.
+
+Some files already have both in one structure. Such a file opens, but it cannot be saved or
+downloaded, even without an edit or when only another structure changed. **Undo** does not help,
+because the conflict is in the file. Ask its source for a corrected one.
 :::
 
 :::note Colors of an RTSTRUCT
@@ -176,7 +232,12 @@ that was drawn from scratch. A new segmentation with nothing in it does not coun
   gets no new row. The same goes for a study that was opened from local files, because no
   server can confirm the save.
 - **Edits during a save stay unsaved.** If the user goes on working while the server is
-  busy, the save covers what was there when it started.
+  busy, the save covers what was there when it started. An interpolation that ends before the
+  server answers is unsaved too.
+- **Contours that nobody edited** keep their numbers and other attributes. Their points are
+  written on the slice with four decimals, so they can differ from the file in the last digits.
+  New contours get new numbers, and a link to a removed contour is dropped. If the viewer cannot tell two contours apart,
+  it writes both without their own attributes.
 - **Segments that overlap** are saved as a binary SEG, because a labelmap SEG has room for
   one segment in each voxel.
 
@@ -228,8 +289,8 @@ your edits.
 1. **SEG.** Use one with overlapping segments, and one with a segment number above 255.
 2. **Several versions.** Use a series with more than one version. Each row must open its
    own version.
-3. **RTSTRUCT.** Use one with point contours. Names, colors, shapes and image references
-   must all come back.
+3. **RTSTRUCT.** Use one with point contours and one with a hole. Names, colors, shapes and
+   image references must all come back.
 4. **Measurement SR.** Use one with measurements on two series.
 5. **A save that fails.** Stop the server during a save, and edit during another one. The
    viewer must still say that there are unsaved changes.

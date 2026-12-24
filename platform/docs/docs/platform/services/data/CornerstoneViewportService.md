@@ -60,6 +60,22 @@ const result = await cornerstoneViewportService.mount(viewportId, {
 - A failed or stopped mount runs again only with `retryMount(viewportId)` or a
   request for something else.
 
+### Try again
+
+A mount commits before all images are in, so a viewport can be `rendered` and still
+lack some or all of them. The two calls cover different problems.
+
+| Call | Use it when | What it does |
+| ---- | ----------- | ------------ |
+| `retryMount(viewportId)` | The mount failed or stopped, or a video stopped at a frame that the browser cannot show | Mounts the content again in this viewport. A video returns to the frame on the screen, paused. |
+| `retryImages(viewportId)` | `getRenderState(viewportId).missingImages` is set | Asks for the missing images of the volumes on display. Nothing mounts again, so the view, masks and edits stay. Every viewport that shows the volume gets the images. |
+
+`retryMount` does nothing in a viewport that works. When a video fails right after a
+jump to a damaged frame, the first call can fail and a second one succeeds.
+
+The viewport host shows **Retry** for both. After a load that was cancelled, there is
+nothing to retry and `missingImages` is not set.
+
 The service adds the viewport to the tool group of `viewportOptions.toolGroupId`
 (`default` when unset) and to the groups of `viewportOptions.syncGroups`. It
 applies `content.display` to the viewport in Cornerstone, with the access of each
@@ -68,9 +84,10 @@ collection, `editing`, `drawTo`, the scope and the edit target.
 ## Render state
 
 `getRenderState(viewportId)` returns a snapshot of the viewport with
-`{ viewportId, status, requestId, family, requested, committed, error }`.
+`{ viewportId, status, requestId, family, requested, committed, missingImages, error }`.
 `requested` is the newest content that was asked for. `committed` is what
-Cornerstone shows.
+Cornerstone shows. `missingImages` is `'some'` or `'all'` when a load ended without
+images, or when an image left the cache later. Otherwise it is not set.
 
 | Status | Meaning |
 | ------ | ------- |
@@ -91,7 +108,7 @@ returns the position and the options of a viewport in the layout.
 
 | Event | Description |
 | ----- | ----------- |
-| `RENDER_STATE_CHANGED` | A viewport moved to another status. The payload is `{ viewportId, requestId, status, previousStatus, state }`. |
+| `RENDER_STATE_CHANGED` | A viewport moved to another status, or its `missingImages` changed. The payload is `{ viewportId, requestId, status, previousStatus, state }`. |
 | `VIEWPORT_DATA_CHANGED` | The display sets that a viewport shows changed. The payload is `{ viewportId, requestId, viewport, displaySetIds, sourceDisplaySetId, displaySets }`. `requestId` is undefined for a change that another caller made. |
 
 To act once an image is on the screen, wait for the `rendered` status.
@@ -115,8 +132,8 @@ const { unsubscribe } = cornerstoneViewportService.subscribe(
 - `getViewportIds()`: the ids of the viewports that have an element.
 - `attachElement(viewportId, element)` and `detachElement(viewportId)`: give a
   viewport its element, and tear it down. The host calls them.
-- `mount(viewportId, input)` and `retryMount(viewportId)`: see
-  [Mounting content](#mounting-content).
+- `mount(viewportId, input)`: see [Mounting content](#mounting-content).
+- `retryMount(viewportId)` and `retryImages(viewportId)`: see [Try again](#try-again).
 - `storePresentation({ viewportId })`, `getPresentations(viewportId)` and
   `setPresentations(viewportId, presentations)`: keep and apply the slice,
   framing and appearance of a viewport.

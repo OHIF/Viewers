@@ -480,7 +480,7 @@ As you can see in the hanging protocol we defined three viewports (but only show
    - `background`: background color of the viewport (optional)
    - `orientation`: orientation of the viewport (optional - if not defined -> acquisition plane, which shows the acquired images)
    - `toolGroupId`: tool group that will be used for the viewport (optional)
-   - `initialImageOptions`: initial image options (optional - can be specific imageIndex number or preset (first, middle, last))
+   - `initialImageOptions`: the first image of the viewport (optional). Use `{ index }`, counted from zero, or `{ preset }` with `'first'`, `'middle'` or `'last'`
    - `syncGroups`: sync groups for the viewport (optional)
    - `display`: which segmentations and measurements the viewport shows and edits (optional). It takes `collections`, `editing`, `drawTo`, `activeSegmentationId` and `scope`. Set `editing: false` for a [view-only viewport](../../services/ui/viewport-grid-service.md#view-only-viewports)
    -The `displayArea` parameter refers to the designated area within the viewport where a specific portion of the image can be displayed. This parameter is optional and allows you to choose the location of the image within the viewport. For example, in mammography images, you can display the left breast on the left side of the viewport and the right breast on the right side, with the chest wall positioned in the middle. To understand how to define the display area, you can refer to the live example provided by CornerstoneJS [here](https://www.cornerstonejs.org/live-examples/programaticpanzoom).

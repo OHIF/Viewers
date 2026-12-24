@@ -146,7 +146,7 @@ npm install --save-dev --save-exact '@cornerstonejs/codemods@~6.0.0-0'
 ./node_modules/.bin/cornerstone-migrate --dry-run --json preview.json --diff preview.patch src
 ```
 
-The [Cornerstone 6 guide for agents](https://github.com/cornerstonejs/cornerstone3D/blob/ba5b5eac93fe235c1791f69636d754750724eb30/packages/docs/docs/migration-guides/6x/for-agents/index.md)
+The [Cornerstone 6 guide for agents](https://github.com/cornerstonejs/cornerstone3D/blob/v6.0.0-beta.31/packages/docs/docs/migration-guides/6x/for-agents/index.md)
 explains the report.
 
 ## 4. Edit in this order
@@ -227,6 +227,9 @@ with the old OHIF CLI also need the [packaging updates](../../3p13-to-3p14/cli-e
 | Unsaved changes | [Viewports, segmentations and reports](./5-panes-and-findings.md#find-out-what-is-unsaved) |
 | Access, scope and native records | [Viewports, segmentations and reports](./5-panes-and-findings.md#ask-the-pane-before-an-edit) |
 | Measurements and segmentations | [Viewports, segmentations and reports](./5-panes-and-findings.md#read-measurements-from-their-source) |
+| Edit segments, undo and slow edits | [Viewports, segmentations and reports](./5-panes-and-findings.md#edit-segments-from-your-code) |
+| Masks on a 4D series | [Viewports, segmentations and reports](./5-panes-and-findings.md#masks-on-a-4d-series) |
+| Images that did not load | [Viewports, segmentations and reports](./5-panes-and-findings.md#missing-images) |
 | Test a writing workflow | [Open, load and save](../for-humans/3-review-and-save.md#test-on-copies-of-real-studies) |
 | Tools, playback and quantitative workflows | [PET, 4D and playback](../for-humans/4-pet-4d-and-playback.md) |
 | Upgrade checks | [Check and report](./6-check-and-report.md) |

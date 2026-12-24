@@ -356,6 +356,14 @@ the CT.
 - `syncGroupService.addViewportToSyncGroup` and `removeViewportFromSyncGroup` keep
   their arguments, and the change now lasts when the layout changes. Remove code
   that added the viewport again after each change.
+- A filmstrip needs two numbers in each viewport, as in `@ohif/frameView`.
+  `initialImageOptions: { index }` is the image that it opens with. `viewportIndex`, in the options
+  of its `frameview` sync group, is its place in the strip. Use the same number for both. When the
+  first viewport opens on another image, for example where the user was before, the others line up
+  beside it.
+- A synchronizer of your own that listens to `NEW_IMAGE` gets the event as its fourth argument. Return
+  when `event.detail.cause` is `'betterStage'`. The image on display only got sharper, and
+  following it can undo a scroll of the user.
 - `callbacks.onViewportDataInitialized` runs when every viewport has reported that it
   is ready. Use it in place of a listener that counts loaded volumes.
 

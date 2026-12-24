@@ -2,7 +2,7 @@
 id: panes-and-findings
 sidebar_position: 5
 title: Viewports, segmentations and reports
-summary: Replace the OHIF 3.14 calls that filled viewports, hydrated imported segmentations and reports, and kept a second list of measurements. Covers open, update, get, close, share, the loadOpened command, saving, unsaved changes, access checks, measurement mappings and segment navigation.
+summary: Replace the OHIF 3.14 calls that filled viewports, hydrated imported segmentations and reports, and kept a second list of measurements. Covers open, update, get, close, share, the loadOpened command, saving, unsaved changes, access checks, measurement mappings, segment navigation, segment edits with undo, 4D masks and missing images.
 ---
 
 # Viewports, segmentations and reports
@@ -142,6 +142,7 @@ request leaves the earlier image in place. Pick the call by the question.
 | What is on the screen now? | `cornerstoneViewportService.getViewportDisplaySets(viewportId)`, with the source first |
 | Did the last request arrive? | `cornerstoneViewportService.getRenderState(viewportId)`, which has `requested` and `committed` |
 | Is something loading, or did it fail? | `grid.getLoadState(viewportId)` |
+| Did all images arrive? | `getRenderState(viewportId)?.missingImages`, see [Missing images](#missing-images) |
 | Which slice and orientation? | `getViewReference()` of the live viewport, from `cornerstoneViewportService.getCornerstoneViewport(viewportId)` |
 
 Two events follow the same split. The grid sends `LOAD_STATE_CHANGED`, and
@@ -167,6 +168,46 @@ cannot be used to restore a layout in a new session.
 
 React components can use `useViewportDisplaySets`, `useViewportSegmentations` and
 `useViewportHover` from `@ohif/extension-cornerstone`.
+
+### Missing images
+
+A viewport mounts before all of its images are in. When some of them fail, its status is
+still `rendered`, and `missingImages` is `'some'` or `'all'`. The viewer shows a **Retry**
+button for it. Your own host can do the same.
+
+```ts
+if (cornerstoneViewportService.getRenderState(viewportId)?.missingImages) {
+  cornerstoneViewportService.retryImages(viewportId);
+}
+```
+
+| Problem | Call |
+| --- | --- |
+| Images of a volume did not load | `retryImages(viewportId)`. It asks for the missing images only, and nothing mounts again. Every viewport with the same volume gets them. |
+| The mount failed, or a video stopped at a frame | `retryMount(viewportId)` |
+| The data changed, such as the SUV factors of a PET | `displaySetService.notifyDisplaySetUpdated(id, 'reload')` |
+
+Opening the same series again in a viewport that already shows it asks for nothing. A new
+mount, for example in another viewport, can ask for the missing images. A load that was
+cancelled has no `missingImages`. Neither has an image that a 4D series never had, because no
+retry can bring it.
+
+An image that is not there reads as zeros. Before your code reads the voxels of a volume, ask
+whether all of them are in. `volume.loadStatus?.loaded` is not enough, because it stays `true` when
+an image leaves the cache later.
+
+```ts
+import { utils } from '@ohif/extension-cornerstone';
+
+// Leave the group out for a 3D volume.
+const isReady =
+  utils.getVolumeLoadState(volume, dimensionGroupNumber) === 'complete' &&
+  !utils.lacksSlices(volume, dimensionGroupNumber);
+```
+
+`lacksSlices` finds a position for which a 4D group never had an image. Ask again when
+`IMAGE_VOLUME_LOADING_COMPLETED` fires. It fires at the end of every load, also when images failed, and
+again after a retry.
 
 ## Open, load and save {#edit-and-save-an-import}
 
@@ -350,6 +391,10 @@ accept the instance. With `dataSourceName`, the new row opens the segmentation t
 is already loaded. With `imageId`, the image ID of the stored instance, the next
 save names that instance as the one before it.
 
+`confirm` writes that `imageId` into the segmentation. A [slow edit](#edits-that-take-a-while) that is
+still running on the same segmentation is then refused with `changedWhileRunning`, so run it again. A
+store that fails changes nothing.
+
 ## Ask the viewport before an edit {#ask-the-pane-before-an-edit}
 
 One segmentation can be editable in one viewport and read-only in the next. Code
@@ -385,7 +430,7 @@ normally the display set ID.
 | Hide a segmentation or report in one viewport | `grid.setCollectionAccess(viewportId, collectionId, 'hide')` |
 | Show it again under the normal rules | `grid.setCollectionAccess(viewportId, collectionId, undefined)` |
 | Show it wherever the images match | Load it, or open it with `share: 'compatible'` |
-| Choose what the brush paints | `segmentationService.setActiveSegmentation(viewportId, segmentationId)`. The grid remembers it after a layout change. |
+| Choose what the brush paints | `segmentationService.setActiveSegmentation(viewportId, segmentationId)`. The grid remembers it after a layout change and when only the layers change. Another source clears it, even if the segmentation still shows and can be edited, so call it again. A protocol can name one with `activeSegmentationId` in `viewportOptions.display`. |
 | Send new annotations to a collection | `display.drawTo`, with `'edit'` access to that collection |
 | Make a viewport read-only | `display.editing: false` |
 
@@ -429,6 +474,28 @@ deleted from a loaded report.
 | What one viewport lists | `measurementService.getViewportMeasurements(viewportId, filter)` |
 | Change a label or a finding | `measurementService.update(uid, { label })`, which returns `false` when refused |
 | The native record | `annotation.get(uid)` of `@cornerstonejs/tools` |
+
+Read the measurements again when you export. An object that you kept has the values of the moment
+when you read it. This matters for the largest bidirectional of a segment. Every change to the voxels of
+the segment makes the line outdated at once, on any mask. If all groups share the shape, this affects
+the lines of that segment in every group. If each group has its own shape and the edited group is known,
+it affects only that group. Switching groups alone leaves each measurement's status unchanged.
+
+While the line is outdated its `results` are empty, `displayText` says so and `getReport()` throws. Its
+`uid`, label and reference stay, so a jump works. The line is
+current again when a new measurement finds the same axes, or when it has taken new axes and a viewport
+has drawn them. A locked or hidden line cannot take new axes, and a lock on the line does not protect the
+segment.
+
+When `toolGroupService` adds `SegmentBidirectional`, OHIF keeps the mode's `getTextLines` formatter and
+appends **Segment changed** to the text of an outdated line. The numbers in that text describe the line as
+drawn. If the formatter returns no text, OHIF adds no warning. Plugins that register the tool directly with
+Cornerstone or replace the formatter later can omit this warning. Use the current measurement to decide
+whether to export.
+
+If your code adds `SegmentBidirectional` annotations itself, set `metadata.displaySetId` on each line of
+a 4D mask that all groups share. Without that ID, an outdated line cannot safely move to its new slice. It
+can stay outdated and block the export of that line.
 
 For an export, choose the collection yourself. A measurement that is hidden in one
 viewport should not disappear from a report. The `storeMeasurements` command takes a
@@ -538,7 +605,136 @@ to move without the highlight. Dimension group numbers start at 1.
 
 Statistics belong to the image, the calibration and the state of the mask at the
 time of the calculation. Compute them again after an edit instead of keeping the
-old numbers.
+old numbers. The result can be `undefined`, and so can each value in it, such as the
+SUV peak. Print the unit that comes with a value.
+
+## Edit segments from your code
+
+A stroke of the user and an edit of your code follow the same rules. Pass the live
+segment and the viewport to `modifySegment`.
+
+```ts
+import { segmentation } from '@cornerstonejs/tools';
+
+const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+const segment = segmentation.get(segmentationId)?.segment(segmentIndex);
+
+if (viewport && segment) {
+  // `data` has a value for each voxel of `volume`, 1 inside and 0 outside.
+  await segmentation.modifySegment(segment, 'add', { grid: volume, data }, { viewport });
+}
+```
+
+- `'add'` and `'remove'` change the marked voxels. `'set'` replaces the whole shape.
+  `modifySegments` changes several segments of one segmentation in one undo step.
+- `false` means that nothing was stored, because nothing changed or because the edit was
+  cancelled or refused. **Add no message for a refusal.** OHIF shows one for each `CHANGE_REFUSED`
+  event that the user can act on. The promise rejects for wrong input, such as another grid.
+- **Remove `recordHistory` from segment and contour calls.** They are always one undo step.
+  Locking a segment is one too. Annotation calls still need `recordHistory: true` for an
+  action of the user, and none for an import.
+- `segmentation.overwriteMode` of the
+  [site configuration](../../../configuration/configurationFiles.md#rendering-and-editing) decides
+  which other segments can lose voxels. Pass `overwriteMode` to change it for one call. A locked
+  segment keeps its voxels in every mode.
+- **Keep no mask image ID and no label.** An edit can move a segment to another layer, and its
+  label can differ from its number. Read both after the edit.
+
+```ts
+const { segmentBindings } =
+  segmentationService.getSegmentation(segmentationId)?.representationData.Labelmap ?? {};
+const { labelmapId, labelValue } = segmentBindings?.[segmentIndex] ?? {};
+```
+
+Refresh your own undo buttons on one event. It covers every step, also names and locks.
+
+```ts
+import { eventTarget, utilities as csUtils } from '@cornerstonejs/core';
+import { Enums } from '@cornerstonejs/tools';
+
+const { DefaultHistoryMemo } = csUtils.HistoryMemo;
+eventTarget.addEventListener(Enums.Events.UNDO_STATE_CHANGED, () => {
+  setButtons({ undo: DefaultHistoryMemo.canUndo, redo: DefaultHistoryMemo.canRedo });
+});
+```
+
+### Edits that take a while
+
+The user can paint, undo or scroll while a model runs. Give `modifySegment` a function, and it
+drops a result that no longer fits. The user then sees that something changed in the meantime.
+
+```ts
+await segmentation.modifySegment(
+  segment,
+  'set',
+  ({ mask, dimensions, signal }) => runModel(mask, dimensions, signal),
+  { viewport, preview: true }
+);
+```
+
+`signal` aborts when the user presses Esc. In `6.0.0-beta.31` it does not when a fusion draws the 4D
+series over another one and the mask has a shape for each group. The result is then stored, and Undo
+takes it back. With `preview: true` the result waits for Enter or
+Esc, or for `segmentation.getPreview(viewport)?.accept()`. An open preview is not in the
+stored mask, so a save, an export and the statistics leave it out.
+
+If you listen to the model events of `@cornerstonejs/ai`, do not report a failure on the first
+`MODEL_COMPONENT_LOADED` with an error status, because a second download can still work.
+`MODEL_LOADING_COMPLETED` means that the model is ready to start. No event reports a prediction
+that fails, so test your model on the devices that your users have.
+
+When you draw the result yourself, check that nothing changed. When nobody asked for the edit,
+such as an update after a stroke, ask before you try, so that no message appears.
+
+```ts
+import { context, utilities } from '@cornerstonejs/tools';
+
+const target = { segmentationId, segmentIndex };
+if (context.forViewport(viewport).check('edit', target).allowed) {
+  const isUnchanged = utilities.captureRevision(target, viewport);
+  const result = await compute();
+  if (isUnchanged()) {
+    draw(result);
+  }
+}
+```
+
+### Masks on a 4D series
+
+First find out which kind of mask it is. `dimensionGroupScope` decided that when it was made.
+
+| Mask | Pass to a slow edit | What happens when the user moves on |
+| --- | --- | --- |
+| `'each'`, a mask for every group | `{ viewport, dimensionGroupNumber }` with the group at the start | The result goes to the group where the work started |
+| `'all'`, one mask for every group | Neither. Ask `check('paint', target)` in the viewport first. | The result goes to the shared mask. Cornerstone refuses a group number for it. |
+| Not known, because headers are missing | `{ viewport }` | A late result is refused |
+
+For a shared mask, only the start asks the viewport. If the user hides the mask or closes the
+viewport meanwhile, the result is still stored, as one undo step. A lock, another edit or a
+deletion still refuses it.
+
+Without a viewport, choose the overwrite mode yourself. If the site uses `'visible'`, the edit
+rejects, because nothing says which segments are visible. The modes are not interchangeable. `'none'`
+lets segments overlap, and `'all'` takes voxels from other segments, also from hidden ones and those
+in an open preview.
+
+The `interpolateLabelmap` command does all of this for you. It replaces `'visible'` with `'none'` for a
+shared mask. That is safe there, because an interpolation fills only voxels that no other segment holds.
+An open preview holds none yet, so accept or reject it first.
+
+In a PET/CT fusion, `getViewReference()` describes the CT, which has no group. Ask for the
+group of the PET volume.
+
+```ts
+import { cache, utilities } from '@cornerstonejs/core';
+
+const volume = petDisplaySet.volumeId && cache.getVolume(petDisplaySet.volumeId);
+const group = volume && utilities.getViewportDimensionGroup(viewport, volume);
+```
+
+A new `'all'` mask takes its images from one group. `createLabelmapForViewport` takes the group
+on the screen. `createLabelmapForDisplaySet` takes the middle one unless you pass
+`dimensionGroupNumber`.
 
 ## Update PET and 4D settings
 
@@ -563,6 +759,7 @@ Start with the PET window presets. In 3.14 a range from zero was written as
 | --- | --- |
 | Runs `thresholdSegmentationByRectangleROITool` with `strategy: 'range'` | `ptUnit: 'SUV'` or `'native'`. It defaults to `'SUV'`, so a PET without a scale has to say `'native'`. |
 | Runs it with `strategy: 'roi_stat'` | A `weight` from 0 to 1 |
+| Runs it with either strategy | Complete PET and CT images on one SUV scale. Otherwise the command tells the user what is missing and leaves the mask alone. |
 | Reads `Time Point 0` from an export | `Dimension Group 1`. The numbers start at 1 everywhere. |
 | Builds a CSV file | `utils.csvRow(cells)` of `@ohif/core`, which quotes and escapes every cell. `utils.csvCell` does one. |
 | Turns `FrameTime` into a playback speed | A conversion. `FrameTime` is in milliseconds, and `cineService` takes frames per second. |
@@ -582,6 +779,8 @@ Work on a copy of a study that has a SEG, an RTSTRUCT and a measurement SR.
 - A failed save leaves the changes unsaved, and leaving the viewer asks before they
   are lost. It also asks for a segmentation that was drawn from scratch.
 - A user who opens something that cannot be shown sees one message and not two.
+- A stroke on a locked and on a hidden segment shows one message each. **Undo** and **Redo**
+  go through strokes, measurements and names in the order in which they were made.
 - On a PET with an SUV scale every preset changes the picture. The SUV presets leave a
   PET without a scale alone.
 - The inventory search for hydration and measurement names returns only `addMapping`
