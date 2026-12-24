@@ -84,7 +84,7 @@ const segmentationRepresentationModifiedCallback = async (
   const is3D = isVolume3DViewportType(viewport);
   const requestedRepresentation =
     segmentationRepresentationType as Enums.SegmentationRepresentations;
-  const { Surface, Labelmap, Contour } = Enums.SegmentationRepresentations;
+  const { Surface, Labelmap } = Enums.SegmentationRepresentations;
 
   const type: Enums.SegmentationRepresentations = is3D
     ? Surface
@@ -96,7 +96,10 @@ const segmentationRepresentationModifiedCallback = async (
     segmentationService.getSegmentation?.(segmentationId)?.representationData?.[Labelmap]
   );
 
-  if (!sharedDisplaySetExists && (type !== Contour || hasLabelmapData)) {
+  if (
+    !sharedDisplaySetExists &&
+    (type === Labelmap || requestedRepresentation === Labelmap || hasLabelmapData)
+  ) {
     const sourceDisplaySets = sourceDisplaySetUIDs
       .map(uid => displaySetService?.getDisplaySetByUID(uid))
       .filter(Boolean);

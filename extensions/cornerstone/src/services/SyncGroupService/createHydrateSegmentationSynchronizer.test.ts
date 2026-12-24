@@ -1,4 +1,4 @@
-import { getEnabledElementByViewportId } from '@cornerstonejs/core';
+import { Enums as CoreEnums, getEnabledElementByViewportId } from '@cornerstonejs/core';
 import { SynchronizerManager } from '@cornerstonejs/tools';
 import createHydrateSegmentationSynchronizer from './createHydrateSegmentationSynchronizer';
 
@@ -42,6 +42,7 @@ describe('createHydrateSegmentationSynchronizer', () => {
     mockServicesManager = {
       services: {
         segmentationService: {
+          getSegmentation: jest.fn(),
           getSegmentationRepresentations: jest.fn().mockReturnValue([]),
           addSegmentationRepresentation: jest.fn().mockResolvedValue(undefined),
           isSegmentationReconstructable: jest.fn().mockReturnValue(true),
@@ -193,5 +194,61 @@ describe('createHydrateSegmentationSynchronizer', () => {
       type: 'Contour',
       config: { blendMode: undefined },
     });
+  });
+
+  it('preserves pure contour synchronization onto a 3D surface viewport from a non-reconstructable source', async () => {
+    getEnabledElementMock.mockImplementation(() => ({
+      viewport: {
+        getFrameOfReferenceUID: () => 'shared-for-uid',
+        type: CoreEnums.ViewportType.VOLUME_3D,
+      },
+    }));
+
+    await callback(
+      {},
+      { viewportId: 'vp-localizer' },
+      { viewportId: 'vp-3d' },
+      new CustomEvent('SEGMENTATION_REPRESENTATION_MODIFIED', {
+        detail: { segmentationId: 'contour-seg', type: 'Contour' },
+      })
+    );
+
+    expect(
+      mockServicesManager.services.segmentationService.addSegmentationRepresentation
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      mockServicesManager.services.segmentationService.addSegmentationRepresentation
+    ).toHaveBeenCalledWith('vp-3d', {
+      segmentationId: 'contour-seg',
+      type: 'Surface',
+      config: { blendMode: undefined },
+    });
+  });
+
+  it('skips labelmap-backed synchronization onto a 3D surface viewport from a non-reconstructable source', async () => {
+    getEnabledElementMock.mockImplementation(() => ({
+      viewport: {
+        getFrameOfReferenceUID: () => 'shared-for-uid',
+        type: CoreEnums.ViewportType.VOLUME_3D,
+      },
+    }));
+    (mockServicesManager.services.segmentationService.getSegmentation as jest.Mock).mockReturnValue(
+      {
+        representationData: { Labelmap: { imageIds: ['img-1'] } },
+      }
+    );
+
+    await callback(
+      {},
+      { viewportId: 'vp-localizer' },
+      { viewportId: 'vp-3d' },
+      new CustomEvent('SEGMENTATION_REPRESENTATION_MODIFIED', {
+        detail: { segmentationId: 'contour-from-labelmap', type: 'Contour' },
+      })
+    );
+
+    expect(
+      mockServicesManager.services.segmentationService.addSegmentationRepresentation
+    ).not.toHaveBeenCalled();
   });
 });
