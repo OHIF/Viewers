@@ -129,8 +129,6 @@ describe('a source whose voxels are not all in, which read as zeros', () => {
     ['PET that never started', { ptLoad: streaming(ended, []) }, 'The PET has not finished'],
     ['PET with a failed image', { ptLoad: streaming(ended, [0, 2]) }, 'PET are not loaded. Select'],
     ['PET whose load stopped', { ptLoad: streaming(cancelled, [0]) }, 'its load was stopped'],
-    ['CT that loads', { ctLoad: streaming(loading, [1]) }, 'The CT has not finished loading'],
-    ['CT with a failed image', { ctLoad: streaming(ended, [1]) }, 'CT are not loaded. Select'],
   ])('refuses a %s once, for a range and for a fraction, and leaves the mask', (_, load, text) => {
     for (const overrides of [{}, { strategy: 'roi_stat', weight: 0.41 }]) {
       const { run, notify } = setup(load);
@@ -144,6 +142,30 @@ describe('a source whose voxels are not all in, which read as zeros', () => {
     }
     expect(apply).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['CT that loads', { ctLoad: streaming(loading, [1]) }, 'The CT has not finished loading'],
+    ['CT with a failed image', { ctLoad: streaming(ended, [1]) }, 'CT are not loaded. Select'],
+  ])(
+    'refuses a %s for a range only: a fraction of the PET maximum does not read it',
+    (_, load, text) => {
+      const ranged = setup(load);
+      ranged.run();
+      expect(ranged.notify).toHaveBeenCalledTimes(1);
+      expect(ranged.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining(text) })
+      );
+      expect(ranged.notify.mock.calls[0][0].message.includes('Retry')).toBe(
+        text.endsWith('Select')
+      );
+      expect(apply).not.toHaveBeenCalled();
+
+      const { run, notify } = setup(load);
+      run({ strategy: 'roi_stat', weight: 0.41 });
+      expect(notify).not.toHaveBeenCalled();
+      expect(apply).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('tells it again for each click, in one message on the screen', () => {
     const { run, notify } = setup({ ctLoad: streaming(ended, [1]) });

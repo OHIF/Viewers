@@ -167,8 +167,9 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     },
     /**
      * Fills a segment with the voxels of the selected rectangle ROIs whose PT
-     * and CT values are in the ranges of the configuration. It replaces the
-     * mask, so it is refused, with one message, until both sources can be read.
+     * and CT values are in the ranges of the configuration, or whose PT value
+     * is at least a fraction of the largest one. It replaces the mask, so it is
+     * refused, with one message, until each source that it reads is all there.
      */
     thresholdSegmentationByRectangleROITool: ({
       segmentationId,
@@ -213,15 +214,18 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         notifyError('No PT volume found');
         return;
       }
+      // Only a range reads the values of the CT. A fraction of the PET maximum takes every one, so
+      // it needs no image of the CT, and no CT. Where there is one, the mask ends with its extent.
+      const readsCT = config.strategy === 'range';
       const ctVolume = getDisplaySetVolume(getAssignedSeries(servicesManager.services, 'CT'));
-      if (!ctVolume) {
+      if (readsCT && !ctVolume) {
         notifyError('No CT volume found');
         return;
       }
 
       const unreadable =
         describeUnreadableSource(ptVolume, 'PET', annotationUIDs, viewport) ??
-        describeUnreadableSource(ctVolume, 'CT', annotationUIDs, viewport);
+        (readsCT ? describeUnreadableSource(ctVolume, 'CT', annotationUIDs, viewport) : undefined);
       if (unreadable) {
         notifyError(unreadable);
         return;
@@ -246,7 +250,7 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         labelmapVolume,
         [
           { volume: ptVolume, lower: ptLower, upper: ptUpper },
-          { volume: ctVolume, lower: ctLower, upper: ctUpper },
+          ...(ctVolume ? [{ volume: ctVolume, lower: ctLower, upper: ctUpper }] : []),
         ],
         { overwrite: true, segmentIndex, segmentationId, viewport }
       );
