@@ -1825,10 +1825,17 @@ function shownDisplaySetIds(viewport: Types.IViewport): string[] {
   );
 }
 
-/** The cached volumes of the image layers on display, not those of masks. Other viewports have none. */
+/**
+ * The volumes that the image layers on display are drawn from, not those of masks. A layer has the
+ * `volumeId` option only while it is drawn from its volume. `getVolumeIds` also names the cached
+ * volume of a stack, which another viewport loaded: this one shows none of its images.
+ */
 function imageVolumesOf(viewport: Types.IViewport): Types.IImageVolume[] {
-  const volumeIds = (viewport as PlanarViewport).getVolumeIds?.({ includeSegmentations: false });
-  return (volumeIds ?? []).map(volumeId => cache.getVolume(volumeId)).filter(Boolean);
+  const layers = attempt(() => viewport.getDisplaySets({ includeSegmentations: false })) ?? [];
+  return layers.flatMap(({ options }) => {
+    const { volumeId } = (options ?? {}) as { volumeId?: string };
+    return (volumeId && cache.getVolume(volumeId)) || [];
+  });
 }
 
 function isUnitScale(scale: number | readonly number[] | undefined): boolean {

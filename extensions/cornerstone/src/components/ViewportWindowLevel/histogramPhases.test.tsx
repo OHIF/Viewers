@@ -105,7 +105,10 @@ it('follows the dimension group on display, and shows none for a group that is n
   jest.spyOn(cache, 'getVolume').mockReturnValue(volume);
   // A fusion pane: the 4D series is a layer over the CT, and the pane follows the volume.
   const { element } = makeViewport({
-    getVolumeIds: () => ['ct', 'pet'],
+    getDisplaySets: () => [
+      { displaySetId: 'ct', options: { volumeId: 'ct' } },
+      { displaySetId: 'pt', options: { volumeId: 'pet' } },
+    ],
     getDisplaySetIdForVolumeId: (id: string) => (id === 'pet' ? 'pt' : 'ct'),
     getSourceDisplaySetId: () => 'ct',
     getViewState: () => ({}),
@@ -164,7 +167,7 @@ it('follows the image on display of a stack', async () => {
     .spyOn(cache, 'getImage')
     .mockImplementation(imageId => ({ getPixelData: () => values[Number(imageId)] }) as never);
   const { element } = makeViewport({
-    getVolumeIds: () => [],
+    getDisplaySets: () => [{ displaySetId: 'pt', options: {} }],
     getSourceDisplaySetId: () => 'pt',
     getCurrentImageId: () => String(current),
   });

@@ -65,7 +65,12 @@ function makePlanarViewport(viewportId: string, initial: Layer[]) {
       isDestroyed: false,
       defaultOptions: { background: [0, 0, 0] },
       volumeRanges,
-      getDisplaySets: () => displaySets().map(entry => ({ ...entry, options: {} })),
+      // Cornerstone gives the volume of a layer only while it draws the layer from it.
+      getDisplaySets: () =>
+        layers.map(({ displaySetId, drawn, volumeId }) => ({
+          displaySetId,
+          options: drawn === 'volume' ? { volumeId } : {},
+        })),
       getEffectiveDisplaySetAppearance(displaySetId: string) {
         const layer = find(displaySetId);
         return layer && { voiRange: layer.voiRange, opacity: 1 };
@@ -89,7 +94,6 @@ function makePlanarViewport(viewportId: string, initial: Layer[]) {
         }
         return layer && volumeRanges.get(displaySetId);
       }),
-      getVolumeIds: () => layers.flatMap(({ volumeId }) => volumeId ?? []),
       getViewState: () => ({}),
       getSourceDisplaySetId: () => layers[0]?.displaySetId,
       getCurrentImageId: () => layers[0]?.imageIds?.[imageIndex],

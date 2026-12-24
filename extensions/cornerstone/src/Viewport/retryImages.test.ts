@@ -88,11 +88,11 @@ jest.mock('@cornerstonejs/core', () => {
       this.show([...this.shown, id]);
     }
     removeDisplaySet = (id: string) => this.show(this.shown.filter(shown => shown !== id));
-    getDisplaySets = () => this.shown.map(displaySetId => ({ displaySetId }));
-    getVolumeIds = ({ includeSegmentations = false } = {}) => [
-      ...this.shown.map(id => `test:${id}`),
-      ...(includeSegmentations ? ['test:mask'] : []),
-    ];
+    getDisplaySets = ({ includeSegmentations = true } = {}) =>
+      [...this.shown, ...(includeSegmentations ? ['mask'] : [])].map(displaySetId => ({
+        displaySetId,
+        options: { volumeId: `test:${displaySetId}` },
+      }));
     getViewState = () => ({});
     getViewReference = () => undefined;
     getViewFraming = () => undefined;

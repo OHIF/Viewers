@@ -106,9 +106,11 @@ export function getLayerSource(
   viewport: ImageViewport | undefined,
   displaySetId: string
 ): LayerSource | undefined {
+  // Set only while the layer is drawn from its volume. `getVolumeIds` also names the cached volume
+  // of a stack, which can lack images that this pane shows.
   const volumeId = viewport
-    ?.getVolumeIds({ includeSegmentations: false })
-    .find(id => viewport.getDisplaySetIdForVolumeId(id) === displaySetId);
+    ?.getDisplaySets({ includeSegmentations: false })
+    .find(layer => layer.displaySetId === displaySetId)?.options.volumeId;
   if (volumeId) {
     const volume = cache.getVolume(volumeId);
     return (

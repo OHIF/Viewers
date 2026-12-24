@@ -32,8 +32,10 @@ it('reads the pane phase once it is ready without moving another pane', () => {
   });
   jest.spyOn(cache, 'getVolume').mockReturnValue(volume);
   const viewport = Object.assign(Object.create(PlanarViewport.prototype), {
-    getVolumeIds: () => ['v1', 'v2'],
-    getDisplaySetIdForVolumeId: id => (id === 'v1' ? 'ct' : 'pt'),
+    getDisplaySets: () => [
+      { displaySetId: 'ct', options: { volumeId: 'v1' } },
+      { displaySetId: 'pt', options: { volumeId: 'v2' } },
+    ],
     getViewState: () => ({ dimensionGroupNumber: 1 }),
     getSourceDisplaySetId: () => 'ct',
   });
@@ -89,7 +91,7 @@ it('reads a volume only while every image is in: not before, not without one, an
 
 it('uses the acquired image when there is no volume', () => {
   const viewport = Object.assign(Object.create(PlanarViewport.prototype), {
-    getVolumeIds: () => [],
+    getDisplaySets: () => [{ displaySetId: 'source', options: {} }],
     getSourceDisplaySetId: () => 'source',
     getCurrentImageId: () => 'image-3',
   });
