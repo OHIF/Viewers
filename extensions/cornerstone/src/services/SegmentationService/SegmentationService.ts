@@ -130,6 +130,14 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
   };
 
   private _segmentationIdToColorLUTIndexMap: Map<string, number>;
+  private _segmentationSourceInfoMap: Map<
+    string,
+    {
+      displaySetInstanceUID?: string;
+      isReconstructable?: boolean;
+      FrameOfReferenceUID?: string;
+    }
+  >;
   private _segmentationGroupStatsMap: Map<string, any>;
   private readonly _legacySegBackend: ISegmentationBackend;
   private readonly _nextSegBackend: ISegmentationBackend;
@@ -144,6 +152,7 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     super(EVENTS);
 
     this._segmentationIdToColorLUTIndexMap = new Map();
+    this._segmentationSourceInfoMap = new Map();
 
     this.servicesManager = servicesManager;
 
@@ -382,16 +391,30 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
       isVolume3DViewportType(csViewport) ? SURFACE : LABELMAP;
     let representationTypeToUse = type || defaultRepresentationType;
 
+    if (
+      (representationTypeToUse === LABELMAP || segmentation.representationData?.[LABELMAP]) &&
+      !this._canAddLabelmapToViewport(viewportId, csViewport, segmentationId, segmentation)
+    ) {
+      return;
+    }
+
     if (representationTypeToUse === LABELMAP) {
-      ({ representationTypeToUse, isConverted } = await this._segBackend(
-        csViewport
-      ).classifyAndPrepareLabelmapAdd(
+      let shouldSkip = false;
+      ({
+        representationTypeToUse,
+        isConverted,
+        shouldSkip = false,
+      } = await this._segBackend(csViewport).classifyAndPrepareLabelmapAdd(
         csViewport,
         segmentation,
         viewportId,
         segmentationId,
         representationTypeToUse
       ));
+
+      if (shouldSkip) {
+        return;
+      }
 
       // Overlap precondition: an overlapping SEG is registered as multiple labelmap
       // layers, but cornerstone only stacks them (slice rendering) when the viewport
@@ -564,6 +587,8 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
       this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
     }
 
+    this._recordSegmentationSourceInfo(segmentationId, displaySet);
+
     this.addOrUpdateSegmentation(segmentationPublicInput);
     return segmentationId;
   }
@@ -696,6 +721,7 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
 
     const colorLUTIndex = addColorLUT(colorLUT);
     this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
+    this._recordSegmentationSourceInfo(segmentationId, referencedDisplaySet);
 
     // Build the segmentation input via the backend twin. At SEG-load there is no
     // target viewport yet, so the lane is chosen by the session flag (the one
@@ -864,6 +890,7 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     // Create and register the colorLUT
     const colorLUTIndex = addColorLUT(colorLUT);
     this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
+    this._recordSegmentationSourceInfo(segmentationId, referencedDisplaySet);
 
     // Assign processed segments to segmentation config
     segmentation.config.segments = segments;
@@ -1268,8 +1295,20 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     const segmentationRepresentations = this.getSegmentationRepresentations(viewportId, {
       segmentationId,
     });
-    const { colorLUTIndex } = segmentationRepresentations[0];
+    if (!segmentationRepresentations?.length) {
+      return;
+    }
+    const preferredRepresentation =
+      segmentationRepresentations.find(rep => rep.type === LABELMAP) ??
+      segmentationRepresentations[0];
+    const { colorLUTIndex } = preferredRepresentation;
     this._segmentationIdToColorLUTIndexMap.set(segmentationId, colorLUTIndex);
+
+    // Cornerstone's setSegmentIndexColor mutates representations[0]'s LUT, so align
+    // mixed representations to the recorded LUT first when they differ.
+    if (segmentationRepresentations.some(rep => rep.colorLUTIndex !== colorLUTIndex)) {
+      cstSegmentation.config.color.setColorLUT(viewportId, segmentationId, colorLUTIndex);
+    }
 
     cstSegmentation.config.color.setSegmentIndexColor(
       viewportId,
@@ -1444,10 +1483,12 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
    * @param segmentationId - The ID of the segmentation to remove.
    */
   public remove(segmentationId: string): void {
+    this._segmentationSourceInfoMap.delete(segmentationId);
     cstSegmentation.state.removeSegmentation(segmentationId);
   }
 
   public removeAllSegmentations(): void {
+    this._segmentationSourceInfoMap.clear();
     cstSegmentation.state.removeAllSegmentations();
   }
 
@@ -1856,6 +1897,181 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
       addRepresentation();
     }
   }
+  private _recordSegmentationSourceInfo(
+    segmentationId: string,
+    displaySet?: {
+      displaySetInstanceUID?: string;
+      isReconstructable?: boolean;
+      FrameOfReferenceUID?: string;
+    }
+  ): void {
+    if (!displaySet) {
+      return;
+    }
+    this._segmentationSourceInfoMap.set(segmentationId, {
+      displaySetInstanceUID: displaySet.displaySetInstanceUID,
+      isReconstructable: displaySet.isReconstructable,
+      FrameOfReferenceUID: displaySet.FrameOfReferenceUID,
+    });
+  }
+
+  /**
+   * Returns whether a segmentation's source/referenced series is reconstructable
+   * as a 3D volume, or `undefined` when no reconstructability metadata is present.
+   * Callers fail open on `undefined` to preserve compatibility with partial/mocked
+   * segmentations that omit display-set metadata.
+   */
+  public isSegmentationReconstructable(segmentationId: string): boolean | undefined {
+    const sourceInfo = this._segmentationSourceInfoMap.get(segmentationId);
+    if (typeof sourceInfo?.isReconstructable === 'boolean') {
+      return sourceInfo.isReconstructable;
+    }
+
+    const segDisplaySet = this.servicesManager.services.displaySetService?.getDisplaySetByUID?.(
+      segmentationId
+    ) as { isReconstructable?: boolean } | undefined;
+    if (typeof segDisplaySet?.isReconstructable === 'boolean') {
+      return segDisplaySet.isReconstructable;
+    }
+
+    const segmentation = this.getSegmentation(segmentationId);
+    const labelmapData = segmentation?.representationData?.[LABELMAP] as
+      | { volumeId?: string; referencedImageIds?: string[] }
+      | undefined;
+    if (labelmapData?.volumeId) {
+      return true;
+    }
+
+    const referencedImageIds = labelmapData?.referencedImageIds;
+    if (referencedImageIds?.length) {
+      if (referencedImageIds.length <= 1) {
+        return false;
+      }
+      if (metaData.get(csEnums.MetadataModules.IMAGE_PLANE, referencedImageIds[0])) {
+        return csUtils.isValidVolume(referencedImageIds);
+      }
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Returns whether a target viewport's displayed series is reconstructable as a
+   * 3D volume, or `undefined` when no reconstructability metadata is present.
+   * An explicit `displaySet.isReconstructable` boolean from the grid takes
+   * precedence over the `isValidVolume` fallback because `isValidVolume` has no
+   * minimum-slice or uniform-spacing check (it returns `true` for 1-slice or
+   * single-location cine stacks).
+   */
+  public isViewportReconstructable(
+    viewportId: string,
+    viewport: csTypes.IViewport,
+    checkGridDisplaySet = true
+  ): boolean | undefined {
+    if (checkGridDisplaySet) {
+      const { viewportGridService, displaySetService } = this.servicesManager.services;
+      const displaySetUIDs = viewportGridService
+        ?.getState?.()
+        ?.viewports?.get(viewportId)?.displaySetInstanceUIDs;
+      const displaySets = displaySetUIDs
+        ?.map(uid => displaySetService?.getDisplaySetByUID?.(uid))
+        .filter(Boolean);
+
+      if (
+        displaySets?.length &&
+        displaySets.some(ds => typeof ds.isReconstructable === 'boolean')
+      ) {
+        return displaySets.some(ds => ds.isReconstructable === true);
+      }
+    }
+
+    const imageIds = (viewport as csTypes.IStackViewport)?.getImageIds?.();
+    if (imageIds?.length) {
+      if (imageIds.length <= 1) {
+        return false;
+      }
+      if (metaData.get(csEnums.MetadataModules.IMAGE_PLANE, imageIds[0])) {
+        return csUtils.isValidVolume(imageIds);
+      }
+    }
+
+    return undefined;
+  }
+
+  private _sharesReferencedDisplaySet(
+    viewportId: string,
+    segmentationId: string,
+    segmentation: cstTypes.Segmentation,
+    viewport: csTypes.IViewport
+  ): boolean {
+    const { viewportGridService, displaySetService } = this.servicesManager.services;
+    const sourceInfo = this._segmentationSourceInfoMap.get(segmentationId);
+    const segDisplaySet = displaySetService?.getDisplaySetByUID?.(segmentationId) as
+      | { referencedDisplaySetInstanceUID?: string }
+      | undefined;
+    const referencedDisplaySetUID =
+      sourceInfo?.displaySetInstanceUID ?? segDisplaySet?.referencedDisplaySetInstanceUID;
+
+    if (referencedDisplaySetUID) {
+      const viewportDisplaySetUIDs = viewportGridService
+        ?.getState?.()
+        ?.viewports?.get(viewportId)?.displaySetInstanceUIDs;
+      if (viewportDisplaySetUIDs?.includes(referencedDisplaySetUID)) {
+        return true;
+      }
+    }
+
+    const referencedImageIds = (
+      segmentation?.representationData?.[LABELMAP] as { referencedImageIds?: string[] } | undefined
+    )?.referencedImageIds;
+    const viewportImageIds = (viewport as csTypes.IStackViewport)?.getImageIds?.();
+
+    if (referencedImageIds?.length && viewportImageIds?.length) {
+      const referencedSet = new Set(referencedImageIds);
+      return viewportImageIds.some(imageId => referencedSet.has(imageId));
+    }
+
+    return false;
+  }
+
+  private _canAddLabelmapToViewport(
+    viewportId: string,
+    viewport: csTypes.IViewport,
+    segmentationId: string,
+    segmentation: cstTypes.Segmentation
+  ): boolean {
+    const segReconstructable = this.isSegmentationReconstructable(segmentationId);
+    const hasTrackedSource = this._segmentationSourceInfoMap.has(segmentationId);
+    const hasTargetImageIds =
+      typeof (viewport as csTypes.IStackViewport)?.getImageIds === 'function';
+    const shouldCheckGridDisplaySet = hasTrackedSource || hasTargetImageIds;
+
+    if (this._sharesReferencedDisplaySet(viewportId, segmentationId, segmentation, viewport)) {
+      return true;
+    }
+
+    if (segReconstructable === false) {
+      return false;
+    }
+
+    return (
+      this.isViewportReconstructable(viewportId, viewport, shouldCheckGridDisplaySet) !== false
+    );
+  }
+
+  public canConvertStackViewportForSegmentation(
+    viewport: csTypes.IStackViewport,
+    segmentation: SegmentationData,
+    viewportId: string
+  ): boolean {
+    return this._canAddLabelmapToViewport(
+      viewportId,
+      viewport,
+      segmentation.segmentationId,
+      segmentation
+    );
+  }
+
   public async handleVolumeViewport(
     viewport: csTypes.IVolumeViewport,
     segmentation: SegmentationData,
@@ -1863,6 +2079,18 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
   ): Promise<void> {
     if (isVolumeSegmentation) {
       return; // Volume Labelmap on Volume Viewport is natively supported
+    }
+
+    if (
+      this.isSegmentationReconstructable(segmentation.segmentationId) === false &&
+      !this._sharesReferencedDisplaySet(
+        viewport.id,
+        segmentation.segmentationId,
+        segmentation,
+        viewport
+      )
+    ) {
+      return;
     }
 
     const frameOfReferenceUID = viewport.getFrameOfReferenceUID();
@@ -1919,6 +2147,10 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     viewportId: string,
     segmentationId: string
   ): Promise<boolean> {
+    if (!this.canConvertStackViewportForSegmentation(viewport, segmentation, viewportId)) {
+      return false;
+    }
+
     const imageIds = getLabelmapImageIds(segmentation.segmentationId);
     const frameOfReferenceUID = viewport.getFrameOfReferenceUID();
     const segImage = cache.getImage(imageIds[0]);
@@ -2310,6 +2542,8 @@ class SegmentationService extends PubSubService implements ISegmentationServiceI
     evt: cstTypes.EventTypes.SegmentationRemovedEventType
   ) => {
     const { segmentationId } = evt.detail;
+
+    this._segmentationSourceInfoMap.delete(segmentationId);
 
     this._segmentHighlights.forEach((highlight, key) => {
       if (highlight.segmentationId === segmentationId) {

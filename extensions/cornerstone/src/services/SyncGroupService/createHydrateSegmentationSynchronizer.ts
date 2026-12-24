@@ -53,7 +53,8 @@ const segmentationRepresentationModifiedCallback = async (
   const event = sourceEvent as ToolsTypes.EventTypes.SegmentationRepresentationModifiedEventType;
 
   const { segmentationId, type: segmentationRepresentationType } = event.detail;
-  const { segmentationService, cornerstoneViewportService } = servicesManager.services;
+  const { segmentationService, cornerstoneViewportService, displaySetService } =
+    servicesManager.services;
 
   const targetViewportId = targetViewport.viewportId;
   const sourceViewportId = sourceViewport.viewportId;
@@ -79,6 +80,46 @@ const segmentationRepresentationModifiedCallback = async (
     return;
   }
 
+  // Ensure the segmentation representation aligns with the target viewport type
+  const is3D = isVolume3DViewportType(viewport);
+  const requestedRepresentation =
+    segmentationRepresentationType as Enums.SegmentationRepresentations;
+  const { Surface, Labelmap, Contour } = Enums.SegmentationRepresentations;
+
+  const type: Enums.SegmentationRepresentations = is3D
+    ? Surface
+    : requestedRepresentation && requestedRepresentation !== Surface
+      ? requestedRepresentation
+      : Labelmap;
+
+  const hasLabelmapData = Boolean(
+    segmentationService.getSegmentation?.(segmentationId)?.representationData?.[Labelmap]
+  );
+
+  if (!sharedDisplaySetExists && (type !== Contour || hasLabelmapData)) {
+    const sourceDisplaySets = sourceDisplaySetUIDs
+      .map(uid => displaySetService?.getDisplaySetByUID(uid))
+      .filter(Boolean);
+    const targetDisplaySets = targetDisplaySetUIDs
+      .map(uid => displaySetService?.getDisplaySetByUID(uid))
+      .filter(Boolean);
+
+    const hasKnownNonReconstructable = (displaySets: Array<{ isReconstructable?: boolean }>) =>
+      displaySets.some(ds => typeof ds.isReconstructable === 'boolean') &&
+      !displaySets.some(ds => ds.isReconstructable === true);
+
+    const hasNonReconstructableSource = hasKnownNonReconstructable(sourceDisplaySets);
+    const hasNonReconstructableTarget = hasKnownNonReconstructable(targetDisplaySets);
+
+    if (
+      hasNonReconstructableSource ||
+      hasNonReconstructableTarget ||
+      segmentationService.isSegmentationReconstructable?.(segmentationId) === false
+    ) {
+      return;
+    }
+  }
+
   const targetViewportRepresentation = segmentationService.getSegmentationRepresentations(
     targetViewportId,
     { segmentationId }
@@ -87,18 +128,6 @@ const segmentationRepresentationModifiedCallback = async (
   if (targetViewportRepresentation.length > 0) {
     return;
   }
-
-  // Ensure the segmentation representation aligns with the target viewport type
-  const is3D = isVolume3DViewportType(viewport);
-  const requestedRepresentation =
-    segmentationRepresentationType as Enums.SegmentationRepresentations;
-  const { Surface, Labelmap } = Enums.SegmentationRepresentations;
-
-  const type: Enums.SegmentationRepresentations = is3D
-    ? Surface
-    : requestedRepresentation && requestedRepresentation !== Surface
-      ? requestedRepresentation
-      : Labelmap;
 
   await segmentationService.addSegmentationRepresentation(targetViewportId, {
     segmentationId,

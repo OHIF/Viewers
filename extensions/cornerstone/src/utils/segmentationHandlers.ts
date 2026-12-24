@@ -124,6 +124,7 @@ export function setUpSelectedSegmentationsForViewportHandler({ segmentationServi
   const selectedSegmentationsForViewportEvents = [
     segmentationService.EVENTS.SEGMENTATION_MODIFIED,
     segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
+    segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_REMOVED,
   ];
 
   const unsubscribeSelectedSegmentationsForViewportEvents = selectedSegmentationsForViewportEvents

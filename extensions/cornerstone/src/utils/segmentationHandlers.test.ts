@@ -2,7 +2,9 @@ import * as cornerstoneTools from '@cornerstonejs/tools';
 import {
   setupSegmentationDataModifiedHandler,
   setupSegmentationModifiedHandler,
+  setUpSelectedSegmentationsForViewportHandler,
 } from './segmentationHandlers';
+import { useSelectedSegmentationsForViewportStore } from '../stores';
 import { updateSegmentationStats } from './updateSegmentationStats';
 
 jest.mock('@cornerstonejs/tools', () => ({
@@ -610,5 +612,39 @@ describe('setupSegmentationModifiedHandler', () => {
 
     expect(cornerstoneTools.annotation.state.removeAnnotation).toHaveBeenCalledTimes(1);
     expect(cornerstoneTools.annotation.state.removeAnnotation).toHaveBeenCalledWith('remove-1');
+  });
+});
+
+describe('setUpSelectedSegmentationsForViewportHandler', () => {
+  it('clears selected segmentations for viewport when SEGMENTATION_REPRESENTATION_REMOVED leaves none active', () => {
+    const callbacks: Record<string, (evt: { viewportId?: string }) => void> = {};
+    const mockSegmentationService = {
+      EVENTS: {
+        SEGMENTATION_MODIFIED: 'SEGMENTATION_MODIFIED',
+        SEGMENTATION_REPRESENTATION_MODIFIED: 'SEGMENTATION_REPRESENTATION_MODIFIED',
+        SEGMENTATION_REPRESENTATION_REMOVED: 'SEGMENTATION_REPRESENTATION_REMOVED',
+      },
+      subscribe: jest.fn((eventName, cb) => {
+        callbacks[eventName] = cb;
+        return { unsubscribe: jest.fn() };
+      }),
+      getSegmentationRepresentations: jest.fn().mockReturnValue([]),
+    };
+
+    const existingMap = new Map([['Labelmap', 'seg-1']]);
+    useSelectedSegmentationsForViewportStore
+      .getState()
+      .setSelectedSegmentationsForViewport('vp-1', existingMap as any);
+
+    setUpSelectedSegmentationsForViewportHandler({
+      segmentationService: mockSegmentationService,
+    });
+
+    expect(callbacks.SEGMENTATION_REPRESENTATION_REMOVED).toBeDefined();
+    callbacks.SEGMENTATION_REPRESENTATION_REMOVED({ viewportId: 'vp-1' });
+
+    const updated =
+      useSelectedSegmentationsForViewportStore.getState().selectedSegmentationsForViewport['vp-1'];
+    expect(updated?.size).toBe(0);
   });
 });

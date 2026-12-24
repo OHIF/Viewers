@@ -22,6 +22,17 @@ export interface ISegmentationServiceInternals {
   convertStackToVolumeViewport(viewport: csTypes.IViewport): Promise<boolean>;
 
   /**
+   * Returns whether converting `viewport` to a volume viewport to overlay
+   * `segmentation` is geometrically valid (reconstructable on both sides or
+   * sharing the referenced display set).
+   */
+  canConvertStackViewportForSegmentation(
+    viewport: csTypes.IStackViewport,
+    segmentation: cstTypes.Segmentation,
+    viewportId: string
+  ): boolean;
+
+  /**
    * Promote a stack viewport to volume only when the segmentation's
    * FrameOfReference matches the viewport's. Returns whether it converted.
    */

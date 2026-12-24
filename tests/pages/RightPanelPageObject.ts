@@ -698,6 +698,18 @@ export class RightPanelPageObject {
             },
           };
         },
+        get shapes() {
+          const button = page.getByTestId('Shapes-btn');
+          return {
+            button,
+            click: async () => {
+              await button.click();
+            },
+            circle: page.getByRole('tab', { name: 'Circle' }),
+            sphere: page.getByRole('tab', { name: 'Sphere' }),
+            rectangle: page.getByRole('tab', { name: 'Rectangle' }),
+          };
+        },
       },
 
       config: this.getSegmentationConfig('Labelmap'),
