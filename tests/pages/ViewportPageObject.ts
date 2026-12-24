@@ -93,6 +93,14 @@ export interface IViewportPageObject {
     close: Locator;
     groupSlider: Locator;
   };
+  /** What the viewport tells when images of its volumes did not load. */
+  missingImages: {
+    message: Locator;
+    retry: {
+      button: Locator;
+      click: () => Promise<void>;
+    };
+  };
   overlayMenu: {
     dataOverlay: DataOverlayPageObject;
     orientation: {
@@ -406,26 +414,19 @@ export class ViewportPageObject {
 
     const scrollBy = async (delta: number) => {
       const viewportId = await this.getViewportId(viewport);
-      // Returns the slice the scroll is headed to. A planar viewport may load it after a short
-      // delay, so its target is read from getTargetImageIdIndex; a volume viewport is already on it.
+      // The slice index is the one asked for. Its image can come later.
       const targetSliceIndex = await page.evaluate(
-        ({ services, viewportId, delta }) => {
-          const cornerstoneViewport = (
-            services as any
-          ).cornerstoneViewportService.getCornerstoneViewport(viewportId);
-          if (!cornerstoneViewport) {
-            throw new Error(`No Cornerstone viewport found for ${viewportId}`);
+        ({ viewportId, delta }) => {
+          const { services, cornerstone } = window as Window & AppTypes.Test;
+          const cornerstoneViewport =
+            services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+          if (!(cornerstoneViewport instanceof cornerstone.PlanarViewport)) {
+            throw new Error(`No planar viewport found for ${viewportId}`);
           }
-          cornerstoneViewport.scroll(delta);
-          return (
-            cornerstoneViewport.getTargetImageIdIndex?.() ?? cornerstoneViewport.getSliceIndex()
-          );
+          void cornerstoneViewport.scroll(delta);
+          return cornerstoneViewport.getSliceIndex();
         },
-        {
-          viewportId,
-          delta,
-          services: await page.evaluateHandle('window.services'),
-        }
+        { viewportId, delta }
       );
       await waitForSliceIndex(targetSliceIndex);
       await waitForViewportsRendered(page);
@@ -436,15 +437,16 @@ export class ViewportPageObject {
       const viewportId = await this.getViewportId(viewport);
       await page.waitForFunction(
         ({ viewportId, imageIndex }) => {
-          const cornerstoneViewport = (
-            window as any
-          ).services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
-          if (!cornerstoneViewport) {
+          const { services, cornerstone } = window as Window & AppTypes.Test;
+          const cornerstoneViewport =
+            services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+          if (!(cornerstoneViewport instanceof cornerstone.PlanarViewport)) {
             return false;
           }
           const sliceIndex =
             imageIndex < 0 ? cornerstoneViewport.getNumberOfSlices() + imageIndex : imageIndex;
-          return cornerstoneViewport.getSliceIndex() === sliceIndex;
+          // The view reference names the slice on display.
+          return cornerstoneViewport.getViewReference().sliceIndex === sliceIndex;
         },
         { viewportId, imageIndex }
       );
@@ -537,6 +539,7 @@ export class ViewportPageObject {
         close: viewport.getByTestId('cine-player-close'),
         groupSlider: viewport.getByTestId('cine-player').getByRole('slider'),
       },
+      missingImages: this.getMissingImages(viewport),
       overlayMenu: await this.getOverlayMenu(viewport),
       pane: viewport,
       getViewportType: async () => {
@@ -573,6 +576,12 @@ export class ViewportPageObject {
       magnifyGlass: new MagnifyGlassPageObject(this.page, viewport),
       ...this.getTextVisibilityMethods(viewport),
     };
+  }
+
+  private getMissingImages(viewport: Locator) {
+    const message = viewport.getByTestId('viewport-missing-images');
+    const button = message.getByRole('button', { name: 'Retry' });
+    return { message, retry: { button, click: () => button.click() } };
   }
 
   get active(): Promise<IViewportPageObject> {

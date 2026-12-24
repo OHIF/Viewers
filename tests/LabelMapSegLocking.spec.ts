@@ -7,6 +7,7 @@ import {
   waitForViewportsRendered,
   visitStudy,
 } from './utils';
+import { countLabelmapVoxels, getPaneFindings } from './utils/findings';
 import { press } from './utils/keyboardUtils';
 
 test.beforeEach(async ({ page }) => {
@@ -48,11 +49,29 @@ test('should prevent editing of label map segmentations when panelSegmentation.d
     screenshotPath: screenShotPaths.labelMapSegLocking.globalLockedSegPreEdit,
   });
 
-  // Attempt to erase the segmentations.
-  await rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.click();
+  const [{ segmentationId }] = (await getPaneFindings(page, 'default')).segmentations;
+  const voxels = await countLabelmapVoxels(page, segmentationId);
+  expect(voxels).toBeGreaterThan(0);
 
-  // Use the largest eraser radius to help ensure the entire image is erased.
-  await rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.setRadius(1000);
+  // The segments stay read-only, so the eraser cannot be chosen. The commands stand in for an
+  // eraser that was already active when editing became disabled. Attempt to erase the segmentations
+  // with it. The largest radius helps ensure the entire image is erased. The mode limits it to
+  // 99.5.
+  await expect(rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.button).toBeDisabled();
+  const activeEraser = await page.evaluate(() => {
+    const { commandsManager, cornerstoneTools, services } = window as any;
+    commandsManager.runCommand('setToolActive', { toolName: 'CircularEraser' });
+    commandsManager.runCommand('setBrushSize', { value: 1000 });
+    const toolGroup = services.toolGroupService.getToolGroupForViewport('default');
+    return {
+      primaryTool: toolGroup.getActivePrimaryMouseButtonTool(),
+      radius: cornerstoneTools.utilities.segmentation.getBrushSizeForToolGroup(
+        toolGroup.id,
+        'CircularEraser'
+      ),
+    };
+  });
+  expect(activeEraser).toEqual({ primaryTool: 'CircularEraser', radius: 99.5 });
 
   // Attempt to erase the segmentations by dragging the eraser tool across the image several times.
   const defaultViewport = await viewportPageObject.getById('default');
@@ -68,6 +87,8 @@ test('should prevent editing of label map segmentations when panelSegmentation.d
     start: { x: 0.01, y: 0.75 },
     end: { x: 1.0, y: 0.75 },
   });
+
+  expect(await countLabelmapVoxels(page, segmentationId)).toBe(voxels);
 
   await checkForViewportScreenshot({
     page,
@@ -109,6 +130,10 @@ test('should allow editing of label map segmentations when panelSegmentation.dis
     screenshotPath: screenShotPaths.labelMapSegLocking.globalUnlockedSegPreEdit,
   });
 
+  const [{ segmentationId }] = (await getPaneFindings(page, 'default')).segmentations;
+  const voxels = await countLabelmapVoxels(page, segmentationId);
+  expect(voxels).toBeGreaterThan(0);
+
   // Attempt to erase the segmentations.
   await rightPanelPageObject.labelMapSegmentationPanel.tools.eraser.click();
 
@@ -129,6 +154,8 @@ test('should allow editing of label map segmentations when panelSegmentation.dis
     start: { x: 0.01, y: 0.75 },
     end: { x: 1.0, y: 0.75 },
   });
+
+  await expect.poll(() => countLabelmapVoxels(page, segmentationId)).toBeLessThan(voxels);
 
   await checkForViewportScreenshot({
     page,

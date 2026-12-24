@@ -97,10 +97,11 @@ async function expectBidirectionalFromCornerstone({
   const lengthLine = measurementTextFormatters.bidirectionalLengthLine(lengthText, unit);
   const widthLine = measurementTextFormatters.bidirectionalWidthLine(widthText, unit);
 
-  await expect(viewport.getSvgAnnotationStatTextLines(annotationUID)).toHaveText([
-    lengthLine,
-    widthLine,
-  ]);
+  // Cornerstone empties the text line of a note that is gone, and leaves it in the SVG.
+  const labelLines = viewport
+    .getSvgAnnotationStatTextLines(annotationUID)
+    .filter({ hasText: /\S/ });
+  await expect(labelLines).toHaveText([lengthLine, widthLine]);
   await segment.stats.open();
   await expect(segment.stats.bidirectional.length).toHaveText(lengthLine);
   await expect(segment.stats.bidirectional.width).toHaveText(widthLine);

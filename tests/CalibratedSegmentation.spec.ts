@@ -13,13 +13,17 @@ import type { MainToolbarPageObject } from './pages/MainToolbarPageObject';
 import type { RightPanelPageObject } from './pages/RightPanelPageObject';
 import type { IViewportPageObject, ViewportPageObject } from './pages/ViewportPageObject';
 import type { SegmentStat } from './utils/getSegmentStats';
+import { downloadAsString } from './utils/download';
+import { recordNotifications } from './utils/recordNotifications';
 
-// Two radiographs without a pixel spacing: images measured one by one, 1 mm a pixel until
+// Two radiographs whose files state no pixel spacing: images measured one by one, in pixels until
 // calibrated.
 const radiographStudy = '1.2.276.0.7230010.3.1.2.2155604110.4180.1021041295.21';
 // A sagittal head MR of 128 images: a volume, which keeps the spacing of its grid when one of its
 // slices is calibrated.
 const volumeStudy = '1.3.12.2.1107.5.2.32.35162.30000015050317233592200000046';
+// A CT of 174 axial images.
+const axialStudy = '1.3.6.1.4.1.25403.345050719074.3824.20170125113417.1';
 
 const brushStroke = { start: { x: 0.45, y: 0.45 }, end: { x: 0.55, y: 0.5 } };
 const smallBrushStroke = { start: { x: 0.5, y: 0.45 }, end: { x: 0.51, y: 0.45 } };
@@ -45,27 +49,6 @@ async function drawCalibrationLine(
   await mainToolbarPageObject.moreTools.click();
   await page.getByRole('menuitem').and(page.getByTestId('CalibrationLine')).click();
   await viewport.normalizedDragAt(calibrationLine);
-}
-
-/**
- * The notifications the viewer asks for from now on. The e2e build draws no toasts
- * (`UINotificationService.show` returns early under TEST_ENV), so the request is read instead.
- */
-async function recordNotifications(page: Page) {
-  await page.evaluate(() => {
-    const win = window as any;
-    const service = win.services.uiNotificationService;
-    const show = service.show.bind(service);
-    win.__notifications = [];
-    service.show = (notification: unknown) => {
-      win.__notifications.push(notification);
-      return show(notification);
-    };
-  });
-  return () =>
-    page.evaluate(
-      () => (window as any).__notifications as { title: string; message: string; type: string }[]
-    );
 }
 
 /** Resolves when Cornerstone next finishes a search for the largest bidirectional of a segment. */
@@ -104,6 +87,18 @@ async function paintSegment(
   await (await viewportPageObject.active).normalizedDragAt(brushStroke);
 }
 
+/** Opens the axial CT in three planes. The axial pane is the active one. */
+async function openInMPR(page: Page, viewportPageObject: ViewportPageObject) {
+  await visitStudyOptions(page, `${axialStudy}&hangingprotocolId=mpr`, {
+    mode: 'segmentation',
+    datasources: 'e2e',
+    waitForNetworkIdle: false,
+  });
+  await expect(viewportPageObject.panes).toHaveCount(3);
+  await waitForViewportsRendered(page);
+  return viewportPageObject.getById('mpr-axial');
+}
+
 test.describe('Statistics of a segment on a calibrated radiograph', () => {
   test.beforeEach(async ({ page, rightPanelPageObject, viewportPageObject }) => {
     // The viewer mode has the Calibration line; this customization lets it paint labelmaps.
@@ -126,15 +121,15 @@ test.describe('Statistics of a segment on a calibrated radiograph', () => {
     const segment = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(0);
     const activeViewport = await viewportPageObject.active;
 
-    // An image is a plane: an area, in 1 mm pixels without a pixel spacing, and no volume.
+    // An image is a plane: an area, in pixels without a pixel spacing, and no volume.
     const before = await getSegmentStats({ page, segmentIndex: 1 });
     const count = statNamed(before, 'count').value as number;
-    expect(statNamed(before, 'area')).toMatchObject({ label: 'Area', unit: 'mm²', value: count });
+    expect(statNamed(before, 'area')).toMatchObject({ label: 'Area', unit: 'px²', value: count });
     expect(statNamed(before, 'volume'), 'Expected no volume of a plane').toBeUndefined();
     await segment.stats.open();
     await expect(segment.stats.labels.filter({ hasText: /^Area$/ })).toHaveCount(1);
     await expect(segment.stats.labels.filter({ hasText: /^Volume$/ })).toHaveCount(0);
-    await expect(segment.stats.unit('Area')).toHaveText('mm²');
+    await expect(segment.stats.unit('Area')).toHaveText('px²');
     await segment.stats.close();
 
     // The calibration line measures its length; the user says it is twice that.
@@ -198,7 +193,7 @@ test.describe('Statistics of a segment on a calibrated radiograph', () => {
     await getSegmentStats({ page, segmentIndex: 1 });
 
     await stats.bidirectional.compute();
-    await expect(label).toHaveText(/^L: [\d.]+ mm\s*W: [\d.]+ mm$/);
+    await expect(label).toHaveText(/^L: [\d.]+ px\s*W: [\d.]+ px$/);
     const before = await lengthAndWidth();
     const lengthBefore = await measuredLength();
     // The card says what the annotation says.
@@ -211,8 +206,8 @@ test.describe('Statistics of a segment on a calibrated radiograph', () => {
     await expect(input.locator).toBeVisible();
     await input.fillAndSave(String(Number(await input.locator.inputValue()) * 2));
 
-    // The annotation measures itself again with the calibration, and the card follows it: the
-    // calibrated unit and twice the length, not the millimetres of the pixel spacing.
+    // The calibration says that a pixel is 2 mm. So the annotation measures itself again, a length
+    // of 100 px becomes 200 mm User, and the card follows it.
     await expect(label).toHaveText(/^L: [\d.]+ mm User\s*W: [\d.]+ mm User$/);
     const after = await lengthAndWidth();
     expect((await measuredLength()) / lengthBefore).toBeCloseTo(2, 3);
@@ -239,7 +234,7 @@ test.describe('Statistics of a segment on a calibrated radiograph', () => {
     const after = await getSegmentStats({ page, segmentIndex: 1, attempts: 40 });
     expect(statNamed(after, 'count').value).toBe(statNamed(before, 'count').value);
     expect(statNamed(after, 'area')).toMatchObject({
-      unit: 'mm²',
+      unit: 'px²',
       value: statNamed(before, 'area').value,
     });
   });
@@ -363,7 +358,7 @@ test('refuses a calibration line on a view drawn from a volume, and calibrates n
   });
   await activeViewport.normalizedDragAt(calibrationLine);
 
-  await expect.poll(notifications).toEqual([
+  await expect.poll(notifications.read).toEqual([
     expect.objectContaining({
       type: 'warning',
       message: expect.stringContaining('from a volume'),
@@ -438,6 +433,151 @@ test('measures the bidirectional of a segment again in place after an edit on an
   await stats.open();
   await expect(stats.bidirectional.length).toHaveText(lengthText);
   await expect(shownSlice).toHaveText(editedOn);
+});
+
+test('keeps the bidirectional of a segment on the axial images after an edit in the sagittal pane', async ({
+  page,
+  rightPanelPageObject,
+  viewportPageObject,
+}) => {
+  const axial = await openInMPR(page, viewportPageObject);
+  const sagittal = await viewportPageObject.getById('mpr-sagittal');
+  const axialSlice = axial.overlayText.bottomRight.instanceNumber;
+  /** The long axis: its size in the text beside it, and its length on the screen. */
+  const longAxis = async () => {
+    await expect(axial.bidirectionalAxes).toHaveCount(2);
+    const text = await axial.annotationTextBoxes.locator('tspan').first().textContent();
+    return {
+      mm: parseFloat(text.replace('L: ', '')),
+      pixels: await axial.bidirectionalAxes
+        .first()
+        .evaluate((axis: SVGLineElement) => axis.getTotalLength()),
+    };
+  };
+  /** The first press in another pane only activates it. */
+  const activate = async (viewport: IViewportPageObject) => {
+    await viewport.normalizedClickAt([{ x: 0.5, y: 0.3 }]);
+    await expect(viewport.pane).toHaveAttribute('data-is-active', 'true');
+  };
+
+  await paintSegment(rightPanelPageObject, viewportPageObject);
+  await getSegmentStats({ page, segmentIndex: 1 });
+  const { stats } = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(0);
+  await stats.bidirectional.compute();
+  const before = await longAxis();
+  await stats.close();
+  const measuredOn = await axialSlice.textContent();
+
+  // A longer stroke in the sagittal pane, on another axial image.
+  await activate(sagittal);
+  const searched = waitForBidirectionalSearch(page);
+  await sagittal.normalizedDragAt({ start: { x: 0.45, y: 0.42 }, end: { x: 0.8, y: 0.42 } });
+  await searched;
+
+  // The measurement went to that image. No pane follows it unasked, or draws it in another plane.
+  await expect(axial.bidirectionalAxes).toHaveCount(0);
+  await expect(axialSlice).toHaveText(measuredOn);
+  await expect(sagittal.bidirectionalAxes).toHaveCount(0);
+
+  // Its one row takes the axial pane there, from the sagittal pane and from the axial one.
+  await page.getByTestId('panelMeasurement-btn').click();
+  await expect(page.locator('[data-cy^="measurement-table-row-"]')).toHaveCount(1);
+  const row = page.getByTestId('measurement-table-row-0').getByTestId('data-row-title');
+  await row.click();
+  const after = await longAxis();
+  await expect(axialSlice).not.toHaveText(measuredOn);
+  expect(after.mm).toBeGreaterThan(before.mm);
+  expect(after.pixels / after.mm, 'Expected its full length').toBeCloseTo(
+    before.pixels / before.mm,
+    1
+  );
+  await expect(sagittal.bidirectionalAxes).toHaveCount(0);
+
+  await activate(axial);
+  await axial.sliceNavigation.toFirstSlice();
+  await expect(axial.bidirectionalAxes).toHaveCount(0);
+  await row.click();
+  expect((await longAxis()).mm).toBe(after.mm);
+});
+
+test('exports no old size of a locked bidirectional after an edit of its segment', async ({
+  page,
+  rightPanelPageObject,
+  viewportPageObject,
+}) => {
+  const axial = await openInMPR(page, viewportPageObject);
+  const notifications = await recordNotifications(page);
+  const files: string[] = [];
+  page.on('download', async download => void files.push(await downloadAsString(download)));
+  const labelMapPanel = rightPanelPageObject.labelMapSegmentationPanel;
+  const { stats } = labelMapPanel.panel.nthSegment(0);
+  const measurementTab = page.getByTestId('panelMeasurement-btn');
+  const row = page.getByTestId('measurement-table-row-0');
+  const csv = page.getByRole('button', { name: 'CSV' });
+  const length = async () => Number(/L: ([\d.]+) mm/.exec(await row.innerText())?.[1]);
+  const refusals = async () =>
+    (await notifications.read()).filter(({ id }) => id === 'measurements-export-outdated').length;
+  /** Where the axial pane draws the long axis. */
+  const drawnAxis = () =>
+    axial.bidirectionalAxes
+      .first()
+      .evaluate(({ x1, y1, x2, y2 }: SVGLineElement) =>
+        [x1, y1, x2, y2].map(({ baseVal }) => baseVal.value)
+      );
+  const toggleLock = async () => {
+    await row.getByTestId('actionsMenuTrigger').click();
+    await page.getByTestId('LockToggle').click();
+  };
+
+  await paintSegment(rightPanelPageObject, viewportPageObject);
+  await getSegmentStats({ page, segmentIndex: 1 });
+  await stats.bidirectional.compute();
+  await measurementTab.click();
+  await expect.poll(length).toBeGreaterThan(0);
+  const measured = await length();
+  const axis = await drawnAxis();
+  // The text at that line in the axial pane.
+  const [{ annotationUID }] = await getAnnotationStats(page, { toolName: 'SegmentBidirectional' });
+  const label = axial.getSvgAnnotationStatTextLines(annotationUID);
+  const note = label.filter({ hasText: 'Segment changed' });
+  const labelText = async () => (await label.allTextContents()).filter(Boolean);
+  const labelLength = async () => Number(/^L: ([\d.]+) mm$/.exec((await labelText())[0])?.[1]);
+  await expect.poll(labelLength).toBeCloseTo(measured, 0);
+  const numbers = await labelText();
+  expect(numbers).toHaveLength(2);
+  await toggleLock();
+
+  // The segment grows. At once the locked measurement is not its size any more.
+  const compared = waitForBidirectionalSearch(page);
+  await axial.normalizedDragAt({ start: { x: 0.3, y: 0.45 }, end: { x: 0.7, y: 0.45 } });
+  await expect(row).toContainText('Segment changed');
+  await expect(row).not.toContainText(/\d mm/);
+  await csv.click();
+  await expect.poll(refusals).toBe(1);
+
+  // The automatic measurement compares it, and leaves its axes. Before that, the lock has to stay.
+  await compared;
+  await expect(row).toContainText('Segment changed');
+  expect(await drawnAxis()).toEqual(axis);
+  // Its text still has the size of the line, and says the same.
+  await expect(note).toHaveCount(1);
+  expect(await labelText()).toEqual([...numbers, 'Segment changed']);
+
+  // Without its lock it is still the old one, until a reader measures again.
+  await toggleLock();
+  await expect(row).toContainText('Segment changed');
+  await expect(note).toHaveCount(1);
+  await labelMapPanel.menuButton.click();
+  await stats.bidirectional.compute();
+  await measurementTab.click();
+  await expect.poll(length).toBeGreaterThan(measured * 1.2);
+  await expect.poll(labelLength).toBeCloseTo(await length(), 0);
+  await expect(note).toHaveCount(0);
+  await csv.click();
+  await expect.poll(() => files.length, 'Only the last click gave a file').toBe(1);
+  const [header, values] = files[0].split('\n').map(cells => cells.split(','));
+  expect(Number(values[header.indexOf('Length')])).toBeCloseTo(await length(), 0);
+  expect(await refusals()).toBe(1);
 });
 
 test('keeps the statistics of a volume when one of its slices is calibrated', async ({

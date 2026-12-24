@@ -185,6 +185,40 @@ async function getSegmentationMeans(page: Page, segmentationId: string) {
   }, segmentationId);
 }
 
+/**
+ * The source images that a labelmap names: how many, and the dimension group of its own series
+ * that each belongs to. An image of another series belongs to none.
+ */
+async function getReferencedGroups(page: Page, segmentationId: string) {
+  return page.evaluate(segmentationId => {
+    const { displaySetService, segmentationService } = (window as any).services;
+    const { source, representationData } = segmentationService.getSegmentation(segmentationId);
+    const { labelmaps, referencedImageIds } = representationData.Labelmap;
+    const { dimensionGroups } = displaySetService.getDisplaySetByUID(
+      source.displaySetId
+    ).dynamicVolumeInfo;
+    const layers = Object.values(labelmaps ?? {}) as { referencedImageIds?: string[] }[];
+    const named: string[] = [
+      ...new Set([
+        ...layers.flatMap(layer => layer.referencedImageIds ?? []),
+        ...(referencedImageIds ?? []),
+      ]),
+    ];
+    const groupOf = (imageId: string) =>
+      dimensionGroups.findIndex((group: string[]) => group.includes(imageId)) + 1 || undefined;
+    return { images: named.length, groups: [...new Set(named.map(groupOf))] };
+  }, segmentationId);
+}
+
+/** The dimension group that the statistics of the first segment describe, once it has some. */
+async function getMeasuredGroup(page: Page, segmentationId: string) {
+  return page.evaluate(segmentationId => {
+    const { segmentationService } = (window as any).services;
+    const stats = segmentationService.getSegmentation(segmentationId).segments[1]?.cachedStats;
+    return stats?.namedStats?.count?.value ? (stats.dimensionGroupNumber as number) : undefined;
+  }, segmentationId);
+}
+
 test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', () => {
   test.setTimeout(15 * 60_000);
 
@@ -547,6 +581,12 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
       .toEqual(Object.fromEntries(FUSION_PANES.map(id => [id, { source: ct, layers: [pt4d] }])));
     const fusionAxial = await viewportPageObject.getById('fusionAxial');
     await fusionAxial.normalizedClickAt([{ x: 0.95, y: 0.95 }]);
+    // A loaded group that is not the middle one (21), which a mask falls back to.
+    const drawnGroup = MIDDLE_GROUPS[0];
+    await fourD.panel.setDimensionGroup(drawnGroup);
+    await expect
+      .poll(() => getDynamicVolumeState(page))
+      .toMatchObject({ shown: drawnGroup, shownLoaded: true });
     await fourD.roiTools.addSegmentation.click();
     const segmentationId = await page.evaluate(async () => {
       const { segmentationService } = (window as any).services;
@@ -562,9 +602,18 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
         segmentationId
       )
     ).toBe(pt4d);
+    // The pane draws the PET over the CT. The mask names the images of the PET group on display.
+    expect(await getReferencedGroups(page, segmentationId)).toEqual({
+      images: 235,
+      groups: [drawnGroup],
+    });
     await fourD.roiTools.brush.click();
     await fusionAxial.normalizedDragAt({ start: { x: 0.45, y: 0.5 }, end: { x: 0.55, y: 0.5 } });
     await expect.poll(() => countLabelmapVoxels(page, segmentationId)).toBeGreaterThan(0);
+    // The statistics are those of that group, though other groups still load, and say so.
+    await expect
+      .poll(() => getMeasuredGroup(page, segmentationId), { timeout: 15_000 })
+      .toBe(drawnGroup);
 
     // The labelmap applies to every dimension group: it shows on another one.
     const shownSegmentation = async () =>

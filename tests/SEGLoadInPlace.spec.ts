@@ -39,11 +39,19 @@ test('unlocks a SEG in place, protects unsaved strokes and restores the file onl
   const brush = rightPanelPageObject.labelMapSegmentationPanel.tools.brush;
   const viewport = await viewportPageObject.active;
 
-  // While the pane reviews the SEG, a brush stroke changes nothing.
+  // While the pane reviews the SEG, the brush cannot be chosen, and a stroke with one that was
+  // active already changes nothing.
   expect(
     await checkPaint(page, { viewportId: 'default', segmentationId: original.segmentationId })
   ).toEqual({ allowed: false, reason: 'editingDisabled' });
-  await brush.click();
+  await expect(brush.button).toBeDisabled();
+  const primaryTool = await page.evaluate(() => {
+    const { commandsManager, services } = window as any;
+    commandsManager.runCommand('setToolActive', { toolName: 'CircularBrush' });
+    const toolGroup = services.toolGroupService.getToolGroupForViewport('default');
+    return toolGroup.getActivePrimaryMouseButtonTool();
+  });
+  expect(primaryTool).toBe('CircularBrush');
   await viewport.normalizedDragAt(STROKE);
   await waitForViewportsRendered(page);
   expect(await countLabelmapVoxels(page, original.segmentationId)).toBe(originalVoxels);

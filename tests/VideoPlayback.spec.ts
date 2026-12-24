@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import dcmjs from 'dcmjs';
 import type { ViewportPageObject } from './pages/ViewportPageObject';
 import { expect, test, visitStudyOptions } from './utils';
+import { recordNotifications } from './utils/recordNotifications';
 
 type Host = {
   services: AppTypes.ServicesManager['services'];
@@ -51,10 +52,98 @@ const instance = dcmjs.data.DicomMetaDictionary.denaturalizeDataset({
   PlanarConfiguration: 0,
 });
 
-/** The color on the screen at the center of the video. Frames 1 to 8 are red, 9 to 16 blue. */
-async function shownColor(page: Page) {
+/** Answers every request of the study. Returns the authorization of each media request. */
+async function serveStudy(page: Page, media: Buffer, protectedVideo = false) {
+  const requests: (string | undefined)[] = [];
+  await page.route('**/viewer-testdata/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/rendered')) {
+      requests.push(route.request().headers().authorization);
+      if (protectedVideo && requests.at(-1) !== header) {
+        return route.fulfill({ status: 401 });
+      }
+      const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '');
+      if (!range) {
+        return route.fulfill({ body: media, contentType: 'video/webm' });
+      }
+      const start = Number(range[1]);
+      const end = range[2] ? Math.min(Number(range[2]), media.length - 1) : media.length - 1;
+      return route.fulfill({
+        status: 206,
+        body: media.subarray(start, end + 1),
+        contentType: 'video/webm',
+        headers: {
+          'accept-ranges': 'bytes',
+          'content-range': `bytes ${start}-${end}/${media.length}`,
+        },
+      });
+    }
+    if (path.endsWith('/thumbnail')) {
+      return route.fulfill({ status: 204 });
+    }
+    if (protectedVideo && path.endsWith('/metadata')) {
+      await page.evaluate(value => {
+        const { services } = window as unknown as Host;
+        services.userAuthenticationService.setServiceImplementation({
+          getAuthorizationHeader: () => ({ Authorization: value }),
+        });
+      }, header);
+    }
+    return route.fulfill({ json: [instance], contentType: 'application/dicom+json' });
+  });
+  return requests;
+}
+
+/**
+ * The color of the pixels that the viewport gives, and the frame that it names for them.
+ * With `seekTo`, both are read right after that seek starts. Undefined until a video shows.
+ */
+function readFrame(page: Page, seekTo?: number) {
+  return page.evaluate(seekTo => {
+    const { services, cornerstone } = window as unknown as Host;
+    const id = services?.viewportGridService?.getActiveViewportId();
+    const viewport = id && services.cornerstoneViewportService.getCornerstoneViewport(id);
+    if (!viewport || !(viewport instanceof cornerstone.VideoViewport)) {
+      return undefined;
+    }
+    if (seekTo) {
+      void viewport.setFrameNumber(seekTo);
+    }
+    const pixels = viewport.getImageData()?.scalarData;
+    if (!pixels?.length) {
+      return undefined;
+    }
+    const color = pixels[0] > 200 ? 'red' : pixels[2] > 200 ? 'blue' : 'other';
+    return { color, frame: viewport.getViewReference().sliceIndex + 1 };
+  }, seekTo);
+}
+
+/**
+ * The errors that Cornerstone reports from now on. The viewer turns them into a notification, but
+ * only a moment later. `stop` ends the recording and gives them.
+ */
+async function recordCornerstoneErrors(page: Page) {
+  const recording = await page.evaluateHandle(() => {
+    const { eventTarget, EVENTS } = (window as unknown as Host).cornerstone;
+    const errors: { type: string; message: string }[] = [];
+    const add = ({ detail }: CustomEvent) =>
+      errors.push({ type: detail?.type, message: detail?.message });
+    eventTarget.addEventListener(EVENTS.ERROR_EVENT, add);
+    return { errors, remove: () => eventTarget.removeEventListener(EVENTS.ERROR_EVENT, add) };
+  });
+  return {
+    stop: () =>
+      recording.evaluate(({ errors, remove }) => {
+        remove();
+        return errors;
+      }),
+  };
+}
+
+/** The color on the screen, by default at the center of the video. Frames 1 to 8 are red, 9 to 16 blue. */
+async function shownColor(page: Page, at = { x: 0.5, y: 0.5 }) {
   const { x, y, width, height } = await page.locator('video').boundingBox();
-  const clip = { x: x + width / 2, y: y + height / 2, width: 1, height: 1 };
+  const clip = { x: x + width * at.x, y: y + height * at.y, width: 1, height: 1 };
   const png = (await page.screenshot({ clip })).toString('base64');
   return page.evaluate(async source => {
     const image = new Image();
@@ -109,6 +198,9 @@ async function checkControls(page: Page, viewportPageObject: ViewportPageObject)
   await cine.playPause.click();
   await expect.poll(() => shownColor(page), { intervals: [100] }).toBe('blue');
   expect(await read('paused')).toBe(false);
+  // The number follows the picture during playback. The clip plays the blue half for a second.
+  await expect(overlayText.bottomRight.instanceNumber).toContainText(/\((9|1[0-6])\/16\)/);
+  expect(await read('paused')).toBe(false);
 
   // A step pauses the video, so the next click has to play it again.
   await page.keyboard.press('Home');
@@ -141,69 +233,14 @@ for (const protectedVideo of [false, true]) {
     page,
     viewportPageObject,
   }) => {
-    const requests: (string | undefined)[] = [];
-    await page.route('**/viewer-testdata/**', async route => {
-      const path = new URL(route.request().url()).pathname;
-      if (path.endsWith('/rendered')) {
-        requests.push(route.request().headers().authorization);
-        if (protectedVideo && requests.at(-1) !== header) {
-          return route.fulfill({ status: 401 });
-        }
-        const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '');
-        if (!range) {
-          return route.fulfill({ body: video, contentType: 'video/webm' });
-        }
-        const start = Number(range[1]);
-        const end = range[2] ? Math.min(Number(range[2]), video.length - 1) : video.length - 1;
-        return route.fulfill({
-          status: 206,
-          body: video.subarray(start, end + 1),
-          contentType: 'video/webm',
-          headers: {
-            'accept-ranges': 'bytes',
-            'content-range': `bytes ${start}-${end}/${video.length}`,
-          },
-        });
-      }
-      if (path.endsWith('/thumbnail')) {
-        return route.fulfill({ status: 204 });
-      }
-      if (protectedVideo && path.endsWith('/metadata')) {
-        await page.evaluate(value => {
-          const { services } = window as unknown as Host;
-          services.userAuthenticationService.setServiceImplementation({
-            getAuthorizationHeader: () => ({ Authorization: value }),
-          });
-        }, header);
-      }
-      return route.fulfill({ json: [instance], contentType: 'application/dicom+json' });
-    });
+    const requests = await serveStudy(page, video, protectedVideo);
     await visitStudyOptions(page, study, { datasources: 'e2e', waitForNetworkIdle: false });
-    const frame = () =>
-      page.evaluate(() => {
-        const { services, cornerstone } = window as unknown as Host;
-        const id = services?.viewportGridService?.getActiveViewportId();
-        if (!id) return undefined;
-        const viewport = services.cornerstoneViewportService.getCornerstoneViewport(id);
-        if (!(viewport instanceof cornerstone.VideoViewport)) return undefined;
-        const pixels = viewport.getImageData()?.scalarData;
-        if (!pixels?.length) return undefined;
-        return pixels[0] > 200 ? 'red' : pixels[2] > 200 ? 'blue' : 'other';
-      });
-    await expect.poll(frame, { timeout: 15000 }).toBe('red');
-    const pending = await page.evaluate(() => {
-      const { services, cornerstone } = window as unknown as Host;
-      const id = services.viewportGridService.getActiveViewportId();
-      const viewport = services.cornerstoneViewportService.getCornerstoneViewport(id);
-      if (!(viewport instanceof cornerstone.VideoViewport)) {
-        throw new Error('No video in the active pane');
-      }
-      viewport.setFrameNumber(12);
-      // Reading during a seek must never label red pixels as frame 12.
-      return viewport.getImageData().scalarData[0];
-    });
-    expect(pending ?? 0).toBeLessThan(50);
-    await expect.poll(frame).toBe('blue');
+    await expect
+      .poll(() => readFrame(page), { timeout: 15000 })
+      .toEqual({ color: 'red', frame: 1 });
+    // Until frame 12 shows, the pixels and their number are those of the picture on the screen.
+    expect(await readFrame(page, 12)).toEqual({ color: 'red', frame: 1 });
+    await expect.poll(() => readFrame(page)).toEqual({ color: 'blue', frame: 12 });
     if (protectedVideo) {
       expect(requests).toEqual([header]);
     } else {
@@ -241,3 +278,73 @@ for (const protectedVideo of [false, true]) {
     });
   });
 }
+
+test('a video that stops at a damaged frame says so once and can be mounted again', async ({
+  page,
+  viewportPageObject,
+}) => {
+  const uncaught: string[] = [];
+  page.on('pageerror', error => uncaught.push(String(error)));
+  // The key frame that frames 9 to 16 need holds no picture.
+  const damaged = Buffer.from(video);
+  damaged.fill(0xff, 660, 719);
+  await serveStudy(page, damaged);
+  await visitStudyOptions(page, study, { datasources: 'e2e', waitForNetworkIdle: false });
+  await expect.poll(() => readFrame(page), { timeout: 15000 }).toEqual({ color: 'red', frame: 1 });
+
+  const { pane, overlayText } = await viewportPageObject.active;
+  const message = page.getByTestId('viewport-video-error');
+  const instanceNumber = overlayText.bottomRight.instanceNumber;
+  // The message in the pane is the only one. Each check below reads every request since here, so a
+  // notification that comes later than the message is found too.
+  const notifications = await recordNotifications(page);
+  const expectOneMessage = async (frame: number) => {
+    await expect(message).toHaveCount(1);
+    await expect(message).toContainText('Could not display the requested video frame');
+    // The picture and its number stay together.
+    await expect(instanceNumber).toContainText(`(${frame}/16)`);
+    expect(await shownColor(page, { x: 0.5, y: 0.25 })).toBe('red');
+    expect(await notifications.read()).toEqual([]);
+    await expect(page.getByTestId('viewport-mount-error')).toHaveCount(0);
+  };
+
+  await expect(message).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await expect(instanceNumber).toContainText('(2/16)');
+  await page.keyboard.press('End');
+  await expectOneMessage(2);
+  // The browser refuses every further jump, also to a good frame. That is no second message.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await expectOneMessage(2);
+
+  // Retry replaces the video that stopped, and goes back to the frame on display.
+  const failed = await pane.locator('video').elementHandle();
+  await message.getByRole('button', { name: 'Retry' }).click();
+  await expect(message).toHaveCount(0);
+  await expect.poll(() => readFrame(page)).toEqual({ color: 'red', frame: 2 });
+  await expect(instanceNumber).toContainText('(2/16)');
+  expect(await shownColor(page, { x: 0.5, y: 0.25 })).toBe('red');
+  await expect(pane.locator('video')).toHaveCount(1);
+  expect(await failed.evaluate(element => element.isConnected)).toBe(false);
+  // The new video takes steps again.
+  await page.keyboard.press('ArrowDown');
+  await expect(instanceNumber).toContainText('(3/16)');
+  expect(await readFrame(page)).toEqual({ color: 'red', frame: 3 });
+  await expect(message).toHaveCount(0);
+  expect(await notifications.read()).toEqual([]);
+
+  // Playback reaches the same damaged frame, and the player stops with it.
+  await page.keyboard.press('c');
+  const { cine } = await viewportPageObject.active;
+  const cornerstoneErrors = await recordCornerstoneErrors(page);
+  await cine.playPause.click();
+  await expect(message).toHaveCount(1);
+  await expect
+    .poll(() => pane.locator('video').evaluate((element: HTMLVideoElement) => element.paused))
+    .toBe(true);
+  expect(await notifications.read()).toEqual([]);
+  // Nor is a notification on its way.
+  expect(await cornerstoneErrors.stop()).toEqual([]);
+  expect(uncaught).toEqual([]);
+});

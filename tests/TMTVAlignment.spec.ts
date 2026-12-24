@@ -25,7 +25,8 @@ const orientations = [
     axis: 1,
     slices: [
       { ct: '257/512', pt: '97/192' },
-      { ct: '256/512', pt: '96/192' },
+      // Halfway between PT 96 and 97 within Cornerstone's tolerance. A tie goes to the next slice.
+      { ct: '256/512', pt: '97/192' },
       { ct: '255/512', pt: '96/192' },
       { ct: '254/512', pt: '95/192' },
       { ct: '253/512', pt: '95/192' },

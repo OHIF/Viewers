@@ -548,6 +548,10 @@ export class RightPanelPageObject {
                 '[data-cy="PlanarFreehandContourSegmentationTool"][data-active="true"]'
               );
             },
+            // Fills the slices between two drawn contours. The option shows while the tool is active.
+            toggleInterpolation: async () => {
+              await page.locator('#planarFreehandInterpolateContours').click();
+            },
           };
         },
         get sculptor() {
@@ -722,9 +726,29 @@ export class RightPanelPageObject {
             },
           };
         },
+        /** Marker Guided Labelmap: include and exclude markers for the AI model. */
+        get markers() {
+          const button = page.getByTestId('MarkerLabelmap-btn');
+          return {
+            button,
+            click: async () => {
+              await button.click();
+            },
+          };
+        },
       },
 
       config: this.getSegmentationConfig('Labelmap'),
+
+      get interpolate() {
+        const button = page.getByTestId('InterpolateLabelmap');
+        return {
+          button,
+          click: async () => {
+            await button.click();
+          },
+        };
+      },
 
       get segmentBidirectional() {
         const button = page.getByTestId('SegmentBidirectional');
