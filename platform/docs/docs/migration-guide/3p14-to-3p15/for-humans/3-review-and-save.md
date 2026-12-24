@@ -209,8 +209,13 @@ the save stops, names the structure and keeps the edit. Undo or fill the hole, o
 contour with the hole in a new structure.
 
 Some files already have both in one structure. Such a file opens, but it cannot be saved or
-downloaded, even without an edit or when only another structure changed. **Undo** does not help,
-because the conflict is in the file. Ask its source for a corrected one.
+downloaded, even without an edit or when only another structure changed. The viewer says so when
+the file opens. **Undo** does not help, because the conflict is in the file. Ask its source for a
+corrected one.
+
+A file can also use the contour type for holes, `CLOSEDPLANAR_XOR`, in a structure without a hole.
+If that structure has a point as well, a save writes its outlines as `CLOSED_PLANAR`. The shapes
+stay the same.
 :::
 
 :::note Colors of an RTSTRUCT

@@ -2,16 +2,16 @@
 id: pet-4d-and-playback
 sidebar_position: 4
 title: PET, 4D and playback
-summary: The changes in OHIF 3.15 that can alter a picture, an SUV or an exported file without an error. Covers PET windows, SUV scaling, TMTV thresholds and MIPs, measurements across series, 4D dimension groups, missing images, the SUV peak, CSV files, calibration, cine and video.
+summary: The changes in OHIF 3.15 that can alter a picture, an SUV or an exported file without an error. Covers PET windows, SUV scaling, TMTV thresholds and MIPs, measurements across series, 4D dimension groups, missing images, the SUV peak, the size of a segment, CSV files, calibration, cine and video.
 ---
 
 import Screenshots, { BeforeAfter } from '@site/src/components/Screenshots';
 
 # PET, 4D and playback
 
-Nothing on this page gives an error. It can still change a picture, an SUV or a CSV file.
-Go through it with the people who rely on these numbers, and compare 3.14 with 3.15 on the
-same studies.
+Nothing on this page gives an error. It can still change a picture, an SUV, a length or an
+exported file. Go through it with the people who rely on these numbers, and compare 3.14 with 3.15
+on the same studies.
 
 ## The PET window
 
@@ -89,6 +89,31 @@ result is usually lower.
 A saved peak can therefore change when it is measured again. It can also change when a missing slice
 arrives or the mask changes. Do not compare the two kinds in one trend without a note.
 
+## The size of a segment
+
+In 3.14, the outline of a mask went through the centers of its outer voxels. In 3.15 it goes
+around the voxels. The mask itself is the same, but two results are larger.
+
+| A square of 9 × 9 voxels of 1 mm | 3.14 | 3.15 |
+| --- | --- | --- |
+| Largest bidirectional, long and short axis | 11.31 mm | 12.04 mm |
+| Width of its contour in an exported RTSTRUCT | 8 mm | 9 mm |
+
+- **The largest bidirectional of a segment is longer.** The difference grows with the voxel size.
+  With voxels of 4 mm, the same square goes from 45.25 mm to 48.17 mm. A segment of one voxel had
+  no line in 3.14 and has one now.
+- **An RTSTRUCT exported from a mask is half a voxel larger on each side.** This applies to new
+  exports. The contours of an RTSTRUCT that you load stay as they are.
+
+The volume of a segment does not come from the outline, and a DICOM SEG stores the voxels
+themselves. This change affects neither.
+
+:::warning Do not compare a length from 3.14 with one from 3.15
+A lesion that did not change can look as if it had grown. For a follow-up, measure the older mask
+again in 3.15 and compare the two new values. Tell the people who report these lengths, and those
+who plan with exported contours, on which day you upgrade.
+:::
+
 ## Missing images
 
 If images of a series do not load, the viewport says **Some images are not loaded.** or **The
@@ -102,7 +127,7 @@ A missing image never counts as zero. Until it is there, the viewer holds back t
 | Result | While images are missing |
 | --- | --- |
 | Segment statistics and the histogram | They are not calculated, also for a segment on other slices. In a 4D series this affects only the group with the missing image. |
-| TMTV threshold | It stops with a message, and the mask stays as it was. |
+| TMTV threshold | It stops with a message, and the mask stays as it was. A missing PET image stops both strategies. A missing CT image stops only `range`, because `roi_stat` does not read the CT values. |
 | 4D chart | It shows by itself after **Retry**. |
 | 4D CSV file and computed image | They wait, and the viewer says why. |
 | PET/CT fusion | A sagittal or coronal plane can show the CT alone, while an axial slice still shows the PET. |
@@ -203,6 +228,12 @@ This is true for any mask. If all groups share the shape, it applies to the line
 every group. If each group has a shape of its own, it applies to the edited group. Switching groups
 alone leaves each measurement's status unchanged.
 
+A stroke that takes voxels from another segment outdates the lines of every segment of the mask,
+because Cornerstone does not say which ones it changed. About a second later the statistics tell. A line
+whose segment did not change is then current again, with the handles as you left them. Without
+statistics, as in a series with a missing image, a line that you corrected by hand stays outdated until
+you choose **Compute Largest Bidirectional**, which gives it new axes.
+
 For an outdated measurement the list shows **Segment changed** and **Select to review** in place of the
 numbers. OHIF blocks a measurement CSV that would include that row. The 4D CSV contains no bidirectional
 measurements, so you can still export it.
@@ -218,7 +249,8 @@ new line, which can be on another slice. Its numbers appear when that slice show
 
 A hidden or locked line cannot move. You can still edit the segment while its line is locked. Show a hidden line and
 unlock a locked one. If the row does not recover, choose **Compute Largest Bidirectional** in the card of
-the segment. The card offers this when the user can edit the segmentation.
+the segment. The card offers this when the user can edit the segmentation. If the segment has no long
+and short axis at right angles, the viewer says so and removes the outdated line. Undo brings it back.
 
 A measurement SR cannot hold a line of this kind, and the viewer says so.
 

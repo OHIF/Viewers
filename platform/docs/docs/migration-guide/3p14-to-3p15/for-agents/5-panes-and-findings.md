@@ -479,13 +479,17 @@ Read the measurements again when you export. An object that you kept has the val
 when you read it. This matters for the largest bidirectional of a segment. Every change to the voxels of
 the segment makes the line outdated at once, on any mask. If all groups share the shape, this affects
 the lines of that segment in every group. If each group has its own shape and the edited group is known,
-it affects only that group. Switching groups alone leaves each measurement's status unchanged.
+it affects only that group. Switching groups alone leaves each measurement's status unchanged. An edit
+of several segments names none of them: the lines of all segments are outdated until the statistics show
+which ones changed.
 
 While the line is outdated its `results` are empty, `displayText` says so and `getReport()` throws. Its
 `uid`, label and reference stay, so a jump works. The line is
 current again when a new measurement finds the same axes, or when it has taken new axes and a viewport
 has drawn them. A locked or hidden line cannot take new axes, and a lock on the line does not protect the
-segment.
+segment. On a mask of a 3D series, one update also moves the outdated lines on other series that a
+viewport shows. When Cornerstone finds no two axes at right angles, `runSegmentBidirectional` tells the
+user and removes the outdated line as one step of Undo.
 
 When `toolGroupService` adds `SegmentBidirectional`, OHIF keeps the mode's `getTextLines` formatter and
 appends **Segment changed** to the text of an outdated line. The numbers in that text describe the line as
