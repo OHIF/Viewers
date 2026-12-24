@@ -930,7 +930,7 @@ describe('a computed image of a 4D series', () => {
     const displaySet = compute(displaySetService, 'SUM', [1, 2]);
     const updates = recordEvents(displaySetService, displaySetService.EVENTS.DISPLAY_SET_UPDATED);
     cache.removeImageLoadObject(volume.getDimensionGroupImageIds(2)[1], { force: true });
-    expect(volume.isDimensionGroupLoaded(2)).toBe(true);
+    expect(volume.isDimensionGroupLoaded(2)).toBe(false);
     expect(() => compute(displaySetService, 'AVERAGE', [1, 2])).toThrow(
       'Dimension groups 2 have not loaded yet'
     );
@@ -938,6 +938,55 @@ describe('a computed image of a 4D series', () => {
     expect(voxelsOf(displaySet.volumeId)).toEqual(expected('SUM', [1, 2]));
     expect(computedRows(displaySetService)).toEqual([displaySet]);
     expect(updates).toEqual([]);
+  });
+
+  it('computes nothing from a group without an image of a slice, which would count as zeros', () => {
+    const volume = createDynamicVolume({
+      volumeId: DYNAMIC_VOLUME_ID,
+      numDimensionGroups: 3,
+      missing: { 2: [1] },
+    });
+    [1, 2, 3].forEach(group => deliverDimensionGroup(volume, group));
+    const displaySetService = createDisplaySetService();
+    // The group is loaded: every image that it has is in.
+    expect(volume.isDimensionGroupLoaded(2)).toBe(true);
+    expect(() => compute(displaySetService, 'SUM', [1, 2, 3])).toThrow(
+      'Dimension groups 2 have no image of some slices'
+    );
+    expect(computedRows(displaySetService)).toEqual([]);
+    expect(voxelsOf(compute(displaySetService, 'SUBTRACT', [1, 3]).volumeId)).toEqual(
+      expected('SUBTRACT', [1, 3])
+    );
+  });
+
+  it('has the unit of the values that it holds now, also in the volume that it keeps', () => {
+    const volume = loadVolume([1, 2]);
+    const displaySetService = createDisplaySetService();
+    const suv = { PT: { suvbw: 0.004 } };
+    volume.scaling = suv as never;
+    const displaySet = compute(displaySetService, 'SUM', [1, 2]);
+    const computedVolume = cache.getVolume(displaySet.volumeId);
+    expect(computedVolume.scaling).toEqual(suv);
+
+    // The 4D series was reloaded without a factor. The computed volume stays, with new values.
+    volume.scaling = undefined;
+    compute(displaySetService, 'AVERAGE', [1, 2]);
+    expect(cache.getVolume(displaySet.volumeId)).toBe(computedVolume);
+    expect(computedVolume.scaling).toBeUndefined();
+  });
+
+  it('computes nothing from a PET whose images are on two scales', () => {
+    const volume = loadVolume([1, 2]);
+    const displaySetService = createDisplaySetService();
+    const [imageId] = volume.getDimensionGroupImageIds(1);
+    cache.getImage(imageId).preScale = {
+      scaled: true,
+      scalingParameters: { modality: 'PT', suvbw: 0.004 } as never,
+    } as never;
+    expect(() => compute(displaySetService, 'SUM', [1, 2])).toThrow(
+      'are in SUV and others are not'
+    );
+    expect(computedRows(displaySetService)).toEqual([]);
   });
 
   it('needs two dimension groups or more, and two different ones for a difference', () => {

@@ -1,4 +1,4 @@
-import OHIF, { errorHandler } from '@ohif/core';
+import OHIF from '@ohif/core';
 import React from 'react';
 
 import * as cornerstone from '@cornerstonejs/core';
@@ -23,7 +23,8 @@ import initContextMenu from './initContextMenu';
 import initDoubleClick from './initDoubleClick';
 import initViewTiming from './utils/initViewTiming';
 import initGpuSettingsPreset from './utils/initGpuSettingsPreset';
-import { canEditOpened } from './utils/loadOpened';
+import { initEditRefusals } from './utils/editRefusals';
+import { onImageLoadFailed } from './utils/imageLoadFailed';
 import { colormaps } from './utils/colormaps';
 import { useLutPresentationStore } from './stores/useLutPresentationStore';
 import { usePositionPresentationStore } from './stores/usePositionPresentationStore';
@@ -96,7 +97,6 @@ export default async function init({
     measurementService,
     colorbarService,
     toolbarService,
-    displaySetService,
   } = servicesManager.services;
 
   initGpuSettingsPreset({ customizationService, appConfig });
@@ -118,27 +118,7 @@ export default async function init({
     toolEvents.SEGMENTATION_REMOVED,
     toolEvents.SEGMENTATION_MODIFIED,
   ]);
-  eventTarget.addEventListener(toolEvents.CHANGE_REFUSED, ({ detail }) => {
-    if (detail.reason === 'readOnly' || detail.reason === 'locked') {
-      const viewportId = detail.viewportId ?? viewportGridService.getActiveViewportId();
-      const reviewId = viewportId && viewportGridService.get(viewportId)?.opened;
-      const canLoadForEditing =
-        reviewId &&
-        reviewId === detail.collectionId &&
-        !viewportGridService.isLocked(viewportId) &&
-        canEditOpened({ customizationService }, displaySetService.getDisplaySetByUID(reviewId));
-      const readOnly = canLoadForEditing
-        ? 'This item is read-only. Load it to make changes.'
-        : 'This item is read-only.';
-      uiNotificationService.show({
-        title: 'Change unavailable',
-        message: detail.reason === 'readOnly' ? readOnly : 'Unlock this item before changing it.',
-        id: 'cornerstone-refused-' + detail.reason,
-        type: 'warning',
-        allowDuplicates: false,
-      });
-    }
-  });
+  initEditRefusals(servicesManager.services);
 
   window.cornerstone = cornerstone;
   window.cornerstoneTools = cornerstoneTools;
@@ -231,19 +211,7 @@ export default async function init({
     commandsManager,
   });
 
-  /**
-   * Runs error handler for failed requests.
-   * @param event
-   */
-  const imageLoadFailedHandler = ({ detail }) => {
-    const handler = errorHandler.getHTTPErrorHandler();
-    if (typeof handler === 'function') {
-      handler(detail.error);
-    }
-  };
-
-  eventTarget.addEventListener(EVENTS.IMAGE_LOAD_FAILED, imageLoadFailedHandler);
-  eventTarget.addEventListener(EVENTS.IMAGE_LOAD_ERROR, imageLoadFailedHandler);
+  eventTarget.addEventListener(EVENTS.IMAGE_LOAD_FAILED, onImageLoadFailed);
 
   // Cornerstone dispatches camera resets to the tools of the owning group.
   eventTarget.addEventListener(EVENTS.ELEMENT_ENABLED, ({ detail: { element } }) => {

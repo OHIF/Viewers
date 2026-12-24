@@ -168,6 +168,24 @@ describe('the TMTV report', () => {
     expect(csv).toContain('Total Lesion Glycolysis,tlg,35,unit,SUV·mL');
   });
 
+  it('leaves out a size that is no volume, and values of images in different units', () => {
+    const mask = segmentationWithStats('s1');
+    Object.assign(mask.segments[1].cachedStats.namedStats, {
+      volume: { value: 6500, unit: 'voxels' },
+      lesionGlycolysis: { value: 32500, unit: 'voxels·SUV' },
+      mean: { value: 104.5, unit: 'unknown' },
+      count: { value: 6500, unit: null },
+    });
+    const row = buildSegmentationReport(mask, context);
+    // The columns stay: a number of voxels must not read as mL.
+    expect(Object.keys(row)).toEqual(
+      expect.arrayContaining(['volume', 'lesionGlycolysis', 'mean'])
+    );
+    expect(row).toMatchObject({ volume: undefined, lesionGlycolysis: undefined, mean: undefined });
+    expect(row.count).toBe(6500);
+    expect(buildTMTVReportCSV({ s1: row }, [])).not.toContain('104.5');
+  });
+
   it('leaves preconverted values unchanged and omits uncalibrated TLG', () => {
     const mask = segmentationWithStats('s1');
     Object.assign(mask.segments[1].cachedStats.namedStats, { volume: { value: 2.5, unit: 'mL' } });

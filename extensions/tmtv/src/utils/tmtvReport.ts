@@ -97,11 +97,33 @@ export function getReferencedImageId(
   );
 }
 
+/** The statistics that the report gives in mL and SUV·mL, as its totals. */
+const SIZES = ['volume', 'lesionGlycolysis'];
+/** How many of a unit of volume make one mL. */
+const PER_ML: Record<string, number> = { 'mm³': 1000, mL: 1 };
+
+/**
+ * A statistic in the unit of its column. The columns name no unit, so a size
+ * that is no volume (a number of voxels, of images without a size in mm) and a
+ * value of images in different units have none, and are left out.
+ */
+function reportedValue(name: string, stat: NamedStat | undefined): unknown {
+  const value = stat?.value;
+  if (stat?.unit === 'unknown') {
+    return undefined;
+  }
+  if (!SIZES.includes(name) || typeof value !== 'number') {
+    return value;
+  }
+  const perML = PER_ML[stat.unit?.split('·')[0] ?? ''];
+  return perML ? value / perML : undefined;
+}
+
 /**
  * The row of a segmentation in the TMTV report: its id and label, each
  * statistic of its first segment by name, and the patient and the study of
- * the images that it was drawn on. A statistic is its value; a point is the
- * list of its coordinates.
+ * the images that it was drawn on. A statistic is its value, a volume in mL; a
+ * point is the list of its coordinates.
  */
 export function buildSegmentationReport(
   segmentation: ReportedSegmentation,
@@ -116,12 +138,7 @@ export function buildSegmentationReport(
     | Record<string, NamedStat | undefined>
     | undefined;
   for (const [name, stat] of Object.entries(namedStats ?? {})) {
-    // The native aggregate is expressed in mL and SUV·mL. Native
-    // per-lesion volumes can be in mm³ (1 mL = 1000 mm³).
-    const value = stat?.value;
-    const inCubicMillimeters =
-      (name === 'volume' || name === 'lesionGlycolysis') && stat?.unit?.split('·')[0] === 'mm³';
-    row[name] = inCubicMillimeters && typeof value === 'number' ? value / 1000 : value;
+    row[name] = reportedValue(name, stat);
   }
 
   const imageId = getReferencedImageId(segmentation, displaySetService);

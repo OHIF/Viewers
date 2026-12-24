@@ -2,7 +2,6 @@ import type { ImageReference } from './contourImageReferences';
 import {
   CORNERSTONE_CONTOUR_TYPES,
   asArray,
-  contourKey,
   copyDicomAttributes,
   type DicomItem,
   type RTCarriedContour,
@@ -89,9 +88,9 @@ function assignSegmentIndices(numbers: number[]): number[] {
  *
  * - A contour names its image when its ContourImageSequence names exactly
  *   one image of the viewer; others are placed by Cornerstone.
- * - A POINT or OPEN_NONPLANAR contour (or another type Cornerstone has not)
- *   is not given to Cornerstone, which would close it: it is carried in the
- *   provenance and written back as it was.
+ * - A POINT or OPEN_NONPLANAR contour, or one of an unknown type, is not
+ *   given to Cornerstone (see `CORNERSTONE_CONTOUR_TYPES`): it is carried in
+ *   the provenance and written back as it was.
  * - An ROI without contours is a segment without contours.
  *
  * @param structureSet - The loaded RT Structure Set
@@ -136,7 +135,6 @@ export function mapROIContoursToRTStructData(
       });
       contours.push({
         index,
-        key: contourKey(coordinates, type !== 'OPEN_PLANAR'),
         attributes: {
           ...copyDicomAttributes(item, ['ContourData', 'NumberOfContourPoints']),
           ContourGeometricType: type,

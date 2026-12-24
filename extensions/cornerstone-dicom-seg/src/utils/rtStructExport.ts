@@ -10,25 +10,32 @@
  *   and RTROIObservationsSequence attributes; a new ROI gets a number that no
  *   ROI of the loaded set had;
  * - each contour that nobody changed with its ContourSequence attributes as
- *   stored (ContourImageSequence, type, ContourNumber, ...), told from an
- *   edited or new contour by the key of its geometry; an edited or new
- *   contour names the image that Cornerstone holds it on, when it lies on
- *   that image;
- * - the contours that Cornerstone cannot hold, as they were;
+ *   stored (ContourImageSequence, ContourNumber, ...), told from an edited or
+ *   new contour by the line that Cornerstone holds for it (see
+ *   `heldContours`); an edited or new contour names the image that Cornerstone
+ *   holds it on, when it lies on that image;
+ * - the contours that OHIF did not give to Cornerstone, as they were;
  * - the ROIs without contours;
  * - the frames of reference, studies, series and images that the loaded set
  *   named, with the images of the new contours added.
  *
  * Whatever describes an ROI's geometry no longer holds once its contours
  * change: such an ROI loses ROIVolume and ROIDateTime, and an AUTOMATIC
- * generation algorithm becomes SEMIAUTOMATIC.
+ * generation algorithm becomes SEMIAUTOMATIC. Its closed contours then get the
+ * type that Cornerstone writes for the ROI as it is now, because
+ * CLOSEDPLANAR_XOR holds for a whole ROI or not at all (PS3.3 C.8.8.6.1).
+ *
+ * The coordinates of a contour that Cornerstone holds are written as it holds
+ * them: on their slice, with four decimals.
  */
 import dcmjs from 'dcmjs';
-import { utilities as cstUtilities } from '@cornerstonejs/tools';
 
 import {
+  compareWithImport,
+  type SegmentLines,
+} from '../../../cornerstone/src/services/SegmentationService/RTSTRUCT/heldContours';
+import {
   asArray,
-  contourKey,
   copyProvenance,
   readROIProvenance,
   readStructureSetProvenance,
@@ -51,6 +58,8 @@ export type RTStructExportContext = {
   imageIdOf: (reference: DicomItem) => string | undefined;
   /** The plane of an image id. */
   planeOf: (imageId: string) => ImagePlane | undefined;
+  /** The lines of a segment, which the dataset was written from. */
+  linesOf: (segmentIndex: number) => SegmentLines;
 };
 
 type SegmentLike = { label?: string; color?: number[]; cachedStats?: Record<string, unknown> };
@@ -76,14 +85,13 @@ const uidOf = (value: unknown): string | undefined => {
   return typeof uid === 'string' && uid ? uid : undefined;
 };
 
-/** DICOM DS of a coordinate, as Cornerstone writes it. */
+/** DICOM DS of a stored coordinate, with every digit that its 16 characters hold. */
 function decimalString(value: number): string {
-  const format = (
-    cstUtilities as unknown as {
-      contours?: { AnnotationToPointData?: { decimalString?: (value: number) => string } };
-    }
-  )?.contours?.AnnotationToPointData?.decimalString;
-  return format ? format(value) : String(value);
+  let text = String(value);
+  for (let digits = 15; text.length > 16; digits--) {
+    text = String(Number(value.toPrecision(digits)));
+  }
+  return text;
 }
 
 /** The points of ContourData. */
@@ -160,6 +168,8 @@ type Plan = {
  * @param segmentation - the segmentation it was made of, with the segment
  *   colors it was written with
  * @returns the warnings for the user: what the save left out
+ * @throws for an ROI with a hole that also has carried contours, which one ROI
+ *   cannot hold (PS3.3 C.8.8.6.1)
  */
 export function applyRTStructProvenance(
   dataset: DicomItem,
@@ -255,35 +265,37 @@ export function applyRTStructProvenance(
       rgbOf(segment.color) ?? [0, 0, 0];
 
     // Contours: unchanged ones as stored, in file order; then the others.
-    const pool = new Map<string, RTROIProvenance['contours']>();
-    for (const contour of provenance?.contours ?? []) {
-      const list = pool.get(contour.key) ?? [];
-      list.push(contour);
-      pool.set(contour.key, list);
-    }
-    const kept: { index: number; item: DicomItem }[] = [];
+    const { changed: geometryChanged, takeContour } = compareWithImport(
+      provenance,
+      context.linesOf(segmentIndex)
+    );
+    const kept: { index: number; item: DicomItem; writtenType: string }[] = [];
     const fresh: DicomItem[] = [];
     for (const item of asArray(writtenContour?.ContourSequence)) {
       const points = pointsOf(item.ContourData);
       const type = String(item.ContourGeometricType ?? '');
-      const match = pool.get(contourKey(points, type !== 'OPEN_PLANAR'))?.shift();
+      const references = asArray(item.ContourImageSequence);
+      const imageId = references.length === 1 ? context.imageIdOf(references[0]) : undefined;
+      const match = takeContour(points, type !== 'OPEN_PLANAR', imageId);
       if (match) {
         const { ContourImageSequence: _written, ...rest } = item;
-        kept.push({ index: match.index, item: { ...rest, ...copyProvenance(match.attributes) } });
+        kept.push({
+          index: match.index,
+          item: { ...rest, ...copyProvenance(match.attributes) },
+          writtenType: type,
+        });
         continue;
       }
-      const references = asArray(item.ContourImageSequence);
-      if (references.length === 1) {
-        const imageId = context.imageIdOf(references[0]);
-        if (imageId && liesOnImage(points, context.planeOf(imageId)) === false) {
-          // The image that Cornerstone holds the contour on is not the one it lies on.
-          delete item.ContourImageSequence;
-          unplacedContours++;
-        }
+      if (imageId && liesOnImage(points, context.planeOf(imageId)) === false) {
+        // The image that Cornerstone holds the contour on is not the one it lies on.
+        delete item.ContourImageSequence;
+        unplacedContours++;
       }
       fresh.push(item);
     }
-    const geometryChanged = fresh.length > 0 || [...pool.values()].some(list => list.length);
+    if (geometryChanged || fresh.length) {
+      kept.forEach(({ item, writtenType }) => (item.ContourGeometricType = writtenType));
+    }
     const carried = (provenance?.carriedContours ?? []).map(({ index, item }) => {
       const copy = copyProvenance(item);
       copy.ContourData = asArray<number>(copy.ContourData).map(value =>
@@ -291,29 +303,56 @@ export function applyRTStructProvenance(
       );
       return { index, item: copy };
     });
+    // Cornerstone's writer refuses this for the contours that it has (`normalizeContourTypes`).
+    if (
+      carried.length &&
+      [...kept.map(({ item }) => item), ...fresh].some(
+        item => item.ContourGeometricType === 'CLOSEDPLANAR_XOR'
+      )
+    ) {
+      const inFile = provenance.contours.some(
+        ({ attributes }) => attributes.ContourGeometricType === 'CLOSEDPLANAR_XOR'
+      );
+      throw new Error(
+        inFile
+          ? 'Nothing was saved. The conflict is in the RTSTRUCT file that was opened: its structure ' +
+            `"${label}" has contours of the type CLOSEDPLANAR_XOR, which is for holes, and also ` +
+            'markers or open lines, which the viewer does not show. DICOM does not allow both in ' +
+            'one structure, and Undo does not correct the file. Your edits stay open, unsaved. ' +
+            'Ask the source of the file for a corrected one.'
+          : `The structure "${label}" was not saved. It has a hole, and it also has markers or open ` +
+            'lines, which the viewer does not show. DICOM does not allow both in one structure. ' +
+            'Undo or fill the hole, or draw the contour with the hole in a new structure.'
+      );
+    }
     const preserved = [...kept, ...carried]
       .sort((a, b) => a.index - b.index)
       .map(({ item }) => item);
-    const contourNumbers = new Set(
-      preserved.map(item => integerOf(item.ContourNumber)).filter(value => value !== undefined)
-    );
-    if (contourNumbers.size) {
-      let nextContour = Math.max(...contourNumbers) + 1;
-      for (const item of fresh) {
-        item.ContourNumber = nextContour;
-        contourNumbers.add(nextContour++);
-      }
-      for (const item of preserved) {
-        if (item.AttachedContours !== undefined) {
-          const attached = asArray(item.AttachedContours).filter(value =>
-            contourNumbers.has(integerOf(value))
-          );
-          if (attached.length) {
-            item.AttachedContours = attached;
-          } else {
-            delete item.AttachedContours;
-          }
+    const numbersOf = (items: DicomItem[]) =>
+      items.map(item => integerOf(item.ContourNumber)).filter(value => value !== undefined);
+    // An attachment names a stored contour that is still there: none, when no such contour has a number.
+    const contourNumbers = new Set(numbersOf(preserved));
+    for (const item of preserved) {
+      if (item.AttachedContours !== undefined) {
+        const attached = asArray(item.AttachedContours).filter(value =>
+          contourNumbers.has(integerOf(value))
+        );
+        if (attached.length) {
+          item.AttachedContours = attached;
+        } else {
+          delete item.AttachedContours;
         }
+      }
+    }
+    // Above every stored number, a removed one included. An ROI stored without numbers gets none.
+    const storedNumbers = numbersOf([
+      ...(provenance?.contours ?? []).map(({ attributes }) => attributes),
+      ...(provenance?.carriedContours ?? []).map(({ item }) => item),
+    ]);
+    if (storedNumbers.length) {
+      let nextContour = Math.max(...storedNumbers) + 1;
+      for (const item of fresh) {
+        item.ContourNumber = nextContour++;
       }
     }
     const contourSequence = [...preserved, ...fresh];

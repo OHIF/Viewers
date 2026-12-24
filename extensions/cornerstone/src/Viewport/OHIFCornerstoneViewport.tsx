@@ -229,6 +229,7 @@ function OHIFCornerstoneViewport(props: OHIFCornerstoneViewportProps) {
         />
         <ViewportMountStatus
           viewportId={viewportId}
+          element={element}
           service={cornerstoneViewportService}
         />
         <CinePlayer

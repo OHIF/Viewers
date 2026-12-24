@@ -154,7 +154,6 @@ describe('segmentation tool commands', () => {
         label: 'Segment 3',
         color: [3, 0, 0, 255],
         viewport: viewports.a,
-        recordHistory: true,
       }
     );
   });
@@ -166,7 +165,7 @@ describe('segmentation tool commands', () => {
     expect(segmentationUtilities.convertContourHoles).not.toHaveBeenCalled();
     expect(actions.convertContourHoles()).toBe(4);
 
-    const options = { viewport: viewports.a, recordHistory: true };
+    const options = { viewport: viewports.a };
     expect(segmentationUtilities.smoothContours).toHaveBeenCalledWith('seg', 2, options);
     expect(segmentationUtilities.convertContourHoles).toHaveBeenCalledWith({
       from: { segmentationId: 'seg', segmentIndex: 2 },
@@ -190,7 +189,6 @@ describe('segmentation tool commands', () => {
     expect(result).toBe(7);
     expect(cstUtils.contourSegmentation.xor).toHaveBeenCalledWith(a, b, {
       viewport: viewports.a,
-      recordHistory: true,
       segmentationId: 'seg',
       segmentIndex: 5,
     });

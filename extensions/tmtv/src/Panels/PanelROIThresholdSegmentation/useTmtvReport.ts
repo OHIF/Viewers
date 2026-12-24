@@ -27,13 +27,14 @@ async function calculateReport(
     ])
   );
   // Compute the union from these exact masks. Summing individual lesions
-  // counts the same voxels twice wherever masks overlap.
+  // counts the same voxels twice wherever masks overlap. There is no glycolysis
+  // (`tlg`) for a PET that is not in SUV under the masks, and no report at all
+  // for one without a size in mm: this rejects.
   const { tmtv, tlg } = await computeMetabolicStats({
     segmentationIds: masks.map(mask => mask.segmentationId),
     segmentIndex: 1,
   });
-  const calibrated = Object.values(rows).every(row => typeof row.lesionGlycolysis === 'number');
-  return { rows, tmtv, tlg: calibrated ? tlg : undefined };
+  return { rows, tmtv, tlg };
 }
 
 /** The displayed total and the CSV always belong to the same measurement. */

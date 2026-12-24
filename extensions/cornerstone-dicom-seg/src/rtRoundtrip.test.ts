@@ -6,9 +6,10 @@
  * four source images and the data source are stand-ins.
  */
 import dcmjs from 'dcmjs';
-import { metaData } from '@cornerstonejs/core';
+import { cache, metaData } from '@cornerstonejs/core';
 import {
   annotation,
+  collections,
   segmentation as cstSegmentation,
   utilities as cstUtilities,
 } from '@cornerstonejs/tools';
@@ -36,7 +37,16 @@ const UNKNOWN_SOP = '1.2.3.4.2.99';
 const sourceIds = [0, 1, 2, 3].map(index => `ct:${index}`);
 const sopOf = (index: number) => `1.2.3.4.2.${index + 1}`;
 /** Slices are 2 mm apart and 2 mm thick, at z = 0, 2, 4, 6. */
-const zOf = (index: number) => index * 2;
+let sliceGap = 2;
+const zOf = (index: number) => index * sliceGap;
+/** How far the slices are turned about the x axis, in degrees. */
+let tilt = 0;
+/** A point of a slice: `u` mm along its rows, `v` along its columns, `depth` off it. */
+function onSlice(index: number, [u, v]: number[], depth = 0) {
+  const [cos, sin] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
+  const along = zOf(index) + depth;
+  return [u, v * cos - along * sin, v * sin + along * cos];
+}
 
 /** The RTSTRUCT datasets that a test stored, by image id. */
 const archived = new Map<string, Item>();
@@ -89,20 +99,23 @@ function sourceMetadata(type: string, imageId: string) {
     case 'StudyData':
     case 'SeriesData':
       return instance;
-    case 'imagePlaneModule':
+    case 'imagePlaneModule': {
+      const [x, y, z] = onSlice(index, [0, 0]);
+      const columnCosines = onSlice(0, [0, 1]);
       return {
         rows: 8,
         columns: 8,
         rowCosines: [1, 0, 0],
-        columnCosines: [0, 1, 0],
-        imageOrientationPatient: [1, 0, 0, 0, 1, 0],
-        imagePositionPatient: [0, 0, zOf(index)],
+        columnCosines,
+        imageOrientationPatient: [1, 0, 0, ...columnCosines],
+        imagePositionPatient: [x, y, z],
         pixelSpacing: [1, 1],
         rowPixelSpacing: 1,
         columnPixelSpacing: 1,
         sliceThickness: 2,
         frameOfReferenceUID: FOR,
       };
+    }
     case 'generalSeriesModule':
       return { modality: 'CT', seriesInstanceUID: CT_SERIES, studyInstanceUID: STUDY };
     case 'generalStudyModule':
@@ -523,6 +536,8 @@ afterEach(() => {
   service.destroy();
   annotation.state.removeAllAnnotations();
   archived.clear();
+  tilt = 0;
+  sliceGap = 2;
 });
 
 /** The display set of a stored RTSTRUCT, in the catalog. */
@@ -622,7 +637,7 @@ describe('RTSTRUCT round trip', () => {
     expect(loaded.segments[30].label).toBe('ROI 30');
     expect(loaded.segments[12].label).toBe('PTV');
     expect(contourUIDs(id, 12)).toHaveLength(0);
-    // The POINT and the OPEN_NONPLANAR path are not given to Cornerstone, which would close them.
+    // The POINT and the OPEN_NONPLANAR path are kept aside, not given to Cornerstone.
     expect(contourUIDs(id, 3)).toHaveLength(0);
     expect(contourUIDs(id, 20)).toHaveLength(0);
     const [line] = contourUIDs(id, 21).map(uid => annotation.state.getAnnotation(uid));
@@ -1085,5 +1100,589 @@ describe('RTSTRUCT round trip', () => {
     const stored = storedStructureSet();
     stored.StructureSetROISequence[1].ROINumber = 7;
     await expect(loadStored(throughPart10(stored))).rejects.toThrow('two ROIs numbered 7');
+  });
+});
+
+/**
+ * Cornerstone does not hold every contour as the file has it. It puts a
+ * rounded contour on its slice, joins the rings of an XOR ROI into regions in
+ * an order of its own, and writes four decimals. None of that is an edit.
+ */
+describe('contours that Cornerstone changes on its own', () => {
+  const CORNERS = [
+    [0, 0],
+    [6, 0],
+    [6, 6],
+    [0, 6],
+  ];
+  const box = (from: number, to: number) => [
+    [from, from],
+    [to, from],
+    [to, to],
+    [from, to],
+  ];
+  const shifted = (points: number[][], by = 0.1234567) =>
+    points.map(point => point.map(value => value + by));
+  /** `steps` points on each edge. */
+  const dense = (points: number[][], steps: number) =>
+    points.flatMap(([x, y], i) => {
+      const [toX, toY] = points[(i + 1) % points.length];
+      return Array.from({ length: steps }, (_, k) => [
+        x + ((toX - x) * k) / steps,
+        y + ((toY - y) * k) / steps,
+      ]);
+    });
+  type Stored = { slice: number; points: number[][]; depth?: number; decimals?: number } & Item;
+  const contourItem = (
+    { slice, points, depth = 0, decimals = 7, ...attributes }: Stored,
+    position: number
+  ) => ({
+    ContourNumber: position + 1,
+    ContourImageSequence: [imageOf(slice)],
+    ContourGeometricType: 'CLOSED_PLANAR',
+    NumberOfContourPoints: points.length,
+    ContourData: points.flatMap(point =>
+      onSlice(slice, point, depth).map(value => Number(value.toFixed(decimals)))
+    ),
+    ...attributes,
+  });
+  /** The stored structure set with other contours in ROI 7, which is AUTOMATIC and has a volume. */
+  function structureSetWith(contours: Stored[]) {
+    const stored = storedStructureSet();
+    stored.ROIContourSequence.find(item => item.ReferencedROINumber === 7).ContourSequence =
+      contours.map(contourItem);
+    return throughPart10(stored);
+  }
+  const save = async (id: string) => {
+    const { dataset, warnings } = await saveAsRTSTRUCT(id);
+    return { saved: throughPart10(dataset), warnings };
+  };
+  /** What a contour is, without its coordinates. */
+  const kindOf = ({ type, images, number, attached }: ReturnType<typeof contourOf>) => ({
+    type,
+    images,
+    number,
+    attached,
+  });
+  /** The largest distance of a written point from the outline that was stored. */
+  function distanceFrom(stored: number[], written: number[]) {
+    const pointsOf = (data: number[]) =>
+      Array.from({ length: data.length / 3 }, (_, i) => data.slice(3 * i, 3 * i + 3));
+    const outline = pointsOf(stored);
+    return Math.max(
+      ...pointsOf(written).map(point =>
+        Math.min(...outline.map(other => Math.hypot(...point.map((v, i) => v - other[i]))))
+      )
+    );
+  }
+  /** Both saves of a file and of its first save say the same of every ROI. */
+  async function expectStableReload(saved: Item) {
+    const again = await save(await loadStored(saved));
+    const [first, second] = [roisOf(saved), roisOf(again.saved)];
+    expect([...second.keys()]).toEqual([...first.keys()]);
+    for (const [number, roi] of first) {
+      expect(second.get(number).structureSetROI).toEqual(roi.structureSetROI);
+      expect(contoursOf(second.get(number)).map(kindOf)).toEqual(contoursOf(roi).map(kindOf));
+    }
+  }
+
+  it.each([
+    ['seven decimals', 0, { points: shifted(CORNERS) }, 1e-4],
+    ['a position 0.004 mm beside the slice', 0, { points: CORNERS, depth: 0.004 }, 0.0041],
+    ['more digits than one DS value holds', 0, { points: shifted(dense(CORNERS, 2000)) }, 1e-4],
+    [
+      'tenths of a millimetre on a tilted series',
+      25,
+      { points: shifted(CORNERS), decimals: 1 },
+      0.1,
+    ],
+  ])('keeps an ROI that nobody edited: %s', async (_, degrees, shape, moved) => {
+    tilt = degrees;
+    const stored = structureSetWith([
+      { slice: 1, ...shape },
+      { slice: 2, ...shape, AttachedContours: [1] },
+    ]);
+    const before = roisOf(stored).get(7);
+    const id = await loadStored(stored);
+    for (const state of ['opened', 'loaded']) {
+      if (state === 'loaded') {
+        service.unlockSegmentation(id);
+      }
+      const { saved, warnings } = await save(id);
+      const after = roisOf(saved).get(7);
+      expect(warnings).toEqual([]);
+      expect(after.structureSetROI).toEqual(before.structureSetROI);
+      expect(contoursOf(after).map(kindOf)).toEqual(contoursOf(before).map(kindOf));
+      contoursOf(after).forEach((contour, i) =>
+        expect(distanceFrom(contoursOf(before)[i].data, contour.data)).toBeLessThan(moved)
+      );
+    }
+    await expectStableReload((await save(id)).saved);
+
+    // An edit of the first contour: the second one stays as stored.
+    const edited = contourUIDs(id, 7)
+      .map(uid => annotation.state.getAnnotation(uid))
+      .find(contour => contour.metadata.referencedImageId === 'ct:1');
+    edited.data.contour.polyline[0] = onSlice(1, [-1, -1]) as [number, number, number];
+    annotation.state.triggerAnnotationModified(edited);
+    const after = roisOf((await save(id)).saved).get(7);
+    expect(after.structureSetROI.ROIVolume).toBeUndefined();
+    expect(after.structureSetROI.ROIGenerationAlgorithm).toBe('SEMIAUTOMATIC');
+    expect(contoursOf(after).map(({ number, images }) => [number, images])).toEqual([
+      [2, [sopOf(2)]],
+      [3, [sopOf(1)]],
+    ]);
+  });
+
+  /** Islands and a hole, none of them where Cornerstone puts it. */
+  const xorRings = (): Stored[] =>
+    [
+      { slice: 1, points: shifted(box(10, 11)) },
+      { slice: 1, points: shifted(box(2, 4)), AttachedContours: [3] },
+      // Points inside straight edges, and one twice.
+      { slice: 1, points: shifted([...dense(CORNERS, 3), [0, 1]]) },
+      { slice: 2, points: shifted(box(10, 11)) },
+      { slice: 2, points: shifted(box(0, 6)) },
+    ].map(ring => ({ ...ring, ContourGeometricType: 'CLOSEDPLANAR_XOR' }));
+
+  it.each([
+    // The hole is no annotation of its own.
+    ['with a hole', xorRings, 4],
+    // As many annotations as rings, in another order.
+    ['of islands', () => xorRings().filter(({ AttachedContours }) => !AttachedContours), 4],
+  ])('gives each ring of an XOR ROI %s its own attributes', async (_, rings, regions) => {
+    const stored = structureSetWith(rings());
+    const before = roisOf(stored).get(7);
+    const id = await loadStored(stored);
+
+    expect(contourUIDs(id, 7)).toHaveLength(regions);
+    const { saved } = await save(id);
+    const after = roisOf(saved).get(7);
+    expect(after.structureSetROI).toEqual(before.structureSetROI);
+    expect(contoursOf(after).map(kindOf)).toEqual(contoursOf(before).map(kindOf));
+    contoursOf(after).forEach((contour, i) =>
+      expect(distanceFrom(contoursOf(before)[i].data, contour.data)).toBeLessThan(1e-3)
+    );
+    await expectStableReload(saved);
+  });
+
+  /** The attributes that tell the stored contours apart, by the coordinates they came with. */
+  function expectOwnNumbers(before: Item, after: Item, within: number) {
+    const written = contoursOf(after);
+    expect(written.map(kindOf)).toEqual(contoursOf(before).map(kindOf));
+    written.forEach((contour, i) =>
+      expect(distanceFrom(contoursOf(before)[i].data, contour.data)).toBeLessThan(within)
+    );
+  }
+
+  it('tells a shell of 0.05 mm from the outline around it', async () => {
+    const shell = (slice: number, inset: number) => ({
+      slice,
+      depth: 0.004,
+      points: shifted(box(inset, 6 - inset)),
+      ContourGeometricType: 'CLOSEDPLANAR_XOR',
+    });
+    // The inner one first: Cornerstone holds the outer one first.
+    const stored = structureSetWith([shell(1, 0.05), shell(1, 0), shell(2, 0), shell(2, 0.05)]);
+    const id = await loadStored(stored);
+    const { saved } = await save(id);
+    const [before, after] = [roisOf(stored).get(7), roisOf(saved).get(7)];
+    expect(after.structureSetROI).toEqual(before.structureSetROI);
+    expectOwnNumbers(before, after, 0.01);
+    await expectStableReload(saved);
+  });
+
+  describe('one shape on slices 0.05 mm apart', () => {
+    const shape = { points: shifted(CORNERS), depth: 0.004 };
+    beforeEach(() => {
+      sliceGap = 0.05;
+    });
+
+    it('is told by the image that each contour names', async () => {
+      const stored = structureSetWith([
+        { slice: 2, ...shape },
+        { slice: 1, ...shape },
+      ]);
+      const { saved } = await save(await loadStored(stored));
+      const [before, after] = [roisOf(stored).get(7), roisOf(saved).get(7)];
+      expect(after.structureSetROI).toEqual(before.structureSetROI);
+      expectOwnNumbers(before, after, 0.01);
+    });
+
+    it('is not guessed without an image, and still no edit', async () => {
+      const stored = structureSetWith(
+        [
+          { slice: 2, ...shape },
+          { slice: 1, ...shape },
+          // Another shape: nothing else can be this one.
+          { slice: 3, points: shifted(box(1, 5)) },
+        ].map(contour => ({ ...contour, ContourImageSequence: undefined }))
+      );
+      const { saved } = await save(await loadStored(stored));
+      const after = roisOf(saved).get(7);
+      expect(after.structureSetROI).toEqual(roisOf(stored).get(7).structureSetROI);
+      expect(contoursOf(after).map(({ number }) => number)).toEqual([3, 4, 5]);
+    });
+
+    /** A contour with a stored number has the coordinates of that number. */
+    async function expectNoStrangeNumbers(stored: Item) {
+      const { saved } = await save(await loadStored(stored));
+      const [before, after] = [roisOf(stored).get(7), roisOf(saved).get(7)];
+      expect(after.structureSetROI).toEqual(before.structureSetROI);
+      for (const contour of contoursOf(after)) {
+        const own = contoursOf(before).find(({ number }) => number === contour.number);
+        if (own) {
+          expect(distanceFrom(own.data, contour.data)).toBeLessThan(0.01);
+        }
+      }
+    }
+
+    it('does not take the place of a contour that names a wrong image', () =>
+      expectNoStrangeNumbers(
+        structureSetWith([
+          // It lies on slice 2, so the import corrects the image, and nothing says which it was.
+          { slice: 2, ...shape, ContourImageSequence: [imageOf(1)] },
+          { slice: 1, ...shape, ContourImageSequence: undefined },
+        ])
+      ));
+
+    it('does not take the place of a ring that Cornerstone joined with another', () =>
+      expectNoStrangeNumbers(
+        structureSetWith(
+          [
+            { slice: 1, ...shape },
+            { slice: 1, points: shifted(box(3, 9)), depth: 0.004 },
+            // The only one of the shape that is left.
+            { slice: 2, ...shape },
+          ].map(ring => ({
+            ...ring,
+            ContourGeometricType: 'CLOSEDPLANAR_XOR',
+            ContourImageSequence: undefined,
+          }))
+        )
+      ));
+  });
+
+  it('keeps the numbers of repeated contours, which are alike', async () => {
+    const twice = { slice: 1, points: shifted(CORNERS), depth: 0.004 };
+    const stored = structureSetWith([twice, twice, { ...twice, slice: 2 }]);
+    const { saved } = await save(await loadStored(stored));
+    expect(roisOf(saved).get(7).structureSetROI).toEqual(roisOf(stored).get(7).structureSetROI);
+    expectOwnNumbers(roisOf(stored).get(7), roisOf(saved).get(7), 0.01);
+  });
+
+  it('gives no contour the attributes of another one that is written with the same digits', async () => {
+    // They differ in the plane, by less than the writer keeps.
+    const stored = structureSetWith([
+      { slice: 1, points: shifted(CORNERS, 0.12341) },
+      { slice: 1, points: shifted(CORNERS, 0.12343) },
+      { slice: 2, points: shifted(CORNERS, 0.12341) },
+    ]);
+    const { saved } = await save(await loadStored(stored));
+    const after = roisOf(saved).get(7);
+    // Nobody edited the ROI. The third contour has an image of its own.
+    expect(after.structureSetROI).toEqual(roisOf(stored).get(7).structureSetROI);
+    expect(contoursOf(after).map(({ number, images }) => [number, images])).toEqual([
+      [3, [sopOf(2)]],
+      [4, [sopOf(1)]],
+      [5, [sopOf(1)]],
+    ]);
+  });
+
+  it('keeps attachments to stored contours only, and never gives a new contour an old number', async () => {
+    const id = await loadForEditing(
+      structureSetWith([
+        { slice: 1, points: CORNERS, AttachedContours: [3] },
+        // The file has no contour 4. The new one gets that number.
+        { slice: 2, points: CORNERS, AttachedContours: [1, 3, 4] },
+        { slice: 3, points: CORNERS },
+      ])
+    );
+    const last = contourUIDs(id, 7).find(
+      uid => annotation.state.getAnnotation(uid).metadata.referencedImageId === 'ct:3'
+    );
+    expect(annotation.state.removeAnnotation(last)).toBe(true);
+    drawContour(
+      id,
+      7,
+      box(1, 2).map(point => onSlice(0, point)),
+      'ct:0'
+    );
+
+    const contours = contoursOf(roisOf((await save(id)).saved).get(7));
+    expect(contours.map(({ number, attached, images }) => [number, attached, images])).toEqual([
+      [1, undefined, [sopOf(1)]],
+      [2, [1], [sopOf(2)]],
+      [4, undefined, [sopOf(0)]],
+    ]);
+  });
+
+  describe('contours without a number of their own', () => {
+    const unnumbered = { points: CORNERS, ContourNumber: undefined };
+    const marker = { points: [[3, 3]], ContourGeometricType: 'POINT', ContourNumber: undefined };
+    /** Removes the contour on an image, draws one on the first image, and saves. */
+    async function replaceContour(id: string, imageId: string) {
+      const removed = contourUIDs(id, 7).find(
+        uid => annotation.state.getAnnotation(uid).metadata.referencedImageId === imageId
+      );
+      expect(annotation.state.removeAnnotation(removed)).toBe(true);
+      drawContour(
+        id,
+        7,
+        box(1, 2).map(point => onSlice(0, point)),
+        'ct:0'
+      );
+      return contoursOf(roisOf((await save(id)).saved).get(7)).map(kindOf);
+    }
+
+    it('lose their attachment to the last numbered contour with that contour', async () => {
+      const stored = structureSetWith([
+        { slice: 1, ...unnumbered, AttachedContours: [5] },
+        { slice: 2, points: CORNERS, ContourNumber: 5 },
+        // OHIF carries this one.
+        { slice: 3, ...marker, AttachedContours: [5] },
+      ]);
+      const id = await loadForEditing(stored);
+      // Nothing is lost while the numbered contour is there.
+      expect(contoursOf(roisOf((await save(id)).saved).get(7)).map(kindOf)).toEqual(
+        contoursOf(roisOf(stored).get(7)).map(kindOf)
+      );
+
+      expect(await replaceContour(id, 'ct:2')).toEqual([
+        { type: 'CLOSED_PLANAR', images: [sopOf(1)] },
+        { type: 'POINT', images: [sopOf(3)] },
+        // Not 5, which the file gave to the removed contour.
+        { type: 'CLOSED_PLANAR', images: [sopOf(0)], number: 6 },
+      ]);
+    });
+
+    it('stay without one, as does a new contour, when the file numbers none', async () => {
+      const id = await loadForEditing(
+        structureSetWith([
+          { slice: 1, ...unnumbered },
+          { slice: 2, ...unnumbered },
+          { slice: 3, ...marker },
+        ])
+      );
+      expect(await replaceContour(id, 'ct:2')).toEqual([
+        { type: 'CLOSED_PLANAR', images: [sopOf(1)] },
+        { type: 'POINT', images: [sopOf(3)] },
+        { type: 'CLOSED_PLANAR', images: [sopOf(0)] },
+      ]);
+    });
+  });
+
+  it('takes rings that Cornerstone joined for no edit, and writes one type for the ROI', async () => {
+    const stored = structureSetWith(
+      [
+        { slice: 1, points: box(0, 4) },
+        { slice: 1, points: box(2, 6) },
+        { slice: 2, points: box(0, 4) },
+      ].map(ring => ({ ...ring, ContourGeometricType: 'CLOSEDPLANAR_XOR' }))
+    );
+    const id = await loadStored(stored);
+    const { saved } = await save(id);
+    const after = roisOf(saved).get(7);
+    expect(after.structureSetROI).toEqual(roisOf(stored).get(7).structureSetROI);
+    const contours = contoursOf(after);
+    expect(new Set(contours.map(({ type }) => type)).size).toBe(1);
+    expect(contours.find(({ images }) => images[0] === sopOf(2)).number).toBe(3);
+    await expectStableReload(saved);
+  });
+
+  it('writes an ROI that got a hole as XOR throughout, so that it opens again', async () => {
+    const stored = structureSetWith([
+      { slice: 1, points: shifted(CORNERS) },
+      { slice: 2, points: shifted(CORNERS) },
+    ]);
+    const id = await loadForEditing(stored);
+    const cutter = service.addSegment(id, { label: 'Cutter' }) as number;
+    drawContour(
+      id,
+      cutter,
+      box(2, 4).map(point => onSlice(1, point)),
+      'ct:1'
+    );
+    expect(
+      cstUtilities.contourSegmentation.subtract(
+        { segmentationId: id, segmentIndex: 7 },
+        { segmentationId: id, segmentIndex: cutter },
+        { segmentationId: id, segmentIndex: 7 }
+      )
+    ).toBe(7);
+
+    const { saved } = await save(id);
+    const after = roisOf(saved).get(7);
+    expect(after.structureSetROI.ROIVolume).toBeUndefined();
+    expect(contoursOf(after).map(({ type }) => type)).toEqual(Array(3).fill('CLOSEDPLANAR_XOR'));
+    // The contour of the other slice is the stored one.
+    expect(contoursOf(after).find(({ number }) => number === 2).images).toEqual([sopOf(2)]);
+    await expectStableReload(saved);
+  });
+
+  it('takes a hole that became a filled contour for an edit, though no point moved', async () => {
+    const ring = { slice: 1, ContourGeometricType: 'CLOSEDPLANAR_XOR' };
+    const id = await loadForEditing(
+      structureSetWith([
+        { ...ring, points: box(0, 6) },
+        { ...ring, points: box(2, 4) },
+      ])
+    );
+    expect(contourUIDs(id, 7)).toHaveLength(1);
+    cstSegmentation.utilities.convertContourHoles({
+      from: { segmentationId: id, segmentIndex: 7 },
+    });
+    expect(contourUIDs(id, 7)).toHaveLength(2);
+
+    const after = roisOf((await save(id)).saved).get(7);
+    expect(after.structureSetROI.ROIVolume).toBeUndefined();
+    expect(contoursOf(after).map(({ type }) => type)).toEqual(Array(2).fill('CLOSED_PLANAR'));
+  });
+
+  it('writes an XOR ROI without its holes as closed contours throughout', async () => {
+    const id = await loadForEditing(structureSetWith(xorRings()));
+    expect(cstSegmentation.utilities.removeContourHoles(id, 7)).toBe(true);
+    drawContour(
+      id,
+      7,
+      box(0, 3).map(point => onSlice(3, point)),
+      'ct:3'
+    );
+
+    const { saved } = await save(id);
+    const after = roisOf(saved).get(7);
+    expect(after.structureSetROI.ROIVolume).toBeUndefined();
+    expect(contoursOf(after).map(({ type }) => type)).toEqual(Array(5).fill('CLOSED_PLANAR'));
+    expect(contoursOf(after).map(({ number }) => number)).toEqual([1, 3, 4, 5, 6]);
+    await expectStableReload(saved);
+  });
+
+  /** Store, Download and the RTSS download all refuse, and none of them stores or confirms anything. */
+  async function expectRefused(id: string, refusal: RegExp) {
+    const { createReportDialogPrompt } = jest.requireMock('@ohif/extension-default');
+    const storeFn = jest.fn();
+    const { actions } = commandsModule({
+      servicesManager,
+      extensionManager,
+      commandsManager: { runCommand: () => storeFn },
+    } as never);
+    const stateBefore = service.getSaveState(id);
+    for (const dataSourceName of ['dicomweb', 'download']) {
+      createReportDialogPrompt.mockResolvedValue({ value: 'Plan', dataSourceName, action: 1 });
+      await expect(
+        actions.storeSegmentation({ segmentationId: id, modality: 'RTSTRUCT' })
+      ).rejects.toThrow(refusal);
+    }
+    await expect(actions.downloadRTSS({ segmentationId: id })).rejects.toThrow(refusal);
+    expect(storeFn).not.toHaveBeenCalled();
+    expect(service.getSaveState(id)).toEqual(stateBefore);
+    expect(service.getImport(id).SOPInstanceUID).toBe(RT_SOP);
+  }
+
+  it('refuses to save a hole beside a marker of the same ROI, and saves again once the hole is gone', async () => {
+    const stored = structureSetWith([
+      { slice: 1, points: CORNERS },
+      { slice: 2, points: [[1.1234567, 1]], ContourGeometricType: 'POINT' },
+    ]);
+    const id = await loadForEditing(stored);
+    const cutter = service.addSegment(id, { label: 'Cutter' }) as number;
+    drawContour(
+      id,
+      cutter,
+      box(2, 4).map(point => onSlice(1, point)),
+      'ct:1'
+    );
+    // Without a hole the marker is written back, whatever else changed.
+    expect(contoursOf(roisOf((await save(id)).saved).get(7))).toEqual(
+      contoursOf(roisOf(stored).get(7))
+    );
+    cstUtilities.contourSegmentation.subtract(
+      { segmentationId: id, segmentIndex: 7 },
+      { segmentationId: id, segmentIndex: cutter },
+      { segmentationId: id, segmentIndex: 7 }
+    );
+    const [region] = contourUIDs(id, 7).map(uid => annotation.state.getAnnotation(uid));
+    expect(region.data.contour.holes).toHaveLength(1);
+
+    await expectRefused(id, /"GTV" was not saved.*Undo or fill the hole/);
+    // The edit is still there, unsaved.
+    expect(service.getSaveState(id)).toEqual({ dirty: true });
+    expect(annotation.state.getAnnotation(region.annotationUID)).toBe(region);
+    expect(region.data.contour.holes).toHaveLength(1);
+
+    // The stored outline again, from another vertex, so the ROI is as it was.
+    cstSegmentation.utilities.removeContourHoles(id, 7);
+    const [before, after] = [roisOf(stored).get(7), roisOf((await save(id)).saved).get(7)];
+    expect(after.structureSetROI).toEqual(before.structureSetROI);
+    expectOwnNumbers(before, after, 1e-6);
+  });
+
+  it.each([
+    ['POINT', [[1, 1]]],
+    [
+      'OPEN_NONPLANAR',
+      [
+        [0, 0],
+        [1, 2],
+        [2, 1],
+      ],
+    ],
+  ])(
+    'opens a file with a hole and a %s in one ROI, and says that the file needs a correction',
+    async (type, points) => {
+      const ring = { slice: 1, ContourGeometricType: 'CLOSEDPLANAR_XOR' };
+      const stored = structureSetWith([
+        { ...ring, points: box(0, 6) },
+        { ...ring, points: box(2, 4) },
+        { slice: 2, points, ContourGeometricType: type },
+      ]);
+      const id = await loadForEditing(stored);
+      const provenance = () => JSON.stringify(service.getSegmentation(id).segments[7]);
+      const imported = provenance();
+      const refusal =
+        /^(?!.*Undo or fill).*file that was opened: its structure "GTV".*edits stay open.*corrected/;
+      await expectRefused(id, refusal);
+
+      // An edit of another ROI is refused with it, and stays.
+      const outline = box(1, 4).map(point => onSlice(2, point));
+      const drawn = drawContour(id, 41, outline, 'ct:2');
+      expect(service.getSaveState(id)).toEqual({ dirty: true });
+      await expectRefused(id, refusal);
+      expect(annotation.state.getAnnotation(drawn).data.contour.polyline).toEqual(outline);
+      expect(provenance()).toBe(imported);
+    }
+  );
+
+  it('writes the contours that it cannot show with every stored digit', async () => {
+    const stored = storedStructureSet();
+    const path = [0.1234567, 0, 0, 1.7654321, 0, 2, 1, -123.456789012, 4];
+    Object.assign(
+      stored.ROIContourSequence.find(item => item.ReferencedROINumber === 20).ContourSequence[0],
+      { NumberOfContourPoints: 3, ContourData: path }
+    );
+    const id = await loadStored(throughPart10(stored));
+    const [catheter] = contoursOf(roisOf((await save(id)).saved).get(20));
+    expect(catheter.data).toEqual(path);
+  });
+
+  it('leaves nothing behind when it cannot follow the imported contours, and loads on the next try', async () => {
+    const displaySet = addRow(throughPart10(storedStructureSet()));
+    const id = displaySet.displaySetInstanceUID;
+    // The addition is announced before the import is complete, so a listener can get in the way.
+    const { SEGMENTATION_ADDED } = service.EVENTS;
+    const { unsubscribe } = service.subscribe(SEGMENTATION_ADDED, () => {
+      const [uid] = contourUIDs(id, 7);
+      annotation.state.getAnnotation(uid).data.contour.polyline = null;
+    });
+    await expect(displaySet.load({})).rejects.toThrow();
+    unsubscribe();
+
+    expect(service.getSegmentation(id)).toBeUndefined();
+    expect(service.getImport(id)).toBeUndefined();
+    expect(collections.get(id)).toBeUndefined();
+    expect(cache.getGeometry(`${id}:GTV:segmentIndex-7`)).toBeUndefined();
+
+    await displaySet.load({});
+    expect(contourUIDs(id, 7)).toHaveLength(2);
   });
 });

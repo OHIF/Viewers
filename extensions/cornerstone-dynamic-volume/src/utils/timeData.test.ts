@@ -47,8 +47,8 @@ const VOLUME_ID = 'cornerstoneStreamingDynamicImageVolume:time-data';
 const valuesOf = (index: number, groups = [1, 2, 3]) =>
   groups.map(group => Math.fround(voxelValue(group, index)));
 
-function setup() {
-  const volume = createDynamicVolume({ volumeId: VOLUME_ID, numDimensionGroups: 3 });
+function setup(missing?: Record<number, number[]>) {
+  const volume = createDynamicVolume({ volumeId: VOLUME_ID, numDimensionGroups: 3, missing });
   [1, 2, 3].forEach(group => deliverDimensionGroup(volume, group));
   return volume;
 }
@@ -145,6 +145,29 @@ describe('a segmentation read in the dimension groups of a 4D volume', () => {
     ]);
   });
 
+  it('gives no value on a slice of which a group has no image, and no mean of a segment that needs it', () => {
+    // Group 2 misses slice 2, where voxel 13 lies. Voxel 5 lies on slice 0, voxel 20 on slice 3.
+    const volume = setup({ 2: [2] });
+    const segmentation = addLabelmap(volume, 'uneven', {
+      dimensionGroupNumber: 1,
+      segments: { 1: { label: 'Across' }, 2: { label: 'Beside' } },
+    });
+    paint('uneven', 1, [5, 13]);
+    paint('uneven', 2, [20]);
+
+    const read = readSegmentationInTime(segmentation, volume);
+    const [first, , third] = valuesOf(13);
+    expect('segments' in read && read.segments.map(({ values }) => values)).toEqual([
+      [valuesOf(5), [first, undefined, third]],
+      [valuesOf(20)],
+    ]);
+    const means = readSegmentMeansInTime(segmentation, volume);
+    expect('segments' in means && means.segments.map(segment => segment.means)).toEqual([
+      [expect.any(Number), undefined, expect.any(Number)],
+      valuesOf(20),
+    ]);
+  });
+
   it('gives a segment with no voxel no voxels', () => {
     const volume = setup();
     const segmentation = addLabelmap(volume, 'empty');
@@ -189,7 +212,7 @@ describe('a segmentation read in the dimension groups of a 4D volume', () => {
       isDynamicVolume: () => true,
     });
     expect(readSegmentationInTime(segmentation, volume)).toEqual({
-      refusal: 'it has a mask for each dimension group',
+      refusal: 'a single 3D mask shared by all dimension groups is required',
     });
 
     const contour = { ...segmentation, representationData: { Contour: {} } };

@@ -1,6 +1,7 @@
 import {
   EVENTS,
   PlanarViewport,
+  StreamingDynamicImageVolume,
   VolumeViewport3D,
   cache,
   displaySetRegistry,
@@ -91,6 +92,45 @@ function trackArrivedImages(displaySetId: string, onWiden: () => void) {
   };
 }
 
+/** Where a pane has the pixels of a layer from. */
+export type LayerSource = {
+  volume?: Types.IImageVolume;
+  /** The dimension group of a 4D volume that the pane shows. */
+  group?: number;
+  /** The image on display, of a layer without a volume. */
+  imageId?: string;
+};
+
+/** Select by mounted layer identity. Never substitute the base image for a missing fusion layer. */
+export function getLayerSource(
+  viewport: ImageViewport | undefined,
+  displaySetId: string
+): LayerSource | undefined {
+  const volumeId = viewport
+    ?.getVolumeIds({ includeSegmentations: false })
+    .find(id => viewport.getDisplaySetIdForVolumeId(id) === displaySetId);
+  if (volumeId) {
+    const volume = cache.getVolume(volumeId);
+    return (
+      volume && {
+        volume,
+        group:
+          volume instanceof StreamingDynamicImageVolume
+            ? (viewport.getViewState().dimensionGroupNumber ?? volume.dimensionGroupNumber)
+            : undefined,
+      }
+    );
+  }
+  if (viewport instanceof PlanarViewport && viewport.getSourceDisplaySetId() === displaySetId) {
+    const imageId = viewport.getCurrentImageId();
+    return imageId ? { imageId } : undefined;
+  }
+}
+
+function sameSource(a: LayerSource | undefined, b: LayerSource | undefined): boolean {
+  return a?.volume === b?.volume && a?.group === b?.group && a?.imageId === b?.imageId;
+}
+
 /** Runs a callback at the next frame, to measure once for the many events of a frame. */
 function nextFrame(callback: () => void) {
   if (typeof requestAnimationFrame === 'function') {
@@ -124,6 +164,10 @@ const activeLayers = new WeakMap<AppTypes.Services, Map<string, ActiveLayer>>();
  * the layer, and a layer that the pane does not draw has none of its own. It
  * is measured only at the events that change it, never in render and never as
  * the pane scrolls, and the store never writes to the layer.
+ *
+ * `source` is read at the same events. Read it here and not from the viewport
+ * in render: the viewport stays the same object when it shows another image or
+ * dimension group, so the React Compiler would keep the first answer.
  */
 export function observeViewportLayer(
   services: AppTypes.Services,
@@ -204,6 +248,7 @@ function createLayerStore(
         appearance ? measuredRanges.get(viewport)?.get(displaySetId) : undefined,
         appearance?.voiRange
       ),
+      source: getLayerSource(viewport, displaySetId),
       hasColorbar: colorbarService.hasColorbar(viewportId),
     };
   }
@@ -261,11 +306,14 @@ function createLayerStore(
         }
       }
 
-      /** Measures again; only a change of the bounds gives a new snapshot. */
+      /** Measures again; only a change of the bounds or of the source gives a new snapshot. */
       function remeasure() {
         measureRange();
         const next = read();
-        if (next.pixelValueRange !== snapshot.pixelValueRange) {
+        if (
+          next.pixelValueRange !== snapshot.pixelValueRange ||
+          !sameSource(next.source, snapshot.source)
+        ) {
           snapshot = next;
           notify();
         }

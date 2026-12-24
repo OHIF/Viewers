@@ -505,18 +505,17 @@ describe('editable label capacity', () => {
     }
     const labelmap = service.getSegmentation(id).representationData.Labelmap;
     const { labelmapId, labelValue } = labelmap.segmentBindings[256];
-    expect(labelValue).toBe(256);
     const [imageId] = labelmap.labelmaps[labelmapId].imageIds;
     const manager = cache.getImage(imageId).voxelManager;
-    manager.setAtIndex(0, 256);
-    expect(manager.getAtIndex(0)).toBe(256);
-    expect(manager.getScalarData()[0]).toBe(256);
+    manager.setAtIndex(0, labelValue);
+    expect(manager.getAtIndex(0)).toBe(labelValue);
+    expect(manager.getScalarData()[0]).toBe(labelValue);
     if (kind === 'dynamic') {
       expect(manager.getWritableScalarData()).toBeUndefined();
     }
   });
 
-  it('gives a loaded SEG one wider layer when its 8-bit labels run out, and no frame stays behind', async () => {
+  it('gives a loaded SEG one more layer when its 8-bit labels run out, also under a lock', async () => {
     const seg = segDisplaySet();
     const id = await service.createSegmentationForSEGDisplaySet(seg);
     service.unlockSegmentation(id);
@@ -528,27 +527,30 @@ describe('editable label capacity', () => {
     expect(Object.keys(labelmap().labelmaps)).toHaveLength(1);
     const [loadedLayer] = Object.keys(labelmap().labelmaps);
 
-    // Cornerstone replaces labelmap data only while every segment is unlocked.
+    // A lock on another segment does not stop it.
     service.setSegmentLocked(id, 2, true);
-    expect(service.addSegment(id)).toBe(false);
-    service.setSegmentLocked(id, 2, false);
-
     expect(service.addSegment(id)).toBe(256);
+    service.setSegmentLocked(id, 2, false);
     expect(service.addSegment(id)).toBe(257);
 
     const layers = labelmap().labelmaps;
     expect(Object.keys(layers)).toHaveLength(2);
     expect(labelmap().segmentBindings[255]).toEqual({ labelmapId: loadedLayer, labelValue: 255 });
-    expect(labelmap().segmentBindings[257].labelmapId).toBe(labelmap().primaryLabelmapId);
+    expect(labelmap().segmentBindings[257].labelmapId).toBe(
+      labelmap().segmentBindings[256].labelmapId
+    );
     expect(
       layers[loadedLayer].imageIds.map(imageId =>
         Array.from(cache.getImage(imageId).voxelManager.getScalarData())
       )
     ).toEqual(before);
 
-    const frames = Object.values(layers).flatMap(layer => layer.imageIds);
+    // The frames of the SEG go with it. Those of Cornerstone go when the cache needs their room.
+    const added = layers[labelmap().segmentBindings[256].labelmapId].imageIds;
+    added.forEach(frame => expect(cache.isImageEvictable(frame)).toBe(false));
     expect(service.remove(id)).toBe(true);
-    frames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
+    layers[loadedLayer].imageIds.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
+    added.forEach(frame => expect(cache.isImageEvictable(frame)).toBe(true));
   });
 });
 
@@ -575,7 +577,9 @@ describe('created segmentations', () => {
 
     const frames = segmentation.getLabelmapImageIds(id);
     expect(frames).toHaveLength(refs.length);
-    frames.forEach(frame => expect(cache.getImage(frame)).toBeDefined());
+    frames.forEach(frame =>
+      expect(cache.getImage(frame).voxelManager.getScalarData()).toBeInstanceOf(Uint8Array)
+    );
 
     expect(service.remove(id)).toBe(true);
     frames.forEach(frame => expect(cache.getImage(frame)).toBeUndefined());
@@ -1095,15 +1099,26 @@ describe('unsaved changes', () => {
     service.subscribe(service.EVENTS.SEGMENTATION_DATA_MODIFIED, events);
 
     showGroup(2);
-    expect(events).toHaveBeenCalledWith(expect.objectContaining({ dimensionGroupNumber: 2 }));
+    expect(events.mock.calls).toEqual([
+      [{ segmentationId: id, dimensionGroupNumber: 2, dimensionGroupChanged: true }],
+    ]);
     expect(service.getSaveState(id)).toEqual({ dirty: false });
 
-    // An edit of the group that is not on display, without slices.
-    triggerSegmentationDataModified(id, undefined, 1, { dimensionGroupNumber: 1 });
-    expect(service.getSaveState(id)).toEqual({ dirty: true });
+    // An edit of the group that is not on display, without slices, of one segment or of several.
+    for (const segmentIndex of [1, undefined]) {
+      events.mockClear();
+      triggerSegmentationDataModified(id, undefined, segmentIndex, { dimensionGroupNumber: 1 });
+      expect(events.mock.calls).toEqual([
+        [{ segmentationId: id, segmentIndex, dimensionGroupNumber: 1 }],
+      ]);
+      expect(service.getSaveState(id).dirty).toBe(true);
+      service.beginSave(id).confirm({ SOPInstanceUID: 'stored' });
+    }
 
-    service.beginSave(id).confirm({ SOPInstanceUID: 'stored' });
     showGroup(1);
+    expect(events).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dimensionGroupNumber: 1, dimensionGroupChanged: true })
+    );
     expect(service.getSaveState(id).dirty).toBe(false);
   });
 });

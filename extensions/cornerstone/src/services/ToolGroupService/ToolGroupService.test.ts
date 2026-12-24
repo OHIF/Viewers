@@ -1,6 +1,15 @@
 import { eventTarget } from '@cornerstonejs/core';
-import { Enums, OrientationControllerTool, ToolGroupManager } from '@cornerstonejs/tools';
+import {
+  addTool,
+  annotation,
+  Enums,
+  LengthTool,
+  OrientationControllerTool,
+  SegmentBidirectionalTool,
+  ToolGroupManager,
+} from '@cornerstonejs/tools';
 
+import { markOutdated } from '../../utils/outdatedBidirectionals';
 import ToolGroupService from './ToolGroupService';
 
 const createService = () =>
@@ -70,6 +79,83 @@ describe('ToolGroupService tool activation across modes', () => {
     activatePrimaryTool('SphereBrush');
 
     expect(onPrimary).not.toHaveBeenCalled();
+  });
+});
+
+describe('the text of the line of a segment on the image', () => {
+  const { toolName } = SegmentBidirectionalTool;
+  const siteLines = () => ['Site 10'];
+  let service: ToolGroupService;
+  let data: Record<string, unknown>;
+  const configurationOf = (name: string) =>
+    ToolGroupManager.getToolGroup('reading').getToolInstance(name).configuration;
+  const text = () => configurationOf(toolName).getTextLines(data, 'imageId:a');
+  const line = (configuration = {}) => ({ toolName, configuration }) as never;
+
+  beforeAll(() => [SegmentBidirectionalTool, LengthTool].forEach(tool => addTool(tool)));
+  beforeEach(() => {
+    service = createService();
+    annotation.state.addAnnotation({
+      annotationUID: 'line',
+      metadata: { toolName, FrameOfReferenceUID: 'FOR' },
+      data: {
+        handles: { points: [[1, 2, 3]] },
+        cachedStats: { 'imageId:a': { length: 10, width: 5, unit: 'mm' } },
+      },
+    } as never);
+    const record = annotation.state.getAnnotation('line');
+    data = record.data;
+    markOutdated([record]);
+  });
+  afterEach(() => {
+    service.destroy();
+    ToolGroupManager.destroy();
+    annotation.state.removeAllAnnotations();
+  });
+
+  it('says after the numbers of the tool that the segment changed', () => {
+    service.createToolGroupAndAddTools('reading', { passive: [line()] });
+    expect(text()).toEqual([
+      expect.stringMatching(/^L: 10/),
+      expect.stringMatching(/^W: 5/),
+      'Segment changed',
+    ]);
+  });
+
+  it('says it after the text of a site, and leaves the other tools alone', () => {
+    const group = service.createToolGroup('reading');
+    const read = jest.spyOn(group, 'getToolConfiguration');
+    service.addToolsToToolGroup('reading', {
+      active: [
+        { toolName: LengthTool.toolName, configuration: { getTextLines: siteLines } as never },
+      ],
+      passive: [line({ getTextLines: siteLines })],
+    });
+    expect(text()).toEqual(['Site 10', 'Segment changed']);
+    expect(configurationOf(LengthTool.toolName).getTextLines).toBe(siteLines);
+    expect(read.mock.calls).toEqual([[toolName, 'getTextLines']]);
+  });
+
+  it('says it once when the tool is added again, and renders nothing for that', () => {
+    const group = service.createToolGroup('reading');
+    const set = jest.spyOn(group, 'setToolConfiguration');
+    // Cornerstone takes the second of these: the tool had no mode yet.
+    service.addToolsToToolGroup('reading', {
+      active: [line()],
+      passive: [line({ getTextLines: siteLines })],
+    });
+    expect(text()).toEqual(['Site 10', 'Segment changed']);
+    service.addToolsToToolGroup('reading', { passive: [line()] });
+    service.addToolsToToolGroup('reading', { passive: [{ toolName: LengthTool.toolName }] });
+    expect(text()).toEqual(['Site 10', 'Segment changed']);
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing of a group without the tool', () => {
+    const group = service.createToolGroup('reading');
+    const read = jest.spyOn(group, 'getToolConfiguration');
+    service.addToolsToToolGroup('reading', { passive: [{ toolName: LengthTool.toolName }] });
+    expect(read).not.toHaveBeenCalled();
   });
 });
 

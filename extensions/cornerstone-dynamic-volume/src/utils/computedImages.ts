@@ -8,7 +8,13 @@ import {
 import { utilities as cstUtils } from '@cornerstonejs/tools';
 import { derivedDisplaySets } from '@ohif/core';
 
-import { getDynamicVolume, getMissingDimensionGroups, type DynamicVolume } from './dynamicVolume';
+import {
+  getDynamicVolume,
+  getIncompleteDimensionGroups,
+  getMissingDimensionGroups,
+  hasMixedUnits,
+  type DynamicVolume,
+} from './dynamicVolume';
 
 /** The volume loader scheme of a computed volume: one static volume of the geometry of a dimension group. */
 const COMPUTED_VOLUME_LOADER_SCHEMA = 'cornerstoneStreamingImageVolume';
@@ -171,7 +177,8 @@ function describe({ operation, dimensionGroupNumbers }: Recipe): string {
  * @throws when the catalog does not hold `dynamicDisplaySet` under its UID
  *   (another display set took it), when the 4D volume is not in the cache,
  *   when a dimension group that the operation reads cannot be read yet
- *   (`getMissingDimensionGroups`), when a difference reads one group twice, or
+ *   (`getMissingDimensionGroups`) or has no image of a slice, when the images
+ *   of a PET are on two scales, when a difference reads one group twice, or
  *   when Cornerstone refuses the operation (fewer than two groups); nothing is
  *   made or written then. Also when a listener of the new row removed it
  *   before the call returned.
@@ -219,8 +226,9 @@ export function computeImageFromDimensionGroups({
 /**
  * The values of a recipe, computed from the 4D volume; nothing is written.
  *
- * @throws when a dimension group that it reads cannot be read now: an image
- *   that is not in the cache reads as zeros, so its values would be wrong.
+ * @throws when a dimension group that it reads cannot be read now, or has no
+ *   image of a slice: both read as zeros, so the values would be wrong. Also
+ *   when the images of a PET are on two scales.
  */
 function computeValues(dynamicVolume: DynamicVolume, recipe: Recipe): Float32Array {
   const { operation, dimensionGroupNumbers } = recipe;
@@ -230,6 +238,15 @@ function computeValues(dynamicVolume: DynamicVolume, recipe: Recipe): Float32Arr
   const missing = getMissingDimensionGroups(dynamicVolume, dimensionGroupNumbers);
   if (missing.length) {
     throw new Error(`Dimension groups ${missing.join(', ')} have not loaded yet`);
+  }
+  const incomplete = getIncompleteDimensionGroups(dynamicVolume, dimensionGroupNumbers);
+  if (incomplete.length) {
+    throw new Error(
+      `Dimension groups ${incomplete.join(', ')} have no image of some slices. Choose a range without them.`
+    );
+  }
+  if (hasMixedUnits(dynamicVolume)) {
+    throw new Error('Some images of the 4D series are in SUV and others are not');
   }
   return cstUtils.dynamicVolume.generateImageFromTimeData(
     dynamicVolume,
@@ -259,6 +276,8 @@ function writeValues(
   }
   // Writes every voxel, slice by slice, into the images, and marks every slice modified.
   volume.voxelManager.setCompleteScalarDataArray(values);
+  // The unit goes with the values: the 4D volume can have another one since the last computation.
+  volume.scaling = dynamicVolume.scaling;
   volume.modified();
   computed.operation = recipe.operation;
   computed.dimensionGroupNumbers = recipe.dimensionGroupNumbers;

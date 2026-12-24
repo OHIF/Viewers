@@ -1,6 +1,6 @@
 const mockVolumes = new Map<string, Record<string, unknown>>();
 /** The images of the cache: those of each dimension group that loaded. */
-const mockImages = new Map<string, { columns: number; rows: number }>();
+const mockImages = new Map<string, { columns: number; rows: number; suv?: boolean }>();
 const mockInstances = new Map<string, Record<string, unknown>>();
 /** What reading each segmentation in its 4D series gives: its segments, or a refusal. */
 const mockReads: Record<string, unknown> = {};
@@ -23,6 +23,7 @@ jest.mock('@cornerstonejs/core', () => {
           '#' + [r, g, b].map(value => value.toString(16).padStart(2, '0')).join(''),
       },
       getViewportDimensionGroup: () => undefined,
+      isPTPrescaledWithSUV: (image: { suv?: boolean }) => !!image.suv,
     },
   };
 });
@@ -94,7 +95,9 @@ function addVolume({
     );
   const volume = {
     volumeId,
-    imageIds: [`${prefix}:1:1`, `${prefix}:1:2`],
+    imageIds: [1, 2, 3].flatMap(group => [`${prefix}:${group}:1`, `${prefix}:${group}:2`]),
+    getImageQuality: (index: number) =>
+      mockImages.has(volume.imageIds[index]) ? Enums.ImageQualityStatus.FULL_RESOLUTION : undefined,
     dimensions: [4, 4, 2],
     numDimensionGroups: 3,
     metadata: { Modality: timed ? 'PT' : 'MR' },
@@ -103,6 +106,7 @@ function addVolume({
     isDynamicVolume: () => true,
     isDimensionGroupLoaded: (group: number) => loaded.includes(group),
     getDimensionGroupImageIds: (group: number) => [`${prefix}:${group}:1`, `${prefix}:${group}:2`],
+    getDimensionGroupSliceImageIds: (group: number) => volume.getDimensionGroupImageIds(group),
     load: (callback: () => void) => callbacks.push(callback),
     finishLoading() {
       loaded.splice(0, loaded.length, 1, 2, 3);
@@ -183,7 +187,11 @@ function setup({
       deleteDisplaySet: jest.fn((uid: string) => displaySets.delete(uid)),
     },
     viewportGridService: {
+      EVENTS: { GRID_STATE_CHANGED: 'grid' },
+      subscribe: () => ({ unsubscribe: () => undefined }),
       getState: () => ({ viewports: panes }),
+      getLayoutState: () => ({ viewports: panes }),
+      getLoadState: () => undefined,
       getActiveViewportId: () => 'fusionAxial',
       open: jest.fn(async () => ({ status: 'opened' })),
     },
@@ -476,9 +484,38 @@ describe('the chart of the segmentations', () => {
 
     await expect(showSegmentationsChart({ servicesManager })).resolves.toBeUndefined();
     expect(services.uiNotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'The 4D series has not finished loading', type: 'error' })
+      expect.objectContaining({
+        message: expect.stringContaining('are not loaded (dimension group 2)'),
+        type: 'error',
+      })
     );
     expect(services.viewportGridService.open).not.toHaveBeenCalled();
+  });
+
+  it('has no point where the series has no image of a slice of the segment, and tells the user', async () => {
+    addVolume();
+    const { means, ...liver } = segment('liver', 1, 'Liver', [[1, 2, 3]]);
+    mockReads.liver = { segments: [{ ...liver, means: [means[0], undefined, means[2]] }] };
+    const { servicesManager, services } = setup();
+    const chart = await showSegmentationsChart({ servicesManager });
+    expect(chartDataOf(chart).series[0].points.map(([, value]) => value)).toEqual([1, 3]);
+    expect(services.uiNotificationService.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'warning',
+        message: expect.stringContaining('Liver in dimension group 2'),
+      })
+    );
+  });
+
+  it('has no curve of a PET whose images are on two scales, and tells the user', async () => {
+    const volume = addVolume();
+    volume.scaling = undefined;
+    volume.imageIds.slice(0, 1).forEach(id => (mockImages.get(id).suv = true));
+    const { servicesManager, services } = setup();
+    await expect(showSegmentationsChart({ servicesManager })).resolves.toBeUndefined();
+    expect(services.uiNotificationService.show).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('Liver (some images') })
+    );
   });
 
   it('leaves the pane empty while no segment has voxels', async () => {

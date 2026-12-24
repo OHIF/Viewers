@@ -481,7 +481,6 @@ export default function segmentationToolsCommands({
       segmentationUtilities.removeContourIslands(target.segmentationId, target.segmentIndex, {
         threshold,
         viewport: target.viewport,
-        recordHistory: true,
       });
       render();
     },
@@ -499,7 +498,6 @@ export default function segmentationToolsCommands({
     }) => {
       const options: OperatorOptions = {
         viewport: paneViewport(),
-        recordHistory: true,
         ...resultSegmentInfo,
       };
       switch (logicalOperation) {
@@ -530,7 +528,7 @@ export default function segmentationToolsCommands({
     }) => {
       const viewport = paneViewport();
       if (targetSegmentInfo) {
-        return copy(sourceSegmentInfo, { ...targetSegmentInfo, viewport, recordHistory: true });
+        return copy(sourceSegmentInfo, { ...targetSegmentInfo, viewport });
       }
       const { segmentationId } = sourceSegmentInfo;
       const segmentIndex = segmentationService.getNextAvailableSegmentIndex(segmentationId);
@@ -543,7 +541,6 @@ export default function segmentationToolsCommands({
         label: `${i18n.t('Segment')} ${segmentIndex}`,
         color: cstDisplay.defaultSegmentColor(segmentIndex),
         viewport,
-        recordHistory: true,
       });
     },
 
@@ -554,7 +551,6 @@ export default function segmentationToolsCommands({
       }
       segmentationUtilities.smoothContours(target.segmentationId, target.segmentIndex, {
         viewport: target.viewport,
-        recordHistory: true,
       });
       render();
     },
@@ -566,7 +562,6 @@ export default function segmentationToolsCommands({
       }
       segmentationUtilities.removeContourHoles(target.segmentationId, target.segmentIndex, {
         viewport: target.viewport,
-        recordHistory: true,
       });
       render();
     },
@@ -578,7 +573,6 @@ export default function segmentationToolsCommands({
       }
       segmentationUtilities.decimateContours(target.segmentationId, target.segmentIndex, {
         viewport: target.viewport,
-        recordHistory: true,
       });
       render();
     },
@@ -598,7 +592,6 @@ export default function segmentationToolsCommands({
         from: { segmentationId, segmentIndex },
         to: { segmentationId, segmentIndex: next },
         viewport,
-        recordHistory: true,
       });
       render();
       return created;

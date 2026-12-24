@@ -9,8 +9,10 @@ import {
 import { getFirstAnnotationSelected } from '../utils/measurementServiceMappings/utils/selection';
 import getActiveViewportEnabledElement from '../utils/getActiveViewportEnabledElement';
 import { createMeasurementNavigator, viewReferenceOf } from '../utils/measurementNavigation';
+import { CORNERSTONE_3D_TOOLS_SOURCE_NAME, CORNERSTONE_3D_TOOLS_SOURCE_VERSION } from '../enums';
 import { toolNames } from '../initCornerstoneTools';
 import isMeasurementTool from '../utils/isMeasurementTool';
+import { isBidirectionalOutdated } from '../utils/outdatedBidirectionals';
 import i18n from '@ohif/i18n';
 
 type Measurement = OhifTypes.Measurement;
@@ -58,6 +60,12 @@ function normalizeCode(code: MeasurementCode, label?: string): MeasurementCode {
   };
 }
 
+/** Whether it is a line of a segment that changed since. Another source can use the same UID. */
+const isOutdated = ({ uid, source }: Measurement) =>
+  source.name === CORNERSTONE_3D_TOOLS_SOURCE_NAME &&
+  source.version === CORNERSTONE_3D_TOOLS_SOURCE_VERSION &&
+  isBidirectionalOutdated(uid);
+
 /** Runs edits as one undo step. */
 function asOneStep<T>(run: () => T): T {
   history.startGroupRecording();
@@ -75,6 +83,7 @@ export default function measurementsCommands({
   const {
     viewportGridService,
     uiDialogService,
+    uiNotificationService,
     cornerstoneViewportService,
     measurementService,
     customizationService,
@@ -403,10 +412,26 @@ export default function measurementsCommands({
     },
 
     /**
-     * Download the CSV report for the measurements.
+     * Downloads the CSV report of the measurements. When the segment of one of them
+     * changed since it was measured, there is no file, and the reader is told why.
      */
     downloadCSVMeasurementsReport: ({ measurementFilter }) => {
-      utils.downloadCSVReport(measurementService.getMeasurements(measurementFilter));
+      const measurements = measurementService.getMeasurements(measurementFilter);
+      if (measurements.some(isOutdated)) {
+        uiNotificationService.show({
+          id: 'measurements-export-outdated',
+          title: i18n.t('MeasurementTable:Export unavailable'),
+          message: i18n.t(
+            'MeasurementTable:A segment changed. Select the outdated measurement and update it before exporting.'
+          ),
+          type: 'warning',
+          duration: 8000,
+          // The default hides the answer to a second click for a while.
+          allowDuplicates: true,
+        });
+        return;
+      }
+      utils.downloadCSVReport(measurements);
     },
 
     /**

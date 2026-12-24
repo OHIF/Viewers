@@ -6,7 +6,7 @@
  * findings. Each data source gives its images image ids of its own host. No
  * viewport is mounted.
  */
-import { metaData } from '@cornerstonejs/core';
+import { Enums, eventTarget, metaData, triggerEvent } from '@cornerstonejs/core';
 import { annotation } from '@cornerstonejs/tools';
 import { DisplaySetService } from '@ohif/core';
 
@@ -477,6 +477,204 @@ describe('the findings of a report, when data sources hold images with the same 
       } finally {
         metaData.removeProvider(timePoints);
       }
+    });
+
+    describe('while the files, and with them the headers, still arrive', () => {
+      const images = [1, 2, 3].map(i => ctImage('shared', 'sop-' + i));
+      const arrived = new Set<string>();
+      let isTimed: boolean;
+      /** As a provider that reads the files: it knows nothing of an image before its file is there. */
+      const headers = jest.fn((type: string, imageId: string) => {
+        const index = images.findIndex(image => image.imageId === imageId);
+        if (index === -1) {
+          return undefined;
+        }
+        if (!arrived.has(imageId)) {
+          // `null` is an answer, which ends the chain of providers.
+          return ['instance', 'imagePlaneModule', 'TemporalPositionIdentifier'].includes(type)
+            ? null
+            : undefined;
+        }
+        if (type === 'TemporalPositionIdentifier') {
+          return isTimed ? index + 1 : undefined;
+        }
+        return type === 'imagePlaneModule'
+          ? {
+              ...imageMetadataProvider(type, imageId),
+              imagePositionPatient: [0, 0, isTimed ? 1 : index],
+            }
+          : undefined;
+      });
+      /** The file of an image arrives; without one, that of an image of another series. */
+      const receive = (image?: Row) => {
+        if (image) {
+          arrived.add(image.imageId);
+        }
+        headers.mockClear();
+        triggerEvent(eventTarget, Enums.Events.IMAGE_LOADED, { image: { imageId: 'any' } });
+      };
+
+      beforeEach(() => {
+        isTimed = true;
+        arrived.clear();
+        arrived.add(images[0].imageId);
+        metaData.addProvider(headers, 11000);
+      });
+      afterEach(() => metaData.removeProvider(headers));
+
+      it('shows on its image, and gets its time point with the last header', async () => {
+        const { arrive, annotationsOf, loadedReport } = context;
+        arrive('pacs-b', images.slice(0, 2));
+        const sr = await loadedReport('pacs-a', [lengthGroup({ tuid: 'x', sop: 'sop-1' })]);
+        const [finding] = sr.measurements;
+        // Not pending: its series has to open for the headers to arrive.
+        expect(finding).toMatchObject({ status: 'shown', imageId: images[0].imageId });
+        expect(finding.dimensionGroupNumber).toBeUndefined();
+        expect(sr.resolveReferences()).toHaveLength(1);
+
+        receive();
+        expect(sr.measurements[0].dimensionGroupNumber).toBeUndefined();
+
+        receive(images[1]);
+        expect(sr.measurements[0]).toMatchObject({
+          annotationUID: finding.annotationUID,
+          dimensionGroupNumber: 1,
+          viewReference: { dimensionGroupNumber: 1 },
+        });
+        const [record] = annotationsOf(sr.displaySetInstanceUID);
+        expect(record.metadata.dimensionGroupNumber).toBe(1);
+
+        // Nobody waits any more: a later file is not looked at.
+        receive();
+        expect(headers).not.toHaveBeenCalled();
+      });
+
+      it('gets none in a static series, and is not asked again', async () => {
+        const { arrive, loadedReport } = context;
+        isTimed = false;
+        arrive('pacs-b', images.slice(0, 2));
+        const sr = await loadedReport('pacs-a', [lengthGroup({ tuid: 'x', sop: 'sop-1' })]);
+        receive(images[1]);
+        expect(sr.measurements[0].status).toBe('shown');
+        expect(sr.measurements[0].dimensionGroupNumber).toBeUndefined();
+        receive();
+        expect(headers).not.toHaveBeenCalled();
+      });
+
+      it('asks once for each image that loads, however many findings wait', async () => {
+        const { arrive, loadedReport } = context;
+        arrive('pacs-b', images.slice(0, 2));
+        const count = async (findings: number) => {
+          await loadedReport(
+            'pacs-a',
+            Array.from({ length: findings }, (_, i) => lengthGroup({ tuid: `${i}`, sop: 'sop-1' }))
+          );
+          receive();
+          return headers.mock.calls.length;
+        };
+        const forOne = await count(1);
+        expect(forOne).toBeGreaterThan(0);
+        expect(await count(20)).toBe(forOne);
+      });
+
+      it('leaves no trace of a report that is removed, or that could not load', async () => {
+        const { arrive, displaySetService, loadedReport } = context;
+        arrive('pacs-b', images.slice(0, 2));
+        const sr = await loadedReport('pacs-a', [lengthGroup({ tuid: 'x', sop: 'sop-1' })]);
+        receive();
+        expect(headers).toHaveBeenCalled();
+        const removeListener = jest.spyOn(eventTarget, 'removeEventListener');
+        displaySetService.deleteDisplaySet(sr.displaySetInstanceUID);
+        // With the report, and not with the next image that happens to load.
+        expect(removeListener).toHaveBeenCalledWith(
+          Enums.Events.IMAGE_LOADED,
+          expect.any(Function)
+        );
+        removeListener.mockRestore();
+        receive();
+        expect(headers).not.toHaveBeenCalled();
+
+        // Nor at the end of the route, after which no event of the catalog comes.
+        await loadedReport('pacs-a', [lengthGroup({ tuid: 'z', sop: 'sop-1' })]);
+        receive();
+        expect(headers).toHaveBeenCalled();
+        const removeAtEnd = jest.spyOn(eventTarget, 'removeEventListener');
+        context.session.end();
+        expect(removeAtEnd).toHaveBeenCalledWith(Enums.Events.IMAGE_LOADED, expect.any(Function));
+        removeAtEnd.mockRestore();
+        context.session.start();
+
+        const refuse = jest
+          .spyOn(annotation.state, 'addAnnotations')
+          .mockImplementation(() => [] as never);
+        await expect(
+          loadedReport('pacs-a', [lengthGroup({ tuid: 'y', sop: 'sop-1' })])
+        ).rejects.toThrow('cannot keep these findings');
+        refuse.mockRestore();
+        receive();
+        expect(headers).not.toHaveBeenCalled();
+      });
+
+      it('does not touch a finding that the reader deleted, nor another annotation on the image', async () => {
+        const { actions, arrive, loadedReport } = context;
+        arrive('pacs-b', images.slice(0, 2));
+        const sr = await loadedReport('pacs-a', [
+          lengthGroup({ tuid: 'kept', sop: 'sop-1' }),
+          lengthGroup({ tuid: 'deleted', sop: 'sop-1' }),
+        ]);
+        const { displaySetInstanceUID } = sr;
+        await actions.editStructuredReport({ displaySetInstanceUID });
+        const [kept, deleted] = sr.measurements;
+        annotation.state.removeAnnotation(deleted.annotationUID);
+        const { metadata, data } = annotation.state.getAnnotation(kept.annotationUID);
+        annotation.state.addAnnotation({
+          annotationUID: 'own',
+          metadata: { ...metadata },
+          data: { handles: { points: data.handles.points }, cachedStats: {} },
+        } as never);
+
+        receive(images[1]);
+        expect(sr.measurements[0].dimensionGroupNumber).toBe(1);
+        expect(sr.measurements[1].dimensionGroupNumber).toBeUndefined();
+        expect(annotation.state.getAnnotation(deleted.annotationUID)).toBeFalsy();
+        const own = annotation.state.getAnnotation('own');
+        expect(own.metadata['dimensionGroupNumber']).toBeUndefined();
+      });
+
+      it.each([false, true])(
+        'is not taken for identified when two series give the image different time points (unlocked %s)',
+        async isUnlocked => {
+          const { actions, annotationsOf, arrive, imageRowOf, loadedReport, displaySetService } =
+            context;
+          // The second image is time point 2 of one series, and 1 of the other. Its own header is
+          // there, but one of the other series is not.
+          arrived.add(images[1].imageId);
+          arrive('pacs-b', images.slice(0, 2));
+          arrive('pacs-c', images.slice(1));
+          const sr = await loadedReport('pacs-a', [lengthGroup({ tuid: 'x', sop: 'sop-2' })]);
+          const { displaySetInstanceUID } = sr;
+          const { annotationUID } = sr.measurements[0];
+          expect(sr.measurements[0].status).toBe('shown');
+          if (isUnlocked) {
+            await actions.editStructuredReport({ displaySetInstanceUID });
+          }
+
+          receive(images[2]);
+          const reason = expect.stringContaining('dimension groups');
+          expect(sr.measurements[0].dimensionGroupNumber).toBeUndefined();
+          expect(annotationsOf(displaySetInstanceUID)).toHaveLength(1);
+          if (isUnlocked) {
+            // The reader's annotation stays on its image. The finding says what is missing.
+            expect(sr.measurements[0]).toMatchObject({ status: 'shown', annotationUID, reason });
+            return;
+          }
+          expect(sr.measurements[0]).toMatchObject({ status: 'pending', reason });
+          expect(annotation.state.getAnnotation(annotationUID)).toBeFalsy();
+
+          displaySetService.deleteDisplaySet(imageRowOf('pacs-c', 'sop-2').displaySetInstanceUID);
+          expect(sr.measurements[0]).toMatchObject({ status: 'shown', dimensionGroupNumber: 2 });
+        }
+      );
     });
 
     it('places a pending finding when removing a duplicate leaves one eligible series', async () => {

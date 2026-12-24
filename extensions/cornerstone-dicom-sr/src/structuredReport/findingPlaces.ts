@@ -26,6 +26,12 @@ export type FindingPlace =
       FrameOfReferenceUID?: string;
       displaySetInstanceUID?: string;
       dimensionGroupNumber?: number;
+      /**
+       * The image lists whose headers have not all arrived, so that nobody
+       * knows yet whether the image has a time point. The finding shows on its
+       * image meanwhile; ask again once they are known (`areTimePointsKnown`).
+       */
+      unindexedImageIds?: string[][];
       /** The display sets the finding can show on. */
       displaySetInstanceUIDs: string[];
     }
@@ -221,14 +227,19 @@ export function placeFinding(
   const differentImages = candidates.some(item => item.imageId !== imageId);
   // Group numbers are relative to each subset of a dynamic series.
   // Only bind a shared image when the candidates agree about its group.
-  const dimensionGroupNumber = dimensionGroupOf(displaySet, imageId);
+  const unindexedImageIds = candidates
+    .map(item => item.displaySet.imageIds)
+    .filter(imageIds => !areTimePointsKnown(imageIds));
+  const isTimed = !unindexedImageIds.length;
+  const dimensionGroupNumber = isTimed ? dimensionGroupOf(displaySet, imageId) : undefined;
   if (
     differentImages ||
-    candidates.some(
-      item =>
-        item.displaySet !== displaySet &&
-        dimensionGroupOf(item.displaySet, imageId) !== dimensionGroupNumber
-    )
+    (isTimed &&
+      candidates.some(
+        item =>
+          item.displaySet !== displaySet &&
+          dimensionGroupOf(item.displaySet, imageId) !== dimensionGroupNumber
+      ))
   ) {
     const sources = new Set(candidates.map(item => item.displaySet.dataSourceName || '-'));
     const conflict = differentImages ? 'image IDs' : 'dimension groups';
@@ -247,11 +258,32 @@ export function placeFinding(
     FrameOfReferenceUID: displaySet.FrameOfReferenceUID,
     displaySetInstanceUID: candidates.length === 1 ? displaySet.displaySetInstanceUID : undefined,
     dimensionGroupNumber,
+    ...(isTimed ? {} : { unindexedImageIds }),
     displaySetInstanceUIDs: candidates.map(item => item.displaySet.displaySetInstanceUID),
   };
 }
 
-/** The dimension group (phase) of an image in its display set; undefined for a static series. */
+/**
+ * Whether it is known if, and how, a list of images splits into time points.
+ * Not before the header of each image is there, which some loaders read from
+ * the file: no time point is then no answer.
+ */
+export function areTimePointsKnown(imageIds: string[] | undefined): boolean {
+  if (!Array.isArray(imageIds) || !imageIds.length) {
+    return true;
+  }
+  try {
+    return csUtils.areDimensionGroupsKnown(imageIds);
+  } catch {
+    // The images cannot be split at all: `dimensionGroupOf` says so.
+    return true;
+  }
+}
+
+/**
+ * The dimension group (phase) of an image in its display set; undefined for a
+ * static series. Ask `areTimePointsKnown` first.
+ */
 function dimensionGroupOf(displaySet: DisplaySet, imageId: string): number | undefined {
   const imageIds = displaySet.imageIds;
   if (!Array.isArray(imageIds) || !imageIds.length) {

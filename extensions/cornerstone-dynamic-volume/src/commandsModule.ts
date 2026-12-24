@@ -2,15 +2,17 @@ import { utils } from '@ohif/core';
 
 import {
   allDimensionGroups,
+  describeMissingGroups,
   findPaneShowing,
   getDynamicVolume,
-  getMissingDimensionGroups,
+  hasMixedUnits,
   selectDynamicDisplaySet,
 } from './utils/dynamicVolume';
 import { getComputedDisplaySet } from './utils/computedImages';
 import { playDynamicVolumeWhenLoaded } from './utils/dynamicPlayback';
 import { showSegmentationsChart } from './utils/segmentationsChart';
 import {
+  describeGroupsWithoutValues,
   distinctLabels,
   getDimensionGroupTimes,
   getSegmentationName,
@@ -26,10 +28,10 @@ const NOTIFICATION_TITLE = '4D';
 /**
  * The mean, the population standard deviation, the minimum and the maximum
  * of the values of the voxels of a region in one dimension group; undefined
- * for a region with no voxels. A loop, as a region can have more voxels than
- * a call takes arguments.
+ * for a region with no voxels, and in a group that has no value for one of
+ * them. A loop, as a region can have more voxels than a call takes arguments.
  */
-function summarize(values: number[][], groupIndex: number) {
+function summarize(values: SegmentTimeData['values'], groupIndex: number) {
   const count = values.length;
   if (!count) {
     return undefined;
@@ -39,6 +41,9 @@ function summarize(values: number[][], groupIndex: number) {
   let max = -Infinity;
   for (const voxel of values) {
     const value = voxel[groupIndex];
+    if (value === undefined) {
+      return undefined;
+    }
     sum += value;
     min = Math.min(min, value);
     max = Math.max(max, value);
@@ -114,10 +119,11 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
      * numbers them. A region is named after its segmentation, and after its
      * segment too when the segmentation has more than one; a name that
      * another region of the file has gets a number. A value that is missing
-     * (a region with no voxels) is an empty cell, and a text cell is escaped
-     * (`csvCell`). The user is told which segmentations the file leaves out,
-     * and why. Nothing is written while a 4D series has not loaded, as an
-     * image that is not in the cache reads as zeros.
+     * (a region with no voxels, a dimension group that has no image of one of
+     * its slices) is an empty cell, and a text cell is escaped (`csvCell`).
+     * The user is told what the file leaves out, and why. Nothing is written
+     * while an image of a 4D series is not in the cache, as it reads as zeros,
+     * or when the images of a PET are on two scales.
      */
     exportTimeReportCSV: ({
       segmentations,
@@ -154,8 +160,14 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
       }
       for (const series of bySeries.keys()) {
         const volume = getDynamicVolume(series);
-        if (!volume || getMissingDimensionGroups(volume).length) {
-          notifyError('The 4D series has not finished loading');
+        const problem = volume
+          ? (describeMissingGroups(volume) ??
+            (hasMixedUnits(volume)
+              ? 'Some images of the 4D series are in SUV and others are not'
+              : undefined))
+          : 'The 4D series has not finished loading';
+        if (problem) {
+          notifyError(problem);
           return;
         }
       }
@@ -201,6 +213,13 @@ const commandsModule = ({ commandsManager, servicesManager }: withAppTypes) => {
         const groupHeaders = groups.map(group => `Dimension Group ${group}`);
         for (const segment of segments) {
           const label = labels[labelIndex++];
+          const withoutValues = describeGroupsWithoutValues(
+            label,
+            groups.filter((_, i) => segment.values.some(values => values[i] === undefined))
+          );
+          if (withoutValues) {
+            leftOut.push(withoutValues);
+          }
           if (summaryStats) {
             const summaries = groups.map((_, groupIndex) => summarize(segment.values, groupIndex));
             rows.push(['Operation', 'Segmentation Label ID', ...groupHeaders]);

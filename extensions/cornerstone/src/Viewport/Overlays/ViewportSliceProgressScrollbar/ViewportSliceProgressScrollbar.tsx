@@ -39,7 +39,7 @@ function ViewportSliceProgressScrollbar({
       ? loadedBatchIntervalMsRaw
       : 200;
 
-  const { numberOfSlices, sliceIndex, imageIds, imageIdToIndex } = imageSliceData;
+  const { numberOfSlices, sliceIndex, requestedIndex, imageIds, imageIdToIndex } = imageSliceData;
   const isFullMode = imageIds.length === numberOfSlices;
   const { bytes: loadedBytes, isFull: isFullyLoaded } = useLoadedSliceBytes({
     isFullMode,
@@ -85,7 +85,7 @@ function ViewportSliceProgressScrollbar({
       >
         <SmartScrollbar
           className="absolute inset-0"
-          value={sliceIndex || 0}
+          value={requestedIndex || 0}
           total={numberOfSlices}
           onValueChange={onValueChange}
           isLoading={isLoading}

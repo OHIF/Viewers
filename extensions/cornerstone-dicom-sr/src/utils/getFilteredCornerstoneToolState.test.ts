@@ -141,6 +141,10 @@ describe('getFilteredCornerstoneToolState', () => {
     expect(() =>
       getFilteredCornerstoneToolState([record('c', 'Length', { finding: { text: 'No code' } })])
     ).toThrow('c (Length): The code "No code" has no code value');
+    // Its values can be out of date. An adapter for it needs the check of the CSV report.
+    expect(() =>
+      getFilteredCornerstoneToolState([record('s', 'SegmentBidirectional'), record('y', 'Length')])
+    ).toThrow('s (SegmentBidirectional): no SR adapter writes this tool');
     // A labelled one is named by its label too.
     expect(() =>
       getFilteredCornerstoneToolState([record('z', 'NoSuchTool', { label: 'Lesion 4' })])

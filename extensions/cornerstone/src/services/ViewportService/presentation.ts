@@ -1,5 +1,5 @@
 import { Enums } from '@cornerstonejs/core';
-import type { Types, PlanarViewport } from '@cornerstonejs/core';
+import type { Types, PlanarViewport, VideoViewport } from '@cornerstonejs/core';
 
 import { useLutPresentationStore } from '../../stores/useLutPresentationStore';
 import { usePositionPresentationStore } from '../../stores/usePositionPresentationStore';
@@ -29,6 +29,9 @@ function referenceForPresentation(viewport: Types.IViewport): Types.ViewReferenc
   if (viewport.type === Enums.ViewportType.VOLUME_3D) {
     return undefined;
   }
+  if (viewport.type === Enums.ViewportType.VIDEO) {
+    return referenceOfVideoFrame(viewport as VideoViewport);
+  }
   const reference = viewport.getViewReference();
   if (
     viewport.type === Enums.ViewportType.PLANAR &&
@@ -40,6 +43,18 @@ function referenceForPresentation(viewport: Types.IViewport): Types.ViewReferenc
     return spatialReference;
   }
   return reference;
+}
+
+/**
+ * The frame that a video has on display, also during a seek or playback, when
+ * `getViewReference()` names the start of the played range. The index counts
+ * frames, not scroll steps. The frame of reference is left out: without one in
+ * the metadata it is the URL of the media, which a reload can replace.
+ */
+function referenceOfVideoFrame(viewport: VideoViewport): Types.ViewReference | undefined {
+  const referencedImageId = viewport.getCurrentImageId();
+  const sliceIndex = viewport.getImageIds().indexOf(referencedImageId);
+  return sliceIndex < 0 ? undefined : { referencedImageId, sliceIndex };
 }
 
 /**

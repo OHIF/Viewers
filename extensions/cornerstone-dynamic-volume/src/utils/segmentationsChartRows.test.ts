@@ -59,8 +59,11 @@ function createViewer() {
   catalogs.push(displaySetService);
   const pending = new Map<string, () => void>();
   const grid = { hold: false };
+  const viewports = new Map([['seriesChart', { viewportId: 'seriesChart' }]]);
   const viewportGridService = {
-    getState: () => ({ viewports: new Map([['seriesChart', { viewportId: 'seriesChart' }]]) }),
+    getState: () => ({ viewports }),
+    getLayoutState: () => ({ viewports }),
+    getLoadState: () => undefined,
     getActiveViewportId: () => 'ptAxial',
     open: jest.fn(async (_viewportId: string, source: string) => {
       if (grid.hold) {

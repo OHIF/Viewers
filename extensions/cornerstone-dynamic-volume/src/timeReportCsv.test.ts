@@ -40,8 +40,8 @@ const pt4d = {
   instances: [{ PatientID: 'M1', StudyInstanceUID: 'study', SeriesInstanceUID: 'pt' }],
 };
 
-function setup() {
-  const volume = createDynamicVolume({ volumeId: VOLUME_ID, numDimensionGroups: 3 });
+function setup(missing?: Record<number, number[]>) {
+  const volume = createDynamicVolume({ volumeId: VOLUME_ID, numDimensionGroups: 3, missing });
   GROUPS.forEach(group => deliverDimensionGroup(volume, group));
   // The series records the time of each dimension group, in ms.
   GROUPS.forEach(group =>
@@ -161,7 +161,7 @@ describe('the CSV of a 4D series in a segmentation', () => {
     // The group loaded, and the cache dropped the first image of the group
     // that the series shows: an image that is missing reads as zeros.
     cache.removeImageLoadObject(volume.getDimensionGroupImageIds(1)[0], { force: true });
-    expect(volume.isDimensionGroupLoaded(1)).toBe(true);
+    expect(volume.isDimensionGroupLoaded(1)).toBe(false);
 
     actions.exportTimeReportCSV({
       segmentations: [{ segmentationId: 'lesion', label: 'Lesion' }],
@@ -170,9 +170,54 @@ describe('the CSV of a 4D series in a segmentation', () => {
 
     expect(utils.downloadCsv).not.toHaveBeenCalled();
     expect(uiNotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'The 4D series has not finished loading', type: 'error' })
+      expect.objectContaining({
+        message:
+          'Some images of the 4D series are not loaded (dimension group 1). Select Retry in a viewport that shows it.',
+        type: 'error',
+      })
     );
   });
+
+  it.each([true, false])(
+    'has empty cells, not zeros, where the series has no image, and the user is told (summary %s)',
+    summaryStats => {
+      // Group 2 has no image of slice 2, where voxel 13 lies.
+      const { volume, actions, uiNotificationService } = setup({ 2: [2] });
+      addLabelmap(volume, 'lesion', {
+        source: { displaySetId: 'pt4d' },
+        dimensionGroupNumber: 1,
+      });
+      paint('lesion', 1, MASK_VOXELS);
+      actions.exportTimeReportCSV({
+        segmentations: [{ segmentationId: 'lesion', label: 'Lesion' }],
+        summaryStats,
+      });
+
+      const cells = downloadedRows().filter(row => row[1] === 'Lesion');
+      if (summaryStats) {
+        expect(cells.map(row => [row[0], row[3]])).toEqual([
+          ['Mean', ''],
+          ['Standard Deviation', ''],
+          ['Min', ''],
+          ['Max', ''],
+        ]);
+        expect(cells.every(row => row[2] !== '' && row[4] !== '')).toBe(true);
+      } else {
+        const [first, , third] = valuesOf(13);
+        expect(cells.map(row => row.slice(2))).toEqual([
+          valuesOf(5).map(String),
+          [String(first), '', String(third)],
+        ]);
+      }
+      expect(uiNotificationService.show).toHaveBeenCalledTimes(1);
+      expect(uiNotificationService.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          message: expect.stringContaining('Lesion in dimension group 2'),
+        })
+      );
+    }
+  );
 
   it('is not written for a mask on another grid, and the user is told why', () => {
     const { volume, actions, uiNotificationService } = setup();

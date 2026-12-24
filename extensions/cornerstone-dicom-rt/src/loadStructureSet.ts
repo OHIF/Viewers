@@ -128,13 +128,13 @@ export async function loadStructureSet(
   return loadedSops;
 }
 
-/** The contours of an RTSTRUCT that the viewer keeps but cannot show, by ROI. */
+/** The contours of an RTSTRUCT that the viewer keeps but does not show, by ROI. */
 type CarriedContours = { ROINumber: number; ROIName?: string; types: string[] }[];
 
 /**
- * Tells the user which contours of the RTSTRUCT are not shown: Cornerstone
- * holds closed and open planar contours only. They are not lost: a save of
- * the structure set writes them back unchanged.
+ * Tells the user which contours of the RTSTRUCT are not shown: the viewer gives
+ * Cornerstone closed and open planar contours only. They are not lost: a save
+ * that succeeds includes them. It is refused for a marker and a hole in one ROI.
  */
 function warnOfCarriedContours(
   servicesManager: AppTypes.ServicesManager,
@@ -152,7 +152,7 @@ function warnOfCarriedContours(
   });
   const message =
     `${what} has contours that the viewer cannot show: ${rois.join('; ')}. ` +
-    'They are kept, and saving the structure set writes them back unchanged.';
+    'They are kept, and a successful save of the structure set includes them.';
   console.warn(message);
   servicesManager.services.uiNotificationService?.show({
     title: 'RTSTRUCT contours not shown',

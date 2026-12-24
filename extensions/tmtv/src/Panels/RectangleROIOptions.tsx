@@ -1,5 +1,6 @@
 import React, { useReducer } from 'react';
 import { useAssignedPet, usePetUnit } from './useAssignedPet';
+import type { PetUnit } from '../utils/petVolume';
 import { Button } from '@ohif/ui-next';
 import ROIThresholdConfiguration, {
   ROI_STAT,
@@ -59,7 +60,7 @@ function RectangleROIOptions() {
   ) : null;
 }
 
-function ThresholdOptions({ unit }: { unit: 'SUV' | 'native' }) {
+function ThresholdOptions({ unit }: { unit: PetUnit }) {
   const { commandsManager } = useSystem();
   const { segmentationsWithRepresentations, activeSegmentationId } =
     useActiveViewportSegmentationRepresentations();

@@ -58,8 +58,13 @@ const SegmentationCollapsedDropdownMenu = ({ children }: { children: React.React
 // Selector component - for the segmentation selection dropdown
 const SegmentationCollapsedSelector = () => {
   const { t } = useTranslation('SegmentationPanel');
-  const { data, onSegmentationClick, segmentationRepresentationTypes } =
-    useSegmentationTableContext('SegmentationCollapsedSelector');
+  const {
+    data,
+    activeSegmentationId,
+    disableEditing,
+    onSegmentationClick,
+    segmentationRepresentationTypes,
+  } = useSegmentationTableContext('SegmentationCollapsedSelector');
   // This selector is only ever rendered inside SegmentationCollapsedRoot, which
   // provides the context, so a missing context is a wiring mistake rather than a
   // supported state. Assert here rather than in the hook, so the error names the
@@ -70,7 +75,7 @@ const SegmentationCollapsedSelector = () => {
       'SegmentationCollapsedSelector must be rendered inside a SegmentationExpandedProvider'
     );
   }
-  const { segmentation } = expandedContext;
+  const { segmentation, representation } = expandedContext;
 
   if (!data?.length) {
     return null;
@@ -92,20 +97,30 @@ const SegmentationCollapsedSelector = () => {
     ? `-${segmentationRepresentationTypes[0]}`
     : '';
 
+  // The panel can show an editable segmentation that is not the edit target. The
+  // select ignores a choice equal to its value, so the value stays empty, with the
+  // label as the placeholder, until the user explicitly chooses the segmentation.
+  const awaitsChoice =
+    !disableEditing &&
+    segmentation?.editable === true &&
+    !representation?.readOnly &&
+    segmentation.segmentationId !== activeSegmentationId;
+  const label = <SegmentationLabel segmentation={segmentation} />;
+
   return (
     <Select
       onValueChange={value => onSegmentationClick(value)}
-      value={segmentation?.segmentationId}
+      value={awaitsChoice ? '' : segmentation?.segmentationId}
     >
       <SelectTrigger
         className="w-full overflow-hidden"
         data-cy={`segmentation-select${dataCyTypeSuffix}`}
       >
         <SelectValue
-          placeholder={t('Select a segmentation')}
+          placeholder={segmentation ? label : t('Select a segmentation')}
           data-cy={`segmentation-select-value${dataCyTypeSuffix}`}
         >
-          <SegmentationLabel segmentation={segmentation} />
+          {label}
         </SelectValue>
       </SelectTrigger>
       <SelectContent>

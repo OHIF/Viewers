@@ -10,7 +10,10 @@ import { vec3 } from 'gl-matrix';
 export type ImageViewport = PlanarViewport | VideoViewport | VolumeViewport3D;
 
 export type ImageSliceData = {
+  /** The slice on display, which `imageId` names. */
   sliceIndex: number;
+  /** The slice asked for. A scroll gets here before its image does. */
+  requestedIndex: number;
   numberOfSlices: number;
   imageId?: string;
   imageIds: string[];
@@ -70,15 +73,29 @@ export function observeSlice(viewport: ImageViewport) {
   function read(previous?: ImageSliceData): ImageSliceData {
     const zoom = viewport.getZoom();
     if (viewport instanceof VolumeViewport3D) {
-      return { ...empty, zoom, sliceIndex: 0, numberOfSlices: 0 };
+      return { ...empty, zoom, sliceIndex: 0, requestedIndex: 0, numberOfSlices: 0 };
     }
-    const sliceIndex = viewport.getSliceIndex();
+    const requestedIndex = viewport.getSliceIndex();
     const imageId = viewport.getCurrentImageId();
     const numberOfSlices = viewport.getNumberOfSlices();
     if (viewport instanceof VideoViewport) {
       // The frames of a stream have no cached images to mark and no patient directions.
-      return { ...empty, zoom, sliceIndex, imageId, numberOfSlices };
+      // The view reference names the played range during playback, not the frame on display.
+      // That frame is another one than asked for only during a seek, so playback never
+      // searches the frames. A slice is one scroll step, which can be several frames.
+      const frames = viewport.getImageIds();
+      const isShown = frames[viewport.getCurrentImageIdIndex()] === imageId;
+      const shownFrame = isShown ? -1 : frames.indexOf(imageId);
+      return {
+        ...empty,
+        zoom,
+        sliceIndex: shownFrame < 0 ? requestedIndex : (shownFrame * numberOfSlices) / frames.length,
+        requestedIndex,
+        imageId,
+        numberOfSlices,
+      };
     }
+    const sliceIndex = viewport.getViewReference().sliceIndex ?? requestedIndex;
     const reuseOrder =
       previous &&
       previous.numberOfSlices === numberOfSlices &&
@@ -91,6 +108,7 @@ export function observeSlice(viewport: ImageViewport) {
     return {
       zoom,
       sliceIndex,
+      requestedIndex,
       imageId,
       numberOfSlices,
       imageIds,
@@ -121,6 +139,7 @@ export function observeSlice(viewport: ImageViewport) {
         if (
           !reset &&
           snapshot.sliceIndex === next.sliceIndex &&
+          snapshot.requestedIndex === next.requestedIndex &&
           snapshot.numberOfSlices === next.numberOfSlices &&
           snapshot.imageId === next.imageId &&
           snapshot.zoom === next.zoom &&

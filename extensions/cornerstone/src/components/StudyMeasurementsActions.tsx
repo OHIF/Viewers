@@ -30,7 +30,8 @@ export function StudyMeasurementsActions({ items, StudyInstanceUID, measurementF
           size="sm"
           variant="ghost"
           className="pl-1.5"
-          onClick={() => {
+          onClick={e => {
+            e.stopPropagation();
             // Include hidden rows in the selected group.
             commandsManager.runCommand('downloadCSVMeasurementsReport', {
               StudyInstanceUID,

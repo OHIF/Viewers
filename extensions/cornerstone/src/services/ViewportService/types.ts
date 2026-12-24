@@ -63,6 +63,11 @@ export type ViewportRenderState = Readonly<{
   requested?: ViewportContent;
   /** What the Cornerstone viewport shows, from its last DISPLAY_SETS_CHANGED. */
   committed?: ViewportCommittedContent;
+  /**
+   * The images that the volumes of the pane lack since their load ended: a mount commits before
+   * its images are in, so a pane without any of them is `rendered`. `retryImages` loads them.
+   */
+  missingImages?: 'some' | 'all';
   error?: unknown;
 }>;
 

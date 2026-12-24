@@ -40,6 +40,11 @@ export type MeasurementMappingSpec = {
   primary: (context: MeasurementContext) => string[];
   /** The report columns of the measurement, between its type and its frame of reference. */
   report?: (context: MeasurementContext) => { columns: string[]; values: unknown[] };
+  /**
+   * The lines of the row while the values of the annotation are out of date, in place of
+   * them and of the image. It has no report then. Undefined while the values are right.
+   */
+  outdatedMessage?: (annotationUID: string) => string[] | undefined;
 };
 
 type ValueTypeOf = (toolName: string) => string | undefined;
@@ -187,8 +192,11 @@ export function createMeasurementMapping(spec: MeasurementMappingSpec) {
         throw new Error(`No display set shows ${toolName} ${annotationUID}`);
       }
 
-      const results = (csAnnotation.get(annotationUID)?.getMeasurements() ??
-        []) as readonly MeasurementResultValues[];
+      const outdatedMessage = spec.outdatedMessage?.(annotationUID);
+      const isOutdated = outdatedMessage !== undefined;
+      const results = (
+        isOutdated ? [] : (csAnnotation.get(annotationUID)?.getMeasurements() ?? [])
+      ) as readonly MeasurementResultValues[];
       const context: MeasurementContext = {
         annotation,
         results,
@@ -212,12 +220,19 @@ export function createMeasurementMapping(spec: MeasurementMappingSpec) {
         displaySetInstanceUID: reference.displaySet?.displaySetInstanceUID,
         label: data.label,
         displayText: {
-          primary: spec.primary(context),
-          secondary: reference.displaySet ? [seriesText(context)] : [],
+          primary: isOutdated ? outdatedMessage : spec.primary(context),
+          // The image of the old values is not where the new ones will be.
+          secondary: !reference.displaySet
+            ? []
+            : [isOutdated ? `S: ${reference.displaySet.SeriesNumber ?? ''}` : seriesText(context)],
         },
         results,
         type: getValueTypeFromToolType?.(toolName),
         getReport: () => {
+          // Asked again: a caller can keep the measurement while its values go out of date.
+          if (isOutdated || spec.outdatedMessage?.(annotationUID) !== undefined) {
+            throw new Error(`${toolName} ${annotationUID} is outdated: measure it again first.`);
+          }
           const columns = ['AnnotationType'];
           const values: unknown[] = [spec.reportType];
           const own = spec.report?.(context);

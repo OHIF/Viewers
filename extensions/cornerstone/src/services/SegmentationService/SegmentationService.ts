@@ -31,11 +31,13 @@ import i18n from '@ohif/i18n';
 import { EasingFunctionEnum, EasingFunctionMap } from '../../utils/transitions';
 import { mapROIContoursToRTStructData } from './RTSTRUCT/mapROIContoursToRTStructData';
 import { createImageIdLookup } from './RTSTRUCT/contourImageReferences';
+import { noteImportedLines } from './RTSTRUCT/heldContours';
 import {
   RT_ROI_PROVENANCE,
   RT_STRUCTURE_SET_PROVENANCE,
   asArray,
   copyDicomAttributes,
+  readROIProvenance,
 } from './RTSTRUCT/rtStructProvenance';
 import {
   buildSEGLabelmapData,
@@ -57,7 +59,7 @@ const {
   Surface: SURFACE,
 } = csToolsEnums.SegmentationRepresentations;
 
-// A segment index must fit both an editable Uint16 labelmap and a DICOM SEG number.
+// The largest Segment Number of a DICOM SEG.
 const MAX_SEGMENT_INDEX = 0xffff;
 
 type RepresentationType = csToolsEnums.SegmentationRepresentations;
@@ -471,10 +473,15 @@ class SegmentationService extends PubSubService {
     if (!referencedImageIds?.length) {
       throw new Error(`Display set ${displaySet.displaySetInstanceUID} has no images to segment`);
     }
-    const imageIds = createLabelFrames(
-      referencedImageIds,
-      each ? csEnums.VoxelManagerEnum.RLE : undefined
-    );
+    // Cornerstone adds a layer when the labels of an 8-bit one run out. That layer
+    // is dense, so the sparse frames of a 4D series get wide labels, at no cost.
+    const frames = each
+      ? imageLoader.createAndCacheDerivedImages(referencedImageIds, {
+          targetBuffer: { type: 'Uint16Array' },
+          voxelRepresentation: csEnums.VoxelManagerEnum.RLE,
+        })
+      : imageLoader.createAndCacheDerivedLabelmapImages(referencedImageIds);
+    const imageIds = frames.map(frame => frame.imageId);
     this._undrawn.add(segmentationId);
     try {
       this._add(
@@ -611,7 +618,7 @@ class SegmentationService extends PubSubService {
    * RTSTRUCT says beyond points, labels and colors is kept as provenance (see
    * `RTSTRUCT/rtStructProvenance`), so that a save writes the same ROI
    * numbers, observations, generation algorithms and contour references. The
-   * contours that Cornerstone cannot hold (POINT, OPEN_NONPLANAR) are kept
+   * contours that are not given to Cornerstone (POINT, OPEN_NONPLANAR) are kept
    * there too, not shown: `rtDisplaySet.carriedContours` lists them by ROI.
    */
   public async createSegmentationForRTDisplaySet(
@@ -708,7 +715,7 @@ class SegmentationService extends PubSubService {
         };
       });
 
-      this._addImport(
+      const imported = this._addImport(
         rtDisplaySet,
         'RTSTRUCT',
         options.owner,
@@ -747,6 +754,22 @@ class SegmentationService extends PubSubService {
         },
         { geometryIds: allocated }
       );
+      try {
+        for (const { segmentIndex, data } of rois) {
+          // The store holds a copy of the provenance. A listener can have removed it already.
+          const provenance = readROIProvenance(
+            this.getSegmentation(segmentationId)?.segments[segmentIndex]
+          );
+          if (provenance) {
+            noteImportedLines(segmentationId, provenance, data);
+          }
+        }
+      } catch (error) {
+        if (this._imports.get(segmentationId) === imported) {
+          this._closeImport(imported);
+        }
+        throw error;
+      }
     } catch (error) {
       // A failed import must leave no partial structure set behind on retry.
       releaseGeometries(allocated);
@@ -878,16 +901,7 @@ class SegmentationService extends PubSubService {
       this._leftBehind.add(imported);
       return false;
     }
-    if (this.getSegmentation(segmentationId)) {
-      this._unload({ segmentationId });
-      if (this.getSegmentation(segmentationId)) {
-        return false;
-      }
-    }
-    // Without listeners, after `destroy`, no one heard of the removal.
-    this._forget(segmentationId);
-    this._removeEmptyCollection(imported.collectionId);
-    return true;
+    return this._closeImport(imported);
   }
 
   /**
@@ -1061,6 +1075,12 @@ class SegmentationService extends PubSubService {
   /**
    * Add one segment, selected unless `active` is false. Undoable. Returns the
    * index, or false when the segmentation refuses the change.
+   *
+   * Its label in the voxels can be another number than its index. To write
+   * voxels, read `segmentBindings` of the labelmap after this call.
+   *
+   * @throws RangeError for an invalid index, and when the cache has no room for
+   *   the layer that a segment needs once the labels of the others run out
    */
   public addSegment(
     segmentationId: string,
@@ -1088,9 +1108,6 @@ class SegmentationService extends PubSubService {
     if (!Number.isInteger(segmentIndex) || segmentIndex < 1 || segmentIndex > MAX_SEGMENT_INDEX) {
       throw new RangeError('Segment index must be an integer between 1 and 65535');
     }
-    if (!this._makeRoomFor(segmentationId, segmentIndex)) {
-      return false;
-    }
     const added = cstSegmentation.addSegment(
       segmentationId,
       {
@@ -1099,7 +1116,7 @@ class SegmentationService extends PubSubService {
         ...(config.color ? { color: [...config.color] as cstTypes.Segment['color'] } : {}),
         ...(config.cachedStats ? { cachedStats: config.cachedStats } : {}),
       },
-      { select: config.active !== false, recordHistory: true }
+      { select: config.active !== false }
     );
     if (added === false) {
       return false;
@@ -1118,13 +1135,12 @@ class SegmentationService extends PubSubService {
   public removeSegment(
     segmentationId: string,
     segmentIndex: number,
-    options: { skipRecordingHistory?: boolean; viewportId?: string } = {}
+    options: { viewportId?: string } = {}
   ): boolean {
     if (!this.checkAccess('delete', { segmentationId, segmentIndex }, options.viewportId).allowed) {
       return false;
     }
     return cstSegmentation.removeSegment(segmentationId, segmentIndex, {
-      recordHistory: !options.skipRecordingHistory,
       setNextSegmentAsActive: true,
     });
   }
@@ -1144,11 +1160,7 @@ class SegmentationService extends PubSubService {
   ): boolean {
     return (
       this.checkAccess('edit', { segmentationId, segmentIndex }, viewportId).allowed &&
-      cstSegmentation.updateSegment(
-        { segmentationId, segmentIndex },
-        { label },
-        { recordHistory: true }
-      )
+      cstSegmentation.updateSegment({ segmentationId, segmentIndex }, { label })
     );
   }
 
@@ -1167,7 +1179,7 @@ class SegmentationService extends PubSubService {
     const value = [...color] as cstTypes.Segment['color'];
     if (this.checkAccess('edit', target, viewportId).allowed) {
       this._showStoredColors(segmentationId, [segmentIndex]);
-      return cstSegmentation.updateSegment(target, { color: value }, { recordHistory: true });
+      return cstSegmentation.updateSegment(target, { color: value });
     }
     const segment = cstSegmentation.get(segmentationId)?.segment(segmentIndex);
     // In a review pane color is presentation only, scoped to that pane.
@@ -1620,6 +1632,20 @@ class SegmentationService extends PubSubService {
     this._forget(segmentationId);
   }
 
+  /** Unload an import with its frames, contours and collection. False when it stays. */
+  private _closeImport({ segmentationId, collectionId }: SegmentationImport): boolean {
+    if (this.getSegmentation(segmentationId)) {
+      this._unload({ segmentationId });
+      if (this.getSegmentation(segmentationId)) {
+        return false;
+      }
+    }
+    // Without listeners, after `destroy`, no one heard of the removal.
+    this._forget(segmentationId);
+    this._removeEmptyCollection(collectionId);
+    return true;
+  }
+
   /** Cornerstone publishes the addition synchronously. A listener can
    * inspect or release the import before addSegmentations returns. */
   private _addImport(
@@ -1628,7 +1654,7 @@ class SegmentationService extends PubSubService {
     owner: object | undefined,
     input: cstTypes.SegmentationPublicInput,
     { imageIds, geometryIds }: { imageIds?: string[]; geometryIds?: string[] }
-  ) {
+  ): SegmentationImport {
     const { segmentationId, collectionId } = input;
     const imported: SegmentationImport = Object.freeze({
       segmentationId,
@@ -1663,6 +1689,7 @@ class SegmentationService extends PubSubService {
       }
       throw error;
     }
+    return imported;
   }
 
   /**
@@ -1702,46 +1729,6 @@ class SegmentationService extends PubSubService {
       return;
     }
     this._unload({ collectionId });
-  }
-
-  /**
-   * The frames of a loaded SEG hold 8-bit labels. When the layer that takes new
-   * segments has none left, an empty 16-bit layer takes them from here on.
-   * Cornerstone refuses that layer while a segment is locked (false).
-   */
-  private _makeRoomFor(segmentationId: string, segmentIndex: number): boolean {
-    const segmentation = this._require(segmentationId);
-    const { representationData } = segmentation;
-    const labelmap = representationData.Labelmap;
-    const layer = labelmap?.labelmaps?.[labelmap.primaryLabelmapId];
-    if (!layer?.referencedImageIds?.length || hasFreeLabel(segmentation, segmentIndex)) {
-      return true;
-    }
-    const { referencedImageIds } = layer;
-    const imageIds = createLabelFrames(referencedImageIds);
-    const labelmapId = `${segmentationId}-layer-${csUtils.uuidv4()}`;
-    const labelmaps = {
-      ...labelmap.labelmaps,
-      [labelmapId]: { labelmapId, storageKind: 'stack' as const, imageIds, referencedImageIds },
-    };
-    const added = cstSegmentation.updateSegmentations([
-      {
-        segmentationId,
-        payload: {
-          representationData: {
-            ...representationData,
-            Labelmap: { ...labelmap, labelmaps, primaryLabelmapId: labelmapId },
-          },
-        },
-      },
-    ]);
-    if (!added) {
-      releaseImages(imageIds);
-      return false;
-    }
-    const owned = this._ownedImageIds.get(segmentationId) ?? [];
-    this._ownedImageIds.set(segmentationId, [...owned, ...imageIds]);
-    return true;
   }
 
   /**
@@ -1973,7 +1960,11 @@ class SegmentationService extends PubSubService {
   private _onSegmentationDataModified = (evt: Event) => {
     const { detail } = evt as CustomEvent;
     const { segmentationId, segmentIndex, voxelsUnchanged, dimensionGroupNumber } = detail;
-    if (this._isLabelmapEdit(detail)) {
+    // A phase switch omits `modifiedSlicesToUse`. A voxel edit includes the key even when its
+    // value is undefined.
+    const dimensionGroupChanged =
+      dimensionGroupNumber !== undefined && !('modifiedSlicesToUse' in detail);
+    if (!dimensionGroupChanged && this._isLabelmapEdit(detail)) {
       this._markEdited(segmentationId);
     }
     this._broadcastEvent(EVENTS.SEGMENTATION_DATA_MODIFIED, {
@@ -1981,19 +1972,17 @@ class SegmentationService extends PubSubService {
       segmentIndex,
       voxelsUnchanged,
       dimensionGroupNumber,
+      ...(dimensionGroupChanged && { dimensionGroupChanged }),
     });
   };
 
   /**
    * Cornerstone also sends its data event for a labelmap derived from contours,
-   * for a 4D labelmap that moves to another dimension group, and for the
-   * deletion of an empty segment. Contours report their own edits.
+   * and for the deletion of an empty segment. Contours report their own edits.
    */
   private _isLabelmapEdit(detail): boolean {
     const { segmentationId, voxelsUnchanged, dimensionGroupNumber, modifiedSlicesToUse } = detail;
-    // Only an edit names its slices, if just as undefined.
-    const changedGroup = dimensionGroupNumber !== undefined && !('modifiedSlicesToUse' in detail);
-    if (voxelsUnchanged || changedGroup || this._editedAs(segmentationId) !== LABELMAP) {
+    if (voxelsUnchanged || this._editedAs(segmentationId) !== LABELMAP) {
       return false;
     }
     return (
@@ -2073,35 +2062,6 @@ function highlightPrefix(segmentationId: string, segmentIndex: number): string {
 export default SegmentationService;
 export { EVENTS };
 export type { SavedInstance, SaveState };
-
-/**
- * Empty labelmap frames. Cornerstone's labelmap loader forces 8-bit values, and
- * a layer that is edited must hold labels beyond 255.
- */
-function createLabelFrames(
-  referencedImageIds: string[],
-  voxelRepresentation = imageLoader.getDefaultLabelmapVoxelRepresentation()
-): string[] {
-  return imageLoader
-    .createAndCacheDerivedImages(referencedImageIds, {
-      targetBuffer: { type: 'Uint16Array' },
-      voxelRepresentation,
-    })
-    .map(frame => frame.imageId);
-}
-
-/** Whether the layer that takes new segments has a label for this one. */
-function hasFreeLabel(segmentation: cstTypes.Segmentation, segmentIndex: number): boolean {
-  try {
-    cstSegmentation.helpers.getLabelValueForSegment(segmentation, segmentIndex);
-    return true;
-  } catch (error) {
-    if (error instanceof RangeError) {
-      return false;
-    }
-    throw error;
-  }
-}
 
 /** Drop frames this session created. A frame already gone is skipped. */
 function releaseImages(imageIds: Iterable<string>): void {

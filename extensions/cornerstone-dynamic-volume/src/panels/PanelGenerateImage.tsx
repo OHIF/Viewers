@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useCine, useViewportGrid } from '@ohif/ui-next';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 import { Enums, eventTarget } from '@cornerstonejs/core';
 
 import DynamicVolumeControls from './DynamicVolumeControls';
 import {
   getDynamicVolume,
+  getIncompleteDimensionGroups,
   getShownDimensionGroup,
   getUnloadedDimensionGroups,
   paneShows,
@@ -36,6 +38,14 @@ function tryComputeImage(compute: () => ComputedDisplaySet): {
   }
 }
 type VolumeEvent = CustomEvent<{ volumeId?: string }>;
+
+/** The dimension groups that are not in, and the state of the load that brings them. */
+function readLoad(volume: DynamicVolume | undefined) {
+  return {
+    unloadedDimensionGroups: volume ? getUnloadedDimensionGroups(volume) : [],
+    state: volume ? cornerstoneUtils.getVolumeLoadState(volume) : undefined,
+  };
+}
 
 /**
  * The controls of the 4D series: its playback and its dimension group in the
@@ -74,9 +84,7 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
     volume?.numDimensionGroups ?? 1,
   ]);
   const [dimensionGroupNumber, setDimensionGroupNumber] = useState<number | undefined>(undefined);
-  const [unloadedDimensionGroups, setUnloadedDimensionGroups] = useState<number[]>(() =>
-    volume ? getUnloadedDimensionGroups(volume) : []
-  );
+  const [load, setLoad] = useState(() => readLoad(volume));
 
   const playback = cines?.[activeViewportId];
   const isPlaying = playback?.isPlaying ?? false;
@@ -112,25 +120,34 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
     return unsubscribe;
   }, [content, cornerstoneViewportService, displaySetService, volume]);
 
-  // The dimension groups of the 4D series that have not loaded yet.
+  // The dimension groups of the 4D series that have not loaded, and whether they still can.
   useEffect(() => {
     if (!volume) {
       return;
     }
-    const update = () => setUnloadedDimensionGroups(getUnloadedDimensionGroups(volume));
+    const update = () => setLoad(readLoad(volume));
     const onLoaded = (evt: Event) => {
       if ((evt as VolumeEvent).detail?.volumeId === volume.volumeId) {
         update();
       }
     };
+    const events = [
+      Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED,
+      Enums.Events.IMAGE_VOLUME_LOADING_COMPLETED,
+      Enums.Events.IMAGE_VOLUME_LOADING_CANCELLED,
+    ];
     update();
-    eventTarget.addEventListener(Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED, onLoaded);
-    eventTarget.addEventListener(Enums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onLoaded);
+    events.forEach(event => eventTarget.addEventListener(event, onLoaded));
+    // A pane that mounts the series again asks for the images that failed.
+    const { unsubscribe } = cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+      update
+    );
     return () => {
-      eventTarget.removeEventListener(Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED, onLoaded);
-      eventTarget.removeEventListener(Enums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onLoaded);
+      events.forEach(event => eventTarget.removeEventListener(event, onLoaded));
+      unsubscribe();
     };
-  }, [volume]);
+  }, [volume, cornerstoneViewportService]);
 
   // The dimension group that the active pane shows: its own, or the shared one.
   useEffect(() => {
@@ -240,7 +257,9 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
       onDynamicClick={isComputedShown ? onDynamicClick : null}
       onDoubleRangeChange={setDimensionGroupRange}
       rangeValues={dimensionGroupRange}
-      unloadedDimensionGroups={volume ? unloadedDimensionGroups : []}
+      unloadedDimensionGroups={volume ? load.unloadedDimensionGroups : []}
+      incompleteDimensionGroups={volume ? getIncompleteDimensionGroups(volume) : []}
+      loadState={load.state}
     />
   );
 }

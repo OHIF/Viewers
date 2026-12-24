@@ -6,7 +6,6 @@ import {
   imageLoader,
   utilities as csUtils,
 } from '@cornerstonejs/core';
-import type { Types as csTypes } from '@cornerstonejs/core';
 import * as cornerstoneTools from '@cornerstonejs/tools';
 import {
   getBidirectionalMeasurement,
@@ -18,6 +17,16 @@ import {
   withoutBidirectionalStats,
   type SegmentCachedStats,
 } from './updateSegmentationStats';
+import { hasSharedShapes } from './maskDimensionGroups';
+import {
+  getOutdatedBidirectionals,
+  getOutdatedMark,
+  isBidirectionalOutdated,
+  markOutdated,
+  settleMeasured,
+} from './outdatedBidirectionals';
+import { getShownDimensionGroup } from './shownDimensionGroup';
+import { getVolumeLoadState, noteVolumeLoadEnded } from './volumeLoadState';
 
 type Unsubscribe = () => void;
 type Annotation = cornerstoneTools.Types.Annotation;
@@ -42,6 +51,37 @@ type Pending = {
   segmentGroups?: Map<number, number>;
   /** The source loads again after a metadata change: measure once it is in. */
   afterReload?: boolean;
+  /** While the job runs. An edit of one segment changes it, and the others go on. */
+  run?: Run;
+};
+
+/** The segments of a job that runs. */
+type Run = {
+  /** Still to measure. */
+  left: Set<number>;
+  /** Those of them that were edited during the run. */
+  edited: Set<number>;
+  /** The one in the worker, until an edit of it makes the answer old. */
+  current?: number;
+  /** Measured, and not stored yet. */
+  measured: Map<number, Measurement>;
+};
+
+/** The native statistics of a segment, and what they were measured in. */
+type Measurement = {
+  segmentIndex: number;
+  /** Tells the segment from a later one with the same number. */
+  segmentUID: string | undefined;
+  viewportId: string | undefined;
+  viewport: unknown;
+  /**
+   * The dimension group that the pane showed when the worker call started,
+   * which is when Cornerstone samples it. A cine can move the pane before the
+   * worker answers: this stays the group of the result, and nobody asks the
+   * pane again.
+   */
+  sampledGroup: number | undefined;
+  stats: Awaited<ReturnType<AppTypes.Services['segmentationService']['computeSegmentStatistics']>>;
 };
 
 /** The source display set of a labelmap, as the statistics read it. */
@@ -61,8 +101,8 @@ type Source = {
 
 /**
  * Whether the data of a source is in for its statistics: now, after a load
- * that is still running, or not in this load at all (a frame or an image
- * failed), so that measuring would read missing values.
+ * that is still to run or to end, or not at all (a load ended without a frame
+ * or an image), so that measuring would read missing values.
  */
 type Readiness = 'ready' | 'waiting' | 'unavailable';
 
@@ -73,6 +113,9 @@ const ALL = 'all' as const;
 
 /** Image loads of a reloaded source that run at once. */
 const RELOAD_CONCURRENCY = 4;
+
+/** Results that a job stores before its last segment is measured. Each time, twice as many. */
+const FIRST_ROUND = 16;
 
 function segmentIndicesOf(segmentation: AppTypes.Segmentation.SegmentationData): number[] {
   return Object.keys(segmentation.segments)
@@ -102,23 +145,57 @@ function isPoint(value: unknown): value is [number, number, number] {
 }
 
 /**
- * Whether the voxels of a volume are all in at full resolution: complete,
- * still loading (or stopped, to load later), or finished without some of
- * them, which waiting does not bring back.
+ * Whether the reader or an import protects an annotation, by a lock of its own
+ * or of its segment. Cornerstone refuses to remove it then, and tells the user.
  */
-function volumeReadiness(volume: csTypes.IImageVolume): Readiness {
-  const status = volume.loadStatus;
-  if (!status) {
-    return 'ready';
-  }
-  if (!status.loaded || status.cancelled) {
-    return 'waiting';
-  }
-  // Cornerstone finishes a streaming load even if some frames failed.
-  const complete = volume.imageIds.every(
-    (_, index) => volume.getImageQuality(index) === Enums.ImageQualityStatus.FULL_RESOLUTION
+function isProtected(annotationUID: string): boolean {
+  const live = cornerstoneTools.annotation.get(annotationUID);
+  return !!live && (live.isLocked || live.isReadOnly);
+}
+
+/**
+ * Removes measurements that Cornerstone made of a segment which is not there
+ * any more. Nobody asked for it, so it never overrides a lock, and never tries
+ * one: the refusal would show the user a warning.
+ *
+ * @returns those that stay, because they are protected
+ */
+function removeMeasurements(records: Annotation[]): Annotation[] {
+  return records.filter(
+    ({ annotationUID }) =>
+      isProtected(annotationUID) ||
+      !cornerstoneTools.annotation.state.removeAnnotation(annotationUID)
   );
-  return complete ? 'ready' : 'unavailable';
+}
+
+/**
+ * The bidirectional measurements that an empty segment leaves behind: those
+ * drawn in the dimension group that was measured, and those of the other groups
+ * too when one mask serves them all. A mask with images of its own for each
+ * group can still have the segment there.
+ */
+function measurementsOfEmptySegment(
+  mask: AppTypes.Segmentation.SegmentationData,
+  segmentIndex: number,
+  { imageIds }: Source,
+  shownGroup: number | undefined
+): Annotation[] {
+  const records = getSegmentBidirectionalAnnotations(mask.segmentationId, segmentIndex);
+  const inOtherGroup = ({ metadata }: Annotation) =>
+    !!metadata.dimensionGroupNumber && metadata.dimensionGroupNumber !== shownGroup;
+  if (!records.some(inOtherGroup)) {
+    return records;
+  }
+  const { labelmaps, referencedImageIds } = mask.representationData.Labelmap;
+  const references = Object.values(labelmaps ?? {}).flatMap(
+    layer => layer?.referencedImageIds ?? []
+  );
+  const groups = new Set(
+    (references.length ? references : (referencedImageIds ?? [])).map(imageId =>
+      csUtils.getImageDimensionGroup(imageIds ?? [], imageId)
+    )
+  );
+  return groups.size > 1 ? records.filter(record => !inOtherGroup(record)) : records;
 }
 
 /**
@@ -188,20 +265,31 @@ function listenOnViewportElements(listeners: Array<[string, EventListener]>): Un
  * after an edit, for the segments it changed, once for every segment of a
  * labelmap when it is added (an import, a copy), after a calibration of an
  * image the labelmap is drawn on, and after a metadata change reloads its
- * source. The work is debounced and runs one segment at a time; a newer
- * request for a labelmap drops a result still in flight.
+ * source. The work is debounced and runs one segment at a time. An edit that
+ * changes one segment takes back what was measured of it, and the job goes on
+ * with the others; any other request drops all that is not stored yet.
+ *
+ * Statistics are stored in synchronous rounds. Each store changes the
+ * segmentation, and Cornerstone then draws all its surfaces again: the changes
+ * of one round share a frame. There is one round when all is measured, others
+ * before it in a job of many segments, and one with each edited segment.
  *
  * Statistics are computed in a pane that shows the segmentation, the active
  * one first, so that a 4D series gets the statistics of the dimension group
- * on display; the stored statistics say which dimension group they describe,
- * and a reload measures each segment in that group again.
+ * on display when the measurement starts; the stored statistics say which
+ * dimension group they describe, and a reload measures each segment in that
+ * group again.
  *
  * Statistics are computed only from complete data. A streaming volume is
- * measured once it has every frame at full resolution. A reloaded source
- * that is not a volume in the cache has its images loaded again, here, since
- * the statistics read all of them. When a frame or an image fails, the
- * labelmap has no statistics until its data is all in again: nothing waits
- * for data that will not come, and no partial numbers show.
+ * measured once it has every frame at full resolution, a 4D one once it has
+ * those of the dimension group to measure. A reloaded source that is not a
+ * volume in the cache has its images loaded again, here, since the statistics
+ * read all of them. When a frame or an image fails, the segments that need it
+ * have no statistics until it is in after all: nothing waits for data that
+ * will not come, and no partial numbers show.
+ *
+ * A segment without voxels has no statistics, and loses its bidirectional
+ * measurements. One that is locked stays until the lock goes.
  *
  * A labelmap on images that are measured one by one (a radiograph, an
  * ultrasound, a series that forms no volume) gets an area, in the unit and
@@ -228,23 +316,25 @@ export function setupSegmentStatisticsHandler(
   const pending = new Map<string, Pending>();
   /** The reloaded sources, by display set: their images load again for the statistics. */
   const reloads = new Map<string, Reload>();
+  /** The segments of the measurements that only a lock keeps, by annotation. */
+  const keptByLock = new Map<string, { segmentationId: string; segmentIndex: number }>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let stopped = false;
 
-  const shownGroup = (viewportId: string | undefined): number | undefined => {
-    const viewport = viewportId
-      ? cornerstoneViewportService?.getCornerstoneViewport(viewportId)
-      : undefined;
-    try {
-      return viewport?.getViewReference?.()?.dimensionGroupNumber;
-    } catch {
-      return undefined;
-    }
-  };
+  const liveViewport = (viewportId: string | undefined) =>
+    (viewportId && cornerstoneViewportService?.getCornerstoneViewport(viewportId)) || undefined;
+
+  const shownGroup = (viewportId: string | undefined, source: Source): number | undefined =>
+    getShownDimensionGroup(liveViewport(viewportId), source);
 
   /** The pane to compute in: one showing the dimension group that changed, else the active one, else any. */
-  const statisticsViewport = (segmentationId: string, dimensionGroupNumber?: number) => {
+  const statisticsViewport = (
+    segmentationId: string,
+    source: Source,
+    dimensionGroupNumber?: number
+  ) => {
     const showing = segmentationService.getViewportIdsWithSegmentation(segmentationId);
     if (!showing.length) {
       return undefined;
@@ -254,7 +344,7 @@ export function setupSegmentStatisticsHandler(
       ? [active, ...showing.filter(id => id !== active)]
       : showing;
     if (dimensionGroupNumber) {
-      const sameGroup = ordered.find(id => shownGroup(id) === dimensionGroupNumber);
+      const sameGroup = ordered.find(id => shownGroup(id, source) === dimensionGroupNumber);
       if (sameGroup) {
         return sameGroup;
       }
@@ -262,77 +352,137 @@ export function setupSegmentStatisticsHandler(
     return ordered[0];
   };
 
-  const updateSegment = async (
+  /**
+   * Stores what was measured of a segment, beside what it holds by now, or
+   * cleans up an empty one. Returns whether it has statistics.
+   */
+  const storeStatistics = (
     segmentationId: string,
-    segmentIndex: number,
-    viewportId: string | undefined,
+    { segmentIndex, segmentUID, sampledGroup, stats }: Measurement,
     readableText: Record<string, string>,
-    job: Pending,
     source: Source
-  ) => {
-    let stats: Awaited<ReturnType<typeof segmentationService.computeSegmentStatistics>>;
-    try {
-      stats = await segmentationService.computeSegmentStatistics(
-        segmentationId,
-        segmentIndex,
-        viewportId
-      );
-    } catch (error) {
-      console.warn(`Statistics of segment ${segmentIndex} of ${segmentationId} failed`, error);
-      return;
-    }
-    // An edit, a calibration, a reload or a removal can supersede the worker while it runs.
-    if (pending.get(segmentationId) !== job) {
-      return;
-    }
+  ): boolean => {
     const segment = segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
-    if (!segment) {
-      return;
+    if (!segment || segment.segmentUID !== segmentUID) {
+      return false;
     }
     const cachedStats = segment.cachedStats as SegmentCachedStats | undefined;
-    if (!stats) {
-      // The segment is empty: its statistics and its bidirectional measurements go.
-      for (const record of getSegmentBidirectionalAnnotations(segmentationId, segmentIndex)) {
-        cornerstoneTools.annotation.state.removeAnnotation(record.annotationUID);
+    const isEmpty = stats?.count?.value === 0;
+    if (!stats || isEmpty) {
+      // No voxel to measure here. Without statistics at all, the mask has no images in the
+      // sampled group, which says nothing of the segment. The frame that a video shows says
+      // nothing of the other frames either.
+      const stale =
+        isEmpty && !source.video
+          ? measurementsOfEmptySegment(
+              segmentationService.getSegmentation(segmentationId),
+              segmentIndex,
+              source,
+              sampledGroup
+            )
+          : [];
+      const kept = removeMeasurements(stale).map(record => record.annotationUID);
+      kept.forEach(uid => keptByLock.set(uid, { segmentationId, segmentIndex }));
+      // The segment shows no measurement that went, nor one that only its lock keeps.
+      const shown = cachedStats?.bidirectional?.annotationUID;
+      const hidesShown =
+        !!shown &&
+        (kept.includes(shown) || !cornerstoneTools.annotation.state.getAnnotation(shown));
+      if (cachedStats && ('namedStats' in cachedStats || hidesShown)) {
+        const { namedStats: _named, dimensionGroupNumber: _group, ...rest } = cachedStats;
+        segmentationService.setSegmentCachedStats(
+          segmentationId,
+          segmentIndex,
+          (hidesShown && withoutBidirectionalStats(rest)) || rest
+        );
       }
-      if (cachedStats && ('namedStats' in cachedStats || 'bidirectional' in cachedStats)) {
-        const {
-          namedStats: _named,
-          dimensionGroupNumber: _group,
-          bidirectional: _bidirectional,
-          ...rest
-        } = cachedStats;
-        segmentationService.setSegmentCachedStats(segmentationId, segmentIndex, rest);
-      }
-      return;
+      return false;
     }
+    let sized = stats;
     if (source.planar && !source.video) {
-      // The calibration of now: one made while the worker ran has superseded this job.
+      // The calibration of now: one made since the worker started has superseded this job.
       const center = stats.center?.value;
-      stats = withPlanarSize(
+      sized = withPlanarSize(
         stats,
         getSharedPixelArea(source.imageIds, isPoint(center) ? [center] : [])
       );
     }
-    const next = withSegmentStatistics(cachedStats, stats, readableText, shownGroup(viewportId));
+    const next = withSegmentStatistics(cachedStats, sized, readableText, sampledGroup);
     if (next) {
       segmentationService.setSegmentCachedStats(segmentationId, segmentIndex, next);
     }
-    if (viewportId && getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).length) {
-      try {
-        await commandsManager.runCommand('updateSegmentBidirectional', {
-          segmentationId,
-          segmentIndex,
-          viewportId,
-        });
-      } catch (error) {
-        console.warn(`Bidirectional of segment ${segmentIndex} of ${segmentationId} failed`, error);
+    return true;
+  };
+
+  const runBidirectionalUpdate = async (
+    segmentationId: string,
+    segmentIndex: number,
+    viewportId: string
+  ) => {
+    try {
+      await commandsManager.runCommand('updateSegmentBidirectional', {
+        segmentationId,
+        segmentIndex,
+        viewportId,
+      });
+    } catch (error) {
+      console.warn(`Bidirectional of segment ${segmentIndex} of ${segmentationId} failed`, error);
+    }
+  };
+
+  /** Measures the bidirectional of a segment again, if it has one, where its statistics were. */
+  const updateBidirectional = async (
+    segmentationId: string,
+    { segmentIndex, viewportId, viewport, sampledGroup }: Measurement,
+    source: Source
+  ) => {
+    const drawn = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex);
+    // The command draws in the pane as it is now: not in one that moved to another group or was
+    // mounted again meanwhile. A protected measurement keeps its axes, and the user is not
+    // warned of an update nobody asked for. An outdated one is compared: it can be right.
+    if (
+      viewport &&
+      liveViewport(viewportId) === viewport &&
+      shownGroup(viewportId, source) === sampledGroup &&
+      drawn.some(
+        ({ annotationUID }) => !isProtected(annotationUID) || isBidirectionalOutdated(annotationUID)
+      )
+    ) {
+      await runBidirectionalUpdate(segmentationId, segmentIndex, viewportId);
+    }
+  };
+
+  /** Stores what a run has measured in one synchronous round, then updates the bidirectionals. */
+  const storeRound = async (
+    segmentationId: string,
+    { measured, left }: Run,
+    readableText: Record<string, string>,
+    source: Source,
+    isSuperseded: () => boolean
+  ) => {
+    const updated: Measurement[] = [];
+    // A store tells others, and they can edit a segment: that takes its result out of the round.
+    for (const [segmentIndex, measurement] of measured) {
+      if (isSuperseded()) {
+        return;
+      }
+      measured.delete(segmentIndex);
+      if (storeStatistics(segmentationId, measurement, readableText, source)) {
+        updated.push(measurement);
+      }
+    }
+    for (const measurement of updated) {
+      if (isSuperseded()) {
+        return;
+      }
+      // One that was edited since is updated with its next result.
+      if (!left.has(measurement.segmentIndex)) {
+        await updateBidirectional(segmentationId, measurement, source);
       }
     }
   };
 
   const flush = async () => {
-    timer = undefined;
     if (
       stopped ||
       customizationService.getCustomization('panelSegmentation.disableUpdateSegmentationStats')
@@ -344,42 +494,110 @@ export function setupSegmentStatisticsHandler(
       if (pending.get(segmentationId) !== job) {
         continue;
       }
-      const { segmentIndices, dimensionGroupNumber, segmentGroups } = job;
       const segmentation = segmentationService.getSegmentation(segmentationId);
       if (!segmentation) {
         pending.delete(segmentationId);
         continue;
       }
       const source = sourceOf(segmentation);
-      const readiness = readinessOf(source, job);
-      if (readiness === 'waiting') {
-        // The load of the volume, or of the reloaded images, schedules the job again.
-        continue;
-      }
-      if (readiness === 'unavailable') {
-        pending.delete(segmentationId);
-        console.warn(
-          `Segment statistics of ${segmentationId} are not computed: some of the data of its source did not load`
-        );
-        continue;
-      }
       const readableText =
         (customizationService.getCustomization('panelSegmentation.readableText') as Record<
           string,
           string
         >) ?? {};
-      const indices = segmentIndices === ALL ? segmentIndicesOf(segmentation) : [...segmentIndices];
-      for (const segmentIndex of indices) {
-        if (pending.get(segmentationId) !== job) {
+      const run: Run = {
+        left: new Set(
+          job.segmentIndices === ALL ? segmentIndicesOf(segmentation) : job.segmentIndices
+        ),
+        edited: new Set(),
+        measured: new Map(),
+      };
+      // A result does not say which frame of a video it is of: any edit measures all again.
+      job.run = source.video ? undefined : run;
+      const waiting = new Set<number>();
+      let isUnavailable = false;
+      let roundSize = FIRST_ROUND;
+      /** The segment measured last, if it was its turn as an edited one. */
+      let lastEdited: number | undefined;
+      // A calibration, a reload, a removal or an edit of several segments can come at any time.
+      const isSuperseded = () => pending.get(segmentationId) !== job;
+      while (!isSuperseded()) {
+        const left = [...run.left].filter(index => !waiting.has(index));
+        const others = left.filter(index => !run.edited.has(index));
+        const isFull = run.measured.size >= roundSize;
+        if (run.measured.size && (isFull || !others.length || run.measured.has(lastEdited))) {
+          if (isFull) {
+            roundSize *= 2;
+          }
+          await storeRound(segmentationId, run, readableText, source, isSuperseded);
+          continue;
+        }
+        // An edited segment goes first once its edit has rested, but only every second time:
+        // edits that go on and on cannot hold up the others.
+        const edited = timer ? undefined : left.find(index => run.edited.has(index));
+        lastEdited = lastEdited === undefined || !others.length ? edited : undefined;
+        const segmentIndex = lastEdited ?? others[0];
+        if (segmentIndex === undefined) {
           break;
         }
         const viewportId = statisticsViewport(
           segmentationId,
-          segmentGroups?.get(segmentIndex) ?? dimensionGroupNumber
+          source,
+          job.segmentGroups?.get(segmentIndex) ?? job.dimensionGroupNumber
         );
-        await updateSegment(segmentationId, segmentIndex, viewportId, readableText, job, source);
+        const group = shownGroup(viewportId, source);
+        const readiness = readinessOf(source, job, group);
+        if (readiness === 'waiting') {
+          waiting.add(segmentIndex);
+          continue;
+        }
+        if (readiness === 'unavailable') {
+          isUnavailable = true;
+          run.left.delete(segmentIndex);
+          continue;
+        }
+        const sampled = {
+          segmentIndex,
+          segmentUID:
+            segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex]?.segmentUID,
+          viewportId,
+          viewport: liveViewport(viewportId),
+          sampledGroup: group,
+        };
+        run.current = segmentIndex;
+        let measurement: Measurement | undefined;
+        try {
+          const stats = await segmentationService.computeSegmentStatistics(
+            segmentationId,
+            segmentIndex,
+            viewportId
+          );
+          measurement = { ...sampled, stats };
+        } catch (error) {
+          console.warn(`Statistics of segment ${segmentIndex} of ${segmentationId} failed`, error);
+        }
+        if (run.current === segmentIndex) {
+          run.left.delete(segmentIndex);
+          run.edited.delete(segmentIndex);
+          if (measurement) {
+            run.measured.set(segmentIndex, measurement);
+          }
+        }
       }
-      if (pending.get(segmentationId) === job) {
+      if (isUnavailable) {
+        console.warn(
+          `Segment statistics of ${segmentationId} are not computed: some of the data of its source did not load`
+        );
+      }
+      if (isSuperseded()) {
+        continue;
+      }
+      job.run = undefined;
+      if (run.left.size) {
+        // The rest is scheduled again by the load of the volume or of the reloaded images, or is
+        // already, by an edit that has not rested yet.
+        job.segmentIndices = run.left;
+      } else {
         pending.delete(segmentationId);
       }
     }
@@ -390,6 +608,7 @@ export function setupSegmentStatisticsHandler(
       return;
     }
     timer = setTimeout(() => {
+      timer = undefined;
       // One run at a time; edits during a run wait for the next one.
       running = (running ?? Promise.resolve()).then(flush).catch(error => {
         console.warn('Updating segment statistics failed', error);
@@ -404,12 +623,28 @@ export function setupSegmentStatisticsHandler(
     {
       afterReload = false,
       segmentGroups,
-    }: { afterReload?: boolean; segmentGroups?: Map<number, number> } = {}
+      keepsOthers = false,
+    }: {
+      afterReload?: boolean;
+      segmentGroups?: Map<number, number>;
+      /** Nothing changed for the other segments: a job that runs goes on with them. */
+      keepsOthers?: boolean;
+    } = {}
   ) => {
-    // A new entry also invalidates a calculation already in flight; the one in flight keeps its
-    // own fields.
     const previous = pending.get(segmentationId);
-    const entry: Pending = { ...previous, segmentIndices: previous?.segmentIndices ?? new Set() };
+    const run = keepsOthers ? previous?.run : undefined;
+    // A new entry invalidates all that the job has measured, and its calculation in flight.
+    const entry: Pending = run
+      ? previous
+      : { ...previous, run: undefined, segmentIndices: previous?.segmentIndices ?? new Set() };
+    if (run) {
+      run.measured.delete(segmentIndex);
+      run.current = run.current === segmentIndex ? undefined : run.current;
+      // Behind those whose edits rest longer.
+      run.left.delete(segmentIndex);
+      run.left.add(segmentIndex);
+      run.edited.add(segmentIndex);
+    }
     if (!segmentIndex) {
       entry.segmentIndices = ALL;
     } else if (entry.segmentIndices !== ALL) {
@@ -448,15 +683,16 @@ export function setupSegmentStatisticsHandler(
 
   /**
    * Whether a source is in for the statistics of a job. A volume in the cache
-   * is measured once it has every frame. Images are read from the cache as
-   * they are, except after a reload: the reload evicted them, so they load
-   * again here (once for all the labelmaps of the source), and a failure ends
-   * the wait.
+   * is measured once it has every frame, or every frame of the dimension group
+   * to measure. Cornerstone loads the images of a source that is no volume,
+   * except after a reload: the reload evicted them all, so they load again
+   * here (once for all the labelmaps of the source), and a failure ends the wait.
    */
-  function readinessOf(source: Source, job: Pending): Readiness {
+  function readinessOf(source: Source, job: Pending, dimensionGroupNumber?: number): Readiness {
     const volume = source.volumeId ? cache.getVolume(source.volumeId) : undefined;
     if (volume) {
-      return volumeReadiness(volume);
+      const state = getVolumeLoadState(volume, dimensionGroupNumber);
+      return state === 'complete' ? 'ready' : state === 'incomplete' ? 'unavailable' : 'waiting';
     }
     const { displaySetId, imageIds, video } = source;
     if (!job.afterReload || video || !displaySetId || !imageIds?.length) {
@@ -497,6 +733,32 @@ export function setupSegmentStatisticsHandler(
     }
   }
 
+  /** Whether all dimension groups of its source share the shape of a mask. */
+  function isShapeShared(mask: AppTypes.Segmentation.SegmentationData) {
+    const displaySetId = mask.source?.displaySetId;
+    return (
+      !!displaySetId && hasSharedShapes(mask, displaySetService.getDisplaySetByUID(displaySetId))
+    );
+  }
+
+  /**
+   * From now on the measurements of an edited shape are of the old one, whoever may edit them,
+   * until one has the new axes or is found to have them already. An edit in one dimension group
+   * is of the shape of that group alone, unless all of them share one.
+   */
+  function markMeasurements(
+    mask: AppTypes.Segmentation.SegmentationData,
+    segmentIndex: number | undefined,
+    dimensionGroupNumber: number | undefined
+  ) {
+    const records = getSegmentBidirectionalAnnotations(mask.segmentationId, segmentIndex);
+    const inGroup = records.filter(
+      ({ metadata: { dimensionGroupNumber: group } }) =>
+        !dimensionGroupNumber || !group || group === dimensionGroupNumber
+    );
+    markOutdated(inGroup.length < records.length && isShapeShared(mask) ? records : inGroup);
+  }
+
   /** The dimension group that the statistics of each segment describe. */
   function describedGroups(mask: AppTypes.Segmentation.SegmentationData) {
     const groups = new Map<number, number>();
@@ -510,26 +772,86 @@ export function setupSegmentStatisticsHandler(
     return groups;
   }
 
-  /**
-   * A volume load that finished: with every frame, each labelmap on it is
-   * measured; without some, a job that waits for it ends.
-   */
-  function onVolumeLoaded({ detail: { volumeId } }: CustomEvent<{ volumeId: string }>) {
-    const volume = cache.getVolume(volumeId);
-    const readiness = volume ? volumeReadiness(volume) : 'waiting';
-    if (readiness === 'waiting') {
-      return;
-    }
-    for (const mask of segmentationService.getSegmentations()) {
-      if (!mask.representationData.Labelmap || sourceOf(mask).volumeId !== volumeId) {
-        continue;
-      }
-      if (readiness === 'ready') {
-        queue(mask.segmentationId);
-      } else if (pending.has(mask.segmentationId)) {
+  /** The jobs that wait for a volume look at it again. */
+  function onVolumeProgress({ detail: { volumeId } }: CustomEvent<{ volumeId: string }>) {
+    for (const segmentationId of pending.keys()) {
+      const mask = segmentationService.getSegmentation(segmentationId);
+      if (mask && sourceOf(mask).volumeId === volumeId) {
         schedule();
       }
     }
+  }
+
+  /**
+   * A volume load that ended: with every frame, each labelmap on it is
+   * measured; without some, a job that waits for them ends.
+   */
+  function onVolumeLoaded(event: CustomEvent<{ volumeId: string }>) {
+    const { volumeId } = event.detail;
+    const volume = cache.getVolume(volumeId);
+    if (volume) {
+      noteVolumeLoadEnded(volume);
+    }
+    if (!volume || getVolumeLoadState(volume) !== 'complete') {
+      onVolumeProgress(event);
+      return;
+    }
+    for (const mask of segmentationService.getSegmentations()) {
+      if (mask.representationData.Labelmap && sourceOf(mask).volumeId === volumeId) {
+        queue(mask.segmentationId);
+      }
+    }
+  }
+
+  /** The measurements of empty segments whose lock is gone: their segments are looked at again. */
+  function onLocksChanged() {
+    for (const [annotationUID, { segmentationId, segmentIndex }] of [...keptByLock]) {
+      if (!isProtected(annotationUID)) {
+        keptByLock.delete(annotationUID);
+        if (cornerstoneTools.annotation.get(annotationUID)) {
+          queue(segmentationId, segmentIndex, undefined, { keepsOthers: true });
+        }
+      }
+    }
+  }
+
+  /**
+   * A pane that is pinned to a dimension group changes it alone, and no event measures the
+   * masks again, as a change of the series does. The outdated measurements of the group are
+   * updated once panes rest: not for each group that a cine passes.
+   */
+  function onPaneGroupChanged({ detail }: CustomEvent<{ followsVolume: boolean }>) {
+    if (detail.followsVolume) {
+      return;
+    }
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      if (
+        customizationService.getCustomization('panelSegmentation.disableUpdateSegmentationStats')
+      ) {
+        return;
+      }
+      for (const record of getOutdatedBidirectionals()) {
+        const { segmentationId, segmentIndex, dimensionGroupNumber } = record.metadata;
+        const mask = segmentationService.getSegmentation(segmentationId);
+        if (!mask || !dimensionGroupNumber) {
+          continue;
+        }
+        // A protected one is only compared, once, and with the shape of its own group. One of a
+        // shared shape was compared in the group that showed.
+        if (
+          isProtected(record.annotationUID) &&
+          (getOutdatedMark(record)?.compared || isShapeShared(mask))
+        ) {
+          continue;
+        }
+        const source = sourceOf(mask);
+        const viewportId = statisticsViewport(segmentationId, source, dimensionGroupNumber);
+        if (shownGroup(viewportId, source) === dimensionGroupNumber) {
+          void runBidirectionalUpdate(segmentationId, segmentIndex, viewportId);
+        }
+      }
+    }, debounceTime);
   }
 
   /**
@@ -566,8 +888,21 @@ export function setupSegmentStatisticsHandler(
   const stopListeningOnElements = listenOnViewportElements([
     [Enums.Events.IMAGE_SPACING_CALIBRATED, onImageSpacingCalibrated],
   ]);
-  const { IMAGE_VOLUME_LOADING_COMPLETED } = Enums.Events;
-  eventTarget.addEventListener(IMAGE_VOLUME_LOADING_COMPLETED, onVolumeLoaded);
+  const {
+    IMAGE_VOLUME_LOADING_COMPLETED,
+    IMAGE_VOLUME_LOADING_CANCELLED,
+    DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED,
+    VIEWPORT_DIMENSION_GROUP_CHANGED,
+  } = Enums.Events;
+  const listeners = [
+    [IMAGE_VOLUME_LOADING_COMPLETED, onVolumeLoaded],
+    // A volume that left the cache is cancelled: Cornerstone then loads the images it measures.
+    [IMAGE_VOLUME_LOADING_CANCELLED, onVolumeProgress],
+    [DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED, onVolumeProgress],
+    [cornerstoneTools.Enums.Events.ANNOTATION_LOCK_CHANGE, onLocksChanged],
+    [VIEWPORT_DIMENSION_GROUP_CHANGED, onPaneGroupChanged],
+  ] as Array<[string, EventListener]>;
+  listeners.forEach(([name, listener]) => eventTarget.addEventListener(name, listener));
 
   const subscriptions = [
     displaySetService.subscribe(
@@ -600,14 +935,32 @@ export function setupSegmentStatisticsHandler(
       segmentationService.EVENTS.SEGMENTATION_REMOVED,
       ({ segmentationId }) => pending.delete(segmentationId)
     ),
+    // The lock of a segment changes with its segmentation.
+    segmentationService.subscribe(segmentationService.EVENTS.SEGMENTATION_MODIFIED, onLocksChanged),
     segmentationService.subscribe(
       segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
-      ({ segmentationId, segmentIndex, dimensionGroupNumber, voxelsUnchanged }) => {
+      ({
+        segmentationId,
+        segmentIndex,
+        dimensionGroupNumber,
+        voxelsUnchanged,
+        dimensionGroupChanged,
+      }) => {
         const mask = segmentationService.getSegmentation(segmentationId);
         if (mask && !voxelsUnchanged) {
+          // Switching groups changes the displayed voxels but leaves the shape in each group intact.
+          if (!dimensionGroupChanged) {
+            markMeasurements(mask, segmentIndex, dimensionGroupNumber);
+          }
           invalidateStatistics(mask, segmentIndex);
         }
-        queue(segmentationId, segmentIndex, dimensionGroupNumber);
+        // Cornerstone names the segment when an edit of a labelmap changed no other one. It also
+        // names one for contours, but a labelmap made from them is made again as a whole.
+        const { Labelmap } = cornerstoneTools.Enums.SegmentationRepresentations;
+        queue(segmentationId, segmentIndex, dimensionGroupNumber, {
+          keepsOthers:
+            !!segmentIndex && !voxelsUnchanged && mask?.sourceRepresentation === Labelmap,
+        });
       }
     ),
     segmentationService.subscribe(
@@ -624,14 +977,16 @@ export function setupSegmentStatisticsHandler(
   return {
     unsubscribe: () => {
       stopped = true;
-      eventTarget.removeEventListener(IMAGE_VOLUME_LOADING_COMPLETED, onVolumeLoaded);
+      listeners.forEach(([name, listener]) => eventTarget.removeEventListener(name, listener));
       stopListeningOnElements();
       if (timer) {
         clearTimeout(timer);
         timer = undefined;
       }
+      clearTimeout(restTimer);
       pending.clear();
       reloads.clear();
+      keptByLock.clear();
       subscriptions.forEach(subscription => subscription.unsubscribe());
     },
   };
@@ -712,6 +1067,7 @@ export function setupSegmentBidirectionalHandler({
       return;
     }
     const { annotationUID } = record;
+    settleMeasured(record);
     const measurement = getBidirectionalMeasurement(annotationUID, activeViewport());
     if (!measurement) {
       awaiting.add(annotationUID);
@@ -806,28 +1162,57 @@ export function setupSegmentBidirectionalHandler({
 }
 
 /**
- * Removes the bidirectional measurement of a segment that no longer exists,
- * after a segment is deleted.
+ * Removes the bidirectional measurements that name a segment which is not in
+ * their segmentation. Cornerstone takes the ones of a segment with it when it
+ * is deleted, and brings them back with an undo; this is for a segment that
+ * went, or never was, without a delete. A locked one stays until its lock goes.
  */
 export function setupSegmentationModifiedHandler({
   segmentationService,
-}: Pick<AppTypes.Services, 'segmentationService'>): { unsubscribe: Unsubscribe } {
-  return segmentationService.subscribe(
-    segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-    ({ segmentationId }) => {
-      const segmentation = segmentationService.getSegmentation(segmentationId);
-      if (!segmentation) {
-        return;
-      }
-      const segmentIndices = segmentIndicesOf(segmentation);
-      const orphans = getSegmentBidirectionalAnnotations(segmentationId).filter(
+  displaySetService,
+}: Pick<AppTypes.Services, 'segmentationService' | 'displaySetService'>): {
+  unsubscribe: Unsubscribe;
+} {
+  const removeOrphans = (segmentationId: string) => {
+    const segmentation = segmentationService.getSegmentation(segmentationId);
+    if (!segmentation) {
+      return;
+    }
+    const segmentIndices = segmentIndicesOf(segmentation);
+    const kept = removeMeasurements(
+      getSegmentBidirectionalAnnotations(segmentationId).filter(
         annotation => !segmentIndices.includes(annotation.metadata.segmentIndex as number)
-      );
-      for (const annotation of orphans) {
-        cornerstoneTools.annotation.state.removeAnnotation(annotation.annotationUID);
+      )
+    );
+    const displaySetId = segmentation.source?.displaySetId;
+    if (
+      kept.length &&
+      displaySetId &&
+      hasSharedShapes(segmentation, displaySetService.getDisplaySetByUID(displaySetId))
+    ) {
+      markOutdated(kept);
+    }
+  };
+  const onUnlocked = ((event: CustomEvent<{ removed?: string[] }>) => {
+    for (const annotationUID of event.detail.removed ?? []) {
+      const target = segmentOf(cornerstoneTools.annotation.state.getAnnotation(annotationUID));
+      if (target) {
+        removeOrphans(target.segmentationId);
       }
     }
+  }) as EventListener;
+  const { ANNOTATION_LOCK_CHANGE } = cornerstoneTools.Enums.Events;
+  eventTarget.addEventListener(ANNOTATION_LOCK_CHANGE, onUnlocked);
+  const subscription = segmentationService.subscribe(
+    segmentationService.EVENTS.SEGMENTATION_MODIFIED,
+    ({ segmentationId }) => removeOrphans(segmentationId)
   );
+  return {
+    unsubscribe: () => {
+      eventTarget.removeEventListener(ANNOTATION_LOCK_CHANGE, onUnlocked);
+      subscription.unsubscribe();
+    },
+  };
 }
 
 /**

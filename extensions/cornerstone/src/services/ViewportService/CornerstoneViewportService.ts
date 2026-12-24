@@ -6,13 +6,20 @@ import {
   RenderingEngine,
   cache,
   displaySetRegistry,
+  eventTarget,
   getRenderingEngine,
 } from '@cornerstonejs/core';
 import type { PlanarViewport, PlanarViewState, Types } from '@cornerstonejs/core';
 import { utilities as csToolsUtilities } from '@cornerstonejs/tools';
 
 import { RENDERING_ENGINE_ID } from './constants';
+import { hasFailedVideo } from '../../utils/hasFailedVideo';
 import { syncGroupId } from '../../utils/syncGroups';
+import {
+  getMissingImages,
+  getVolumeLoadState,
+  noteVolumeLoadEnded,
+} from '../../utils/volumeLoadState';
 import { applyActiveSegmentation, applyDisplayPolicy } from './displayPolicy';
 import {
   capturePresentation,
@@ -104,6 +111,11 @@ type Pane = {
   status: ViewportStatus;
   statusRequestId: number;
   error?: unknown;
+  /**
+   * Read when a load ends or is retried, when the cache drops an image and when the pane shows
+   * something else, never on a draw.
+   */
+  missingImages?: ViewportRenderState['missingImages'];
   /** The Cornerstone viewport enabled for this pane, and what it was enabled for. */
   viewport?: Types.IViewport;
   family?: ViewportFamily;
@@ -224,6 +236,9 @@ class CornerstoneViewportService extends PubSubService {
     this.resizeFrame = null;
     this.catalogSubscription?.unsubscribe();
     this.catalogSubscription = null;
+    this.imageListeners.forEach(([event, listener]) =>
+      eventTarget.removeEventListener(event, listener)
+    );
 
     try {
       this.renderingEngine?.destroy();
@@ -246,6 +261,10 @@ class CornerstoneViewportService extends PubSubService {
    */
   public attachElement(viewportId: string, element: HTMLDivElement): void {
     this.subscribeToCatalog();
+    // Before any mount, so that no end is missed. The same listener is added once.
+    this.imageListeners.forEach(([event, listener]) =>
+      eventTarget.addEventListener(event, listener)
+    );
 
     let pane = this.panes.get(viewportId);
 
@@ -341,12 +360,41 @@ class CornerstoneViewportService extends PubSubService {
    * Runs the last request of a pane again after its mount failed or stopped.
    * This and a request for something else are the only ways such a mount is
    * tried again. A new drop always takes precedence.
+   *
+   * A video can also stop after its mount, at a frame that the browser cannot
+   * decode or load. It mounts again in this pane alone, at the frame it shows.
    */
   public retryMount(viewportId: string): Promise<ViewportRequestResult> | undefined {
     const pane = this.panes.get(viewportId);
-    if (pane?.element && pane.requested && isStalled(pane.status)) {
+    if (!pane?.element || !pane.requested) {
+      return;
+    }
+    if (isStalled(pane.status)) {
       return this.assign(pane, pane.requested.input, true);
     }
+    if (hasFailedVideo(pane.element) && this.carryLiveView(pane)) {
+      return this.remount(pane);
+    }
+  }
+
+  /**
+   * Asks again for the images that the volumes on display in a pane lack since their load ended.
+   * This is no mount: the volumes stay, with the view, the masks and the edits on them, and one
+   * call serves every pane that shows them. What fails again can be retried again.
+   */
+  public retryImages(viewportId: string): void {
+    const pane = this.panes.get(viewportId);
+    // A pending request replaces what the viewport still shows.
+    if (!pane || pane.status === 'requested' || !this.isLive(pane)) {
+      return;
+    }
+    for (const volume of imageVolumesOf(pane.viewport)) {
+      if (getVolumeLoadState(volume) === 'incomplete') {
+        volume.load();
+      }
+    }
+    // Cornerstone announces the end of a load, not its start.
+    this.refreshMissingImages();
   }
 
   /**
@@ -479,6 +527,17 @@ class CornerstoneViewportService extends PubSubService {
       } else if (shown && shown.request.contentKey !== request.contentKey) {
         this.keepPresentation(pane, shown.request);
       }
+      // Cornerstone takes a video off before it loads it again, so after a retry that failed only
+      // that mount still knows the frame that the pane showed.
+      if (
+        retry &&
+        request.family === 'video' &&
+        mount?.failed &&
+        mount.carried &&
+        mount.request.mountKey === request.mountKey
+      ) {
+        pane.carry = mount.stored;
+      }
       return this.startMount(pane, request);
     }
 
@@ -507,7 +566,9 @@ class CornerstoneViewportService extends PubSubService {
    * Mounts a display set again in every pane that shows it, keeping each
    * pane's slice, framing and appearance: what a pane needs after the
    * metadata of the display set changed. With `evictCache` the images and the
-   * volumes of the display set leave the cache first, so they load again.
+   * volumes of the display set leave the cache first, so they load again. They
+   * do too when no pane shows it: a pane that opens it later, or the statistics
+   * of a mask on it, would read pixels of the old metadata (another SUV scale).
    *
    * @internal `displaySetService.notifyDisplaySetUpdated(id, 'reload')` asks for it.
    */
@@ -528,18 +589,7 @@ class CornerstoneViewportService extends PubSubService {
       );
     });
 
-    if (!panes.length) {
-      return [];
-    }
-
-    for (const pane of panes) {
-      const shown = this.liveShown(pane);
-      // A pending request of the pane mounts something else: it keeps no view.
-      if (shown && pane.mount === shown) {
-        this.keepPresentation(pane, shown.request);
-        pane.carry = this.liveView(pane, shown.request);
-      }
-    }
+    panes.forEach(pane => this.carryLiveView(pane));
 
     if (options.evictCache) {
       // Let the subsequent mount report a missing or conflicting row through
@@ -551,14 +601,7 @@ class CornerstoneViewportService extends PubSubService {
       }
     }
 
-    return Promise.all(
-      panes.map(pane => {
-        const { input } = pane.requested;
-        pane.requested = undefined;
-        replaceMount(pane);
-        return this.mount(pane.viewportId, input);
-      })
-    );
+    return Promise.all(panes.map(pane => this.remount(pane)));
   }
 
   // ==================================================================
@@ -773,6 +816,28 @@ class CornerstoneViewportService extends PubSubService {
     pane.appliedGroups = undefined;
     pane.prefetching = false;
     pane.removeListeners = this.listen(pane, viewport);
+  }
+
+  /**
+   * Carries the view of a pane over to its next mount. A pending request of the
+   * pane mounts something else: it keeps no view.
+   */
+  private carryLiveView(pane: Pane): boolean {
+    const shown = this.liveShown(pane);
+    if (!shown || pane.mount !== shown) {
+      return false;
+    }
+    this.keepPresentation(pane, shown.request);
+    pane.carry = this.liveView(pane, shown.request);
+    return true;
+  }
+
+  /** Mounts what a pane was asked for again, as a new request. */
+  private remount(pane: Pane): Promise<ViewportRequestResult> {
+    const { input } = pane.requested;
+    pane.requested = undefined;
+    replaceMount(pane);
+    return this.mount(pane.viewportId, input);
   }
 
   private startMount(pane: Pane, request: PaneRequest): Promise<ViewportRequestResult> {
@@ -1043,6 +1108,7 @@ class CornerstoneViewportService extends PubSubService {
 
     this.applyTarget(pane, latest, before);
     pane.shown = change;
+    pane.missingImages = getMissingImages(imageVolumesOf(viewport));
     pane.committed = {
       requestId: change.requestId,
       displaySetIds: change.entries.map(entry => entry.displaySetId),
@@ -1066,12 +1132,13 @@ class CornerstoneViewportService extends PubSubService {
 
     applyMountView(mount);
 
-    // Only a planar mount takes its reference as an option.
-    if (request.family !== 'planar' && request.initialViewReference && !mount.carried) {
-      const reference = request.initialViewReference;
-      if (attempt(() => viewport.isReferenceViewable(reference, WITH_NAVIGATION))) {
-        attempt(() => viewport.setViewReference(reference));
-      }
+    // Only a planar mount takes its reference as an option. A video starts at its
+    // first frame, so a carried one goes back to the frame that this pane showed.
+    const reference = mount.carried
+      ? request.family === 'video' && mount.stored?.viewReference
+      : request.family !== 'planar' && request.initialViewReference;
+    if (reference && attempt(() => viewport.isReferenceViewable(reference, WITH_NAVIGATION))) {
+      attempt(() => viewport.setViewReference(reference));
     }
 
     if (request.family === 'planar' && !pane.prefetching && pane.element) {
@@ -1084,6 +1151,7 @@ class CornerstoneViewportService extends PubSubService {
     this.applyTarget(pane, latest, undefined);
 
     pane.shown = mount;
+    pane.missingImages = getMissingImages(imageVolumesOf(viewport));
     pane.committed = {
       requestId: mount.requestId,
       displaySetIds: mount.entries.map(entry => entry.displaySetId),
@@ -1262,6 +1330,7 @@ class CornerstoneViewportService extends PubSubService {
       }
 
       pane.committed = { displaySetIds, sourceDisplaySetId: detail.sourceDisplaySetId };
+      this.refreshMissingImages();
       this.broadcastDataChanged(pane, undefined);
     };
 
@@ -1430,6 +1499,54 @@ class CornerstoneViewportService extends PubSubService {
     );
   }
 
+  /** A load of a volume ended, with all of its images or without some. */
+  private readonly onVolumeLoadEnded = ({
+    detail: { volumeId },
+  }: Types.EventTypes.ImageVolumeLoadingCompletedEvent) => {
+    const volume = cache.getVolume(volumeId);
+    if (volume) {
+      noteVolumeLoadEnded(volume);
+    }
+    this.refreshMissingImages();
+  };
+
+  /** The cache dropped an image. A volume on display that had it lacks it until the next load. */
+  private readonly onImageRemoved = ({
+    detail: { imageId },
+  }: Types.EventTypes.ImageCacheImageRemovedEvent) => {
+    const isOnDisplay = (pane: Pane) =>
+      this.isLive(pane) &&
+      imageVolumesOf(pane.viewport).some(volume => volume.getImageIdIndex(imageId) !== undefined);
+    if (this.isImageCheckPending || ![...this.panes.values()].some(isOnDisplay)) {
+      return;
+    }
+    // The cache can drop many images in one go: read the panes once, after the last of them.
+    this.isImageCheckPending = true;
+    queueMicrotask(() => {
+      this.isImageCheckPending = false;
+      this.refreshMissingImages();
+    });
+  };
+  private isImageCheckPending = false;
+
+  private readonly imageListeners = [
+    [Enums.Events.IMAGE_VOLUME_LOADING_COMPLETED, this.onVolumeLoadEnded],
+    [Enums.Events.IMAGE_CACHE_IMAGE_REMOVED, this.onImageRemoved],
+  ] as Array<[string, EventListener]>;
+
+  /** Reads again which images the panes lack, and tells of each pane where that changed. */
+  private refreshMissingImages(): void {
+    for (const pane of this.panes.values()) {
+      const missingImages = this.isLive(pane)
+        ? getMissingImages(imageVolumesOf(pane.viewport))
+        : undefined;
+      if (missingImages !== pane.missingImages) {
+        pane.missingImages = missingImages;
+        this.broadcastStateChanged(pane);
+      }
+    }
+  }
+
   private performResize(): void {
     const engine = this.renderingEngine;
 
@@ -1522,6 +1639,7 @@ class CornerstoneViewportService extends PubSubService {
       family: pane.family,
       requested: pane.requested?.content,
       committed: pane.committed,
+      missingImages: pane.missingImages,
       ...(pane.error !== undefined ? { error: pane.error } : {}),
     });
   }
@@ -1707,11 +1825,17 @@ function shownDisplaySetIds(viewport: Types.IViewport): string[] {
   );
 }
 
-/** Removes the images and the volumes of a display set from the cache. */
+/** The cached volumes of the image layers on display, not those of masks. Other viewports have none. */
+function imageVolumesOf(viewport: Types.IViewport): Types.IImageVolume[] {
+  const volumeIds = (viewport as PlanarViewport).getVolumeIds?.({ includeSegmentations: false });
+  return (volumeIds ?? []).map(volumeId => cache.getVolume(volumeId)).filter(Boolean);
+}
+
 function isUnitScale(scale: number | readonly number[] | undefined): boolean {
   return typeof scale === 'number' ? scale === 1 : scale?.[0] === 1 && scale?.[1] === 1;
 }
 
+/** Removes the images and the volumes of a display set from the cache. */
 function evictDisplaySet(descriptor: OhifTypes.DisplaySet): void {
   const imageIds = new Set(descriptor.imageIds ?? []);
 

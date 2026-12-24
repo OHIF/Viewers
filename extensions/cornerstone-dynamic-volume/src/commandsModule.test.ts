@@ -20,13 +20,15 @@ jest.mock('./utils/dynamicVolume', () => ({
   ...jest.requireActual('./utils/dynamicVolume'),
   getDynamicVolume: (displaySet?: { displaySetInstanceUID: string }) =>
     displaySet && mockVolumes[displaySet.displaySetInstanceUID],
-  getMissingDimensionGroups: (volume: {
+  describeMissingGroups: (volume: {
     numDimensionGroups: number;
     isDimensionGroupLoaded: (group: number) => boolean;
   }) =>
-    Array.from({ length: volume.numDimensionGroups }, (_, index) => index + 1).filter(
-      group => !volume.isDimensionGroupLoaded(group)
-    ),
+    Array.from({ length: volume.numDimensionGroups }, (_, index) => index + 1).every(group =>
+      volume.isDimensionGroupLoaded(group)
+    )
+      ? undefined
+      : 'The 4D series has not finished loading',
 }));
 jest.mock('@ohif/core', () => ({
   utils: { downloadCsv: jest.fn(), csvRow: jest.requireActual('@ohif/core/src/utils/csv').csvRow },
@@ -455,11 +457,14 @@ describe('the CSV of the 4D series in the segmentations', () => {
 
   it('writes nothing when no segment can be read, and says why', () => {
     const { actions, services } = setup();
-    mockReads.liver = { refusal: 'it has a mask for each dimension group' };
+    mockReads.liver = { refusal: 'a single 3D mask shared by all dimension groups is required' };
     actions.exportTimeReportCSV({ segmentations: [{ segmentationId: 'liver', label: 'Liver' }] });
     expect(utils.downloadCsv).not.toHaveBeenCalled();
     expect(notified(services)).toEqual([
-      ['error', 'No segment to export: Liver (it has a mask for each dimension group)'],
+      [
+        'error',
+        'No segment to export: Liver (a single 3D mask shared by all dimension groups is required)',
+      ],
     ]);
 
     actions.exportTimeReportCSV({ segmentations: [{ segmentationId: 'bone', label: 'Bone' }] });

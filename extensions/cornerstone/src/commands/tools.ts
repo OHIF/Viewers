@@ -1,5 +1,11 @@
 import { utilities as csUtils } from '@cornerstonejs/core';
-import { Enums, annotation, cancelActiveManipulations, type Types } from '@cornerstonejs/tools';
+import {
+  Enums,
+  annotation,
+  cancelActiveManipulations,
+  context,
+  type Types,
+} from '@cornerstonejs/tools';
 import { Types as OhifTypes } from '@ohif/core';
 import { toggleSynchronization } from '../utils/toggleSynchronization';
 import getActiveViewportEnabledElement from '../utils/getActiveViewportEnabledElement';
@@ -30,16 +36,16 @@ export default function toolsCommands({ servicesManager }: OhifTypes.Extensions.
   }
   const actions = {
     /**
-     * Cancels any in-progress annotation manipulation (e.g. drawing a Spline,
-     * Livewire or PlanarFreehand contour) on the active viewport. Reached on
-     * Escape via the `cancelActiveOperation` command. `cancelActiveManipulations`
-     * invokes the `cancel` method of each active/passive tool that has an
-     * in-progress annotation, so it is a no-op when nothing is being drawn.
+     * Cancels what is in progress on the active viewport: the annotation being
+     * drawn (e.g. a Spline, Livewire or PlanarFreehand contour), or else an edit
+     * that is still being calculated, such as an interpolation. Reached on
+     * Escape via the `cancelActiveOperation` command. A no-op when nothing is in
+     * progress.
      */
     cancelMeasurement: () => {
-      const element = getActiveViewportEnabledElement(viewportGridService)?.viewport?.element;
-      if (element) {
-        cancelActiveManipulations(element);
+      const viewport = getActiveViewportEnabledElement(viewportGridService)?.viewport;
+      if (viewport?.element && !cancelActiveManipulations(viewport.element)) {
+        context.forViewport(viewport).cancel();
       }
     },
 

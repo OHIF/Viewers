@@ -4,6 +4,8 @@ import {
   utilities as cstUtils,
 } from '@cornerstonejs/tools';
 import * as cornerstoneTools from '@cornerstonejs/tools';
+import { cache, metaData } from '@cornerstonejs/core';
+import { interpolate } from '@cornerstonejs/labelmap-interpolation';
 import { callInputDialog, createReportAsync } from '@ohif/extension-default';
 import segmentationCommands from './segmentation';
 
@@ -17,13 +19,17 @@ jest.mock('@ohif/extension-default', () => ({
 jest.mock('@cornerstonejs/labelmap-interpolation', () => ({ interpolate: jest.fn() }));
 // The dialog is React UI; these tests never reach it.
 jest.mock('../utils/promptDimensionGroupScope', () => ({ promptDimensionGroupScope: jest.fn() }));
+const mockUnchanged = jest.fn(() => true);
+const mockCheck = jest.fn((_action: string, _target: object) => ({ allowed: true }));
 jest.mock('@cornerstonejs/tools', () => ({
   Enums: jest.requireActual('@cornerstonejs/tools').Enums,
+  context: { forViewport: () => ({ check: mockCheck }) },
   SegmentBidirectionalTool: { toolName: 'SegmentBidirectional', hydrate: jest.fn() },
   // The segment bidirectional annotations that Cornerstone stores.
-  annotation: { state: { getAllAnnotations: jest.fn(() => []) } },
-  segmentation: { updateSegmentations: jest.fn() },
+  annotation: { state: { getAnnotations: jest.fn(() => []) } },
+  segmentation: { updateSegmentations: jest.fn(), getOverwriteMode: () => 'all' },
   utilities: {
+    captureRevision: jest.fn(() => mockUnchanged),
     segmentation: {
       getUniqueSegmentIndices: jest.fn(),
       getSegmentLargestBidirectional: jest.fn(),
@@ -84,6 +90,8 @@ function setup({
     checkAccess: jest.fn(() => ({ allowed: true })),
     setSegmentationLabel: jest.fn(),
     setSegmentLabel: jest.fn(),
+    addSegment: jest.fn(),
+    removeSegment: jest.fn(),
     getSegmentation: jest.fn((id: string) => segmentations[id]),
     getSegmentations: jest.fn(() => Object.values(segmentations)),
     getImport: jest.fn((id: string) => imports[id]),
@@ -127,6 +135,17 @@ function setup({
     ),
   };
   const commandsManager = { run: jest.fn(), runCommand: jest.fn() };
+  /** What the panes show. */
+  const shown = {
+    group: 4,
+    viewport: {
+      id: 'a',
+      isDestroyed: false,
+      // The plane of the images, as in a stack.
+      isInAcquisitionPlane: () => true,
+      getViewReference: () => ({ dimensionGroupNumber: shown.group }),
+    },
+  };
   const services = {
     viewportGridService,
     segmentationService,
@@ -134,13 +153,15 @@ function setup({
     displaySetService,
     customizationService,
     uiDialogService: { show: jest.fn(), hide: jest.fn() },
-    cornerstoneViewportService: { getCornerstoneViewport: () => ({ id: 'a' }) },
+    cornerstoneViewportService: {
+      getCornerstoneViewport: () => shown.viewport,
+    },
   };
   const { actions } = segmentationCommands({
     servicesManager: { services },
     commandsManager,
   } as never);
-  return { actions, assignments, active, ...services, commandsManager };
+  return { actions, assignments, active, shown, ...services, commandsManager };
 }
 
 const labelmapRow = (segmentationId: string, extra: Partial<Row> = {}): Row => ({
@@ -342,6 +363,159 @@ describe('segmentation commands', () => {
     });
   });
 
+  describe.each([
+    ['locked', ['cornerstone-refused-locked']],
+    ['view', []],
+  ])('refused by the pane (%s)', (reason, messages) => {
+    it.each([
+      ['editSegmentLabel', 'edit'],
+      ['editSegmentationLabel', 'edit'],
+      ['addSegmentCommand', 'edit'],
+      ['deleteSegmentCommand', 'delete'],
+      ['deleteSegmentationCommand', 'delete'],
+    ] as const)('%s changes nothing and says why once', async (command, action) => {
+      const { actions, segmentationService, uiDialogService, uiNotificationService } = setup({
+        segmentations: { s1: { segmentationId: 's1', label: 'CT', segments: { 2: {} } } },
+      });
+      (segmentationService.checkAccess as jest.Mock).mockReturnValue({ allowed: false, reason });
+
+      expect(await actions[command]({ segmentationId: 's1', segmentIndex: 2 } as never)).toBe(
+        false
+      );
+
+      expect(segmentationService.checkAccess).toHaveBeenCalledWith(
+        action,
+        expect.objectContaining({ segmentationId: 's1' }),
+        'a'
+      );
+      for (const change of ['addSegment', 'removeSegment', 'remove', 'setSegmentLabel']) {
+        expect(segmentationService[change]).not.toHaveBeenCalled();
+      }
+      expect(callInputDialog).not.toHaveBeenCalled();
+      expect(uiDialogService.show).not.toHaveBeenCalled();
+      expect(uiNotificationService.show.mock.calls.map(([{ id }]) => id)).toEqual(messages);
+    });
+  });
+
+  describe('interpolateLabelmap', () => {
+    const target = { segmentationId: 's1', segmentIndex: 2 };
+    // Two slices at two times. An image id is `group/slice`.
+    const headers = (type: string, imageId: string) => {
+      // `1/1b` is a second image at the place of `1/1`.
+      const [group, slice] = String(imageId)
+        .split('/')
+        .map(part => parseInt(part, 10));
+      if (!slice) {
+        return undefined;
+      }
+      const ImagePositionPatient = [0, 0, slice];
+      return {
+        instance: { ImagePositionPatient, TemporalPositionIdentifier: group },
+        imagePlaneModule: { imagePositionPatient: ImagePositionPatient },
+      }[type];
+    };
+    beforeAll(() => metaData.addProvider(headers, 10000));
+    afterAll(() => metaData.removeProvider(headers));
+
+    const interpolateMaskOf = async (
+      referencedImageIds: string[] | undefined,
+      shownGroup: number | null = 4
+    ) => {
+      const representationData = { Labelmap: { referencedImageIds } };
+      const { actions, shown } = setup({
+        segmentations: { s1: { segmentationId: 's1', representationData } },
+      });
+      shown.group = shownGroup;
+      await actions.interpolateLabelmap(target);
+      return (interpolate as jest.Mock).mock.lastCall[0];
+    };
+
+    it('stays in the dimension group shown at the start, for a mask of each group', async () => {
+      expect(await interpolateMaskOf(['1/1', '1/2', '2/1', '2/2'])).toEqual({
+        ...target,
+        viewport: expect.objectContaining({ id: 'a' }),
+        dimensionGroupNumber: 4,
+      });
+    });
+
+    it('names no group and no pane for one mask that all groups share', async () => {
+      // Cornerstone refuses the group, and with the pane a result after cine moved on.
+      expect(await interpolateMaskOf(['1/1', '1/2'])).toEqual(target);
+    });
+
+    it.each([
+      ['each group', ['1/1', '1/2', '2/1', '2/2'], { dimensionGroupNumber: 2 }],
+      ['all groups', ['1/1', '1/2'], undefined],
+    ])('asks for the group of a PET over a CT, for a mask of %s', async (_, ids, group) => {
+      const source = { displaySetId: 'pt' };
+      const representationData = { Labelmap: { referencedImageIds: ids } };
+      const { actions, shown, displaySetService } = setup({
+        segmentations: { s1: { segmentationId: 's1', source, representationData } },
+      });
+      // The pane refers to the CT, which has no groups.
+      shown.group = undefined;
+      displaySetService.getDisplaySetByUID.mockReturnValue({
+        displaySetInstanceUID: 'pt',
+        volumeId: 'pet',
+      } as never);
+      const volume = {
+        isDynamicVolume: () => true,
+        numDimensionGroups: 4,
+        dimensionGroupNumber: 2,
+      };
+      const getVolume = jest.spyOn(cache, 'getVolume').mockReturnValue(volume as never);
+      await actions.interpolateLabelmap(target);
+      expect(getVolume).toHaveBeenCalledWith('pet');
+      getVolume.mockRestore();
+      expect((interpolate as jest.Mock).mock.lastCall[0]).toEqual({
+        ...target,
+        ...(group && { viewport: expect.objectContaining({ id: 'a' }), ...group }),
+      });
+    });
+
+    it('keeps the pane for a series without groups', async () => {
+      expect(await interpolateMaskOf(['1/1', '1/2'], null)).toEqual({
+        ...target,
+        viewport: expect.objectContaining({ id: 'a' }),
+      });
+    });
+
+    it.each([
+      ['a header is missing', ['1/1', '1/2', 'not loaded']],
+      ['two images lie at one place and no header tells them apart', ['1/1', '1/2', '1/1b']],
+      ['the mask names no images', undefined],
+    ])('keeps the pane when %s', async (_, imageIds) => {
+      expect(await interpolateMaskOf(imageIds)).toEqual({
+        ...target,
+        viewport: expect.objectContaining({ id: 'a' }),
+      });
+    });
+
+    it.each([
+      ['hidden', ['cornerstone-refused-hidden']],
+      ['view', []],
+      ['editingDisabled', []],
+    ])('edits nothing in a pane that may not paint (%s)', async (reason, messages) => {
+      const { actions, uiNotificationService } = setup();
+      mockCheck.mockReturnValueOnce({ allowed: false, reason } as never);
+      expect(await actions.interpolateLabelmap(target)).toBe(false);
+      expect(mockCheck).toHaveBeenCalledWith('paint', target);
+      expect(interpolate).not.toHaveBeenCalled();
+      expect(uiNotificationService.show.mock.calls.map(([{ id }]) => id)).toEqual(messages);
+    });
+
+    it.each([
+      ['missing', { current: undefined }],
+      ['gone', { current: { isDestroyed: true } }],
+    ])('edits nothing when the pane is %s', async (_, { current }) => {
+      const { actions, shown } = setup();
+      shown.viewport = current as never;
+      expect(await actions.interpolateLabelmap(target)).toBe(false);
+      expect(mockCheck).not.toHaveBeenCalled();
+      expect(interpolate).not.toHaveBeenCalled();
+    });
+  });
+
   describe('saveSegmentation', () => {
     it('leaves confirmation and the predecessor to the store command', async () => {
       const { actions, segmentationService, commandsManager } = setup({
@@ -373,6 +547,22 @@ describe('segmentation commands', () => {
       expect(commandsManager.runCommand).not.toHaveBeenCalled();
       expect(nativeSegmentation.updateSegmentations).not.toHaveBeenCalled();
     });
+
+    it('names the segmentation and the format, so that errors of other saves stay', async () => {
+      const { actions } = setup();
+      (createReportAsync as jest.Mock).mockResolvedValue(undefined);
+      await actions.saveSegmentationCommand({ segmentationId: 's1' });
+      await actions.saveSegmentationCommand({ segmentationId: 's1', modality: 'SEG' });
+      await actions.saveSegmentationCommand({ segmentationId: 's1', modality: 'RTSTRUCT' });
+      await actions.saveSegmentationCommand({ segmentationId: 's2' });
+
+      const [first, again, contours, other] = (createReportAsync as jest.Mock).mock.calls.map(
+        ([options]) => options.saveKey
+      );
+      expect(first).toBeTruthy();
+      expect(again).toBe(first);
+      expect(new Set([first, contours, other]).size).toBe(3);
+    });
   });
 
   describe('segment bidirectional', () => {
@@ -390,10 +580,15 @@ describe('segmentation commands', () => {
       maxMajor: 9,
       maxMinor: 4,
     };
-    /** A segment bidirectional of segment 2 of `s1` that Cornerstone stores, with these handles. */
+    /** A segment bidirectional of segment 2 of `s1` on the group that the panes show. */
     const stored = (points: number[][]) => ({
       annotationUID: 'bidi',
-      metadata: { toolName: 'SegmentBidirectional', segmentationId: 's1', segmentIndex: 2 },
+      metadata: {
+        toolName: 'SegmentBidirectional',
+        segmentationId: 's1',
+        segmentIndex: 2,
+        dimensionGroupNumber: 4,
+      },
       data: { handles: { points } },
     });
     const segmentations = () => ({
@@ -451,16 +646,120 @@ describe('segmentation commands', () => {
         expect(cstUtils.segmentation.getSegmentLargestBidirectional).not.toHaveBeenCalled();
         expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
       });
+
+      it('says after each failed try that the segment could not be measured, and draws on a good one', async () => {
+        const { actions, commandsManager, uiNotificationService } = setup({
+          segmentations: segmentations(),
+        });
+        const error = new Error('Worker failed (error)');
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        (cstUtils.segmentation.getSegmentLargestBidirectional as jest.Mock)
+          .mockRejectedValueOnce(error)
+          .mockRejectedValueOnce(error);
+        const measure = () =>
+          actions.runSegmentBidirectional({ segmentationId: 's1', segmentIndex: 2 });
+
+        // Resolved: a rejection would reach the error boundary, which cannot name the task.
+        await expect(measure()).resolves.toBeUndefined();
+        await expect(measure()).resolves.toBeUndefined();
+
+        const message = {
+          id: 'segment-bidirectional-failed',
+          title: 'SegmentationPanel:Segment Bidirectional',
+          message: 'SegmentationPanel:Could not measure this segment. Try again.',
+          type: 'error',
+          allowDuplicates: true,
+        };
+        expect(uiNotificationService.show.mock.calls).toEqual([[message], [message]]);
+        expect(warn.mock.calls.map(call => call.at(-1))).toEqual([error, error]);
+        expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
+        expect(commandsManager.run).not.toHaveBeenCalled();
+        warn.mockRestore();
+
+        await measure();
+        expect(SegmentBidirectionalTool.hydrate).toHaveBeenCalledTimes(1);
+        expect(commandsManager.run).toHaveBeenCalledWith('jumpToMeasurement', { uid: 'bidi' });
+        expect(uiNotificationService.show).toHaveBeenCalledTimes(2);
+      });
+
+      it('takes an error of anything but the measurement for what it is', async () => {
+        const { actions, uiNotificationService } = setup({ segmentations: segmentations() });
+        (SegmentBidirectionalTool.hydrate as jest.Mock).mockImplementationOnce(() => {
+          throw new Error('not the worker');
+        });
+
+        await expect(
+          actions.runSegmentBidirectional({ segmentationId: 's1', segmentIndex: 2 })
+        ).rejects.toThrow('not the worker');
+        expect(uiNotificationService.show).not.toHaveBeenCalled();
+      });
     });
+
+    // What makes a search stale is Cornerstone's to say: `bidirectionalRace.test.ts` runs it.
+    describe.each(['runSegmentBidirectional', 'updateSegmentBidirectional'] as const)(
+      '%s, with a search that takes a while',
+      command => {
+        /** Runs the command, and lets `meanwhile` happen before the worker answers. */
+        async function during(meanwhile: (context: ReturnType<typeof setup>) => void) {
+          let answer: (found: unknown[]) => void;
+          (cstUtils.segmentation.getSegmentLargestBidirectional as jest.Mock).mockReturnValueOnce(
+            new Promise(resolve => (answer = resolve))
+          );
+          (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([
+            stored([[1, 1, 1]]),
+          ]);
+          const context = setup({ segmentations: segmentations() });
+          const running = context.actions[command]({
+            segmentationId: 's1',
+            segmentIndex: 2,
+            viewportId: 'a',
+          });
+          meanwhile(context);
+          answer([largest]);
+          await running;
+          (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([]);
+          return context.uiNotificationService.show;
+        }
+        afterEach(() => mockUnchanged.mockReturnValue(true));
+
+        it('draws what it found while nothing changed', async () => {
+          const show = await during(() => undefined);
+          expect(cstUtils.captureRevision).toHaveBeenCalledWith(
+            { segmentationId: 's1', segmentIndex: 2 },
+            expect.objectContaining({ id: 'a' })
+          );
+          expect(SegmentBidirectionalTool.hydrate).toHaveBeenCalledTimes(1);
+          expect(show).not.toHaveBeenCalled();
+        });
+
+        it('draws nothing after a change, and tells only a reader who asked', async () => {
+          const show = await during(() => mockUnchanged.mockReturnValue(false));
+          expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
+          expect(show).toHaveBeenCalledTimes(command === 'runSegmentBidirectional' ? 1 : 0);
+        });
+
+        it('says nothing once the pane is gone', async () => {
+          const show = await during(({ shown }) => {
+            mockUnchanged.mockReturnValue(false);
+            shown.viewport.isDestroyed = true;
+          });
+          expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
+          expect(show).not.toHaveBeenCalled();
+        });
+      }
+    );
 
     describe('updateSegmentBidirectional', () => {
       const target = { segmentationId: 's1', segmentIndex: 2, viewportId: 'b' };
+      afterEach(() =>
+        (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([])
+      );
 
       it('moves the annotation to new axes without moving a pane or saying anything', async () => {
         const { actions, commandsManager, uiNotificationService } = setup({
           segmentations: segmentations(),
         });
-        (cornerstoneTools.annotation.state.getAllAnnotations as jest.Mock).mockReturnValueOnce([
+        (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([
           stored([
             [0, 0, 0],
             [5, 0, 0],
@@ -482,7 +781,7 @@ describe('segmentation commands', () => {
 
       it('leaves the annotation, and the measurement it shows, when the axes are the same', async () => {
         const { actions } = setup({ segmentations: segmentations() });
-        (cornerstoneTools.annotation.state.getAllAnnotations as jest.Mock).mockReturnValueOnce([
+        (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([
           stored([...largest.majorAxis, ...largest.minorAxis].map(point => [...point])),
         ]);
 
@@ -491,11 +790,29 @@ describe('segmentation commands', () => {
         expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
       });
 
+      it.each([
+        ['segment', 'segmentIndex'],
+        ['measurement', 'annotationUID'],
+      ])('says nothing when the %s is hidden or locked: nobody asked for it', async (_, key) => {
+        const { actions } = setup({ segmentations: segmentations() });
+        (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([
+          stored([[1, 1, 1]]),
+        ]);
+        mockCheck.mockImplementation((_action, denied) => ({ allowed: !(key in denied) }));
+
+        await actions.updateSegmentBidirectional(target);
+        mockCheck.mockImplementation(() => ({ allowed: true }));
+
+        // Cornerstone would refuse this one with an event, which the reader sees.
+        expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
+        expect(cstUtils.segmentation.getSegmentLargestBidirectional).not.toHaveBeenCalled();
+      });
+
       it('draws nothing for a segment without a bidirectional, or with no pixels in the pane', async () => {
         const { actions, uiNotificationService } = setup({ segmentations: segmentations() });
 
         await actions.updateSegmentBidirectional(target);
-        (cornerstoneTools.annotation.state.getAllAnnotations as jest.Mock).mockReturnValueOnce([
+        (cornerstoneTools.annotation.state.getAnnotations as jest.Mock).mockReturnValue([
           stored([]),
         ]);
         (cstUtils.segmentation.getUniqueSegmentIndices as jest.Mock).mockReturnValue([]);

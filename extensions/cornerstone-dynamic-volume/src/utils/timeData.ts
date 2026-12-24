@@ -8,6 +8,7 @@ import { DicomMetadataStore } from '@ohif/core';
 
 import {
   allDimensionGroups,
+  getIncompleteDimensionGroups,
   getSegmentationDynamicDisplaySet,
   type DynamicVolume,
 } from './dynamicVolume';
@@ -40,8 +41,11 @@ type SegmentIdentity = {
 export type SegmentTimeData = SegmentIdentity & {
   /** The IJK of each voxel of the segment on the grid of the 4D volume, in index order. */
   ijk: Types.Point3[];
-  /** The value of each voxel of the segment in each dimension group asked for, in that order. */
-  values: number[][];
+  /**
+   * The value of each voxel of the segment in each dimension group asked for,
+   * in that order: undefined on a slice of which the group has no image.
+   */
+  values: Array<Array<number | undefined>>;
 };
 
 /** The segments of a segmentation read in a 4D volume, or why it cannot be read. */
@@ -134,10 +138,29 @@ function gridOf(volume: Types.IImageVolume): Types.VoxelGrid {
   return { dimensions, spacing, origin, direction };
 }
 
-// StreamingDynamicImageVolume adds this accessor to its voxel manager at creation.
-function samples(volume: DynamicVolume) {
-  return volume.voxelManager as unknown as {
+/**
+ * Reads a voxel of a 4D volume in a dimension group: undefined on a slice of
+ * which the group has no image, where the voxel manager reads zero.
+ */
+function readerOf(
+  volume: DynamicVolume
+): (index: number, dimensionGroupNumber: number) => number | undefined {
+  // StreamingDynamicImageVolume adds this accessor to its voxel manager at creation.
+  const voxels = volume.voxelManager as unknown as {
     getAtIndexAndDimensionGroup(index: number, dimensionGroupNumber: number): number;
+  };
+  const [columns, rows] = volume.dimensions;
+  const uneven = new Map(
+    getIncompleteDimensionGroups(volume).map(group => [
+      group,
+      volume.getDimensionGroupSliceImageIds(group),
+    ])
+  );
+  return (index, group) => {
+    const slices = uneven.get(group);
+    return slices && !slices[Math.floor(index / (columns * rows))]
+      ? undefined
+      : voxels.getAtIndexAndDimensionGroup(index, group);
   };
 }
 
@@ -167,7 +190,7 @@ function collectSegments<T>(
       return { refusal: 'its labelmap cannot be read as a volume' };
     }
     if (mask.isDynamicVolume?.()) {
-      return { refusal: 'it has a mask for each dimension group' };
+      return { refusal: 'a single 3D mask shared by all dimension groups is required' };
     }
     if (!csUtils.voxelGrid.voxelGridsEqual(gridOf(mask), gridOf(volume), GRID_TOLERANCE)) {
       return { refusal: 'it is not on the grid of the 4D series' };
@@ -210,8 +233,8 @@ function collectSegments<T>(
 }
 
 /**
- * Read per-voxel coordinates and values for export. Callers first await the
- * requested groups since the voxel manager reads unloaded images as zero.
+ * Read per-voxel coordinates and values for export. Callers first check that the
+ * requested groups are in, since the voxel manager reads an image that is not as zeros.
  */
 export function readSegmentationInTime(
   segmentation: cstTypes.Segmentation,
@@ -221,7 +244,7 @@ export function readSegmentationInTime(
     label,
   }: { dimensionGroupNumbers?: number[]; label?: string } = {}
 ): SegmentationTimeData {
-  const voxels = samples(volume);
+  const read = readerOf(volume);
   return collectSegments<SegmentTimeData>(
     segmentation,
     volume,
@@ -229,21 +252,20 @@ export function readSegmentationInTime(
     segment => ({ ...segment, ijk: [], values: [] }),
     (segment, index, mask) => {
       segment.ijk.push(mask.voxelManager.toIJK(index));
-      segment.values.push(
-        dimensionGroupNumbers.map(group => voxels.getAtIndexAndDimensionGroup(index, group))
-      );
+      segment.values.push(dimensionGroupNumbers.map(group => read(index, group)));
     }
   );
 }
 
-type SegmentMeans = SegmentIdentity & { means: number[] };
+/** The mean of a segment in each group: undefined in a group without an image of one of its slices. */
+type SegmentMeans = SegmentIdentity & { means: Array<number | undefined> };
 
 /** The chart only needs a running sum per group, even for a whole-organ mask. */
 export function readSegmentMeansInTime(
   segmentation: cstTypes.Segmentation,
   volume: DynamicVolume
 ): { segments: SegmentMeans[] } | { refusal: string } {
-  const voxels = samples(volume);
+  const read = readerOf(volume);
   const groups = allDimensionGroups(volume);
   const result = collectSegments(
     segmentation,
@@ -253,7 +275,7 @@ export function readSegmentMeansInTime(
     (segment, index) => {
       segment.count++;
       for (let i = 0; i < groups.length; i++) {
-        segment.sums[i] += voxels.getAtIndexAndDimensionGroup(index, groups[i]);
+        segment.sums[i] += read(index, groups[i]) ?? NaN;
       }
     }
   );
@@ -263,9 +285,23 @@ export function readSegmentMeansInTime(
   return {
     segments: result.segments.map(({ count, sums, ...segment }) => ({
       ...segment,
-      means: count ? sums.map(sum => sum / count) : [],
+      means: count ? sums.map(sum => (Number.isNaN(sum) ? undefined : sum / count)) : [],
     })),
   };
+}
+
+/**
+ * Names, for the user, the dimension groups in which a segment has no value
+ * because the series has no image of one of its slices there. Undefined when
+ * it has values in every group.
+ */
+export function describeGroupsWithoutValues(
+  label: string,
+  dimensionGroupNumbers: number[]
+): string | undefined {
+  return dimensionGroupNumbers.length
+    ? `${label} in dimension group ${dimensionGroupNumbers.join(', ')} (it has no image of a slice of the segment)`
+    : undefined;
 }
 
 /**

@@ -5,7 +5,7 @@
  * metadata of three source images are stand-ins.
  */
 import dcmjs from 'dcmjs';
-import { cache, imageLoader, metaData } from '@cornerstonejs/core';
+import { cache, imageLoader, metaData, utilities as csUtilities } from '@cornerstonejs/core';
 import {
   segmentation as cstSegmentation,
   annotation,
@@ -1694,6 +1694,149 @@ describe('SEG release by DisplaySetService', () => {
         [0, 0, 0, 0],
         [0, 0, 0, 1],
       ]);
+    });
+  });
+});
+
+describe('segment 256 painted in a loaded 8-bit SEG', () => {
+  /** A stored SEG of 255 segments, so that every 8-bit label is taken. Three have voxels. */
+  async function loadFullSeg() {
+    const dataset = await labelmapSeg({ 1: [[0, 0]], 2: [[0, 1]], 255: [[2, 3]] });
+    declareSegments(dataset, 255);
+    const displaySet = storeSeg(dataset);
+    await displaySet.load({});
+    const id = displaySet.displaySetInstanceUID;
+    expect(service.unlockSegmentation(id)).toBe(true);
+    return id;
+  }
+  const slices = (id: string, segments: number[]) =>
+    Object.fromEntries(segments.map(index => [index, voxelsOf(id, index)]));
+  /** As the brush and the tools store a mask: on the first source image, all of it. */
+  const paintFirstSlice = (id: string, segmentIndex: number) =>
+    cstSegmentation.modifySegment(cstSegmentation.get(id).segment(segmentIndex), 'add', {
+      grid: { imageIds: [sourceIds[0]] },
+      data: new Uint8Array(ROWS * COLUMNS).fill(1),
+    });
+  const EMPTY = [0, 0, 0, 0];
+
+  it.each([
+    ['LABELMAP', LABELMAP_SEG_SOP_CLASS_UID],
+    ['BINARY', BITMAP_SEG_SOP_CLASS_UID],
+  ])(
+    'saves it as %s and loads it back next to locked and replaced segments',
+    async (_, sopClass) => {
+      const id = await loadFullSeg();
+      service.setSegmentLocked(id, 1, true);
+      const before = slices(id, [1, 2, 255]);
+
+      expect(service.addSegment(id)).toBe(256);
+      const { labelmaps, segmentBindings } =
+        service.getSegmentation(id).representationData.Labelmap;
+      // No 8-bit frame can hold the number itself: it would be stored as 0.
+      expect(segmentBindings[256].labelValue).toBeLessThan(256);
+      expect(segmentBindings[256].labelmapId).not.toBe(segmentBindings[255].labelmapId);
+      expect(Object.keys(labelmaps)).toHaveLength(2);
+      expect(slices(id, [1, 2, 255])).toEqual(before);
+      expect(service.getSaveState(id).dirty).toBe(true);
+
+      expect(await paintFirstSlice(id, 256)).toBe(true);
+      const painted = {
+        // The lock keeps its voxel. The unlocked one gives its voxel up, the default for overlaps.
+        1: before[1],
+        2: [EMPTY, EMPTY, EMPTY],
+        255: before[255],
+        256: [[0, 1, 1, 1], EMPTY, EMPTY],
+      };
+      const segments = [1, 2, 255, 256];
+      expect(slices(id, segments)).toEqual(painted);
+
+      const history = csUtilities.HistoryMemo.DefaultHistoryMemo;
+      history.undo();
+      expect(slices(id, [1, 2, 255])).toEqual(before);
+      history.redo();
+      expect(slices(id, segments)).toEqual(painted);
+
+      const { dataset, stored } = await storedAs(id, sopClass);
+      expect(stored.SOPClassUID).toBe(sopClass);
+      expect(numbersOf(stored).filter(Boolean)).toEqual(range(1, 256));
+      const saved = storeSeg(dataset);
+      await saved.load({});
+      const savedId = saved.displaySetInstanceUID;
+      expect(slices(savedId, segments)).toEqual(painted);
+      expect(cstSegmentation.state.getSegmentation(savedId).segments[256].label).toBe(
+        'Segment 256'
+      );
+
+      // And again, from the loaded revision.
+      service.unlockSegmentation(savedId);
+      const again = storeSeg((await storedAs(savedId, sopClass)).dataset);
+      await again.load({});
+      expect(slices(again.displaySetInstanceUID, segments)).toEqual(painted);
+    }
+  );
+
+  it('keeps an overlap with a locked segment in layers of their own, through a save', async () => {
+    const id = await loadFullSeg();
+    const before = slices(id, [1, 2, 255]);
+    service.setSegmentLocked(id, 1, true);
+    service.addSegment(id);
+    expect(
+      await cstSegmentation.modifySegment(
+        cstSegmentation.get(id).segment(256),
+        'add',
+        { grid: { imageIds: [sourceIds[0]] }, data: new Uint8Array(ROWS * COLUMNS).fill(1) },
+        { overwriteMode: 'none' }
+      )
+    ).toBe(true);
+    const overlapping = slices(id, [1, 2, 255, 256]);
+    expect(overlapping).toEqual({ ...before, 256: overlapping[256] });
+    expect(overlapping[256][0].slice(1)).toEqual([1, 1, 1]);
+
+    // A LABELMAP frame has one segment per voxel, so the save changes to BINARY.
+    const { dataset, stored } = await storedAs(id, LABELMAP_SEG_SOP_CLASS_UID);
+    expect(stored.SOPClassUID).toBe(BITMAP_SEG_SOP_CLASS_UID);
+    const saved = storeSeg(dataset);
+    await saved.load({});
+    expect(slices(saved.displaySetInstanceUID, [1, 2, 255, 256])).toEqual(overlapping);
+  });
+
+  it('comes back with its voxels after Undo of its deletion, and leaves with its layer', async () => {
+    const id = await loadFullSeg();
+    service.addSegment(id);
+    await paintFirstSlice(id, 256);
+    const painted = slices(id, [1, 2, 255, 256]);
+    const history = csUtilities.HistoryMemo.DefaultHistoryMemo;
+
+    expect(service.removeSegment(id, 256)).toBe(true);
+    expect(service.getSegmentation(id).segments[256]).toBeUndefined();
+    expect(
+      numbersOf((await storedAs(id, LABELMAP_SEG_SOP_CLASS_UID)).stored).filter(Boolean)
+    ).toEqual(range(1, 255));
+    history.undo();
+    expect(slices(id, [1, 2, 255, 256])).toEqual(painted);
+    history.redo();
+    // The number is free again, and a new segment there starts empty.
+    expect(service.addSegment(id)).toBe(256);
+    expect(voxelsOf(id, 256)).toEqual([EMPTY, EMPTY, EMPTY]);
+    expect(slices(id, [1, 2, 255])).toEqual({ 1: painted[1], 2: painted[2], 255: painted[255] });
+  });
+
+  it('takes a free label of the loaded layer first, which no voxel has', async () => {
+    const displaySet = storeSeg(await labelmapSeg({ 1: [[0, 0]], 3: [[2, 1]] }));
+    await displaySet.load({});
+    const id = displaySet.displaySetInstanceUID;
+    service.unlockSegmentation(id);
+    const before = slices(id, [1, 3]);
+
+    expect(service.addSegment(id, { segmentIndex: 256 })).toBe(256);
+    expect(voxelsOf(id, 256)).toEqual([EMPTY, EMPTY, EMPTY]);
+    expect(layerValuesOf(id)).toHaveLength(1);
+    setVoxels(id, 256, [[1, 2]]);
+    const saved = storeSeg((await storedAs(id, LABELMAP_SEG_SOP_CLASS_UID)).dataset);
+    await saved.load({});
+    expect(slices(saved.displaySetInstanceUID, [1, 3, 256])).toEqual({
+      ...before,
+      256: [EMPTY, [0, 0, 1, 0], EMPTY],
     });
   });
 });

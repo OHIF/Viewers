@@ -187,7 +187,12 @@ declare global {
         interleavedLoading?: boolean;
       };
       useCursors?: boolean;
-      /** Which unlocked segments a brush can replace. 'none' preserves overlaps. */
+      /**
+       * Which unlocked segments an edit can replace: a brush, an eraser, scissors,
+       * an AI mask or `segmentation.modifySegment`. 'all' is the default, 'visible'
+       * keeps hidden segments, and 'none' preserves overlaps. Change it later with
+       * `segmentation.setOverwriteMode` of `@cornerstonejs/tools`, which sends no event.
+       */
       segmentation?: {
         overwriteMode?: 'all' | 'visible' | 'none';
       };

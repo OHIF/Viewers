@@ -735,6 +735,44 @@ describe('CornerstoneViewportService pane lifecycle', () => {
     }
   );
 
+  it('evicts a reloaded series that no pane shows, and mounts nothing', async () => {
+    const { services, assign, lastCall, viewport } = setup();
+    const first = assign({ source: 'ct' });
+    lastCall().commit();
+    await first;
+    const calls = viewport().calls.length;
+    const row = services.displaySetService.getDisplaySetByUID('pt');
+    row.imageIds = ['test:hidden-pet'];
+    row.volumeId = 'hidden-pet';
+    // Decoded before the reload, with the old SUV factor: a prefetch, or a pane that closed.
+    const cached = [
+      jest.spyOn(core.cache, 'getImageLoadObject').mockReturnValue({}),
+      jest.spyOn(core.cache, 'getVolumes').mockReturnValue([{ volumeId: 'hidden-pet' }]),
+    ];
+    const removeImage = jest.spyOn(core.cache, 'removeImageLoadObject').mockReturnValue(undefined);
+    const removeVolume = jest
+      .spyOn(core.cache, 'removeVolumeLoadObject')
+      .mockReturnValue(undefined);
+    const invalidate = services.displaySetService.subscribe.mock.calls[0][1];
+    try {
+      for (const change of ['metadata', 'remount'] as const) {
+        invalidate({ displaySetInstanceUID: 'pt', change });
+      }
+      await flush();
+      expect(removeImage).not.toHaveBeenCalled();
+      expect(removeVolume).not.toHaveBeenCalled();
+
+      invalidate({ displaySetInstanceUID: 'pt', change: 'reload' });
+      // At once: whoever hears of the reload next reads no old pixels.
+      expect(removeVolume).toHaveBeenCalledWith('hidden-pet');
+      expect(removeImage).toHaveBeenCalledWith('test:hidden-pet', { force: true });
+      await flush();
+      expect(viewport().calls).toHaveLength(calls);
+    } finally {
+      [...cached, removeImage, removeVolume].forEach(spy => spy.mockRestore());
+    }
+  });
+
   it('reports a failed reload without evicting the cache of a different owner', async () => {
     const { service, services, assign, lastCall } = setup();
     const first = assign({ source: 'ct' });

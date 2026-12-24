@@ -32,7 +32,7 @@ export function useViewportRendering(viewportId?: string, options?: Options) {
     viewportId,
     activeDisplaySetInstanceUID
   );
-  const { viewport, appearance, volumeAppearance, pixelValueRange, hasColorbar, voi } =
+  const { viewport, appearance, volumeAppearance, pixelValueRange, source, hasColorbar, voi } =
     useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [colorbarPosition, setColorbarPosition] = useState<ColorbarPositionType>(
     positions[options?.location] ?? 'bottom'
@@ -131,6 +131,7 @@ export function useViewportRendering(viewportId?: string, options?: Options) {
     setThreshold: (threshold: number) =>
       updateAppearance({ colormap: { ...appearance?.colormap, threshold } }),
     pixelValueRange,
+    layerSource: source,
     hasColorbar,
     toggleColorbar,
     colorbarProperties,

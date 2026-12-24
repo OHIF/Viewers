@@ -48,11 +48,20 @@ export const CustomDropdownMenuContent = () => {
 
   const actions = {
     storeSegmentation: async (id: string, modality = 'SEG') => {
-      commandsManager.run({
+      // Outside the `try`: nobody has been told of an error before the save starts, so it goes on
+      // to the error handler of the application.
+      const saving = commandsManager.run({
         commandName: 'saveSegmentation',
         commandOptions: { segmentationId: id, modality },
         context: 'CORNERSTONE',
       });
+      try {
+        await saving;
+      } catch (error) {
+        // The command has shown this error, and says there what to do. Unhandled, it would bring
+        // up a general message on top of that.
+        console.error('The segmentation was not saved', error);
+      }
     },
     downloadCSVSegmentationReport: (id: string) => {
       commandsManager.run('downloadCSVSegmentationReport', { segmentationId: id });

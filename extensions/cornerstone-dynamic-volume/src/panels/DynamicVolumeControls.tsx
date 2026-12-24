@@ -14,6 +14,7 @@ import {
 import { Enums } from '@cornerstonejs/core';
 
 import { dimensionGroupsOf } from '../utils/computedImages';
+import { describeWaitingGroups, type VolumeLoadState } from '../utils/dynamicVolume';
 
 // Helper function to safely convert any value to uppercase string
 const toUpperCaseString = value => {
@@ -63,6 +64,8 @@ const DynamicVolumeControls = ({
   onDynamicClick,
   isComputedShown = false,
   unloadedDimensionGroups = [],
+  incompleteDimensionGroups = [],
+  loadState,
 }: {
   isPlaying: boolean;
   onPlayPauseChange: (isPlaying: boolean) => void;
@@ -80,18 +83,26 @@ const DynamicVolumeControls = ({
   onDynamicClick: (() => void) | null;
   /** Whether a pane shows the computed image. */
   isComputedShown?: boolean;
-  /** The dimension groups of the 4D series that have not loaded yet. */
+  /** The dimension groups of the 4D series that have not loaded. */
   unloadedDimensionGroups?: number[];
+  /** The dimension groups that have no image of some slice: nothing can be computed from them. */
+  incompleteDimensionGroups?: number[];
+  /** The load of the series, which tells why groups are not in. */
+  loadState?: VolumeLoadState;
 }) => {
   // The Computed view opens the operations before an image is computed; once
   // a pane shows the computed image, the panes decide.
   const [computedView, setComputedView] = useState(false);
   const [computeViewMode, setComputeViewMode] = useState(Enums.DynamicOperatorType.SUM);
   const showsComputed = isComputedShown || computedView;
-  const waitingGroups = dimensionGroupsOf(
+  const groupsToCompute = dimensionGroupsOf(
     computeViewMode,
     rangeValues || [1, numDimensionGroups || 1]
-  ).filter(group => unloadedDimensionGroups.includes(group));
+  );
+  const waitingGroups = groupsToCompute.filter(group => unloadedDimensionGroups.includes(group));
+  const incompleteGroups = groupsToCompute.filter(group =>
+    incompleteDimensionGroups.includes(group)
+  );
 
   // Wrapper for onGenerate to handle potential errors
   const handleGenerate = () => {
@@ -233,7 +244,7 @@ const DynamicVolumeControls = ({
               size="sm"
               className="mt-2 h-[26px] w-[115px] self-start p-0"
               onClick={handleGenerate}
-              disabled={waitingGroups.length > 0}
+              disabled={waitingGroups.length > 0 || incompleteGroups.length > 0}
             >
               Generate
             </Button>
@@ -242,7 +253,15 @@ const DynamicVolumeControls = ({
                 className="text-muted-foreground mt-1 text-xs"
                 data-cy="dynamic-volume-generate-waiting"
               >
-                {`Loading ${waitingGroups.length} of the dimension groups to compute`}
+                {describeWaitingGroups(waitingGroups.length, loadState)}
+              </span>
+            )}
+            {incompleteGroups.length > 0 && (
+              <span
+                className="text-muted-foreground mt-1 text-xs"
+                data-cy="dynamic-volume-generate-incomplete"
+              >
+                {`Dimension group ${incompleteGroups.join(', ')} has no image of some slices. Choose a range without it.`}
               </span>
             )}
           </div>

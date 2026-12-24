@@ -6,7 +6,18 @@ type CreateReportOptions = {
   getReport: () => Promise<ReportResult | undefined>;
   reportType?: string;
   successMessage?: string;
+  /**
+   * Names what is saved, and its format. The errors of its earlier attempts
+   * leave the screen when the next one fails or is stored.
+   */
+  saveKey?: string;
 };
+
+/**
+ * The ids of the errors on display for each `saveKey`: one, or more after attempts that overlapped.
+ * They end with the data source session.
+ */
+const shownErrors = new WeakMap<AbortSignal, Map<string, Set<string>>>();
 
 /** Return a catalog ID only when the exact stored instance can be opened. */
 export default async function createReportAsync({
@@ -14,10 +25,23 @@ export default async function createReportAsync({
   getReport,
   reportType = 'Measurements',
   successMessage,
+  saveKey,
 }: CreateReportOptions): Promise<string[] | undefined> {
   const { displaySetService, uiNotificationService, uiDialogService } = servicesManager.services;
   const signal = dataSourceSignal();
   const title = 'Create Report';
+  const errors = shownErrors.get(signal) ?? new Map<string, Set<string>>();
+  shownErrors.set(signal, errors);
+  // Attempts can end in another order than they began. Each takes away the errors that were there
+  // at its start, and none that came after it.
+  const earlierErrors = [...(errors.get(saveKey) ?? [])];
+  const hideEarlierErrors = () => {
+    const current = errors.get(saveKey);
+    earlierErrors.filter(id => current?.delete(id)).forEach(id => uiNotificationService.hide(id));
+    if (!current?.size) {
+      errors.delete(saveKey);
+    }
+  };
 
   try {
     const result = await getReport();
@@ -42,6 +66,7 @@ export default async function createReportAsync({
       throw new Error('The report was stored, but its instance is unavailable in this viewer.');
     }
 
+    hideEarlierErrors();
     uiNotificationService.show({
       title,
       message: successMessage ?? `${reportType} saved successfully`,
@@ -52,11 +77,20 @@ export default async function createReportAsync({
     if (signal.aborted) {
       return;
     }
-    uiNotificationService.show({
+    hideEarlierErrors();
+    // A notification of its own: one that takes the id of the earlier error could leave too soon.
+    const errorId = uiNotificationService.show({
       title,
       message: error.message || `Failed to store ${reportType}`,
       type: 'error',
+      duration: 8000,
+      // By default the same error stays hidden for a while. The user saved again and needs an answer.
+      allowDuplicates: true,
     });
+    // The end-to-end build shows nothing, and gives no id. `hide` without one closes everything.
+    if (saveKey && errorId !== undefined && errorId !== null) {
+      errors.set(saveKey, (errors.get(saveKey) ?? new Set<string>()).add(errorId));
+    }
     throw error;
   } finally {
     if (!signal.aborted) {

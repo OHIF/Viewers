@@ -43,8 +43,8 @@ function createViewer() {
 }
 
 /** A viewer of the 4D series, of which the groups given have loaded. */
-function setup({ loaded = [1] as number[] } = {}) {
-  const volume = createDynamicVolume({ volumeId: VOLUME_ID, numDimensionGroups: 3 });
+function setup({ loaded = [1] as number[], missing = {} as Record<number, number[]> } = {}) {
+  const volume = createDynamicVolume({ volumeId: VOLUME_ID, numDimensionGroups: 3, missing });
   loaded.forEach(group => deliverDimensionGroup(volume, group));
   const loadRest = () =>
     [1, 2, 3]
@@ -116,6 +116,12 @@ describe('the playback of a 4D series once it has loaded', () => {
 
   it('starts at once for a series that has loaded', async () => {
     const { play, playback } = setup({ loaded: [1, 2, 3] });
+    await expect(play()).resolves.toBe(true);
+    expect(playback()).toMatchObject({ isPlaying: true });
+  });
+
+  it('plays an uneven series, whose groups show without the slices that they do not have', async () => {
+    const { play, playback } = setup({ loaded: [1, 2, 3], missing: { 2: [1] } });
     await expect(play()).resolves.toBe(true);
     expect(playback()).toMatchObject({ isPlaying: true });
   });

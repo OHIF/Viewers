@@ -89,6 +89,10 @@ function makePlanarViewport(viewportId: string, initial: Layer[]) {
         }
         return layer && volumeRanges.get(displaySetId);
       }),
+      getVolumeIds: () => layers.flatMap(({ volumeId }) => volumeId ?? []),
+      getViewState: () => ({}),
+      getSourceDisplaySetId: () => layers[0]?.displaySetId,
+      getCurrentImageId: () => layers[0]?.imageIds?.[imageIndex],
       getDisplaySetIdForVolumeId: (volumeId: string) =>
         layers.find(layer => layer.volumeId === volumeId)?.displaySetId,
       setDisplaySetAppearance: jest.fn(),
@@ -287,6 +291,27 @@ describe('observeViewportLayer', () => {
     await nextFrame();
     expect(layer.bounds()).toEqual({ min: -1024, max: 3071 });
     expect(viewport.setDisplaySetAppearance).not.toHaveBeenCalled();
+  });
+
+  it('names the image on display, and the volume once the cache has it', async () => {
+    const { viewport, observe } = setup([pt, ct]);
+    const images = observe('pt');
+    expect(images.store.getSnapshot().source).toEqual({ imageId: 'test:pt-1' });
+    viewport.scrollTo(2);
+    expect(images.store.getSnapshot().source).toEqual({ imageId: 'test:pt-3' });
+
+    const layer = observe('ct');
+    // Never the image of the series below.
+    expect(layer.store.getSnapshot().source).toBeUndefined();
+    const volume = { volumeId: ct.volumeId };
+    const getVolume = jest.spyOn(cache, 'getVolume').mockReturnValue(volume as never);
+    layer.notify.mockClear();
+    // The bounds do not change, only the source.
+    triggerEvent(eventTarget, EVENTS.IMAGE_VOLUME_MODIFIED, volume);
+    await nextFrame();
+    expect(layer.store.getSnapshot().source.volume).toBe(volume);
+    expect(layer.notify).toHaveBeenCalledTimes(1);
+    getVolume.mockRestore();
   });
 
   it('measures nothing when it is made, and nothing as the pane scrolls', () => {

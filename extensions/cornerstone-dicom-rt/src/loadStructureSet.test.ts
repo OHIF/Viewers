@@ -269,6 +269,39 @@ describe('RTSTRUCT load', () => {
     expect(service.getSegmentation(displaySet.displaySetInstanceUID)).toBeDefined();
   });
 
+  it('tells which contours it does not show, and does not promise that the file can be saved', async () => {
+    const show = jest.fn();
+    Object.assign(servicesManager.services, { uiNotificationService: { show } });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      // Every contour is shown: nothing to tell.
+      await rtDisplaySet().load({});
+      expect(show).not.toHaveBeenCalled();
+
+      const instance = rtInstance('1.2.3.4.rt.marker');
+      const marker = {
+        ContourGeometricType: 'POINT',
+        NumberOfContourPoints: 1,
+        ContourData: [1, 1, 1],
+        ContourImageSequence: { ReferencedSOPInstanceUID: sopOf(1) },
+      };
+      instance.ROIContourSequence[0].ContourSequence = [contour(1), marker];
+      await rtDisplaySet(instance).load({});
+
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          message:
+            'The RTSTRUCT "Structures" has contours that the viewer cannot show: "GTV" (1 POINT). ' +
+            'They are kept, and a successful save of the structure set includes them.',
+        })
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('refuses contours whose images no display set holds, rather than use another series', async () => {
     catalog = [];
     const displaySet = rtDisplaySet();

@@ -1,4 +1,12 @@
+import { cache } from '@cornerstonejs/core';
 import {
+  createDynamicVolume,
+  deliverDimensionGroup,
+  removeVolume,
+} from '../__tests__/dynamicVolumeFixture';
+import {
+  describeMissingGroups,
+  describeWaitingGroups,
   findPaneShowing,
   getOwnDimensionGroup,
   getSegmentationDynamicDisplaySet,
@@ -111,6 +119,58 @@ describe('the load of a 4D volume', () => {
     const dropped = loadingVolume([1], false);
     expect(whenDynamicVolumeLoaded(dropped as never)).toBeUndefined();
     expect(dropped.load).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the user is told of images that are not in', () => {
+  const volumeId = 'cornerstoneStreamingDynamicImageVolume:told';
+  const partOf = (volume: ReturnType<typeof createDynamicVolume>) => {
+    deliverDimensionGroup(volume, 1);
+    const [first, ...rest] = volume.getDimensionGroupImageIds(2);
+    volume.errorCallback(first, true, new Error('HTTP 500'));
+    return rest;
+  };
+  let volume: ReturnType<typeof createDynamicVolume>;
+  beforeEach(() => (volume = createDynamicVolume({ volumeId, numDimensionGroups: 2 })));
+  afterEach(() => {
+    removeVolume(volumeId);
+    jest.restoreAllMocks();
+  });
+
+  it('names Retry only for a load that ended without them, or an image that the cache dropped', () => {
+    const rest = partOf(volume);
+    expect(describeMissingGroups(volume)).toBe('The 4D series has not finished loading');
+    rest.forEach(imageId => volume.errorCallback(imageId, true, new Error('HTTP 500')));
+    const retry =
+      'Some images of the 4D series are not loaded (dimension group 2). Select Retry in a viewport that shows it.';
+    expect(describeMissingGroups(volume)).toBe(retry);
+
+    volume.load();
+    expect(describeMissingGroups(volume)).toBe('The 4D series has not finished loading');
+    deliverDimensionGroup(volume, 2);
+    expect(describeMissingGroups(volume)).toBeUndefined();
+    cache.removeImageLoadObject(volume.getDimensionGroupImageIds(2)[0], { force: true });
+    expect(describeMissingGroups(volume)).toBe(retry);
+  });
+
+  it('says that a load was stopped, and promises no Retry', () => {
+    deliverDimensionGroup(volume, 1);
+    volume.cancelLoading();
+    expect(describeMissingGroups(volume)).toBe(
+      'Some images of the 4D series are not loaded (dimension group 2). Its load was stopped.'
+    );
+  });
+
+  it('says the same in the panel', () => {
+    expect(describeWaitingGroups(2, 'incomplete')).toContain('2 of the dimension groups');
+    expect(describeWaitingGroups(2, 'incomplete')).toContain('Select Retry');
+    expect(describeWaitingGroups(2, 'stopped')).toContain('was stopped');
+    for (const state of ['stopped', 'loading', 'idle', undefined] as const) {
+      expect(describeWaitingGroups(2, state)).not.toContain('Retry');
+    }
+    expect(describeWaitingGroups(2, 'loading')).toBe(
+      'Loading 2 of the dimension groups to compute'
+    );
   });
 });
 

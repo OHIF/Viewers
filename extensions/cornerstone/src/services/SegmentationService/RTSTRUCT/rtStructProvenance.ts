@@ -15,10 +15,11 @@ import dcmjs from 'dcmjs';
  *   interpreted type, interpreter, codes, physical properties, ...);
  * - for each contour, the ContourSequence attributes that the points do not
  *   carry (ContourImageSequence, ContourNumber, AttachedContours, ...) with a
- *   key of its geometry, so a save can tell an unchanged contour from an
- *   edited or new one;
- * - the contours that Cornerstone cannot hold (POINT, OPEN_NONPLANAR): they
- *   are not shown, and a save writes them back as they were.
+ *   key of the line that Cornerstone holds for it, so a save can tell an
+ *   unchanged contour from an edited or new one (see `heldContours`);
+ * - the contours that OHIF does not give to Cornerstone (POINT,
+ *   OPEN_NONPLANAR): they are not shown, and a save writes them back as they
+ *   were.
  *
  * The ROI provenance is a field of the segment, {@link RT_ROI_PROVENANCE},
  * so it follows the segment through edits: a duplicated segment has it too (as
@@ -37,7 +38,11 @@ export const RT_ROI_PROVENANCE = 'rtROIProvenance';
 /** The key of a segmentation's `cachedStats` that keeps the structure set it was loaded from. */
 export const RT_STRUCTURE_SET_PROVENANCE = 'rtStructureSetProvenance';
 
-/** The contour types that Cornerstone holds as annotations. */
+/**
+ * The contour types that OHIF gives to Cornerstone as annotations. Cornerstone
+ * keeps the type of a POINT or OPEN_NONPLANAR contour too, but refuses it in an
+ * ROI with a hole, so OHIF carries those itself.
+ */
 export const CORNERSTONE_CONTOUR_TYPES: ReadonlySet<string> = new Set([
   'CLOSED_PLANAR',
   'OPEN_PLANAR',
@@ -48,13 +53,17 @@ export const CORNERSTONE_CONTOUR_TYPES: ReadonlySet<string> = new Set([
 export type RTContourProvenance = {
   /** Its position in the ROI's ContourSequence. */
   index: number;
-  /** The key of its geometry as loaded (see {@link contourKey}). */
-  key: string;
+  /**
+   * The key of the line that Cornerstone holds for it since the import. Absent
+   * when Cornerstone made other lines of it, or when it is not clear which one
+   * it is.
+   */
+  key?: string;
   /** Its ContourSequence attributes but ContourData and NumberOfContourPoints. */
   attributes: DicomItem;
 };
 
-/** A contour that Cornerstone cannot hold, kept to be written back as it was. */
+/** A contour that is not given to Cornerstone, kept to be written back as it was. */
 export type RTCarriedContour = {
   /** Its position in the ROI's ContourSequence. */
   index: number;
@@ -88,7 +97,13 @@ export type RTROIProvenance = {
   observations: DicomItem[];
   /** The contours that Cornerstone holds, in file order. */
   contours: RTContourProvenance[];
-  /** The contours that Cornerstone cannot hold, in file order. */
+  /**
+   * The keys of the imported lines without a stored contour of their own, such
+   * as CLOSEDPLANAR_XOR rings that cross, which Cornerstone joins. They are no
+   * edit.
+   */
+  unpairedKeys?: string[];
+  /** The contours that are not given to Cornerstone, in file order. */
   carriedContours: RTCarriedContour[];
 };
 
@@ -209,15 +224,13 @@ function ringOrder(points: ArrayLike<ArrayLike<number>>, count: number) {
 
 /**
  * A key of a contour's geometry: whether it is closed, its point count and a
- * hash of its coordinates as doubles. A closed contour whose last point
- * repeats its first is keyed without the repeat, as Cornerstone writes it,
- * and from the same start and in the same direction whatever its stored
- * order: Cornerstone may write a ring from another vertex or the other way
- * round (it does for CLOSEDPLANAR_XOR rings), which is the same contour.
+ * hash of its coordinates as doubles. A closed contour is keyed without a
+ * last point that repeats its first, and alike from any vertex and either way
+ * round, so an edit that is undone gives the same key.
  *
- * The coordinates that an RTSTRUCT stores read back as the same doubles from
- * what Cornerstone writes (it keeps every significant digit), so a contour
- * nobody changed has the key it was loaded with.
+ * Compare only coordinates that Cornerstone holds. Those of the file and of an
+ * export differ from them: an import moves a rounded contour onto its slice,
+ * and an export writes four decimals.
  */
 export function contourKey(points: ArrayLike<ArrayLike<number>>, closed: boolean): string {
   let count = points.length;

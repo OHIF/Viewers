@@ -72,5 +72,7 @@
   "Add segment to enable this tool": "Test Add segment to enable this tool",
   "Segment Bidirectional": "Test Segment Bidirectional",
   "Draw a segment before using bidirectional measurement": "Test Draw a segment before using bidirectional measurement",
+  "Could not measure this segment. Try again.": "Test Could not measure this segment. Try again.",
+  "Segment changed": "Test Segment changed",
   "No description": "Test No description"
 }

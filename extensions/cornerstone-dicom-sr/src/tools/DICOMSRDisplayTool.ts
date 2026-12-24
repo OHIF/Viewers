@@ -270,33 +270,35 @@ export default class DICOMSRDisplayTool extends AnnotationTool {
         return;
       }
 
-      const rotation = viewport.getRotation?.() ?? viewport.getViewPresentation?.()?.rotation ?? 0;
+      const drawingOptions = {
+        color: options.color,
+        width: options.lineWidth,
+        lineDash: options.lineDash,
+      };
       canvasCoordinates = data.map(p => viewport.worldToCanvas(p));
-      let canvasCorners;
-      if (rotation == 90 || rotation == 270) {
-        canvasCorners = utilities.math.ellipse.getCanvasEllipseCorners([
-          canvasCoordinates[2],
-          canvasCoordinates[3],
-          canvasCoordinates[0],
-          canvasCoordinates[1],
-        ]) as Array<Types.Point2>;
-      } else {
-        canvasCorners = utilities.math.ellipse.getCanvasEllipseCorners(
-          canvasCoordinates
-        ) as Array<Types.Point2>;
+
+      if (canvasCoordinates.length === 2) {
+        // A 3D circle that names no image: its center and a point on it.
+        const [center, onCircle] = canvasCoordinates;
+        const radius = Math.hypot(onCircle[0] - center[0], onCircle[1] - center[1]);
+        drawing.drawCircle(
+          svgDrawingHelper,
+          annotationUID,
+          `${index}`,
+          center,
+          radius,
+          drawingOptions
+        );
+        return;
       }
 
-      drawing.drawEllipse(
+      // The ends of both axes, on the canvas, carry the rotation and the flips of any viewport.
+      drawing.drawEllipseByCoordinates(
         svgDrawingHelper,
         annotationUID,
         `${index}`,
-        canvasCorners[0],
-        canvasCorners[1],
-        {
-          color: options.color,
-          width: options.lineWidth,
-          lineDash: options.lineDash,
-        }
+        canvasCoordinates,
+        drawingOptions
       );
     });
 

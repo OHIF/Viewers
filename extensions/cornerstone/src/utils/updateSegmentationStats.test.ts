@@ -156,6 +156,33 @@ describe('getPixelArea', () => {
     });
   });
 
+  it('counts pixels where the file states no spacing, until the user calibrates the image', () => {
+    const unspaced = 'calibrationtest:unspaced';
+    // A provider fills in 1 x 1, and says so.
+    const provider = (type: string, imageId: string) =>
+      type === 'imagePlaneModule' && imageId === unspaced
+        ? { rowPixelSpacing: 1, columnPixelSpacing: 1, hasPixelSpacing: false }
+        : undefined;
+    metaData.addProvider(provider, 20000);
+    try {
+      imageLoader.createAndCacheLocalImage(unspaced, {
+        scalarData: new Uint8Array(100),
+        dimensions: [10, 10],
+        spacing: [1, 1],
+        origin: [0, 0, 0],
+        direction: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      });
+      expect(getPixelArea(unspaced)).toEqual({ value: 1, unit: 'px²' });
+      csUtils.calibratedPixelSpacingMetadataProvider.add(unspaced, {
+        type: 'User',
+        scale: 2,
+      } as never);
+      expect(getPixelArea(unspaced)).toEqual({ value: 0.25, unit: 'mm² User' });
+    } finally {
+      metaData.removeProvider(provider);
+    }
+  });
+
   it('is undefined for an image that is not loaded', () => {
     expect(getPixelArea('calibrationtest:missing')).toBeUndefined();
   });

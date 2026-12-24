@@ -1,4 +1,10 @@
-import { PlanarViewport, type Types as CoreTypes } from '@cornerstonejs/core';
+import {
+  cache,
+  displaySetRegistry,
+  PlanarViewport,
+  StreamingDynamicImageVolume,
+  type Types as CoreTypes,
+} from '@cornerstonejs/core';
 import { context } from '@cornerstonejs/tools';
 import {
   createMeasurementNavigator,
@@ -507,4 +513,83 @@ it('does not replace a separate read-only review with a hidden report when a pan
   ]);
   viewer.commit('free', 'ct-1');
   await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'free' });
+});
+
+describe('a finding of a 4D series that a CT pane draws as a layer', () => {
+  const image = (group: number) => `pet:7:${group}`;
+  const finding = (group: number): CoreTypes.ViewReference => ({
+    ...reference,
+    displaySetId: 'pet',
+    dimensionGroupNumber: group,
+    referencedImageId: image(group),
+  });
+  const series = (volumeId: string, dimensionGroupNumber: number) =>
+    Object.create(StreamingDynamicImageVolume.prototype, {
+      volumeId: { value: volumeId },
+      numDimensionGroups: { value: 3 },
+      dimensionGroupNumber: { value: dimensionGroupNumber },
+      getDimensionGroupImageIds: {
+        value: (group: number) => (group <= 3 ? [image(group)] : []),
+      },
+    });
+  // Another 4D layer lies below, at another dimension group than the PET.
+  const volumes = {
+    'other-volume': series('other-volume', 3),
+    'pet-volume': series('pet-volume', 2),
+  };
+
+  beforeEach(() => {
+    displaySetRegistry.add('pet', { imageIds: [1, 2, 3].map(image), volumeId: 'pet-volume' });
+    jest.spyOn(cache, 'getVolume').mockImplementation(id => volumes[id]);
+  });
+  afterEach(() => {
+    displaySetRegistry.remove('pet');
+    (cache.getVolume as jest.Mock).mockRestore();
+  });
+
+  /** The reference that a jump gives the pane, which is pinned to a group or follows the series. */
+  async function jumpTo(target: CoreTypes.ViewReference, pin?: number) {
+    const viewer = createViewer();
+    const pane = Object.assign(Object.create(PlanarViewport.prototype), {
+      setViewReference: jest.fn(),
+      getVolumeIds: () => ['ct-volume', ...Object.keys(volumes)],
+      getViewState: () => ({ dimensionGroupNumber: pin }),
+      getCurrentMode: () => 'volume',
+      render: jest.fn(),
+    });
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockReturnValue('left');
+    viewer.cornerstoneViewportService.getCornerstoneViewport = () => pane;
+    const before = JSON.stringify(target);
+    await createMeasurementNavigator(viewer.services).navigate({ reference: target });
+    expect(JSON.stringify(target)).toBe(before);
+    expect(pane.setViewReference).toHaveBeenCalledTimes(1);
+    return pane.setViewReference.mock.calls[0][0];
+  }
+
+  it.each([
+    ['follows the series', undefined, 2],
+    ['is pinned', 3, 3],
+  ])('names no group for a pane that %s and shows it', async (_, pin, group) => {
+    const { dimensionGroupNumber: _shown, ...inAnyGroup } = finding(group);
+    expect(await jumpTo(finding(group), pin)).toEqual(inAnyGroup);
+  });
+
+  it.each([
+    ['of a pane that follows the series', undefined, finding(3)],
+    ['of a pane that is pinned to another', 1, finding(2)],
+    ['for a finding without an image', undefined, { ...finding(3), referencedImageId: undefined }],
+  ])('names the volume of the layer %s', async (_, pin, target) => {
+    expect(await jumpTo(target, pin)).toEqual({ ...target, volumeId: 'pet-volume' });
+  });
+
+  it.each([
+    ['an image of another group', { ...finding(3), referencedImageId: image(1) }],
+    ['an image of another group, on display', { ...finding(2), referencedImageId: image(1) }],
+    ['a group that the series does not have', { ...finding(4), referencedImageId: undefined }],
+    ['another series', { ...finding(2), displaySetId: 'another' }],
+    ['another volume', { ...finding(2), volumeId: 'other-volume' }],
+    ['no group', { ...finding(3), dimensionGroupNumber: undefined }],
+  ])('leaves a finding with %s as it is', async (_, target) => {
+    expect(await jumpTo(target)).toEqual(target);
+  });
 });

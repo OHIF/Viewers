@@ -79,7 +79,30 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         }
 
         const activeSegmentation = segmentationService.getActiveSegmentation(viewportId);
-        if (!activeSegmentation || !Object.keys(activeSegmentation.segments).length) {
+        if (!activeSegmentation) {
+          // The viewport shows segmentations and edits none of them, as after its series changed.
+          const isReadOnly = segmentations.every(({ readOnly }) => readOnly);
+          return {
+            disabled: true,
+            disabledText: i18n.t(
+              isReadOnly ? 'Common:Read only' : 'SegmentationPanel:Select a segmentation'
+            ),
+          };
+        }
+
+        // As activateSelectedSegmentationOfType does: a tool with a type of its own goes on with
+        // the active segmentation of that type, else with the first editable one, else the first.
+        const { segmentationRepresentationType: type } = button.props?.evaluateProps ?? {};
+        const ofType = segmentations.filter(row => row.type === type);
+        const target =
+          segmentations.find(row => row.active && (!type || row.type === type)) ??
+          ofType.find(({ mode, readOnly }) => mode === 'edit' && !readOnly) ??
+          ofType[0];
+        if (target?.readOnly) {
+          return { disabled: true, disabledText: i18n.t('Common:Read only') };
+        }
+
+        if (!Object.keys((target ?? activeSegmentation).segments).length) {
           return {
             disabled: true,
             disabledText: i18n.t('SegmentationPanel:Add segment to enable this tool'),
@@ -91,7 +114,8 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         if (!toolGroup) {
           return {
             disabled: true,
-            disabledText: disabledText ?? i18n.t('SegmentationPanel:Not available on the current viewport'),
+            disabledText:
+              disabledText ?? i18n.t('SegmentationPanel:Not available on the current viewport'),
           };
         }
 
@@ -107,7 +131,8 @@ export function getToolbarModule({ servicesManager }: withAppTypes) {
         if (!toolGroup.hasTool(toolName) && !toolNames) {
           return {
             disabled: true,
-            disabledText: disabledText ?? i18n.t('SegmentationPanel:Not available on the current viewport'),
+            disabledText:
+              disabledText ?? i18n.t('SegmentationPanel:Not available on the current viewport'),
           };
         }
 

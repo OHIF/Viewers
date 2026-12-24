@@ -1,11 +1,12 @@
 import { utilities as csUtils, type Types } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
+import { getPetUnit, type PetUnit } from './petVolume';
 
 export type ThresholdConfig = {
   /** `range`: the ranges below; otherwise the PT maximum of the ROIs times `weight`. */
   strategy: 'range' | 'roi_stat';
   /** An explicit range is meaningful only in the units in which it was entered. */
-  ptUnit?: 'SUV' | 'native';
+  ptUnit?: PetUnit;
   ctLower?: number | string;
   ctUpper?: number | string;
   ptLower?: number | string;
@@ -59,7 +60,8 @@ function numeric(value: string | number | undefined): number {
 /**
  * The PT and CT ranges of a rectangle threshold: the ranges of the
  * configuration, or every PT value from `weight` times the largest PT value
- * of the ROIs (any CT value).
+ * of the ROIs (any CT value). Undefined for a range in another unit than the
+ * PT has, and for any threshold on a PT whose images are on several scales.
  */
 export default function getThresholdValues(
   annotationUIDs: string[],
@@ -67,15 +69,11 @@ export default function getThresholdValues(
   config: ThresholdConfig,
   viewport?: Types.IViewport
 ): ThresholdValues | undefined {
+  const unit = getPetUnit(ptVolume.imageIds, ptVolume);
+  if (unit === 'mixed') {
+    return;
+  }
   if (config.strategy === 'range') {
-    const scale = ptVolume.scaling?.PT;
-    const scaled =
-      scale &&
-      'suvbw' in scale &&
-      typeof scale.suvbw === 'number' &&
-      Number.isFinite(scale.suvbw) &&
-      scale.suvbw > 0;
-    const unit = scaled ? 'SUV' : 'native';
     const ptLower = numeric(config.ptLower);
     const ptUpper = numeric(config.ptUpper);
     const ctLower = numeric(config.ctLower);

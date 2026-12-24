@@ -1,16 +1,20 @@
 import { utils } from '@ohif/core';
-import { utilities as csUtils } from '@cornerstonejs/core';
+import { cache, Enums, eventTarget, utilities as csUtils, type Types } from '@cornerstonejs/core';
 import { display as cstDisplay, utilities as cstUtils } from '@cornerstonejs/tools';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 
 import {
   allDimensionGroups,
+  describeMissingGroups,
   getDynamicVolume,
   type DynamicVolume,
   getMissingDimensionGroups,
   getUnloadedDimensionGroups,
+  hasMixedUnits,
   whenDynamicVolumeLoaded,
 } from './dynamicVolume';
 import {
+  describeGroupsWithoutValues,
   distinctLabels,
   getDimensionGroupTimes,
   getSegmentationName,
@@ -50,12 +54,14 @@ type ChartDisplaySet = AppTypes.DisplaySet & {
 /**
  * The charts of the catalog of one display set service (one viewer): the
  * number of the last request, so that a later request wins over one that
- * waits for its 4D series to load, and the chart that the chart pane shows,
- * with the number of the request that showed it.
+ * waits for its 4D series to load, the chart that the chart pane shows, with
+ * the number of the request that showed it, and what ends the wait of the last
+ * request for a retry of the images that failed.
  */
 type ChartSession = {
   request: number;
   shown?: { chart: ChartDisplaySet; request: number };
+  stopWaiting?: () => void;
 };
 
 const chartSessions = new WeakMap<AppTypes.DisplaySetService, ChartSession>();
@@ -190,6 +196,15 @@ function makeChart(servicesManager: AppTypes.ServicesManager): {
     if (!volume || getMissingDimensionGroups(volume).length) {
       continue;
     }
+    if (hasMixedUnits(volume)) {
+      leftOut.push(
+        ...members.map(
+          member =>
+            `${getSegmentationName(member)} (some images of its 4D series are in SUV and others are not)`
+        )
+      );
+      continue;
+    }
     const { values: times, label } = getDimensionGroupAxis(volume);
     const curves: ChartSeries[] = [];
     for (const segmentation of members) {
@@ -202,6 +217,19 @@ function makeChart(servicesManager: AppTypes.ServicesManager): {
         if (!segment.means.length) {
           continue;
         }
+        const withoutValues = describeGroupsWithoutValues(
+          segment.label,
+          allDimensionGroups(volume).filter((_, i) => segment.means[i] === undefined)
+        );
+        if (withoutValues) {
+          leftOut.push(withoutValues);
+        }
+        const points = segment.means.flatMap((value, i): ChartPoint[] =>
+          value === undefined ? [] : [[times[i], value]]
+        );
+        if (!points.length) {
+          continue;
+        }
         const color = segmentationService.getSegmentColor(
           viewportId,
           segment.segmentationId,
@@ -209,7 +237,7 @@ function makeChart(servicesManager: AppTypes.ServicesManager): {
         ) ?? [255, 255, 255, 255];
         curves.push({
           label: segment.label,
-          points: segment.means.map((value, i): ChartPoint => [times[i], value]),
+          points,
           color: csUtils.color.rgbToHex(color[0], color[1], color[2]),
         });
       }
@@ -291,7 +319,8 @@ function makeChart(servicesManager: AppTypes.ServicesManager): {
  * Every dimension group of the 4D series must be in the cache
  * (`getMissingDimensionGroups`), as an image that is not reads as zeros: a
  * series that is not has no curves. A segmentation that cannot be read on
- * the grid of its series has none either.
+ * the grid of its series has none either. A curve has no point in a dimension
+ * group that has no image of one of the slices of its segment.
  */
 export function makeSegmentationsChartDisplaySet({
   servicesManager,
@@ -301,15 +330,131 @@ export function makeSegmentationsChartDisplaySet({
   return makeChart(servicesManager).chart;
 }
 
+/** What a pane of the layout shows, and what it is opening. One-up hides a pane, but keeps it. */
+type PaneContent = { source?: string; opening?: string };
+
+function readPane(
+  { viewportGridService }: AppTypes.Services,
+  viewportId: string
+): PaneContent | undefined {
+  const pane = viewportGridService.getLayoutState().viewports.get(viewportId);
+  return (
+    pane && {
+      source: pane.content?.source,
+      opening: viewportGridService.getLoadState(viewportId)?.displaySetId,
+    }
+  );
+}
+
+/** Whether a pane left the layout, or was given something else since `before`. */
+function isPaneTaken(now: PaneContent | undefined, before: PaneContent | undefined): boolean {
+  return (
+    !now ||
+    (!!now.source && now.source !== before?.source) ||
+    (!!now.opening && now.opening !== before?.opening)
+  );
+}
+
+/**
+ * Shows the chart again once a retry brought the images of 4D series that
+ * failed. It asks for no image itself: Retry in a pane loads the same volume
+ * again, and Cornerstone announces the end of each load, also of one that
+ * failed again. The wait is for these volumes and this content of the pane. It
+ * ends when the pane leaves the layout or takes something else, when no retry
+ * can bring the images (the load was stopped, the volume left the cache), and
+ * with the next request or the mode exit.
+ */
+function showAfterRetry({
+  servicesManager,
+  viewportId,
+  pane,
+  volumes,
+  problem,
+}: {
+  servicesManager: AppTypes.ServicesManager;
+  viewportId: string;
+  /** What the pane shows while it waits: nothing, or a chart without these series. */
+  pane: PaneContent | undefined;
+  volumes: DynamicVolume[];
+  /** What the user was told of the images. */
+  problem: string;
+}): void {
+  const { displaySetService, viewportGridService } = servicesManager.services;
+  const session = chartSessionOf(displaySetService);
+  // One can have left the cache since the request read it.
+  let waiting = volumes.filter(volume => cache.getVolume(volume.volumeId) === volume);
+  let isRecovered = false;
+
+  const showWhenRecovered = () => {
+    if (session.stopWaiting !== stop) {
+      return;
+    }
+    if (!waiting.length || isPaneTaken(readPane(servicesManager.services, viewportId), pane)) {
+      stop();
+    } else if (isRecovered && viewportGridService.getState().viewports.has(viewportId)) {
+      void showChart({ servicesManager, viewportId, toldProblem: problem });
+    }
+  };
+  const readVolumes = () => {
+    const states = waiting.map(volume => cornerstoneUtils.getVolumeLoadState(volume));
+    // One Retry can load several series: one chart shows them all.
+    const isLoading = states.includes('loading');
+    isRecovered = !isLoading && waiting.some(volume => !getMissingDimensionGroups(volume).length);
+    if (!isLoading && !isRecovered) {
+      waiting = waiting.filter((_, i) => states[i] === 'incomplete');
+    }
+  };
+  const onLoadEnded = (event: Event) => {
+    const { volumeId } = (event as CustomEvent<{ volumeId: string }>).detail;
+    if (waiting.some(volume => volume.volumeId === volumeId)) {
+      readVolumes();
+      showWhenRecovered();
+    }
+  };
+  // Cornerstone tells of a removal just before it, and of no cancel when no load runs.
+  const onVolumeRemoved = (event: Event) => {
+    const removed = (event as Types.EventTypes.VolumeCacheVolumeRemovedEvent).detail.volume.volume;
+    if (waiting.some(volume => volume === removed)) {
+      waiting = waiting.filter(volume => volume !== removed);
+      readVolumes();
+      showWhenRecovered();
+    }
+  };
+
+  const events: Array<[string, (event: Event) => void]> = [
+    [Enums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onLoadEnded],
+    [Enums.Events.IMAGE_VOLUME_LOADING_CANCELLED, onLoadEnded],
+    [Enums.Events.VOLUME_CACHE_VOLUME_REMOVED, onVolumeRemoved],
+  ];
+  events.forEach(([name, listener]) => eventTarget.addEventListener(name, listener));
+  const { unsubscribe } = viewportGridService.subscribe(
+    viewportGridService.EVENTS.GRID_STATE_CHANGED,
+    showWhenRecovered
+  );
+  const stop = () => {
+    session.stopWaiting = undefined;
+    events.forEach(([name, listener]) => eventTarget.removeEventListener(name, listener));
+    unsubscribe();
+  };
+  session.stopWaiting = stop;
+  // A load can have ended, or the pane changed, while the pane took the chart.
+  readVolumes();
+  showWhenRecovered();
+}
+
 /**
  * Shows the chart of the segmentations in a pane, in place of the chart that
  * the pane showed. It waits for the 4D series of the segmentations to load,
  * or for their load to be cancelled, and shows nothing when the pane left the
- * grid meanwhile, a later request came, or the mode exited
- * (`cancelSegmentationsChart`). The chart pane stays empty while no segment
- * has voxels. A 4D series that cannot be read after its load (it was
- * cancelled, or the cache dropped images of it) has no curves, and the user
- * is told, as about each segmentation that the chart leaves out.
+ * grid or was given something else meanwhile, a later request came, or the
+ * mode exited (`cancelSegmentationsChart`). The chart pane stays empty while no
+ * segment has voxels. A 4D series that cannot be read after its load (images of it
+ * failed, it was cancelled, or the cache dropped images of it) has no curves,
+ * and the user is told, as about each segmentation that the chart leaves out.
+ * The request ends there. When images failed or left the cache and a retry in
+ * another pane brings them, the chart shows then, or replaces the one without
+ * that series, if the pane is still there as the request left it
+ * (`showAfterRetry`).
  *
  * The chart is a row of the catalog of the viewer, made in the client: it
  * leaves with the session. The chart it replaces leaves the catalog only
@@ -318,39 +463,71 @@ export function makeSegmentationsChartDisplaySet({
  *
  * @returns the chart display set, or undefined when none shows
  */
-export async function showSegmentationsChart({
+export function showSegmentationsChart({
   servicesManager,
   viewportId = SEGMENTATIONS_CHART_VIEWPORT_ID,
 }: {
   servicesManager: AppTypes.ServicesManager;
   viewportId?: string;
 }): Promise<AppTypes.DisplaySet | undefined> {
+  return showChart({ servicesManager, viewportId });
+}
+
+/** One request for the chart; after a retry, with what the user was told of the images before it. */
+async function showChart({
+  servicesManager,
+  viewportId,
+  toldProblem,
+}: {
+  servicesManager: AppTypes.ServicesManager;
+  viewportId: string;
+  toldProblem?: string;
+}): Promise<AppTypes.DisplaySet | undefined> {
   const { displaySetService, viewportGridService, uiNotificationService } =
     servicesManager.services;
   const session = chartSessionOf(displaySetService);
   const request = ++session.request;
+  session.stopWaiting?.();
+  const pane = readPane(servicesManager.services, viewportId);
   const volumes = [...groupBySeries(servicesManager).keys()]
     .map(getDynamicVolume)
     .filter((volume): volume is DynamicVolume => !!volume);
   const loading = volumes.filter(volume => getUnloadedDimensionGroups(volume).length > 0);
   if (loading.length) {
-    uiNotificationService.show({
-      title: '4D',
-      message: 'The chart shows when the 4D series has loaded',
-      type: 'info',
-    });
+    if (!toldProblem) {
+      uiNotificationService.show({
+        title: '4D',
+        message: 'The chart shows when the 4D series has loaded',
+        type: 'info',
+      });
+    }
     await Promise.all(loading.map(volume => whenDynamicVolumeLoaded(volume)));
   }
-  if (request !== session.request || !viewportGridService.getState().viewports.has(viewportId)) {
+  if (
+    request !== session.request ||
+    !viewportGridService.getState().viewports.has(viewportId) ||
+    isPaneTaken(readPane(servicesManager.services, viewportId), pane)
+  ) {
     return undefined;
   }
-  if (volumes.some(volume => getMissingDimensionGroups(volume).length)) {
-    uiNotificationService.show({
-      title: '4D',
-      message: 'The 4D series has not finished loading',
-      type: 'error',
-    });
+  const problem = volumes.map(describeMissingGroups).find(Boolean);
+  if (problem && problem !== toldProblem) {
+    uiNotificationService.show({ title: '4D', message: problem, type: 'error' });
   }
+  const failed = volumes.filter(volume =>
+    ['incomplete', 'loading'].includes(cornerstoneUtils.getVolumeLoadState(volume))
+  );
+  const waitForRetry = (shown: PaneContent | undefined) => {
+    if (failed.length) {
+      showAfterRetry({
+        servicesManager,
+        viewportId,
+        pane: shown,
+        volumes: failed,
+        problem,
+      });
+    }
+  };
 
   const { chart, leftOut } = makeChart(servicesManager);
   if (leftOut.length) {
@@ -361,6 +538,7 @@ export async function showSegmentationsChart({
     });
   }
   if (!chart) {
+    waitForRetry(pane);
     return undefined;
   }
   displaySetService.addDisplaySets(chart);
@@ -383,17 +561,23 @@ export async function showSegmentationsChart({
   if (previous) {
     removeChart(displaySetService, previous.chart);
   }
+  // A later request waits for itself.
+  if (request === session.request) {
+    waitForRetry({ source: chart.displaySetInstanceUID });
+  }
   return chart;
 }
 
 /**
  * Ends the charts of a viewer at its mode exit: a chart request of that
- * viewer that waits for its 4D series to load shows nothing, and the chart it
- * showed is forgotten. Its charts are rows of its catalog: the display set
- * service drops them with the session. The charts of another viewer stay.
+ * viewer that waits for its 4D series to load, or for a retry of it, shows
+ * nothing, and the chart it showed is forgotten. Its charts are rows of its
+ * catalog: the display set service drops them with the session. The charts of
+ * another viewer stay.
  */
 export function cancelSegmentationsChart(servicesManager: AppTypes.ServicesManager): void {
   const session = chartSessionOf(servicesManager.services.displaySetService);
   session.request++;
+  session.stopWaiting?.();
   session.shown = undefined;
 }

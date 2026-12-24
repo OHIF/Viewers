@@ -5,7 +5,7 @@ import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/C
 import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
 import { useViewportRendering } from '../../hooks/useViewportRendering';
 import { getHistogram } from './getViewportVolumeHistogram';
-import { getHistogramSource, readScalarData } from './utils';
+import { countsImage, readScalarData } from './utils';
 
 type Histogram = Awaited<ReturnType<typeof getHistogram>>;
 
@@ -19,9 +19,9 @@ function LayerWindowLevel({
   foreground: boolean;
 }) {
   const { displaySetInstanceUID, Modality } = displaySet;
-  const { viewport, windowLevel, setWindowLevel, setOpacity, opacity, colormap } =
+  const { layerSource, windowLevel, setWindowLevel, setOpacity, opacity, colormap } =
     useViewportRendering(viewportId, { displaySetInstanceUID });
-  const { volume, group, imageId } = getHistogramSource(viewport, displaySetInstanceUID) ?? {};
+  const { volume, group, imageId } = layerSource ?? {};
   const [result, setResult] = useState<{
     source: typeof volume | string;
     group?: number;
@@ -32,15 +32,20 @@ function LayerWindowLevel({
     if (!volume && !imageId) {
       return;
     }
-    let disposed = false;
+    // The read whose histogram may show: the newest one, and none once the data changed since.
+    let current: object | undefined;
     let timer: ReturnType<typeof setTimeout>;
     const update = async () => {
+      const read = {};
+      current = read;
       const data = volume ? readScalarData(volume, group) : cache.getImage(imageId)?.getPixelData();
       if (!data?.length) {
+        // The data of the last histogram is not all in any more.
+        setResult(undefined);
         return;
       }
       const histogram = await getHistogram(data, Modality);
-      if (!disposed) {
+      if (read === current) {
         setResult({ source: volume ?? imageId, group, histogram });
       }
     };
@@ -48,22 +53,36 @@ function LayerWindowLevel({
       if (event && event.detail.volumeId !== volume?.volumeId) {
         return;
       }
+      current = undefined;
       clearTimeout(timer);
       timer = setTimeout(() => {
         update().catch(error => console.warn('Unable to compute window level histogram', error));
       }, 100);
     };
 
+    // An image can leave the cache long after its load, which no event of the volume tells.
+    const onImageRemoved = ({ detail }: CustomEvent<{ imageId: string }>) => {
+      if (volume && countsImage(volume, group, detail.imageId)) {
+        schedule();
+      }
+    };
+
     // Seed an already-loaded source as well as listening for late streaming frames.
     schedule();
     const events = volume
-      ? [EVENTS.IMAGE_VOLUME_LOADING_COMPLETED, EVENTS.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED]
+      ? [
+          EVENTS.IMAGE_VOLUME_LOADING_COMPLETED,
+          EVENTS.IMAGE_VOLUME_LOADING_CANCELLED,
+          EVENTS.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED,
+        ]
       : [];
     events.forEach(name => eventTarget.addEventListener(name, schedule));
+    eventTarget.addEventListener(EVENTS.IMAGE_CACHE_IMAGE_REMOVED, onImageRemoved);
     return () => {
-      disposed = true;
+      current = undefined;
       clearTimeout(timer);
       events.forEach(name => eventTarget.removeEventListener(name, schedule));
+      eventTarget.removeEventListener(EVENTS.IMAGE_CACHE_IMAGE_REMOVED, onImageRemoved);
     };
   }, [volume, group, imageId, Modality]);
 

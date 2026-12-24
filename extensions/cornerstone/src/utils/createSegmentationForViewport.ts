@@ -1,6 +1,7 @@
 import { utilities as csUtils } from '@cornerstonejs/core';
 import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 import { promptDimensionGroupScope, type DimensionGroupScope } from './promptDimensionGroupScope';
+import { getShownDimensionGroup } from './shownDimensionGroup';
 
 type CreateSegmentationForViewportOptions = {
   displaySetInstanceUID?: string;
@@ -15,19 +16,6 @@ type CreateSegmentationForViewportParams = {
   options?: CreateSegmentationForViewportOptions;
   segmentationType: csToolsEnums.SegmentationRepresentations;
 };
-
-/** The dimension group, 1-based, that a pane shows of a 4D series. */
-function shownDimensionGroupNumber(
-  cornerstoneViewportService: AppTypes.CornerstoneViewportService,
-  viewportId: string
-): number | undefined {
-  const viewport = cornerstoneViewportService?.getCornerstoneViewport(viewportId);
-  try {
-    return viewport?.getViewReference?.()?.dimensionGroupNumber;
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * Creates an empty segmentation over the display set a pane draws, and makes
@@ -84,7 +72,10 @@ export async function createSegmentationForViewport(
       return undefined;
     }
     if (dimensionGroupScope === 'all') {
-      dimensionGroupNumber = shownDimensionGroupNumber(cornerstoneViewportService, viewportId);
+      dimensionGroupNumber = getShownDimensionGroup(
+        cornerstoneViewportService?.getCornerstoneViewport(viewportId) ?? undefined,
+        { displaySetId: displaySetInstanceUID, volumeId: displaySet.volumeId }
+      );
     }
   }
 

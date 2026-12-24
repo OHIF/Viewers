@@ -25,6 +25,7 @@ import {
 } from './utils/labelmapExport';
 import { applyRTStructProvenance, type RTStructExportContext } from './utils/rtStructExport';
 import { createImageIdLookup } from '../../cornerstone/src/services/SegmentationService/RTSTRUCT/contourImageReferences';
+import { getSegmentLines } from '../../cornerstone/src/services/SegmentationService/RTSTRUCT/heldContours';
 
 /** A segmentation whose editable representation is its contours. */
 const CONTOUR = 'Contour';
@@ -148,7 +149,8 @@ const commandsModule = ({
   /**
    * What an RTSTRUCT export of a contour segmentation looks up: the image of
    * a contour image reference, among the images its contours are drawn on
-   * and the images of its source series, and the plane of an image.
+   * and the images of its source series, the plane of an image, and the
+   * lines of a segment that the writer reads.
    */
   const getRTStructExportContext = (
     segmentation: AppTypes.Segmentation.SegmentationData,
@@ -170,6 +172,7 @@ const commandsModule = ({
     return {
       imageIdOf: reference => lookup.imageIdOf(reference),
       planeOf: imageId => metaData.get('imagePlaneModule', imageId),
+      linesOf: segmentIndex => getSegmentLines(segmentation.segmentationId, segmentIndex),
     };
   };
 
@@ -448,6 +451,7 @@ const commandsModule = ({
      *
      * @returns the dataset, and the warnings for the user about what it
      *   leaves out
+     * @throws when an ROI cannot be written, with a message for the user
      */
     generateContour: async args => {
       const { segmentationId, options } = args;

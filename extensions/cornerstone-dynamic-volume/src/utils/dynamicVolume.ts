@@ -6,9 +6,11 @@ import {
   type StreamingDynamicImageVolume,
   type Types,
 } from '@cornerstonejs/core';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 
 /** A 4D volume: a volume of the dynamic volume loader, which loads by dimension group. */
 export type DynamicVolume = StreamingDynamicImageVolume;
+export type VolumeLoadState = ReturnType<typeof cornerstoneUtils.getVolumeLoadState>;
 
 type ViewportContent = AppTypes.ViewportGrid.ViewportContent;
 type GridViewports = AppTypes.ViewportGrid.Viewports;
@@ -96,7 +98,8 @@ export function getUnloadedDimensionGroups(
  * loaded but of which the cache no longer holds every image at the size of
  * the volume. A reader takes the values of a group from those images, so only
  * a group that this leaves out gives its true values; an image that is missing
- * reads as zeros.
+ * reads as zeros. A group can still have no image of a slice at all
+ * (`getIncompleteDimensionGroups`).
  */
 export function getMissingDimensionGroups(
   volume: DynamicVolume,
@@ -111,6 +114,66 @@ export function getMissingDimensionGroups(
         return !image || image.columns !== columns || image.rows !== rows;
       })
   );
+}
+
+/**
+ * The dimension groups of a 4D volume, of the groups given, or of every group,
+ * that have no image of some slice of its grid, as in a series whose groups
+ * are uneven. Such a group loads and shows, but it has no value on that slice,
+ * and no load brings one: the voxel manager reads zeros there.
+ */
+export function getIncompleteDimensionGroups(
+  volume: DynamicVolume,
+  dimensionGroupNumbers: number[] = allDimensionGroups(volume)
+): number[] {
+  // The loader leaves holes in the list. `includes` finds them, `some` skips them.
+  return dimensionGroupNumbers.filter(group =>
+    volume.getDimensionGroupSliceImageIds(group).includes(undefined)
+  );
+}
+
+/** Tells the user why a 4D volume cannot be read now; undefined when it can. */
+export function describeMissingGroups(volume: DynamicVolume): string | undefined {
+  const missing = getMissingDimensionGroups(volume);
+  if (!missing.length) {
+    return undefined;
+  }
+  const state = cornerstoneUtils.getVolumeLoadState(volume);
+  if (state === 'loading' || state === 'idle') {
+    return 'The 4D series has not finished loading';
+  }
+  const problem = `Some images of the 4D series are not loaded (dimension group ${missing.join(', ')}).`;
+  // Waiting brings nothing now. A pane offers Retry after a load that ended, not after one that
+  // was stopped.
+  if (state === 'incomplete') {
+    return `${problem} Select Retry in a viewport that shows it.`;
+  }
+  return state === 'stopped' ? `${problem} Its load was stopped.` : problem;
+}
+
+/** What the panel says of the dimension groups to compute that are not in, `count` of them. */
+export function describeWaitingGroups(count: number, state?: VolumeLoadState): string {
+  if (state === 'incomplete') {
+    return `${count} of the dimension groups to compute did not load. Select Retry in a viewport that shows the series.`;
+  }
+  return state === 'stopped'
+    ? `${count} of the dimension groups to compute are not loaded. The load of the series was stopped.`
+    : `Loading ${count} of the dimension groups to compute`;
+}
+
+/**
+ * Whether a PET has images in SUV beside images in the units of their files,
+ * as when some were loaded before their factor was known. Its values are then
+ * on two scales, and Cornerstone gives the volume no `scaling`.
+ */
+export function hasMixedUnits(volume: DynamicVolume): boolean {
+  if (volume.metadata?.Modality !== 'PT' || volume.scaling?.PT) {
+    return false;
+  }
+  return volume.imageIds.some(imageId => {
+    const image = cache.getImage(imageId);
+    return !!image && csUtils.isPTPrescaledWithSUV(image);
+  });
 }
 
 /**

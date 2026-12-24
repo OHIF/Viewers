@@ -1,4 +1,11 @@
-import { PlanarViewport, type Types as CoreTypes } from '@cornerstonejs/core';
+import {
+  cache,
+  displaySetRegistry,
+  PlanarViewport,
+  StreamingDynamicImageVolume,
+  utilities as csUtils,
+  type Types as CoreTypes,
+} from '@cornerstonejs/core';
 import { context } from '@cornerstonejs/tools';
 
 import { getCenterExtent } from './getCenterExtent';
@@ -292,6 +299,45 @@ function sharedFindingPlane(
 }
 
 /**
+ * The reference for a viewport that draws the 4D series of a finding.
+ *
+ * It leaves out a dimension group that the viewport shows already: Cornerstone
+ * would pin a viewport that follows the series to it. For another group it names
+ * the volume. The series can be a layer, and without a name Cornerstone looks for
+ * the group in the base. Only this viewport goes to the group, and stays there.
+ * A reference that does not fit the mounted series is left as it is.
+ */
+function inDimensionGroup(
+  viewport: CoreTypes.IViewport,
+  reference: CoreTypes.ViewReference
+): CoreTypes.ViewReference {
+  const { dimensionGroupNumber, ...inAnyGroup } = reference;
+  const { displaySetId, referencedImageId } = reference;
+  if (!dimensionGroupNumber || !displaySetId || !(viewport instanceof PlanarViewport)) {
+    return reference;
+  }
+  const volumeId = displaySetRegistry.get(displaySetId)?.volumeId;
+  if (
+    !volumeId ||
+    (reference.volumeId ?? volumeId) !== volumeId ||
+    !viewport.getVolumeIds({ includeSegmentations: false }).includes(volumeId)
+  ) {
+    return reference;
+  }
+  const volume = cache.getVolume(volumeId);
+  const imageIds =
+    volume instanceof StreamingDynamicImageVolume
+      ? volume.getDimensionGroupImageIds(dimensionGroupNumber)
+      : [];
+  if (!imageIds.length || (referencedImageId && !imageIds.includes(referencedImageId))) {
+    return reference;
+  }
+  return csUtils.getViewportDimensionGroup(viewport, volume) === dimensionGroupNumber
+    ? inAnyGroup
+    : { ...reference, volumeId };
+}
+
+/**
  * Turns a pane to a reference. A jump that turns the plane of the pane leaves
  * the pane in that plane, and the grid holds what a pane shows: its content
  * takes the plane, so the orientation menu, the presentation of the pane and
@@ -307,7 +353,7 @@ function showReference(
   points: unknown
 ) {
   const planeBefore = planeOf(viewport);
-  viewport.setViewReference(reference);
+  viewport.setViewReference(inDimensionGroup(viewport, reference));
 
   if (viewport instanceof PlanarViewport) {
     frameMeasurement(viewport, points);

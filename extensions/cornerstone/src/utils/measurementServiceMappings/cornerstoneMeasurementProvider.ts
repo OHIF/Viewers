@@ -15,6 +15,7 @@ import {
   type Types as ToolTypes,
 } from '@cornerstonejs/tools';
 import isMeasurementTool from '../isMeasurementTool';
+import { subscribeToOutdatedBidirectionals } from '../outdatedBidirectionals';
 import type { Types as OhifTypes } from '@ohif/core';
 
 type Annotation = ToolTypes.Annotation;
@@ -245,6 +246,19 @@ export function createCornerstoneMeasurementProvider(
     },
 
     subscribe(listener: (change: MeasurementSourceChange) => void): () => void {
+      /** Draws the annotations again in the panes that show any of these, and no image. */
+      const redraw = (uids: readonly string[]) => {
+        const panes = getEnabledElements()
+          .map(({ viewport }) => viewport)
+          .filter(
+            viewport =>
+              !viewport.isDestroyed &&
+              uids.some(
+                annotationUID => context.forViewport(viewport).inspect({ annotationUID })?.wouldDraw
+              )
+          );
+        toolsUtilities.triggerAnnotationRender(panes);
+      };
       const added = (evt: Event) => {
         const { annotation: record, viewportId } = (evt as CustomEvent).detail ?? {};
         if (record && stored(record.annotationUID) === record) {
@@ -285,14 +299,7 @@ export function createCornerstoneMeasurementProvider(
           // The native listener redraws the event's viewport. Panel edits and
           // undo have no viewport, so redraw the panes actually showing this record.
           if (edited && !viewportId) {
-            const target = { annotationUID: record.annotationUID };
-            const panes = getEnabledElements()
-              .map(({ viewport }) => viewport)
-              .filter(
-                viewport =>
-                  !viewport.isDestroyed && context.forViewport(viewport).inspect(target)?.wouldDraw
-              );
-            toolsUtilities.triggerAnnotationRender(panes);
+            redraw([record.annotationUID]);
           }
         }
       };
@@ -355,8 +362,16 @@ export function createCornerstoneMeasurementProvider(
         [Events.DISPLAY_MODIFIED, display],
       ];
       listeners.forEach(([name, handler]) => eventTarget.addEventListener(name, handler));
-      return () =>
+      // The segment changed, not the annotation: its row and its text on the image are made
+      // again, and nothing is unsaved.
+      const unsubscribeFromOutdated = subscribeToOutdatedBidirectionals(uids => {
+        changedMany([...uids]);
+        redraw(uids);
+      });
+      return () => {
         listeners.forEach(([name, handler]) => eventTarget.removeEventListener(name, handler));
+        unsubscribeFromOutdated();
+      };
     },
   };
 }

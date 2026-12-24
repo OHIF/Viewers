@@ -1,8 +1,15 @@
-import { ToolGroupManager, Enums, type Types } from '@cornerstonejs/tools';
+import {
+  ToolGroupManager,
+  Enums,
+  SegmentBidirectionalTool,
+  type Types,
+} from '@cornerstonejs/tools';
 import { eventTarget } from '@cornerstonejs/core';
 
 import { type Types as OhifTypes, PubSubService } from '@ohif/core';
+import i18n from '@ohif/i18n';
 import getActiveViewportEnabledElement from '../../utils/getActiveViewportEnabledElement';
+import { withOutdatedNote } from '../../utils/outdatedBidirectionals';
 
 const EVENTS = {
   VIEWPORT_ADDED: 'event::cornerstone::toolgroupservice:viewportadded',
@@ -174,6 +181,7 @@ export default class ToolGroupService extends PubSubService {
         }
       }
     }
+    this._addOutdatedNote(group);
     for (const mode of toolModes) {
       for (const { toolName, bindings } of tools[mode] ?? []) {
         if (bindings) {
@@ -197,6 +205,24 @@ export default class ToolGroupService extends PubSubService {
       }
     }
     this._loadPersistedBindings(toolGroupId);
+  }
+
+  /** The line of a segment also says on the image when its segment changed. */
+  private _addOutdatedNote(group: Types.IToolGroup): void {
+    const { toolName } = SegmentBidirectionalTool;
+    // A missing path gives the whole configuration.
+    const getTextLines =
+      group.hasTool(toolName) && group.getToolConfiguration(toolName, 'getTextLines');
+    if (typeof getTextLines !== 'function') {
+      return;
+    }
+    const withNote = withOutdatedNote(getTextLines as Parameters<typeof withOutdatedNote>[0], () =>
+      i18n.t('MeasurementTable:Segment changed')
+    );
+    // Setting it renders the viewports of the group.
+    if (withNote !== getTextLines) {
+      group.setToolConfiguration(toolName, { getTextLines: withNote } as Types.ToolConfiguration);
+    }
   }
 
   public createToolGroupAndAddTools(toolGroupId: string, tools: Tools): Types.IToolGroup {

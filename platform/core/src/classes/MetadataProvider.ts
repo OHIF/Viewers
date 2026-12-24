@@ -666,6 +666,7 @@ const WADO_IMAGE_LOADER = {
       rowPixelSpacing: rowPixelSpacing ? toNumber(rowPixelSpacing) : null,
       columnPixelSpacing: columnPixelSpacing ? toNumber(columnPixelSpacing) : null,
       usingDefaultValues,
+      hasPixelSpacing: !!PixelSpacing?.length,
     };
   },
 };

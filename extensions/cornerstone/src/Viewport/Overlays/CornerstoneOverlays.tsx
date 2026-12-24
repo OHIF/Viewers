@@ -52,7 +52,7 @@ function ImageOverlays({
   const { customizationService, cineService } = servicesManager.services;
   const store = observeSlice(viewport);
   const imageSliceData = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const { sliceIndex, numberOfSlices, directions } = imageSliceData;
+  const { requestedIndex, numberOfSlices, directions } = imageSliceData;
   const isLight = utilities.isEqual(viewport.defaultOptions?.background ?? [0, 0, 0], [1, 1, 1]);
   const variant = customizationService.getCustomization('viewportScrollbar.variant');
 
@@ -75,7 +75,7 @@ function ImageOverlays({
             onChange={navigate}
             max={numberOfSlices - 1}
             height={scrollbarHeight}
-            value={sliceIndex}
+            value={requestedIndex}
           />
         ) : (
           <ViewportSliceProgressScrollbar

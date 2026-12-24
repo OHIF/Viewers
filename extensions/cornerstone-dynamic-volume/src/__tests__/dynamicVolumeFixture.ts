@@ -1,6 +1,7 @@
 import {
   cache,
   imageLoader,
+  imageLoadPoolManager,
   metaData,
   StreamingDynamicImageVolume,
   utilities,
@@ -65,24 +66,35 @@ function planeOf(frame: number) {
 
 /**
  * Makes a 4D volume and puts it in the cache, loading, with no image yet.
- * `getImageLoadRequests` starts its load, as the load strategy of an
- * application does; `deliverDimensionGroup` delivers the images.
+ * The load is started and its requests are held back, so that
+ * `deliverDimensionGroup` can deliver the images. An uneven series has no image
+ * of the slices in `missing`, by dimension group: the list of the group then
+ * has holes there, as Cornerstone's loader leaves them.
  */
 export function createDynamicVolume({
   volumeId,
   numDimensionGroups,
+  missing = {},
 }: {
   volumeId: string;
   numDimensionGroups: number;
+  missing?: Record<number, number[]>;
 }): StreamingDynamicImageVolume {
   addPlaneProvider();
-  const imageIdGroups = Array.from({ length: numDimensionGroups }, (_, group) =>
-    Array.from({ length: FRAMES }, (_, frame) => `fixture4d:${volumeId}:${group + 1}:${frame}`)
-  );
+  const imageIdGroups = Array.from({ length: numDimensionGroups }, (_, group) => {
+    const slices = new Array<string>(FRAMES);
+    for (let frame = 0; frame < FRAMES; frame++) {
+      if (!missing[group + 1]?.includes(frame)) {
+        slices[frame] = `fixture4d:${volumeId}:${group + 1}:${frame}`;
+      }
+    }
+    return slices;
+  });
   imageIdGroups.forEach(imageIds =>
     imageIds.forEach((imageId, frame) => planes.set(imageId, planeOf(frame)))
   );
   const dimensions: [number, number, number] = [COLUMNS, ROWS, FRAMES];
+  // `flat` leaves out the holes.
   const imageIds = imageIdGroups.flat();
   const voxelManager = utilities.VoxelManager.createScalarDynamicVolumeVoxelManager({
     dimensions,
@@ -112,7 +124,9 @@ export function createDynamicVolume({
     } as never
   );
   cache.putVolumeSync(volumeId, volume);
-  volume.getImageLoadRequests(0);
+  // Also for a later `load`, which asks again for what no request covers.
+  jest.spyOn(imageLoadPoolManager, 'addRequest').mockImplementation(() => undefined);
+  volume.load();
   return volume;
 }
 
@@ -121,7 +135,7 @@ export function deliverDimensionGroup(
   volume: StreamingDynamicImageVolume,
   dimensionGroupNumber: number
 ): void {
-  volume.getDimensionGroupImageIds(dimensionGroupNumber).forEach((imageId, frame) => {
+  volume.getDimensionGroupSliceImageIds(dimensionGroupNumber).forEach((imageId, frame) => {
     const image = imageLoader.createAndCacheLocalImage(imageId, {
       scalarData: Float32Array.from({ length: FRAME_LENGTH }, (_, pixel) =>
         voxelValue(dimensionGroupNumber, frame * FRAME_LENGTH + pixel)

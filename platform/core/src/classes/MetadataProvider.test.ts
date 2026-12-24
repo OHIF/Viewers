@@ -203,6 +203,36 @@ describe('MetadataProvider', () => {
     });
   });
 
+  describe('the pixel spacing that an image states', () => {
+    const plane = (attributes: Record<string, unknown>) =>
+      metadataProvider.getTagFromInstance('imagePlaneModule', {
+        SOPInstanceUID: 'sop-spacing',
+        imageId: 'wadors:/spacing',
+        Rows: 8,
+        Columns: 8,
+        ...attributes,
+      });
+
+    it('is there for 1 x 1 mm, also when the position is filled in', () => {
+      // Without a position the module says that it has default values. Cornerstone then took 1 x 1
+      // for one of them, and measured in pixels.
+      expect(plane({ PixelSpacing: [1, 1] })).toMatchObject({
+        rowPixelSpacing: 1,
+        usingDefaultValues: true,
+        hasPixelSpacing: true,
+      });
+    });
+
+    it('is not there when the 1 x 1 is filled in', () => {
+      const position = {
+        ImagePositionPatient: [0, 0, 0],
+        ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
+      };
+      expect(plane(position)).toMatchObject({ rowPixelSpacing: 1, hasPixelSpacing: false });
+      expect(plane({ ...position, PixelSpacing: [] })).toMatchObject({ hasPixelSpacing: false });
+    });
+  });
+
   describe('the overlay plane module', () => {
     it('reads an overlay that dcmjs named by keyword', () => {
       // What dcmjs >= 0.50 makes of group 6000 in DICOMweb metadata.

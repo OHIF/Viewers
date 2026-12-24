@@ -5,11 +5,17 @@
  */
 import { createElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  addTool,
+  annotation,
+  SegmentBidirectionalTool,
+  type Types as cstTypes,
+} from '@cornerstonejs/tools';
 import { useSystem, utils } from '@ohif/core';
 
 const mockRow = (uid: string, collectionId: string, extra = {}) => ({
   uid,
-  source: { uid: 'cornerstone' },
+  source: { uid: 'cornerstone', name: 'Cornerstone3DTools', version: '0.1' },
   collectionId,
   label: uid,
   referenceStudyUID: 'study',
@@ -28,7 +34,7 @@ const mockMeasurements = [
   mockRow('drawing', 'default'),
   mockRow('drawing in another study', 'default', { referenceStudyUID: 'another study' }),
   // Another provider can use the same name for a measurement outside these groups.
-  mockRow('edited length', 'unrelated', { source: { uid: 'other' } }),
+  mockRow('edited length', 'unrelated', { source: { uid: 'other', name: 'Other', version: '1' } }),
 ];
 type Row = (typeof mockMeasurements)[number];
 
@@ -48,6 +54,7 @@ jest.mock('@ohif/ui-next', () => {
 });
 jest.mock('@ohif/extension-default', () => ({}));
 jest.mock('../initCornerstoneTools', () => ({ toolNames: {} }));
+const mockNotify = jest.fn();
 jest.mock('@ohif/core', () => {
   const services = {
     measurementService: {
@@ -60,6 +67,7 @@ jest.mock('@ohif/core', () => {
       subscribe: () => ({ unsubscribe: () => undefined }),
       getDisplaySetByUID: () => undefined,
     },
+    uiNotificationService: { show: options => mockNotify(options) },
   };
   const system = {
     servicesManager: { services },
@@ -86,6 +94,7 @@ import PanelMeasurement from '../panels/PanelMeasurement';
 import MeasurementsOrAdditionalFindings from './MeasurementsOrAdditionalFindings';
 import StudyMeasurements from './StudyMeasurements';
 import StudyMeasurementsActions from './StudyMeasurementsActions';
+import { getOutdatedMark, markOutdated, settleOutdated } from '../utils/outdatedBidirectionals';
 
 const mockCommands = () =>
   measurementsCommands(useSystem() as unknown as Parameters<typeof measurementsCommands>[0])
@@ -140,5 +149,56 @@ describe('the CSV of a study in the measurement panel', () => {
       return rows.map(({ uid }: Row) => uid);
     });
     expect(files).toEqual(expected.flatMap(rows => [rows, rows]));
+  });
+
+  it('is no file, but a notice, while the segment of a listed row changed since', () => {
+    const download = utils.downloadCSVReport as jest.Mock;
+    const onSection = jest.fn();
+    const exportRows = (...collectionIds: string[]) => {
+      download.mockClear();
+      mockNotify.mockClear();
+      const items = mockMeasurements.filter(row => collectionIds.includes(row.collectionId));
+      const { unmount } = render(
+        createElement(
+          'div',
+          { onClick: onSection },
+          createElement(StudyMeasurementsActions, {
+            items,
+            StudyInstanceUID: 'study',
+            actions: undefined,
+            measurementFilter: undefined,
+          })
+        )
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'CSV' }));
+      unmount();
+      return [download.mock.calls.length, mockNotify.mock.calls.map(([{ title }]) => title)];
+    };
+    addTool(SegmentBidirectionalTool);
+    annotation.state.addAnnotation({
+      annotationUID: 'edited length',
+      metadata: { toolName: 'SegmentBidirectional', FrameOfReferenceUID: 'FOR' },
+      data: {
+        handles: { points: [[0, 0, 0]] },
+        cachedStats: { 'imageId:a': { length: 16, width: 8, unit: 'mm' } },
+      },
+    } as cstTypes.Annotation);
+    const line = annotation.state.getAnnotation('edited length');
+    expect(exportRows('loaded-report')).toEqual([1, []]);
+
+    markOutdated([line]);
+    expect(exportRows('loaded-report')).toEqual([0, ['Export unavailable']]);
+    // Each click gets an answer, and other rows still have their file.
+    expect(mockNotify.mock.lastCall?.[0] ?? {}).toMatchObject({ allowDuplicates: true });
+    expect(exportRows('default')).toEqual([1, []]);
+    // So has the row of another provider with the same UID, unless the line is selected with it.
+    expect(exportRows('unrelated')).toEqual([1, []]);
+    expect(exportRows('unrelated', 'loaded-report')).toEqual([0, ['Export unavailable']]);
+
+    settleOutdated(line, getOutdatedMark(line), true);
+    expect(exportRows('loaded-report')).toEqual([1, []]);
+    // The buttons are in the title of the section, which folds on a click.
+    expect(onSection).not.toHaveBeenCalled();
+    annotation.state.removeAllAnnotations();
   });
 });

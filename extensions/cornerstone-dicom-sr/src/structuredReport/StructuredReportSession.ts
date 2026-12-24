@@ -1,9 +1,11 @@
+import { Enums, eventTarget } from '@cornerstonejs/core';
 import { annotation as csAnnotation, collections, setReadOnly, unload } from '@cornerstonejs/tools';
 import { Enums as CSExtensionEnums } from '@ohif/extension-cornerstone';
 
 import { createFindingAnnotation } from './findingAnnotations';
 import type { FindingAnnotationContext } from './findingAnnotations';
-import { ImageIndex, imageIdsGetter, placeFinding } from './findingPlaces';
+import { areTimePointsKnown, ImageIndex, imageIdsGetter, placeFinding } from './findingPlaces';
+import type { FindingPlace } from './findingPlaces';
 import { parseMeasurementReport } from './parseMeasurementReport';
 import { derivedDisplaySets, getDisplaySetDataSource } from '@ohif/core';
 import { annotationsOfReport, ReportEdits } from './reportEdits';
@@ -29,6 +31,11 @@ type LoadedReport = {
   edits?: ReportEdits;
   /** The rows of the reports that the unlocked findings were saved as. */
   revisions?: DisplaySet[];
+  /**
+   * The findings that show on their image, but whose time point the headers of
+   * their series do not tell yet: the image lists to ask again, by annotation.
+   */
+  untimed: Map<string, string[][]>;
 };
 
 /**
@@ -282,8 +289,9 @@ export class StructuredReportSession {
     const index = this.createImageIndex(displaySet);
     const context = this.createAnnotationContext(displaySet);
     const collectionId = displaySet.displaySetInstanceUID;
-    const built = findings.map(finding =>
-      createFindingAnnotation(finding, placeFinding(finding, index), context)
+    const places = findings.map(finding => placeFinding(finding, index));
+    const built = findings.map((finding, i) =>
+      createFindingAnnotation(finding, places[i], context)
     );
     const placed = this.addAnnotations(
       collectionId,
@@ -304,7 +312,10 @@ export class StructuredReportSession {
           .join(', ')}.`
       );
     }
-    this.reports.set(collectionId, { displaySet, collectionId });
+    const report: LoadedReport = { displaySet, collectionId, untimed: new Map() };
+    this.reports.set(collectionId, report);
+    placed.forEach((finding, i) => noteTimePoint(report, finding, places[i]));
+    this.watchHeaders();
     collections.get(collectionId)?.display.setStyle(REPORT_COLLECTION_STYLE);
 
     displaySet.measurements = placed;
@@ -389,6 +400,7 @@ export class StructuredReportSession {
           );
           unload({ annotationUID: finding.annotationUID });
         }
+        noteTimePoint(report, added, place);
         changed = true;
         return added;
       });
@@ -400,6 +412,110 @@ export class StructuredReportSession {
         );
       }
     }
+    this.watchHeaders();
+  }
+
+  /** Listens to the files that arrive only while a loaded report needs their headers. */
+  private watchHeaders(): void {
+    const { IMAGE_LOADED } = Enums.Events;
+    if ([...this.reports.values()].some(report => report.untimed.size)) {
+      // A listener that is there already is not added twice.
+      eventTarget.addEventListener(IMAGE_LOADED, this.placeUntimedFindings);
+    } else {
+      eventTarget.removeEventListener(IMAGE_LOADED, this.placeUntimedFindings);
+    }
+  }
+
+  /**
+   * A file can bring the last header that tells the time points of a series.
+   * It runs for each image that loads, so it asks once for each list, and
+   * Cornerstone goes on from the first header that was missing.
+   */
+  private readonly placeUntimedFindings = (): void => {
+    const answers = new Map<string[], boolean>();
+    const isKnown = (imageIds: string[]) => {
+      if (!answers.has(imageIds)) {
+        answers.set(imageIds, areTimePointsKnown(imageIds));
+      }
+      return answers.get(imageIds);
+    };
+    let isAnyTimed = false;
+    let isAmbiguous = false;
+    for (const report of this.reports.values()) {
+      const timed = [...report.untimed]
+        .filter(([, imageLists]) => imageLists.every(isKnown))
+        .map(([annotationUID]) => annotationUID);
+      if (!timed.length) {
+        continue;
+      }
+      isAnyTimed = true;
+      timed.forEach(annotationUID => report.untimed.delete(annotationUID));
+      isAmbiguous = this.addTimePoints(report, new Set(timed)) || isAmbiguous;
+    }
+    if (isAmbiguous) {
+      this.placePendingFindings();
+    }
+    if (isAnyTimed) {
+      this.watchHeaders();
+    }
+  };
+
+  /**
+   * Gives findings of a report their time point, now that the headers tell it.
+   * One that the reader deleted, or whose annotation is not of this report and
+   * image any more, stays as it is. When the display sets that hold the image
+   * turn out to disagree, the finding is pending with that reason, as if the
+   * headers had been there from the start; in an unlocked report the reader's
+   * annotation stays, and the finding says why it has no time point.
+   *
+   * @returns whether a finding is pending now
+   */
+  private addTimePoints(report: LoadedReport, timed: Set<string>): boolean {
+    const { displaySet, collectionId, edits } = report;
+    const index = this.createImageIndex(displaySet);
+    let isAmbiguous = false;
+    let changed = false;
+    const findings: StructuredReportFinding[] = displaySet.measurements ?? [];
+    const next = findings.map(finding => {
+      const annotation = timed.has(finding.annotationUID)
+        ? csAnnotation.state.getAnnotation(finding.annotationUID)
+        : undefined;
+      if (
+        annotation?.collectionId !== collectionId ||
+        annotation.metadata.referencedImageId !== finding.imageId
+      ) {
+        return finding;
+      }
+      const place = placeFinding(finding, index);
+      if (place.status !== 'shown') {
+        changed = true;
+        isAmbiguous ||= !edits;
+        return edits
+          ? { ...finding, reason: place.reason }
+          : { ...finding, status: 'pending' as const, reason: undefined };
+      }
+      // Another display set with the image can have arrived, without its headers.
+      noteTimePoint(report, finding, place);
+      const { dimensionGroupNumber } = place;
+      if (dimensionGroupNumber === undefined) {
+        return finding;
+      }
+      changed = true;
+      annotation.metadata.dimensionGroupNumber = dimensionGroupNumber;
+      return {
+        ...finding,
+        dimensionGroupNumber,
+        viewReference: { ...finding.viewReference, dimensionGroupNumber },
+      };
+    });
+    if (changed) {
+      displaySet.measurements = next;
+      this.servicesManager.services.displaySetService.notifyDisplaySetUpdated(
+        displaySet.displaySetInstanceUID,
+        'metadata'
+      );
+    }
+    return isAmbiguous;
   }
 
   /** Unloads the findings that a row loaded, and the row reads as not loaded. */
@@ -411,6 +527,7 @@ export class StructuredReportSession {
       return;
     }
     this.reports.delete(displaySetId);
+    this.watchHeaders();
     if (collections.get(report.collectionId)) {
       try {
         unload({ collectionId: report.collectionId });
@@ -521,6 +638,17 @@ export class StructuredReportSession {
       ),
       displaySet,
     };
+  }
+}
+
+/** Notes a finding that shows, and whose time point the headers do not tell yet. */
+function noteTimePoint(
+  { untimed }: LoadedReport,
+  { annotationUID, status }: StructuredReportFinding,
+  place: FindingPlace
+): void {
+  if (place.status === 'shown' && place.unindexedImageIds && status === 'shown' && annotationUID) {
+    untimed.set(annotationUID, place.unindexedImageIds);
   }
 }
 

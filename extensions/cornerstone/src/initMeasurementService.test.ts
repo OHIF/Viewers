@@ -11,6 +11,7 @@ import {
   LengthTool,
   ProbeTool,
   RectangleROITool,
+  SegmentBidirectionalTool,
   state as toolsState,
   type Types as cstTypes,
 } from '@cornerstonejs/tools';
@@ -18,6 +19,7 @@ import { MeasurementService } from '@ohif/core';
 
 import { connectToolsToMeasurementService } from './initMeasurementService';
 import { isMeasurementRecord } from './utils/measurementServiceMappings/cornerstoneMeasurementProvider';
+import { getOutdatedMark, markOutdated, settleOutdated } from './utils/outdatedBidirectionals';
 
 const mockCalibration = jest.fn((..._args: unknown[]) => Promise.resolve(true));
 jest.mock('./tools/CalibrationLineTool', () => ({
@@ -112,6 +114,7 @@ beforeAll(() => {
   addTool(LengthTool);
   addTool(ProbeTool);
   addTool(RectangleROITool);
+  addTool(SegmentBidirectionalTool);
   service = new MeasurementService();
   commandsManager = { run: jest.fn() };
   renders = jest.fn();
@@ -306,6 +309,58 @@ describe('reading the Cornerstone store', () => {
     expect(service.getMeasurement(record.annotationUID).label).toBe('Spleen');
     expect(eventNames()).toContain(MeasurementService.EVENTS.MEASUREMENT_UPDATED);
     expect(service.getMeasurement(record.annotationUID).isDirty).toBe(true);
+  });
+
+  it('withholds the values of a segment bidirectional from the change of its segment until it is measured again', () => {
+    const { MEASUREMENT_UPDATED } = MeasurementService.EVENTS;
+    const record = lengthRecord('line', SegmentBidirectionalTool.toolName);
+    const measure = (length: number, width: number) =>
+      (record.data.cachedStats = { 'imageId:ref:1': { length, width, unit: 'mm' } });
+    measure(9.73, 7.69);
+    annotation.state.addAnnotations([record, lengthRecord('other')], { collectionId: 'default' });
+    annotation.selection.setAnnotationSelected('line', true);
+    const before = service.getMeasurement('line');
+    const other = JSON.stringify(service.getMeasurement('other'));
+    expect(before.displayText).toEqual({
+      primary: ['L: 9.73 mm', 'W: 7.69 mm'],
+      secondary: ['S: 3 I: 2'],
+    });
+    events.length = 0;
+
+    markOutdated([record]);
+    // One event for the row, which reads it again. Nothing was edited.
+    expect(events.map(([name, { measurement }]) => [name, measurement.uid])).toEqual([
+      [MEASUREMENT_UPDATED, 'line'],
+    ]);
+    const outdated = service.getMeasurement('line');
+    expect(outdated).toMatchObject({
+      displayText: { primary: ['Segment changed', 'Select to review'], secondary: ['S: 3'] },
+      results: [],
+      label: 'Original',
+      isSelected: true,
+      isDirty: false,
+      // A jump goes to where the line is.
+      metadata: before.metadata,
+      points: before.points,
+    });
+    // Neither a new read nor one from before the change gives a report.
+    expect(() => outdated.getReport()).toThrow('outdated');
+    expect(() => before.getReport()).toThrow('outdated');
+    expect(JSON.stringify(service.getMeasurement('other'))).toBe(other);
+
+    measure(16.6, 12.1);
+    events.length = 0;
+    settleOutdated(record, getOutdatedMark(record), true);
+    expect(eventNames()).toEqual([MEASUREMENT_UPDATED]);
+    const current = service.getMeasurement('line');
+    expect(current.displayText.primary).toEqual(['L: 16.6 mm', 'W: 12.1 mm']);
+    expect(current.getReport().values.slice(0, 4)).toEqual([
+      'Cornerstone:SegmentBidirectional',
+      16.6,
+      12.1,
+      'mm',
+    ]);
+    expect(current.isDirty).toBe(false);
   });
 
   it('leaves contours of segmentations, guides and non-annotation tools out', () => {

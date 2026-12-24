@@ -97,8 +97,15 @@ function PetSUVForm({ ptDisplaySet }: { ptDisplaySet: AppTypes.DisplaySet }) {
       metadata
     );
 
-    // update the displaySets
-    displaySetService.notifyDisplaySetUpdated(ptDisplaySet.displaySetInstanceUID, 'reload');
+    // The factors changed for the whole series: also for the other display sets of it, which
+    // may not show now.
+    for (const displaySet of displaySetService.getDisplaySetsForSeries(
+      ptDisplaySet.SeriesInstanceUID
+    )) {
+      if (displaySet.StudyInstanceUID === ptDisplaySet.StudyInstanceUID) {
+        displaySetService.notifyDisplaySetUpdated(displaySet.displaySetInstanceUID, 'reload');
+      }
+    }
 
     // Crosshair position depends on the metadata values such as the positioning interaction
     // between series, so when the metadata is updated, the crosshairs need to be reset.
@@ -124,6 +131,17 @@ function PetSUVForm({ ptDisplaySet }: { ptDisplaySet: AppTypes.DisplaySet }) {
                     className="text-muted-foreground text-sm"
                   >
                     {t('SUV unavailable. PET values are in the original units.')}
+                  </p>
+                )}
+                {unit === 'mixed' && (
+                  <p
+                    role="status"
+                    data-cy="pet-mixed-units"
+                    className="text-muted-foreground text-sm"
+                  >
+                    {t(
+                      'Some PET images are on another SUV scale. Reload the data to use one scale.'
+                    )}
                   </p>
                 )}
                 <InputRow>

@@ -65,13 +65,15 @@ export default function CinePlayer({
     if (!element || !sourceId || !isCineEnabled || !ownsTimer) {
       return;
     }
-    // A frame step or a tool can stop playback outside the player.
+    // A frame step, a tool or a frame that does not decode can stop playback outside the player.
     const stopped = utilities.cine.Events.CLIP_STOPPED;
     const onStop = () => service.setCine({ id: viewportId, isPlaying: false });
     element.addEventListener(stopped, onStop);
+    element.addEventListener('error', onStop, true);
     service.playClip(element, { framesPerSecond: frameRate, viewportId });
     return () => {
       element.removeEventListener(stopped, onStop);
+      element.removeEventListener('error', onStop, true);
       service.stopClip(element, { viewportId });
     };
   }, [element, sourceId, service, isCineEnabled, ownsTimer, viewportId, frameRate]);
@@ -103,14 +105,16 @@ export default function CinePlayer({
       label: dynamic.volume.splittingTag,
     },
     updateDynamicInfo: ({ dimensionGroupNumber }) => {
-      if (!dynamic) {
+      // As the viewport is now: a pin to the group on display draws nothing here.
+      const current = viewport?.isDestroyed ? undefined : dynamicSource(viewport);
+      if (!current || current.volume !== dynamic?.volume) {
         return;
       }
-      if (dynamic.independent) {
-        dynamic.viewport.setViewState({ dimensionGroupNumber });
-        dynamic.viewport.render();
+      if (current.independent) {
+        current.viewport.setViewState({ dimensionGroupNumber });
+        current.viewport.render();
       } else {
-        dynamic.volume.dimensionGroupNumber = dimensionGroupNumber;
+        current.volume.dimensionGroupNumber = dimensionGroupNumber;
       }
     },
   });

@@ -1,10 +1,12 @@
-import { cache, type Types as csTypes } from '@cornerstonejs/core';
+import { utilities as csUtils, type Types as csTypes } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
 import { asArray } from '@cornerstonejs/utils';
 import { classes } from '@ohif/core';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 
 import { getAssignedSeries } from './utils/getAssignedSeries';
 import getThresholdValues, { type ThresholdConfig } from './utils/getThresholdValue';
+import { getDisplaySetVolume, getPetUnit } from './utils/petVolume';
 import dicomRTAnnotationExport from './utils/dicomRTAnnotationExport/RTStructureSet';
 
 const metadataProvider = classes.MetadataProvider;
@@ -33,8 +35,18 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     segmentationService,
   } = servicesManager.services;
 
+  /**
+   * Tells why a command did nothing. Each of these answers a click, so a repeat has to show too:
+   * it updates the message on display, or brings it back.
+   */
   const notifyError = (message: string) =>
-    uiNotificationService.show({ title: NOTIFICATION_TITLE, message, type: 'error' });
+    uiNotificationService.show({
+      title: NOTIFICATION_TITLE,
+      message,
+      type: 'error',
+      id: 'tmtv-refused',
+      allowDuplicates: true,
+    });
 
   /** The live Cornerstone viewport of the active pane, or null. */
   function getActiveViewport(): csTypes.IViewport | null {
@@ -49,19 +61,42 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
   }
 
   /**
-   * The cached volume of a display set: the volume that its registration
-   * names, which every pane that reconstructs it shares.
+   * Why a threshold cannot read a source volume now; undefined when it can.
+   * A voxel whose image is not in reads as zero, which a range can include,
+   * and a threshold replaces the mask. Of a 4D series only the dimension group
+   * that the pane reads has to be in, with an image of each slice of the ROIs.
    */
-  function getDisplaySetVolume(displaySet: AppTypes.DisplaySet | undefined) {
-    if (!displaySet) {
+  function describeUnreadableSource(
+    volume: csTypes.IImageVolume,
+    name: 'PET' | 'CT',
+    annotationUIDs: string[],
+    viewport: csTypes.IViewport
+  ): string | undefined {
+    const group = volume.isDynamicVolume?.()
+      ? csUtils.getViewportDimensionGroup(viewport, volume)
+      : undefined;
+    const state = cornerstoneUtils.getVolumeLoadState(volume, group);
+    if (state === 'incomplete') {
+      return `Some images of the ${name} are not loaded. Select Retry in a viewport that shows it, then run the threshold`;
+    }
+    if (state === 'stopped') {
+      return `Some images of the ${name} are not loaded, because its load was stopped. The threshold needs all of them`;
+    }
+    if (state !== 'complete') {
+      return `The ${name} has not finished loading. Run the threshold when it has`;
+    }
+    if (!cornerstoneUtils.lacksSlices(volume, group)) {
       return undefined;
     }
-    const registered = displaySet.volumeId && cache.getVolume(displaySet.volumeId);
-    if (registered) {
-      return registered;
-    }
-    const firstImageId = displaySet.imageIds?.[0];
-    return firstImageId ? cache.getVolumeContainingImageId(firstImageId)?.volume : undefined;
+    const bounds = csTools.utilities.rectangleROITool.getBoundsIJKFromRectangleAnnotations(
+      annotationUIDs
+        .map(annotationUID => csTools.annotation.state.getAnnotation(annotationUID))
+        .filter(Boolean),
+      volume
+    );
+    return !bounds || cornerstoneUtils.lacksSlices(volume, group, bounds[2])
+      ? `The ${name} has no image of a slice of the selected ROI at this time point`
+      : undefined;
   }
 
   /** Sets the start or the end slice of the selected threshold ROI to the slice the active pane shows. */
@@ -132,7 +167,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     },
     /**
      * Fills a segment with the voxels of the selected rectangle ROIs whose PT
-     * and CT values are in the ranges of the configuration.
+     * and CT values are in the ranges of the configuration. It replaces the
+     * mask, so it is refused, with one message, until both sources can be read.
      */
     thresholdSegmentationByRectangleROITool: ({
       segmentationId,
@@ -180,6 +216,20 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
       const ctVolume = getDisplaySetVolume(getAssignedSeries(servicesManager.services, 'CT'));
       if (!ctVolume) {
         notifyError('No CT volume found');
+        return;
+      }
+
+      const unreadable =
+        describeUnreadableSource(ptVolume, 'PET', annotationUIDs, viewport) ??
+        describeUnreadableSource(ctVolume, 'CT', annotationUIDs, viewport);
+      if (unreadable) {
+        notifyError(unreadable);
+        return;
+      }
+      if (getPetUnit(ptVolume.imageIds, ptVolume) === 'mixed') {
+        notifyError(
+          'The PET images are on different SUV scales. Use Reload Data in the PET SUV panel, then run the threshold'
+        );
         return;
       }
 

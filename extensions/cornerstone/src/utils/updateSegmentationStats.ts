@@ -104,7 +104,7 @@ export function getPixelArea(
   const userCalibration = metaData.get('calibratedPixelSpacing', imageId);
   const imageData = {
     spacing,
-    hasPixelSpacing: Boolean(image.rowPixelSpacing || image.columnPixelSpacing),
+    hasPixelSpacing: !!csUtils.getCalibratedPixelSize(imageId),
     calibration: userCalibration ? { ...calibration, ...userCalibration } : calibration,
   };
   const handles = points.map(point => {
@@ -209,11 +209,11 @@ export function getSegmentBidirectionalAnnotations(
   segmentationId: string,
   segmentIndex?: number
 ): cstTypes.Annotation[] {
+  // Every stroke asks. Cornerstone keeps the annotations of a tool apart from all others.
   return cstAnnotation.state
-    .getAllAnnotations()
+    .getAnnotations({ toolName: SegmentBidirectionalTool.toolName })
     .filter(
       ({ metadata }) =>
-        metadata?.toolName === SegmentBidirectionalTool.toolName &&
         metadata.segmentationId === segmentationId &&
         (segmentIndex === undefined || metadata.segmentIndex === segmentIndex)
     );
