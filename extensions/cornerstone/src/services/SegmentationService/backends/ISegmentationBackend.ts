@@ -35,6 +35,7 @@ export interface AssembleSegmentationForSEGParams {
 export interface LabelmapAddClassification {
   representationTypeToUse: csToolsEnums.SegmentationRepresentations;
   isConverted: boolean;
+  shouldSkip?: boolean;
 }
 
 /**

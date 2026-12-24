@@ -42,6 +42,7 @@ jest.mock('@cornerstonejs/tools', () => ({
     config: {
       color: {
         getSegmentIndexColor: jest.fn(),
+        setColorLUT: jest.fn(),
         setSegmentIndexColor: jest.fn(),
       },
       visibility: {
@@ -1409,10 +1410,16 @@ describe('SegmentationService', () => {
       jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
 
       await service.createLabelmapForDisplaySet(displaySet);
-      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenLastCalledWith(['b1', 'b2']);
+      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenLastCalledWith([
+        'b1',
+        'b2',
+      ]);
 
       await service.createLabelmapForDisplaySet(displaySet, { timePointIndex: 2 });
-      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenLastCalledWith(['c1', 'c2']);
+      expect(imageLoader.createAndCacheDerivedLabelmapImages).toHaveBeenLastCalledWith([
+        'c1',
+        'c2',
+      ]);
     });
 
     it('should create a dedicated color LUT and remember its index so every viewport representation reuses it', async () => {
@@ -2662,6 +2669,68 @@ describe('SegmentationService', () => {
         },
       ]);
     });
+
+    it('should return early without throwing when no representation exists for the viewport', () => {
+      jest.spyOn(cstSegmentation.state, 'getSegmentationRepresentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.config.color, 'setSegmentIndexColor').mockReturnValue(undefined);
+
+      expect(() =>
+        service.setSegmentColor(viewportId, segmentationId, segmentIndex, color)
+      ).not.toThrow();
+
+      expect(cstSegmentation.config.color.setSegmentIndexColor).not.toHaveBeenCalled();
+    });
+
+    it('should prefer and update the Labelmap representation LUT when multiple representation types exist', () => {
+      const representations = [
+        {
+          type: csToolsEnums.SegmentationRepresentations.Contour,
+          colorLUTIndex: 3,
+        },
+        {
+          type: csToolsEnums.SegmentationRepresentations.Labelmap,
+          colorLUTIndex: 9,
+        },
+      ] as cstTypes.SegmentationRepresentation[];
+      const luts: Record<number, csTypes.ColorLUT> = {
+        3: [
+          [0, 0, 0, 0],
+          [10, 20, 30, 255],
+        ],
+        9: [
+          [0, 0, 0, 0],
+          [40, 50, 60, 255],
+        ],
+      };
+
+      jest
+        .spyOn(cstSegmentation.state, 'getSegmentationRepresentations')
+        .mockReturnValue(representations);
+      jest
+        .spyOn(cstSegmentation.config.color, 'setColorLUT')
+        .mockImplementation((_vp, _id, idx) => {
+          representations.forEach(rep => {
+            rep.colorLUTIndex = idx;
+          });
+        });
+      jest
+        .spyOn(cstSegmentation.config.color, 'setSegmentIndexColor')
+        .mockImplementation((_vp, _id, segIdx, newColor) => {
+          const targetLut = luts[representations[0].colorLUTIndex];
+          targetLut[segIdx] = newColor;
+        });
+
+      service.setSegmentColor(viewportId, segmentationId, segmentIndex, color);
+
+      expect(cstSegmentation.config.color.setColorLUT).toHaveBeenCalledWith(
+        viewportId,
+        segmentationId,
+        9
+      );
+      expect(service['_segmentationIdToColorLUTIndexMap'].get(segmentationId)).toBe(9);
+      expect(luts[9][segmentIndex]).toEqual(color);
+      expect(luts[3][segmentIndex]).toEqual([10, 20, 30, 255]);
+    });
   });
 
   describe('getSegmentColor', () => {
@@ -3722,6 +3791,547 @@ describe('SegmentationService', () => {
       expect(callback).toHaveBeenCalledWith({
         segmentationId: 'segmentationId',
       });
+    });
+  });
+
+  describe('cross-series reconstructability gating', () => {
+    const forUID = '1.2.3.4.5';
+
+    it('should skip adding a non-reconstructable labelmap onto a different reconstructable viewport', async () => {
+      const localizerDisplaySet = {
+        displaySetInstanceUID: 'ds-localizer',
+        imageIds: ['loc-1', 'loc-2'],
+        isDynamicVolume: false,
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 1,
+        SeriesDescription: 'Localizer',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      const axialDisplaySet = {
+        displaySetInstanceUID: 'ds-axial',
+        imageIds: ['ax-1', 'ax-2', 'ax-3'],
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-1' }, { imageId: 'seg-2' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(0);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+
+      const segId = await service.createLabelmapForDisplaySet(localizerDisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-1', 'seg-2'],
+            referencedImageIds: ['loc-1', 'loc-2'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneStackViewport,
+          id: 'vp-axial',
+          getImageIds: () => ['ax-1', 'ax-2', 'ax-3'],
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IStackViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-axial', { displaySetInstanceUIDs: ['ds-axial'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-axial' ? axialDisplaySet : undefined));
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+      const convertSpy = jest.spyOn(service, 'convertStackToVolumeViewport');
+
+      await service.addSegmentationRepresentation('vp-axial', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      expect(convertSpy).not.toHaveBeenCalled();
+      expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
+    });
+
+    it('should allow adding a non-reconstructable labelmap onto its own display set viewport', async () => {
+      const localizerDisplaySet = {
+        displaySetInstanceUID: 'ds-localizer',
+        imageIds: ['loc-1', 'loc-2'],
+        isDynamicVolume: false,
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 1,
+        SeriesDescription: 'Localizer',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-1' }, { imageId: 'seg-2' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(0);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+
+      const segId = await service.createLabelmapForDisplaySet(localizerDisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-1', 'seg-2'],
+            referencedImageIds: ['loc-1', 'loc-2'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneStackViewport,
+          id: 'vp-localizer',
+          getImageIds: () => ['loc-1', 'loc-2'],
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IStackViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-localizer', { displaySetInstanceUIDs: ['ds-localizer'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
+        .mockReturnValue('seg-1');
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+
+      await service.addSegmentationRepresentation('vp-localizer', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledTimes(1);
+    });
+
+    it('should skip converting a non-reconstructable target stack viewport for a reconstructable segmentation', async () => {
+      const axialDisplaySet = {
+        displaySetInstanceUID: 'ds-axial',
+        imageIds: ['ax-1', 'ax-2', 'ax-3'],
+        isDynamicVolume: false,
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 2,
+        SeriesDescription: 'Axial',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      const localizerDisplaySet = {
+        displaySetInstanceUID: 'ds-localizer',
+        imageIds: ['loc-1', 'loc-2'],
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-a1' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(0);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+
+      const segId = await service.createLabelmapForDisplaySet(axialDisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-a1'],
+            referencedImageIds: ['ax-1'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneStackViewport,
+          id: 'vp-localizer',
+          getImageIds: () => ['loc-1', 'loc-2'],
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IStackViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-localizer', { displaySetInstanceUIDs: ['ds-localizer'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-localizer' ? localizerDisplaySet : undefined));
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+      const convertSpy = jest.spyOn(service, 'convertStackToVolumeViewport');
+
+      await service.addSegmentationRepresentation('vp-localizer', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      expect(convertSpy).not.toHaveBeenCalled();
+      expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
+    });
+
+    it('should block a 1-slice non-reconstructable target even when IMAGE_PLANE metadata is present', async () => {
+      const axialDisplaySet = {
+        displaySetInstanceUID: 'ds-axial',
+        imageIds: ['ax-1', 'ax-2', 'ax-3'],
+        isDynamicVolume: false,
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 2,
+        SeriesDescription: 'Axial',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      const singleSliceDisplaySet = {
+        displaySetInstanceUID: 'ds-single-slice',
+        imageIds: ['single-1'],
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-a1' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(0);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+      jest.spyOn(metaData, 'get').mockImplementation((type, imageId) => {
+        if (type === csEnums.MetadataModules.IMAGE_PLANE && imageId === 'single-1') {
+          return {
+            imageOrientationPatient: [1, 0, 0, 0, 1, 0],
+            pixelSpacing: [1, 1],
+            frameOfReferenceUID: forUID,
+            columns: 512,
+            rows: 512,
+          };
+        }
+        return undefined;
+      });
+
+      const segId = await service.createLabelmapForDisplaySet(axialDisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-a1'],
+            referencedImageIds: ['ax-1'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneStackViewport,
+          id: 'vp-single',
+          getImageIds: () => ['single-1'],
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IStackViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-single', { displaySetInstanceUIDs: ['ds-single-slice'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-single-slice' ? singleSliceDisplaySet : undefined));
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+      const convertSpy = jest.spyOn(service, 'convertStackToVolumeViewport');
+
+      await service.addSegmentationRepresentation('vp-single', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      expect(convertSpy).not.toHaveBeenCalled();
+      expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
+    });
+
+    it('should skip adding a SURFACE representation for a non-reconstructable labelmap on a different 3D viewport', async () => {
+      const localizerDisplaySet = {
+        displaySetInstanceUID: 'ds-localizer',
+        imageIds: ['loc-1', 'loc-2'],
+        isDynamicVolume: false,
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 1,
+        SeriesDescription: 'Localizer',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      const axialDisplaySet = {
+        displaySetInstanceUID: 'ds-axial',
+        imageIds: ['ax-1', 'ax-2', 'ax-3'],
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-1' }, { imageId: 'seg-2' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(0);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+
+      const segId = await service.createLabelmapForDisplaySet(localizerDisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-1', 'seg-2'],
+            referencedImageIds: ['loc-1', 'loc-2'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneVolumeViewport,
+          id: 'vp-3d',
+          type: ViewportType.VOLUME_3D,
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IVolumeViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-3d', { displaySetInstanceUIDs: ['ds-axial'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-axial' ? axialDisplaySet : undefined));
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+
+      await service.addSegmentationRepresentation('vp-3d', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Surface,
+      });
+
+      expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
+    });
+
+    it('should skip adding a non-reconstructable labelmap onto a different Next PlanarViewport', async () => {
+      const localizerDisplaySet = {
+        displaySetInstanceUID: 'ds-localizer',
+        imageIds: ['loc-1', 'loc-2'],
+        isDynamicVolume: false,
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 1,
+        SeriesDescription: 'Localizer',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      const axialDisplaySet = {
+        displaySetInstanceUID: 'ds-axial',
+        imageIds: ['ax-1', 'ax-2', 'ax-3'],
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-1' }, { imageId: 'seg-2' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(0);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+
+      const segId = await service.createLabelmapForDisplaySet(localizerDisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-1', 'seg-2'],
+            referencedImageIds: ['loc-1', 'loc-2'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          id: 'vp-next-mpr',
+          type: ViewportType.PLANAR_NEXT,
+          setDisplaySets: jest.fn(),
+          setDisplaySetPresentation: jest.fn(),
+          setViewState: jest.fn(),
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-next-mpr', { displaySetInstanceUIDs: ['ds-axial'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-axial' ? axialDisplaySet : undefined));
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+
+      await service.addSegmentationRepresentation('vp-next-mpr', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
+    });
+
+    it('should allow adding a reconstructable labelmap onto a different reconstructable series sharing FrameOfReferenceUID', async () => {
+      const series2DisplaySet = {
+        displaySetInstanceUID: 'ds-series-2',
+        imageIds: ['s2-1', 's2-2'],
+        isDynamicVolume: false,
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+        SeriesNumber: 2,
+        SeriesDescription: 'Body',
+        Modality: 'CT',
+      } as unknown as AppTypes.DisplaySet;
+
+      const series3DisplaySet = {
+        displaySetInstanceUID: 'ds-series-3',
+        imageIds: ['s3-1', 's3-2'],
+        isReconstructable: true,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest
+        .spyOn(imageLoader, 'createAndCacheDerivedLabelmapImages')
+        .mockReturnValue([{ imageId: 'seg-s2-1' }, { imageId: 'seg-s2-2' }] as csTypes.IImage[]);
+      jest.spyOn(cstSegmentation.state, 'getSegmentations').mockReturnValue([]);
+      jest.spyOn(cstSegmentation.state, 'addColorLUT').mockReturnValue(7);
+      jest.spyOn(service, 'addOrUpdateSegmentation').mockReturnValue(undefined);
+
+      const segId = await service.createLabelmapForDisplaySet(series2DisplaySet);
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: segId,
+        representationData: {
+          Labelmap: {
+            imageIds: ['seg-s2-1', 'seg-s2-2'],
+            referencedImageIds: ['s2-1', 's2-2'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneStackViewport,
+          id: 'vp-series-3',
+          getImageIds: () => ['s3-1', 's3-2'],
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IStackViewport);
+      jest.spyOn(cstSegmentation, 'getLabelmapImageIds').mockReturnValue(['seg-s2-1', 'seg-s2-2']);
+      jest
+        .spyOn(cache, 'getImage')
+        .mockReturnValue({ FrameOfReferenceUID: forUID } as csTypes.IImage);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-series-3', { displaySetInstanceUIDs: ['ds-series-3'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-series-3' ? series3DisplaySet : undefined));
+      jest
+        .spyOn(cstSegmentation.state, 'updateLabelmapSegmentationImageReferences')
+        .mockReturnValue(undefined);
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+      const gridUnsubscribe = jest.fn();
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'subscribe').mockReturnValue({
+        unsubscribe: gridUnsubscribe,
+      });
+
+      const addPromise = service.addSegmentationRepresentation('vp-series-3', {
+        segmentationId: segId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      let gridCallback;
+      for (let i = 0; i < 50 && !gridCallback; i++) {
+        gridCallback = jest.mocked(serviceManagerMock.services.viewportGridService.subscribe).mock
+          .calls[0]?.[1];
+        await new Promise(resolve => resolve(void 0));
+      }
+      gridCallback();
+      await addPromise;
+
+      expect(
+        serviceManagerMock.services.viewportGridService.setDisplaySetsForViewport
+      ).toHaveBeenCalledTimes(1);
+      expect(cstSegmentation.addSegmentationRepresentations).toHaveBeenCalledWith('vp-series-3', [
+        {
+          type: csToolsEnums.SegmentationRepresentations.Labelmap,
+          segmentationId: segId,
+          config: { colorLUTOrIndex: 7 },
+        },
+      ]);
+    });
+
+    it('should skip attaching an untracked reconstructable labelmap onto a non-reconstructable viewport', async () => {
+      const untrackedSegId = 'untracked-rec-seg';
+      const localizerDisplaySet = {
+        displaySetInstanceUID: 'ds-localizer',
+        imageIds: ['loc-1', 'loc-2'],
+        isReconstructable: false,
+        FrameOfReferenceUID: forUID,
+      };
+
+      jest.spyOn(cstSegmentation.state, 'getSegmentation').mockReturnValue({
+        ...mockCornerstoneSegmentation,
+        segmentationId: untrackedSegId,
+        representationData: {
+          Labelmap: {
+            volumeId: 'volume-untracked-seg',
+            referencedImageIds: ['ax-1', 'ax-2'],
+          },
+        },
+      } as unknown as cstTypes.Segmentation);
+      jest
+        .spyOn(serviceManagerMock.services.cornerstoneViewportService, 'getCornerstoneViewport')
+        .mockReturnValue({
+          ...mockCornerstoneStackViewport,
+          id: 'vp-localizer',
+          getImageIds: () => ['loc-1', 'loc-2'],
+          getFrameOfReferenceUID: () => forUID,
+        } as unknown as csTypes.IStackViewport);
+      jest.spyOn(serviceManagerMock.services.viewportGridService, 'getState').mockReturnValue({
+        viewports: new Map([
+          ['vp-localizer', { displaySetInstanceUIDs: ['ds-localizer'], viewportOptions: {} }],
+        ]),
+      });
+      jest
+        .spyOn(serviceManagerMock.services.displaySetService, 'getDisplaySetByUID')
+        .mockImplementation(uid => (uid === 'ds-localizer' ? localizerDisplaySet : undefined));
+      jest.spyOn(cstSegmentation, 'addSegmentationRepresentations').mockReturnValue(undefined);
+      const convertSpy = jest.spyOn(service, 'convertStackToVolumeViewport');
+
+      await service.addSegmentationRepresentation('vp-localizer', {
+        segmentationId: untrackedSegId,
+        type: csToolsEnums.SegmentationRepresentations.Labelmap,
+      });
+
+      expect(convertSpy).not.toHaveBeenCalled();
+      expect(cstSegmentation.addSegmentationRepresentations).not.toHaveBeenCalled();
     });
   });
 });

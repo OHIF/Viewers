@@ -80,12 +80,32 @@ export class LegacySegmentationBackend implements ISegmentationBackend {
     segmentationId: string
   ): Promise<LabelmapAddClassification> {
     if (isVolumeSegmentation) {
+      if (
+        !this.service.canConvertStackViewportForSegmentation(
+          csViewport as csTypes.IStackViewport,
+          segmentation,
+          viewportId
+        )
+      ) {
+        return { representationTypeToUse: LABELMAP, isConverted: false, shouldSkip: true };
+      }
+
       const isConverted = await this.service.convertStackToVolumeViewport(csViewport);
       return { representationTypeToUse: LABELMAP, isConverted };
     }
 
     if (updateLabelmapSegmentationImageReferences(viewportId, segmentationId)) {
       return { representationTypeToUse: LABELMAP, isConverted: false };
+    }
+
+    if (
+      !this.service.canConvertStackViewportForSegmentation(
+        csViewport as csTypes.IStackViewport,
+        segmentation,
+        viewportId
+      )
+    ) {
+      return { representationTypeToUse: LABELMAP, isConverted: false, shouldSkip: true };
     }
 
     const isConverted = await this.service.attemptStackToVolumeConversion(
