@@ -55,65 +55,65 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
       normalizedKey = getNormalizedTaskKey(type);
 
       if (progress === 0) {
-        // Check if we're already tracking a task of this type
-        if (activeWorkerTasks.has(normalizedKey)) {
-          // Already tracking this type of task; count this task so the
-          // notification stays active until all concurrent tasks finish.
-          const activeTask = activeWorkerTasks.get(normalizedKey);
-          if (hasId) {
-            activeTask.activeIds.add(String(id));
-          } else {
-            activeTask.idlessCount += 1;
-          }
-          console.debug(`Already tracking a "${type}" task, skipping duplicate notification`);
+        let activeTask = activeWorkerTasks.get(normalizedKey);
+
+        if (!activeTask) {
+          activeTask = {
+            activeIds: new Set<string>(),
+            idlessCount: 0,
+            resolve: undefined,
+            reject: undefined,
+          };
+          activeWorkerTasks.set(normalizedKey, activeTask);
+        }
+
+        // Track every task, even when its notification is suppressed.
+        if (hasId) {
+          activeTask.activeIds.add(String(id));
         } else {
-          const lastNotified = lastNotifiedAt[normalizedKey] ?? -Infinity;
-          const withinCooldown = Date.now() - lastNotified < NOTIFICATION_DEDUPLICATION_INTERVAL_MS;
+          activeTask.idlessCount += 1;
+        }
 
-          if (withinCooldown) {
-            console.debug(
-              `Skipping duplicate notification for "${type}" task within deduplication interval`
-            );
-            return;
-          }
+        if (activeTask.resolve) {
+          console.debug(`Already tracking a "${type}" task, skipping duplicate notification`);
+          return;
+        }
 
-          const progressPromise = new Promise((resolve, reject) => {
-            const activeIds = new Set<string>();
-            let idlessCount = 0;
-            if (hasId) {
-              activeIds.add(String(id));
-            } else {
-              idlessCount = 1;
-            }
-            activeWorkerTasks.set(normalizedKey, {
-              resolve,
-              reject,
-              activeIds,
-              idlessCount,
-            });
+        const lastNotified = lastNotifiedAt[normalizedKey] ?? -Infinity;
+        const withinCooldown = Date.now() - lastNotified < NOTIFICATION_DEDUPLICATION_INTERVAL_MS;
+
+        if (withinCooldown) {
+          console.debug(
+            `Skipping duplicate notification for "${type}" task within deduplication interval`
+          );
+          return;
+        }
+
+        const progressPromise = new Promise((resolve, reject) => {
+          activeTask.resolve = resolve;
+          activeTask.reject = reject;
+        });
+
+        try {
+          uiNotificationService.show({
+            id: normalizedKey,
+            title: `${type}`,
+            message: `Computing...`,
+            autoClose: false,
+            allowDuplicates: false,
+            deduplicationInterval: NOTIFICATION_DEDUPLICATION_INTERVAL_MS,
+            promise: progressPromise,
+            promiseMessages: {
+              loading: `Computing...`,
+              success: `Completed successfully`,
+              error: 'Web Worker failed',
+            },
           });
-
-          try {
-            uiNotificationService.show({
-              id: normalizedKey, // Use the normalized key as ID for better deduplication
-              title: `${type}`,
-              message: `Computing...`,
-              autoClose: false,
-              allowDuplicates: false,
-              deduplicationInterval: NOTIFICATION_DEDUPLICATION_INTERVAL_MS, // 60 seconds - prevent frequent notifications of same type
-              promise: progressPromise,
-              promiseMessages: {
-                loading: `Computing...`,
-                success: `Completed successfully`,
-                error: 'Web Worker failed',
-              },
-            });
-            lastNotifiedAt[normalizedKey] = Date.now();
-          } catch (error) {
-            console.error(`Error showing web worker notification for type "${type}":`, error);
-            shouldCleanup = true;
-            throw error;
-          }
+          lastNotifiedAt[normalizedKey] = Date.now();
+        } catch (error) {
+          console.error(`Error showing web worker notification for type "${type}":`, error);
+          shouldCleanup = true;
+          throw error;
         }
       }
       // Task completed
@@ -156,13 +156,19 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
         if (isComplete) {
           // Anchor the cooldown to the completion time so long-running tasks
           // still respect the deduplication interval after they finish.
-          lastNotifiedAt[normalizedKey] = Date.now();
+          if (taskData.resolve) {
+            lastNotifiedAt[normalizedKey] = Date.now();
+          }
 
           if (detail.error) {
-            taskData.reject(detail.error);
+            if (taskData.reject) {
+              taskData.reject(detail.error);
+            } else {
+              showWorkerError(type, normalizedKey, detail.error);
+            }
             console.debug(`Worker task "${type}" failed`, detail.error);
           } else {
-            taskData.resolve({ progress, type });
+            taskData.resolve?.({ progress, type });
             console.debug(`Worker task "${type}" completed successfully`);
           }
 

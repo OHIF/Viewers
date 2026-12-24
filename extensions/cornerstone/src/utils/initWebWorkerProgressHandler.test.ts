@@ -749,6 +749,175 @@ describe('initializeWebWorkerProgressHandler', () => {
     await expect(promises[0]).resolves.toEqual({ progress: 100, type });
   });
 
+  it('should track id-less tasks started during cooldown without prematurely completing later notifications', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
+        promises.push(promise);
+      }
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.SURFACE_CLIPPING;
+
+    // Task A starts and completes at t=0.
+    eventHandler({ detail: { progress: 0, type } });
+    eventHandler({ detail: { progress: 100, type } });
+
+    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+
+    // Task B starts during the cooldown at t=1s.
+    jest.advanceTimersByTime(1000);
+    eventHandler({ detail: { progress: 0, type } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    // Task C starts when the cooldown expires at t=60s.
+    jest.advanceTimersByTime(59000);
+    eventHandler({ detail: { progress: 0, type } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(promises).toHaveLength(2);
+
+    let settled = false;
+    promises[1].then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
+
+    // Task B completes while task C is still running.
+    eventHandler({ detail: { progress: 100, type } });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+
+    // Only the remaining completion may settle the notification.
+    eventHandler({ detail: { progress: 100, type } });
+
+    await expect(promises[1]).resolves.toEqual({ progress: 100, type });
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('should track identified tasks across the cooldown boundary', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
+        promises.push(promise);
+      }
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_LABELMAP_TO_SURFACE;
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    jest.advanceTimersByTime(1000);
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+
+    expect(promises).toHaveLength(1);
+
+    jest.advanceTimersByTime(59000);
+    eventHandler({ detail: { progress: 0, type, id: 3 } });
+
+    expect(promises).toHaveLength(2);
+
+    let settled = false;
+    promises[1].then(() => {
+      settled = true;
+    });
+
+    eventHandler({ detail: { progress: 100, type, id: 3 } });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
+
+    await expect(promises[1]).resolves.toEqual({ progress: 100, type });
+  });
+
+  it('should report errors from id-less tasks suppressed during cooldown', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.SURFACE_CLIPPING;
+
+    eventHandler({ detail: { progress: 0, type } });
+    eventHandler({ detail: { progress: 100, type } });
+
+    jest.advanceTimersByTime(1000);
+
+    eventHandler({ detail: { progress: 0, type } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    eventHandler({
+      detail: {
+        progress: 100,
+        type,
+        error: 'Surface clipping failed',
+      },
+    });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(mockUINotificationService.show).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        message: 'Surface clipping failed',
+      })
+    );
+  });
+
+  it('should not extend cooldown when a suppressed task completes', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.SURFACE_CLIPPING;
+
+    eventHandler({ detail: { progress: 0, type } });
+    eventHandler({ detail: { progress: 100, type } });
+
+    jest.advanceTimersByTime(1000);
+    eventHandler({ detail: { progress: 0, type } });
+
+    jest.advanceTimersByTime(58000);
+    eventHandler({ detail: { progress: 100, type } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(1000);
+    eventHandler({ detail: { progress: 0, type } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+
+    eventHandler({ detail: { progress: 100, type } });
+  });
+
   it('should not reject a healthy long-running task after 120 seconds', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
