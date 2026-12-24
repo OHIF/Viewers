@@ -810,10 +810,16 @@ export class RightPanelPageObject {
         get rectangleROIThreshold() {
           const button = page.getByTestId('RectangleROIStartEndThreshold-btn');
           const input = page.getByTestId('percentage-of-max-suv-input');
+          const runButton = page.getByTestId('apply-rectangle-threshold');
           return {
             button,
             click: async () => {
               await button.click();
+            },
+            /** Fills the active segment from the selected rectangles. */
+            run: {
+              button: runButton,
+              click: () => runButton.click(),
             },
             getPercentageOfMaxSUV: async () => {
               return await input.inputValue();
