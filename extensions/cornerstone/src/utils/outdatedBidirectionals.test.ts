@@ -12,8 +12,12 @@ import {
   getOutdatedBidirectionals,
   getOutdatedMark,
   isBidirectionalOutdated,
+  isKeptForReader,
   markOutdated,
+  markUnsure,
+  noteFoundAxes,
   settleOutdated,
+  settleUnsure,
   subscribeToOutdatedBidirectionals,
   withOutdatedNote,
 } from './outdatedBidirectionals';
@@ -94,6 +98,69 @@ it('follows the record: gone when deleted, back with an undo, and not on another
   state.removeAnnotation('line');
   add('line');
   expect(isBidirectionalOutdated('line')).toBe(false);
+});
+
+describe('after an edit that does not say whether the segment changed', () => {
+  const shape = { voxels: 12 };
+  const unsure = (line: cstTypes.Annotation, known = shape) => markUnsure([line], () => known);
+
+  it('is outdated, and right again without a change', () => {
+    const line = add('line');
+    unsure(line);
+    expect(getOutdatedMark(line).unsure).toEqual({ before: undefined, shape });
+    // The shape from before the first such edit counts.
+    unsure(line, { voxels: 13 });
+    expect(getOutdatedMark(line).unsure.shape).toBe(shape);
+    settleUnsure(line, false);
+    expect(isBidirectionalOutdated('line')).toBe(false);
+    expect(told.mock.calls).toEqual([[['line']], [['line']]]);
+  });
+
+  it('stays outdated with a change, or when an edit before it changed the segment', () => {
+    const line = add('line');
+    unsure(line);
+    settleUnsure(line, true);
+    expect(getOutdatedMark(line)).toEqual({ points: [[1, 2, 3]] });
+
+    unsure(line);
+    settleUnsure(line, false);
+    expect(getOutdatedMark(line)).toEqual({ points: [[1, 2, 3]] });
+  });
+
+  it('waits for its drawing again, as before the edit', () => {
+    const line = add('line');
+    line.data.cachedStats = {};
+    markOutdated([line]);
+    settleOutdated(line, getOutdatedMark(line), true);
+    expect(awaitsDrawing(line)).toBe(true);
+    unsure(line);
+    expect(awaitsDrawing(line)).toBe(false);
+    settleUnsure(line, false);
+    expect(awaitsDrawing(line)).toBe(true);
+  });
+
+  it('is kept for the reader who corrected it, until its segment is known to have changed', () => {
+    const line = add('line');
+    noteFoundAxes(line);
+    unsure(line);
+    expect(isKeptForReader(line)).toBe(false);
+    line.data.handles.points = [[4, 5, 6]];
+    expect(isKeptForReader(line)).toBe(true);
+    // An undo that adds it again does not make the correction the axes that were found.
+    noteFoundAxes(line);
+    expect(isKeptForReader(line)).toBe(true);
+    settleUnsure(line, true);
+    expect(isKeptForReader(line)).toBe(false);
+  });
+
+  it('is certain once the reader measured it', () => {
+    const line = add('line');
+    line.data.cachedStats = {};
+    unsure(line);
+    settleOutdated(line, getOutdatedMark(line), true);
+    settleUnsure(line, false);
+    expect(awaitsDrawing(line)).toBe(true);
+  });
 });
 
 describe('the text of a line on the image', () => {

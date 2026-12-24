@@ -172,7 +172,7 @@ describe.each([
     expect(search).toHaveBeenCalledTimes(1);
     meanwhile();
     answer([largest]);
-    await running;
+    return running;
   }
 
   it.each([
@@ -217,6 +217,48 @@ describe.each([
   }
 
   const axes = [...largest.majorAxis, ...largest.minorAxis];
+
+  // The statistics handler measures the segment again when the answer is `false`.
+  it.each([
+    [
+      'the segment was painted',
+      () => segmentation.triggerSegmentationEvents.triggerSegmentationDataModified('race', [0], 1),
+    ],
+    [
+      'the whole mask was changed',
+      () => segmentation.triggerSegmentationEvents.triggerSegmentationDataModified('race', [0]),
+    ],
+    ['a segment was added', () => segmentation.addSegment('race', { segmentIndex: 2 })],
+    [
+      'the segmentation was renamed',
+      () =>
+        segmentation.updateSegmentations([
+          { segmentationId: 'race', payload: { label: 'Other name' } },
+        ]),
+    ],
+    [
+      // One shape for all groups: the next search is right in whatever group shows.
+      'the segment was painted and cine went on',
+      () => {
+        pane.shown.dimensionGroupNumber = 2;
+        segmentation.triggerSegmentationEvents.triggerSegmentationDataModified('race', [0], 1);
+      },
+    ],
+  ])('asks to be run again when %s during the search', async (_, meanwhile) => {
+    const again = (await during(meanwhile)) === false;
+    const isDrawn = (SegmentBidirectionalTool.hydrate as jest.Mock).mock.calls.length === 1;
+    expect([again, isDrawn]).toEqual([true, false]);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nothing changed', () => undefined],
+    ['the pane is gone', () => (pane.viewport.isDestroyed = true)],
+    ['cine shows another dimension group', () => (pane.shown.dimensionGroupNumber = 2)],
+    ['the pane shows another series', () => (pane.shown.displaySetId = 'pt')],
+  ])('does not ask to be run again when %s', async (_, meanwhile) => {
+    expect(await during(meanwhile)).not.toBe(false);
+  });
 
   it.each([
     ['dimension group', 2, 'ct'],
@@ -264,6 +306,64 @@ describe.each([
     await during(change);
     expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
     expect(show).not.toHaveBeenCalled();
+  });
+});
+
+describe('a mask on a video, which has a shape for each frame', () => {
+  const shown = { frame: imageIds[0] };
+  const viewport = {
+    ...createPane().viewport,
+    type: 'video',
+    getCurrentImageId: () => shown.frame,
+    getViewReference: () => ({ displaySetId: 'ct', referencedImageId: shown.frame }),
+  };
+  const { actions } = segmentationCommands({
+    servicesManager: {
+      services: {
+        viewportGridService: { getActiveViewportId: () => 'a' },
+        segmentationService: {
+          getSegmentation: () => ({
+            source: { displaySetId: 'ct' },
+            representationData: { Labelmap: { referencedImageIds: imageIds } },
+          }),
+        },
+        displaySetService: {
+          getDisplaySetByUID: () => ({ displaySetInstanceUID: 'ct', viewportType: 'video' }),
+        },
+        cornerstoneViewportService: {
+          getViewportIds: () => ['a'],
+          getCornerstoneViewport: () => viewport,
+        },
+      },
+    },
+    commandsManager: { run: jest.fn() },
+  } as never);
+
+  beforeAll(() => metaData.addProvider(plane, 10000));
+  beforeEach(() => {
+    jest.clearAllMocks();
+    [shown.frame] = imageIds;
+    addMask();
+    addLine('drawn', undefined);
+    markOutdated([annotation.state.getAnnotation('drawn')]);
+  });
+  afterEach(() => {
+    annotation.state.removeAllAnnotations();
+    segmentation.removeAllSegmentations();
+    search.mockReset();
+  });
+  afterAll(() => metaData.removeProvider(plane));
+
+  it.each([
+    ['is not drawn on another frame that shows by then', imageIds[1], 0],
+    ['is drawn on its frame', imageIds[0], 1],
+  ])('its bidirectional %s', async (_, frameThen, times) => {
+    search.mockImplementationOnce(async () => {
+      shown.frame = frameThen;
+      return [largest];
+    });
+    expect(await actions.updateSegmentBidirectional(target)).not.toBe(false);
+    expect(SegmentBidirectionalTool.hydrate).toHaveBeenCalledTimes(times);
   });
 });
 
@@ -372,7 +472,48 @@ describe('a pane that draws a 4D PET over a CT', () => {
 
     addLine('group 2', 2, undefined, 'pet');
     await actions.updateSegmentBidirectional(target);
-    expect(places()).toEqual([placeInGroup(2)]);
+    expect(places()).toEqual([{ annotationUID: 'group 2', ...placeInGroup(2) }]);
+  });
+
+  it.each([
+    ['asks to be run again after an edit during the search', 1, true],
+    ['does not when another group shows by then, which has a shape of its own', 2, false],
+  ])('%s', async (_, groupThen, again) => {
+    pet.dimensionGroupNumber = 1;
+    addLine('group 1', 1, undefined, 'pet');
+    search.mockImplementationOnce(async () => {
+      pet.dimensionGroupNumber = groupThen;
+      segmentation.triggerSegmentationEvents.triggerSegmentationDataModified('race', [0], 1);
+      return [onSlice(1)];
+    });
+    expect((await actions.updateSegmentBidirectional(target)) === false).toBe(again);
+    expect(SegmentBidirectionalTool.hydrate).not.toHaveBeenCalled();
+  });
+
+  it('gives the group on display a line of its own beside one of the CT, which has another shape', async () => {
+    pet.dimensionGroupNumber = 1;
+    // The CT has an image with the axes too, so the line could go there.
+    const volumes = {
+      [pet.volumeId]: pet,
+      'ct-volume': { isDynamicVolume: () => false, imageIds },
+    };
+    (cache.getVolume as jest.Mock).mockImplementation(id => volumes[id]);
+    addLine('of the CT', undefined);
+    await actions.runSegmentBidirectional(target);
+    expect(places()).toEqual([placeInGroup(1)]);
+  });
+
+  it('takes away only the line of the group on display when the segment has no axes there', async () => {
+    pet.dimensionGroupNumber = 1;
+    addLine('group 1', 1, undefined, 'pet');
+    addLine('group 2', 2, undefined, 'pet');
+    markOutdated(annotation.state.getAllAnnotations());
+    search.mockResolvedValue([]);
+    await actions.runSegmentBidirectional(target);
+    expect(annotation.state.getAllAnnotations().map(line => line.annotationUID)).toEqual([
+      'group 2',
+    ]);
+    expect(show.mock.calls.map(([{ id }]) => id)).toEqual(['segment-bidirectional-no-axes']);
   });
 
   it('draws nothing when no image of the group has the axes, and says so to a reader who asked', async () => {
@@ -514,6 +655,7 @@ describe('a pane in another plane than the images', () => {
             {
               segmentationId: 'race',
               segmentIndex: 1,
+              annotationUID: 'drawn',
               displaySetId: id,
               dimensionGroupNumber,
               referencedImageId,
@@ -760,7 +902,7 @@ describe('the bidirectionals of a shape that all dimension groups of a PET share
     addLine('in 1', 1, undefined, 'pet');
     addLine('in 2', 2, undefined, 'pet');
     markOutdated([line('in 1'), line('in 2')]);
-    search.mockResolvedValue([onSlice2]);
+    search.mockResolvedValue([onSlice(2)]);
     // As Cornerstone's: the line named, or the one of the pane, takes the axes.
     hydrate.mockImplementation((paneId, axes, { annotationUID }) => {
       const uid = annotationUID ?? (paneId === 'fusion' ? 'on the CT' : 'in 1');
@@ -797,6 +939,23 @@ describe('the bidirectionals of a shape that all dimension groups of a PET share
     await update();
     expect(search).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['updateSegmentBidirectional', 'runSegmentBidirectional'] as const)(
+    'do not move with one that is dragged, after %s gave them the same axes',
+    async command => {
+      panes.fusion = pane('fusion', ['ct', 'pet']);
+      pet.dimensionGroupNumber = 2;
+      await actions[command](target);
+      expect(['in 1', 'in 2'].map(uid => line(uid).data.handles.points)).toEqual([
+        newAxes,
+        newAxes,
+      ]);
+      const before = JSON.stringify(newAxes);
+      // Cornerstone drags a whole line by adding to its points in place (`_dragModifyCallback`).
+      line('in 2').data.handles.points.forEach(point => (point[0] += 5));
+      expect(JSON.stringify(line('in 1').data.handles.points)).toBe(before);
+    }
+  );
 
   it('stay outdated until a pane shows their group, and are searched for once until then', async () => {
     annotation.state.removeAnnotation('in 1');

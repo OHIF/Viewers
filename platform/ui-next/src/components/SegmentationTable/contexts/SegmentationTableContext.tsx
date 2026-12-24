@@ -3,6 +3,8 @@ import React, { createContext, useContext } from 'react';
 export interface SegmentStats {
   info?: string;
   namedStats?: Record<string, number | string>;
+  /** The largest bidirectional of the segment, which the header of the card shows. */
+  bidirectional?: unknown;
 }
 
 export interface Segment {

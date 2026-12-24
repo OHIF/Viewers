@@ -104,7 +104,10 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
             // Secondary selection: segment is active, but its parent segmentation is inactive
             const isSecondarySelected = active && !isActiveSegmentation;
 
-            const hasStats = segmentFromSegmentation.cachedStats?.namedStats;
+            // A segment can have a bidirectional and no statistics: an edit takes those away, and
+            // the site can turn them off. The card is where the reader measures the line again.
+            const { namedStats, bidirectional } = segmentFromSegmentation.cachedStats ?? {};
+            const hasCard = !!namedStats || !!bidirectional;
 
             const segmentRowRef = (element: HTMLElement) => {
               if (!active) {
@@ -155,7 +158,7 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
               />
             );
 
-            return hasStats ? (
+            return hasCard ? (
               <HoverCard
                 key={`hover-${segmentation.segmentationId}-${segmentIndex}`}
                 openDelay={300}

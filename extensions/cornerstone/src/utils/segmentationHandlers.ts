@@ -17,13 +17,19 @@ import {
   withoutBidirectionalStats,
   type SegmentCachedStats,
 } from './updateSegmentationStats';
-import { hasSharedShapes } from './maskDimensionGroups';
+import { hasImagesOfEachGroup, hasSharedShapes } from './maskDimensionGroups';
 import {
+  awaitsDrawing,
   getOutdatedBidirectionals,
   getOutdatedMark,
-  isBidirectionalOutdated,
+  isKeptForReader,
   markOutdated,
+  markUnsure,
+  noteFoundAxes,
   settleMeasured,
+  settleUnsure,
+  type OutdatedMark,
+  type SegmentShape,
 } from './outdatedBidirectionals';
 import { getShownDimensionGroup } from './shownDimensionGroup';
 import { getVolumeLoadState, noteVolumeLoadEnded } from './volumeLoadState';
@@ -72,8 +78,6 @@ type Measurement = {
   segmentIndex: number;
   /** Tells the segment from a later one with the same number. */
   segmentUID: string | undefined;
-  viewportId: string | undefined;
-  viewport: unknown;
   /**
    * The dimension group that the pane showed when the worker call started,
    * which is when Cornerstone samples it. A cine can move the pane before the
@@ -81,8 +85,16 @@ type Measurement = {
    * pane again.
    */
   sampledGroup: number | undefined;
-  stats: Awaited<ReturnType<AppTypes.Services['segmentationService']['computeSegmentStatistics']>>;
+  /**
+   * 'none' without a measurement: an image that it needs is missing, it failed, or the site turned
+   * statistics off. The search for the bidirectional reads only the mask, so it does not need one.
+   */
+  stats: Statistics | 'none';
 };
+
+type Statistics = Awaited<
+  ReturnType<AppTypes.Services['segmentationService']['computeSegmentStatistics']>
+>;
 
 /** The source display set of a labelmap, as the statistics read it. */
 type Source = {
@@ -142,6 +154,30 @@ function isPlanar(displaySet: AppTypes.DisplaySet | undefined): boolean {
 
 function isPoint(value: unknown): value is [number, number, number] {
   return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+}
+
+/**
+ * The shape of a segment as its statistics tell it. An edit that takes voxels from a segment, or
+ * gives it some, changes their number. The centre tells those apart that do both.
+ */
+function shapeOf(stats: Statistics, group: number | undefined): SegmentShape | undefined {
+  const voxels = stats?.count?.value;
+  const center = stats?.center?.value;
+  return typeof voxels === 'number'
+    ? { voxels, group, ...(isPoint(center) && { center: [...center] }) }
+    : undefined;
+}
+
+/** Whether two shapes differ, or undefined when they cannot be compared. */
+function differs(before: SegmentShape | undefined, now: SegmentShape | undefined) {
+  if (!before || !now || before.group !== now.group) {
+    return undefined;
+  }
+  // The centre is a mean of positions, which a volume and its images can round differently.
+  return (
+    before.voxels !== now.voxels ||
+    !!before.center?.some((value, axis) => Math.abs(value - (now.center?.[axis] ?? value)) > 1e-6)
+  );
 }
 
 /**
@@ -297,9 +333,12 @@ function listenOnViewportElements(listeners: Array<[string, EventListener]>): Un
  * a nominal thickness.
  *
  * A segment with a bidirectional measurement gets it measured again
- * (`updateSegmentBidirectional`), in place: no pane moves. Statistics are
- * written to read-only imports too: they describe the record, they do not
- * change it.
+ * (`updateSegmentBidirectional`) once its shape changed, in place: no pane
+ * moves. That search reads only the mask, so it also runs where the statistics
+ * cannot. After an edit of several segments, which Cornerstone does not name,
+ * the statistics tell the changed ones from the others, whose measurements
+ * stay. Statistics are written to read-only imports too: they describe the
+ * record, they do not change it.
  */
 export function setupSegmentStatisticsHandler(
   services: StatisticsServices,
@@ -318,31 +357,42 @@ export function setupSegmentStatisticsHandler(
   const reloads = new Map<string, Reload>();
   /** The segments of the measurements that only a lock keeps, by annotation. */
   const keptByLock = new Map<string, { segmentationId: string; segmentIndex: number }>();
+  /** The shape of each segment as it is now, by segmentation. An edit removes it. */
+  const shapes = new Map<string, Map<number, SegmentShape[]>>();
+  /**
+   * The marks of measurements that are still to be updated because no pane showed the mask
+   * ('untried'), or none showed the measurement ('elsewhere'). A pane that does so later updates them.
+   */
+  const missed = new WeakMap<OutdatedMark, 'untried' | 'elsewhere'>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let restTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether panes changed, since they rested, other than with the dimension group of a series. */
+  let hasPaneChanged = false;
   let running: Promise<void> | undefined;
   let stopped = false;
 
   const liveViewport = (viewportId: string | undefined) =>
     (viewportId && cornerstoneViewportService?.getCornerstoneViewport(viewportId)) || undefined;
 
-  const shownGroup = (viewportId: string | undefined, source: Source): number | undefined =>
-    getShownDimensionGroup(liveViewport(viewportId), source);
+  const shownGroup = (
+    viewportId: string | undefined,
+    source: Pick<Source, 'displaySetId' | 'volumeId'>
+  ): number | undefined => getShownDimensionGroup(liveViewport(viewportId), source);
+
+  /** The panes that show a segmentation, the active one first. */
+  const viewportsShowing = (segmentationId: string) => {
+    const showing = segmentationService.getViewportIdsWithSegmentation(segmentationId);
+    const active = viewportGridService.getActiveViewportId();
+    return showing.includes(active) ? [active, ...showing.filter(id => id !== active)] : showing;
+  };
 
   /** The pane to compute in: one showing the dimension group that changed, else the active one, else any. */
   const statisticsViewport = (
     segmentationId: string,
     source: Source,
     dimensionGroupNumber?: number
-  ) => {
-    const showing = segmentationService.getViewportIdsWithSegmentation(segmentationId);
-    if (!showing.length) {
-      return undefined;
-    }
-    const active = viewportGridService.getActiveViewportId();
-    const ordered = showing.includes(active)
-      ? [active, ...showing.filter(id => id !== active)]
-      : showing;
+  ): string | undefined => {
+    const ordered = viewportsShowing(segmentationId);
     if (dimensionGroupNumber) {
       const sameGroup = ordered.find(id => shownGroup(id, source) === dimensionGroupNumber);
       if (sameGroup) {
@@ -358,7 +408,7 @@ export function setupSegmentStatisticsHandler(
    */
   const storeStatistics = (
     segmentationId: string,
-    { segmentIndex, segmentUID, sampledGroup, stats }: Measurement,
+    { segmentIndex, segmentUID, sampledGroup, stats }: Measurement & { stats: Statistics },
     readableText: Record<string, string>,
     source: Source
   ): boolean => {
@@ -420,35 +470,126 @@ export function setupSegmentStatisticsHandler(
     viewportId: string
   ) => {
     try {
-      await commandsManager.runCommand('updateSegmentBidirectional', {
+      const isStored = await commandsManager.runCommand('updateSegmentBidirectional', {
         segmentationId,
         segmentIndex,
         viewportId,
       });
+      const mask = segmentationService.getSegmentation(segmentationId);
+      if (isStored === false && mask && !stopped) {
+        // Something else in the segmentation changed during the search, which dropped its result.
+        queue(segmentationId, segmentIndex, shownGroup(viewportId, sourceOf(mask)), {
+          keepsOthers: true,
+        });
+      }
     } catch (error) {
       console.warn(`Bidirectional of segment ${segmentIndex} of ${segmentationId} failed`, error);
     }
   };
 
-  /** Measures the bidirectional of a segment again, if it has one, where its statistics were. */
-  const updateBidirectional = async (
-    segmentationId: string,
-    { segmentIndex, viewportId, viewport, sampledGroup }: Measurement,
+  /** Whether a pane shows the series of a measurement, in the dimension group that it is of. */
+  const showsMeasurement = (
+    viewportId: string,
+    { metadata: { displaySetId, dimensionGroupNumber } }: Annotation,
     source: Source
   ) => {
-    const drawn = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex);
-    // The command draws in the pane as it is now: not in one that moved to another group or was
-    // mounted again meanwhile. A protected measurement keeps its axes, and the user is not
-    // warned of an update nobody asked for. An outdated one is compared: it can be right.
+    const sets = displaySetId && liveViewport(viewportId)?.getDisplaySets?.();
+    if (sets && !sets.some(set => set.displaySetId === displaySetId)) {
+      return false;
+    }
+    const series =
+      !displaySetId || displaySetId === source.displaySetId
+        ? source
+        : { displaySetId, volumeId: displaySetService.getDisplaySetByUID(displaySetId)?.volumeId };
+    return shownGroup(viewportId, series) === dimensionGroupNumber;
+  };
+
+  /**
+   * The pane to measure a bidirectional in, as the panes are now: one that shows it, else any that
+   * shows a mask whose shape is the same in every group.
+   */
+  const viewportOf = (
+    mask: AppTypes.Segmentation.SegmentationData,
+    record: Annotation,
+    source: Source
+  ): string | undefined => {
+    const showing = viewportsShowing(mask.segmentationId);
+    return (
+      showing.find(id => showsMeasurement(id, record, source)) ??
+      (hasOneShape(mask) ? showing[0] : undefined)
+    );
+  };
+
+  /**
+   * Measures the bidirectionals of a segment again whose shape changed, or all of them after a
+   * reload of the source, which can move the images. A protected one keeps its axes, and the user is
+   * not warned of an update nobody asked for: it is only compared, once, as it can be right.
+   */
+  const updateBidirectionals = async (
+    segmentationId: string,
+    segmentIndex: number,
+    { afterReload = false }: { afterReload?: boolean } = {}
+  ) => {
+    const isDue = (record: Annotation) => {
+      const mark = getOutdatedMark(record);
+      return isProtected(record.annotationUID)
+        ? !!mark && !mark.compared && !awaitsDrawing(record)
+        : mark
+          ? !awaitsDrawing(record)
+          : afterReload;
+    };
+    const mask = segmentationService.getSegmentation(segmentationId);
+    const due = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).filter(isDue);
+    // The command measures all outdated ones of a shape.
+    if (!mask || !due.length || due.some(isKeptForReader)) {
+      return;
+    }
+    const source = sourceOf(mask);
+    const tried = new Set<string>();
+    for (const record of due) {
+      const viewportId = viewportOf(mask, record, source);
+      // The search for another one can have updated it.
+      if (viewportId && !tried.has(viewportId) && isDue(record)) {
+        tried.add(viewportId);
+        await runBidirectionalUpdate(segmentationId, segmentIndex, viewportId);
+      }
+      const mark = getOutdatedMark(record);
+      if (mark && (!viewportId || !showsMeasurement(viewportId, record, source))) {
+        missed.set(mark, viewportId ? 'elsewhere' : 'untried');
+      }
+    }
+  };
+
+  /**
+   * Keeps the shape that was measured, and settles the measurements of the segment that an edit of
+   * several segments left unsure: those of the same shape are right, whoever corrected or locked them.
+   */
+  const settleShape = (
+    segmentationId: string,
+    { segmentIndex, segmentUID, sampledGroup, stats }: Measurement,
+    source: Source
+  ) => {
+    const mask = segmentationService.getSegmentation(segmentationId);
+    // The frame that a video shows says nothing of the other frames.
     if (
-      viewport &&
-      liveViewport(viewportId) === viewport &&
-      shownGroup(viewportId, source) === sampledGroup &&
-      drawn.some(
-        ({ annotationUID }) => !isProtected(annotationUID) || isBidirectionalOutdated(annotationUID)
-      )
+      stats === 'none' ||
+      source.video ||
+      mask?.segments[segmentIndex]?.segmentUID !== segmentUID
     ) {
-      await runBidirectionalUpdate(segmentationId, segmentIndex, viewportId);
+      return;
+    }
+    const now = shapeOf(stats, sampledGroup && !hasOneShape(mask) ? sampledGroup : undefined);
+    if (!now) {
+      return;
+    }
+    const known = shapes.get(segmentationId) ?? new Map<number, SegmentShape[]>();
+    const others = (known.get(segmentIndex) ?? []).filter(({ group }) => group !== now.group);
+    shapes.set(segmentationId, known.set(segmentIndex, [...others, now]));
+    for (const record of getSegmentBidirectionalAnnotations(segmentationId, segmentIndex)) {
+      const isChanged = differs(getOutdatedMark(record)?.unsure?.shape, now);
+      if (isChanged !== undefined) {
+        settleUnsure(record, isChanged);
+      }
     }
   };
 
@@ -458,7 +599,8 @@ export function setupSegmentStatisticsHandler(
     { measured, left }: Run,
     readableText: Record<string, string>,
     source: Source,
-    isSuperseded: () => boolean
+    isSuperseded: () => boolean,
+    { afterReload }: Pending
   ) => {
     const updated: Measurement[] = [];
     // A store tells others, and they can edit a segment: that takes its result out of the round.
@@ -467,29 +609,37 @@ export function setupSegmentStatisticsHandler(
         return;
       }
       measured.delete(segmentIndex);
-      if (storeStatistics(segmentationId, measurement, readableText, source)) {
+      settleShape(segmentationId, measurement, source);
+      const { stats } = measurement;
+      if (
+        stats === 'none' ||
+        storeStatistics(segmentationId, { ...measurement, stats }, readableText, source)
+      ) {
         updated.push(measurement);
       }
     }
-    for (const measurement of updated) {
+    for (const { segmentIndex, stats } of updated) {
       if (isSuperseded()) {
         return;
       }
       // One that was edited since is updated with its next result.
-      if (!left.has(measurement.segmentIndex)) {
-        await updateBidirectional(segmentationId, measurement, source);
+      if (!left.has(segmentIndex)) {
+        await updateBidirectionals(segmentationId, segmentIndex, {
+          afterReload: afterReload && stats !== 'none',
+        });
       }
     }
   };
 
   const flush = async () => {
-    if (
-      stopped ||
-      customizationService.getCustomization('panelSegmentation.disableUpdateSegmentationStats')
-    ) {
+    if (stopped) {
       pending.clear();
       return;
     }
+    // The measurements of the reader are kept current all the same.
+    const isOff = !!customizationService.getCustomization(
+      'panelSegmentation.disableUpdateSegmentationStats'
+    );
     for (const [segmentationId, job] of [...pending]) {
       if (pending.get(segmentationId) !== job) {
         continue;
@@ -529,7 +679,7 @@ export function setupSegmentStatisticsHandler(
           if (isFull) {
             roundSize *= 2;
           }
-          await storeRound(segmentationId, run, readableText, source, isSuperseded);
+          await storeRound(segmentationId, run, readableText, source, isSuperseded, job);
           continue;
         }
         // An edited segment goes first once its edit has rested, but only every second time:
@@ -546,42 +696,40 @@ export function setupSegmentStatisticsHandler(
           job.segmentGroups?.get(segmentIndex) ?? job.dimensionGroupNumber
         );
         const group = shownGroup(viewportId, source);
-        const readiness = readinessOf(source, job, group);
+        const readiness = isOff ? 'off' : readinessOf(source, job, group);
         if (readiness === 'waiting') {
           waiting.add(segmentIndex);
-          continue;
-        }
-        if (readiness === 'unavailable') {
-          isUnavailable = true;
-          run.left.delete(segmentIndex);
           continue;
         }
         const sampled = {
           segmentIndex,
           segmentUID:
             segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex]?.segmentUID,
-          viewportId,
-          viewport: liveViewport(viewportId),
           sampledGroup: group,
         };
         run.current = segmentIndex;
-        let measurement: Measurement | undefined;
-        try {
-          const stats = await segmentationService.computeSegmentStatistics(
-            segmentationId,
-            segmentIndex,
-            viewportId
-          );
-          measurement = { ...sampled, stats };
-        } catch (error) {
-          console.warn(`Statistics of segment ${segmentIndex} of ${segmentationId} failed`, error);
+        let measurement: Measurement = { ...sampled, stats: 'none' };
+        if (readiness === 'unavailable') {
+          isUnavailable = true;
+        } else if (readiness === 'ready') {
+          try {
+            const stats = await segmentationService.computeSegmentStatistics(
+              segmentationId,
+              segmentIndex,
+              viewportId
+            );
+            measurement = { ...sampled, stats };
+          } catch (error) {
+            console.warn(
+              `Statistics of segment ${segmentIndex} of ${segmentationId} failed`,
+              error
+            );
+          }
         }
         if (run.current === segmentIndex) {
           run.left.delete(segmentIndex);
           run.edited.delete(segmentIndex);
-          if (measurement) {
-            run.measured.set(segmentIndex, measurement);
-          }
+          run.measured.set(segmentIndex, measurement);
         }
       }
       if (isUnavailable) {
@@ -733,18 +881,26 @@ export function setupSegmentStatisticsHandler(
     }
   }
 
-  /** Whether all dimension groups of its source share the shape of a mask. */
-  function isShapeShared(mask: AppTypes.Segmentation.SegmentationData) {
+  /**
+   * Whether a mask has the same shape in every dimension group: those of its own series, if that
+   * is a 4D one, and those of any other series that is shown with it.
+   */
+  function hasOneShape(mask: AppTypes.Segmentation.SegmentationData) {
     const displaySetId = mask.source?.displaySetId;
+    const displaySet = displaySetId
+      ? displaySetService.getDisplaySetByUID(displaySetId)
+      : undefined;
     return (
-      !!displaySetId && hasSharedShapes(mask, displaySetService.getDisplaySetByUID(displaySetId))
+      !hasImagesOfEachGroup(mask.representationData.Labelmap?.referencedImageIds) &&
+      (!displaySet?.isDynamicVolume || hasSharedShapes(mask, displaySet))
     );
   }
 
   /**
    * From now on the measurements of an edited shape are of the old one, whoever may edit them,
    * until one has the new axes or is found to have them already. An edit in one dimension group
-   * is of the shape of that group alone, unless all of them share one.
+   * is of the shape of that group alone, unless all of them share one. An edit that names no
+   * segment leaves it open whether a shape changed: its next statistics tell.
    */
   function markMeasurements(
     mask: AppTypes.Segmentation.SegmentationData,
@@ -756,7 +912,25 @@ export function setupSegmentStatisticsHandler(
       ({ metadata: { dimensionGroupNumber: group } }) =>
         !dimensionGroupNumber || !group || group === dimensionGroupNumber
     );
-    markOutdated(inGroup.length < records.length && isShapeShared(mask) ? records : inGroup);
+    const edited = inGroup.length < records.length && hasOneShape(mask) ? records : inGroup;
+    const known = shapes.get(mask.segmentationId);
+    if (segmentIndex) {
+      markOutdated(edited);
+    } else {
+      markUnsure(edited, ({ metadata }) =>
+        known
+          ?.get(metadata.segmentIndex as number)
+          ?.find(({ group }) => !group || group === metadata.dimensionGroupNumber)
+      );
+    }
+    for (const index of segmentIndex ? [segmentIndex] : [...(known?.keys() ?? [])]) {
+      known?.set(
+        index,
+        (known.get(index) ?? []).filter(
+          ({ group }) => dimensionGroupNumber && group && group !== dimensionGroupNumber
+        )
+      );
+    }
   }
 
   /** The dimension group that the statistics of each segment describe. */
@@ -816,42 +990,60 @@ export function setupSegmentStatisticsHandler(
   }
 
   /**
-   * A pane that is pinned to a dimension group changes it alone, and no event measures the
-   * masks again, as a change of the series does. The outdated measurements of the group are
-   * updated once panes rest: not for each group that a cine passes.
+   * Once panes rest, not for each group that a cine passes: updates the outdated measurements that
+   * a pane shows only now, in their dimension group or at all. A mask on a 4D series is measured
+   * again when that series changes its group. No event does that when a pane is pinned to a group
+   * and changes it alone, nor for a mask on another series.
    */
-  function onPaneGroupChanged({ detail }: CustomEvent<{ followsVolume: boolean }>) {
-    if (detail.followsVolume) {
-      return;
-    }
+  function onPanesChanged() {
     clearTimeout(restTimer);
     restTimer = setTimeout(() => {
-      if (
-        customizationService.getCustomization('panelSegmentation.disableUpdateSegmentationStats')
-      ) {
-        return;
-      }
+      const isAnyGroupNew = hasPaneChanged;
+      hasPaneChanged = false;
+      const updates = new Map<string, () => Promise<void>>();
       for (const record of getOutdatedBidirectionals()) {
-        const { segmentationId, segmentIndex, dimensionGroupNumber } = record.metadata;
+        const { segmentationId, segmentIndex, displaySetId, dimensionGroupNumber } =
+          record.metadata;
         const mask = segmentationService.getSegmentation(segmentationId);
-        if (!mask || !dimensionGroupNumber) {
-          continue;
-        }
+        const mark = getOutdatedMark(record);
         // A protected one is only compared, once, and with the shape of its own group. One of a
         // shared shape was compared in the group that showed.
-        if (
+        const isCompared =
           isProtected(record.annotationUID) &&
-          (getOutdatedMark(record)?.compared || isShapeShared(mask))
-        ) {
+          missed.get(mark) !== 'untried' &&
+          (mark.compared || (mask && hasOneShape(mask)));
+        if (!mask || isCompared || isKeptForReader(record)) {
           continue;
         }
         const source = sourceOf(mask);
-        const viewportId = statisticsViewport(segmentationId, source, dimensionGroupNumber);
-        if (shownGroup(viewportId, source) === dimensionGroupNumber) {
-          void runBidirectionalUpdate(segmentationId, segmentIndex, viewportId);
+        const isOnSource = !displaySetId || displaySetId === source.displaySetId;
+        const viewportId = viewportOf(mask, record, source);
+        const isNew = dimensionGroupNumber
+          ? isAnyGroupNew || !isOnSource
+          : missed.get(mark) === 'elsewhere';
+        if (
+          viewportId &&
+          (missed.get(mark) === 'untried' ||
+            (isNew && showsMeasurement(viewportId, record, source)))
+        ) {
+          missed.delete(mark);
+          updates.set([segmentationId, segmentIndex, viewportId].join(), () =>
+            runBidirectionalUpdate(segmentationId, segmentIndex, viewportId)
+          );
         }
       }
+      updates.forEach(update => void update());
     }, debounceTime);
+  }
+
+  function onPaneGroupChanged({ detail }: CustomEvent<{ followsVolume: boolean }>) {
+    hasPaneChanged ||= !detail.followsVolume;
+    onPanesChanged();
+  }
+
+  function onPaneDataChanged() {
+    hasPaneChanged = true;
+    onPanesChanged();
   }
 
   /**
@@ -924,6 +1116,8 @@ export function setupSegmentStatisticsHandler(
           // to wait for fresh images. Discard any result still in flight.
           const segmentGroups = describedGroups(mask);
           invalidateStatistics(mask);
+          // Another geometry of the images moves the centres.
+          shapes.delete(mask.segmentationId);
           queue(mask.segmentationId, undefined, undefined, {
             afterReload: change === 'reload',
             segmentGroups,
@@ -933,7 +1127,14 @@ export function setupSegmentStatisticsHandler(
     ),
     segmentationService.subscribe(
       segmentationService.EVENTS.SEGMENTATION_REMOVED,
-      ({ segmentationId }) => pending.delete(segmentationId)
+      ({ segmentationId }) => {
+        pending.delete(segmentationId);
+        shapes.delete(segmentationId);
+      }
+    ),
+    cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+      onPaneDataChanged
     ),
     // The lock of a segment changes with its segmentation.
     segmentationService.subscribe(segmentationService.EVENTS.SEGMENTATION_MODIFIED, onLocksChanged),
@@ -987,6 +1188,7 @@ export function setupSegmentStatisticsHandler(
       pending.clear();
       reloads.clear();
       keptByLock.clear();
+      shapes.clear();
       subscriptions.forEach(subscription => subscription.unsubscribe());
     },
   };
@@ -1093,6 +1295,13 @@ export function setupSegmentBidirectionalHandler({
   const annotationOf = (evt: Event) =>
     (evt as CustomEvent<{ annotation?: Annotation }>).detail?.annotation;
   const onChanged = (evt: Event) => sync(annotationOf(evt));
+  const onAdded = (evt: Event) => {
+    const record = annotationOf(evt);
+    if (segmentOf(record)) {
+      noteFoundAxes(record);
+    }
+    sync(record);
+  };
   const onAddedMany = (evt: Event) =>
     (evt as CustomEvent<{ annotations?: Annotation[] }>).detail?.annotations?.forEach(sync);
   const onRemoved = (evt: Event) => {
@@ -1141,7 +1350,7 @@ export function setupSegmentBidirectionalHandler({
     ANNOTATION_RENDERED,
   } = cornerstoneTools.Enums.Events;
   const listeners: Array<[string, EventListener]> = [
-    [ANNOTATION_ADDED, onChanged],
+    [ANNOTATION_ADDED, onAdded],
     [ANNOTATIONS_ADDED, onAddedMany],
     [ANNOTATION_MODIFIED, onChanged],
     [ANNOTATION_REMOVED, onRemoved],

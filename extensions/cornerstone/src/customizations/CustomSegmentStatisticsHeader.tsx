@@ -60,40 +60,38 @@ function shownGroupOf({ displaySetService }: Services, pane: Pane, displaySetId?
 /**
  * The bidirectional of a segment to show for the pane, and its dimension group.
  *
- * The statistics keep the one measured last. In a 4D series each dimension group
- * can have its own, which only a pane that shows that group draws. Then this is
- * the one on the series and group of the pane, as its annotation measures it: on
- * the series below first, as the commands do, then on a layer. Without any, it is
- * one of another series, unless that belongs to another group.
+ * A segment can have a line on each series, and on each dimension group of a 4D one, which only
+ * a pane that shows that group draws. Those of other groups do not count. Of the rest an outdated
+ * one comes first, whichever series it is on: it blocks the measurement CSV, and the card is where
+ * the reader measures it again. A jump to it leaves the active pane active, so the pane does not
+ * tell which line the reader is after. Then comes the line on the series of the pane, the series
+ * below first, as the commands do, and then the one measured last.
  *
- * After the axes move, keep the outdated line's ID until a pane draws it and its
+ * The statistics keep the values of the line measured last. Those of another line are on its
+ * annotation. After the axes move, keep the outdated line's ID until a pane draws it and its
  * measurements are available.
  */
 function getBidirectionalOfPane(
   services: Services,
   pane: Pane,
-  segmentationId: string,
-  segmentIndex: number,
+  lines: cstTypes.Annotation[],
   measuredLast: SegmentBidirectionalStat | undefined
 ): { annotationUID?: string; bidirectional?: SegmentBidirectionalStat; groupNumber?: number } {
-  const lines = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex);
-  const last = lines.find(({ annotationUID }) => annotationUID === measuredLast?.annotationUID);
-  if (!lines.some(({ metadata }) => metadata.dimensionGroupNumber)) {
-    const line = last ?? lines.find(record => isBidirectionalOutdated(record.annotationUID));
-    return { annotationUID: line?.annotationUID, bidirectional: last && measuredLast };
-  }
-
   const inGroup = lines.filter(
     ({ metadata: { dimensionGroupNumber, displaySetId } }) =>
       !dimensionGroupNumber || dimensionGroupNumber === shownGroupOf(services, pane, displaySetId)
   );
+  const last = inGroup.find(({ annotationUID }) => annotationUID === measuredLast?.annotationUID);
   const shown = pane ? services.cornerstoneViewportService.getViewportDisplaySets(pane.id) : [];
+  const ordered = [
+    ...shown.flatMap(({ displaySetInstanceUID }) =>
+      inGroup.filter(({ metadata }) => metadata.displaySetId === displaySetInstanceUID)
+    ),
+    ...(last ? [last] : []),
+    ...[...inGroup].reverse(),
+  ];
   const line =
-    shown
-      .map(({ displaySetInstanceUID }) =>
-        inGroup.find(({ metadata }) => metadata.displaySetId === displaySetInstanceUID)
-      )
-      .find(Boolean) ?? (inGroup.includes(last) ? last : inGroup.at(-1));
+    ordered.find(({ annotationUID }) => isBidirectionalOutdated(annotationUID)) ?? ordered[0];
   if (!line) {
     return {};
   }
@@ -101,6 +99,11 @@ function getBidirectionalOfPane(
   const groupNumber = line.metadata.dimensionGroupNumber;
   if (line === last) {
     return { annotationUID, bidirectional: measuredLast, groupNumber };
+  }
+  if (!measuredLast && !groupNumber) {
+    // The values were taken away, as after a calibration of the image, until a pane measures the
+    // line again. Its annotation still has those of the old calibration.
+    return { annotationUID };
   }
   const measurement = getBidirectionalMeasurement(annotationUID, pane);
   const { bidirectional } = withBidirectionalStats(undefined, annotationUID, measurement) ?? {};
@@ -114,17 +117,12 @@ function getHeaderStats(services: Services, segmentationId: string, segmentIndex
     | SegmentCachedStats
     | undefined;
   const pane = getActivePane(services);
+  const lines = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex);
   const {
     annotationUID,
     bidirectional: measurement,
     groupNumber,
-  } = getBidirectionalOfPane(
-    services,
-    pane,
-    segmentationId,
-    segmentIndex,
-    cachedStats?.bidirectional
-  );
+  } = getBidirectionalOfPane(services, pane, lines, cachedStats?.bidirectional);
   const bidirectional =
     Number.isFinite(measurement?.value?.maxMajor) && Number.isFinite(measurement?.value?.maxMinor)
       ? measurement
@@ -132,7 +130,8 @@ function getHeaderStats(services: Services, segmentationId: string, segmentIndex
   const isOutdated = !!annotationUID && isBidirectionalOutdated(annotationUID);
   const isShown = !!bidirectional || isOutdated;
   return {
-    namedStats: cachedStats?.namedStats,
+    /** Without statistics, as where the site turned them off, there can still be a bidirectional. */
+    isEmpty: !cachedStats?.namedStats && !cachedStats?.bidirectional && !lines.length,
     dimensionGroupNumber: cachedStats?.dimensionGroupNumber,
     bidirectional,
     /** The bidirectional to show, also one that is outdated and has no size yet. */
@@ -238,7 +237,7 @@ export const CustomSegmentStatisticsHeader = ({
   ]);
 
   const {
-    namedStats,
+    isEmpty,
     bidirectional,
     bidirectionalGroupNumber,
     bidirectionalUID,
@@ -248,7 +247,7 @@ export const CustomSegmentStatisticsHeader = ({
     dimensionGroupNumber,
   } = headerStats;
 
-  if (!namedStats) {
+  if (isEmpty) {
     return null;
   }
 

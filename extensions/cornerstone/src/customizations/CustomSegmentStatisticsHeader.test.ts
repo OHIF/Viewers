@@ -578,11 +578,118 @@ describe('the lines of a mask with a shape for each time point of a 4D PET', () 
   });
 });
 
-it('keeps the line measured last of a segment without lines in a 4D series, whatever series the pane shows', () => {
+describe('the lines of one segment on two series', () => {
+  let ct: ReturnType<typeof addLine>;
+  const outdate = (...uids: string[]) =>
+    act(() => markOutdated(uids.map(uid => annotation.state.getAnnotation(uid))));
+  /** The segment keeps the values of the line measured last. */
+  const store = (measuredLast?: ReturnType<typeof addLine>) => {
+    mockSegmentation.segments[1].cachedStats = { namedStats: {}, bidirectional: measuredLast };
+  };
+  const OUTDATED = 'Segment changedCompute Largest Bidirectional';
+
+  beforeEach(() => {
+    ct = addLine('on the CT', [50, 40]);
+    addLine('on the PET', [60, 30], { on: 'pet' });
+    store(ct);
+  });
+
+  it('shows the outdated line, also of a series that the active pane has not', () => {
+    // A stroke in the CT pane: the CT line has the new shape, the PET line does not. The message of
+    // the CSV sends the reader to the row of that line, and a jump leaves the CT pane active.
+    mockPanes.pane.series = ['ct'];
+    const { container } = renderHeader();
+    expect(said()).toBe('L: 50 mmW: 40 mm');
+    outdate('on the PET');
+    expect(said()).toBe(OUTDATED);
+    fireEvent.click(button(container, 'compute'));
+    fireEvent.click(button(container, 'jump'));
+    expect(mockSystem.commandsManager.run.mock.calls).toEqual([
+      ['runSegmentBidirectional', { segmentationId: 'seg-1', segmentIndex: 1 }],
+      ['jumpToMeasurement', { uid: 'on the PET' }],
+    ]);
+
+    // Once it has the new shape, the pane has its own line back.
+    const record = annotation.state.getAnnotation('on the PET');
+    act(() => settleOutdated(record, getOutdatedMark(record), true));
+    expect(said()).toBe('L: 50 mmW: 40 mm');
+  });
+
+  it('shows of two outdated lines the one on the series of the pane, the series below first', () => {
+    const jumpsTo = (uid: string) => {
+      fireEvent.click(button(document.body, 'jump'));
+      expect(mockSystem.commandsManager.run).toHaveBeenLastCalledWith('jumpToMeasurement', { uid });
+    };
+    outdate('on the CT', 'on the PET');
+    renderHeader();
+    jumpsTo('on the CT');
+    mockPanes.pane.series = ['pet'];
+    send('data');
+    expect(said()).toBe(OUTDATED);
+    jumpsTo('on the PET');
+  });
+
+  it('shows the line of the pane with its own numbers, whichever was measured last', () => {
+    mockPanes.pane.series = ['pet'];
+    renderHeader();
+    expect(said()).toBe('L: 60 mmW: 30 mm');
+  });
+
+  it('shows no numbers that were taken away, as after a calibration, until a pane measures again', () => {
+    mockPanes.pane.series = ['pet'];
+    store();
+    renderHeader();
+    expect(said()).toBe('Compute Largest Bidirectional');
+  });
+});
+
+describe('a segment without statistics, as where the site turned them off', () => {
+  const store = (stored?: Record<string, unknown>) => {
+    mockSegmentation.segments[1].cachedStats = { ...stored };
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('offers to measure an outdated line again', () => {
+    store({ bidirectional: addLine('bidi-1', [184, 107]) });
+    const { container } = renderHeader();
+    expect(said()).toBe('L: 184 mmW: 107 mm');
+
+    act(() => markOutdated([annotation.state.getAnnotation('bidi-1')]));
+    expect(said()).toBe('Segment changedCompute Largest Bidirectional');
+    fireEvent.click(button(container, 'compute'));
+    expect(mockSystem.commandsManager.run.mock.calls).toEqual([
+      ['runSegmentBidirectional', { segmentationId: 'seg-1', segmentIndex: 1 }],
+    ]);
+  });
+
+  it('offers to measure in a time point that has no line, and where the line is gone', () => {
+    store({ bidirectional: addLine('of 2', [16, 14], { group: 2, on: 'pet' }) });
+    jest.spyOn(cache, 'getVolume').mockReturnValue({
+      isDynamicVolume: () => true,
+      numDimensionGroups: 4,
+      dimensionGroupNumber: 1,
+    } as never);
+    mockPanes.pane.group = 3;
+    renderHeader();
+    const offered = 'Dimension group 3Compute Largest Bidirectional';
+    expect(said()).toBe(offered);
+    act(() => void annotation.state.removeAnnotation('of 2'));
+    expect(said()).toBe(offered);
+  });
+
+  it('says nothing of a segment that nobody measured', () => {
+    renderHeader();
+    store();
+    broadcast('seg-1');
+    expect(said()).toBe('');
+  });
+});
+
+it('keeps the line measured last of a segment without lines in a 4D series, in a pane that has none', () => {
   const measuredLast = addLine('on the CT', [50, 40]);
   addLine('on the MR', [60, 30], { on: 'mr' });
   mockSegmentation.segments[1].cachedStats = { namedStats: {}, bidirectional: measuredLast };
-  mockPanes.pane.series = ['mr'];
+  mockPanes.pane.series = ['ultrasound'];
   renderHeader();
   expect(said()).toBe('L: 50 mmW: 40 mm');
 

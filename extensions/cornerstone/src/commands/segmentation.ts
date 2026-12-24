@@ -1,11 +1,13 @@
 import { vec3 } from 'gl-matrix';
 import {
   cache,
+  Enums as csEnums,
   metaData,
   utilities as csUtils,
   type Types as CoreTypes,
 } from '@cornerstonejs/core';
 import {
+  annotation as cstAnnotation,
   context,
   Enums as csToolsEnums,
   segmentation as cstSegmentation,
@@ -72,6 +74,63 @@ function hasPoints(
       handle.every((value, axis) => Math.abs(value - points[i][axis]) < 1e-3)
     )
   );
+}
+
+/** The four ends of the axes, as the handles of a line. */
+const endsOf = ({ majorAxis, minorAxis }: Axes) => [...majorAxis, ...minorAxis];
+
+/**
+ * The axes for one line, with points of its own. Cornerstone keeps the arrays that it gets, and
+ * a drag adds to them: lines with the same arrays would move together.
+ */
+const axesForLine = ({ majorAxis, minorAxis }: Axes) =>
+  [majorAxis, minorAxis].map(axis => axis.map(point => [...point])) as [
+    Axes['majorAxis'],
+    Axes['minorAxis'],
+  ];
+
+/** Whether the axes lie along a plane, rather than across it. */
+function isAlongPlane({ majorAxis, minorAxis }: Axes, normal: CoreTypes.Point3) {
+  const [major, minor] = [majorAxis, minorAxis].map(([from, to]) =>
+    vec3.subtract(vec3.create(), to, from)
+  );
+  const own = vec3.cross(vec3.create(), major, minor);
+  return Math.abs(vec3.dot(vec3.normalize(own, own), normal)) > Math.SQRT1_2;
+}
+
+/**
+ * The image that has the axes, to half a slice, among the slices of one series or dimension
+ * group. The half counts too: a slice of another series can lie just between two images. A small
+ * segment can lie that near to an image across it, which is none for its axes.
+ */
+function imageWithAxes(imageIds: string[] | undefined, axes: Axes): string | undefined {
+  const planeOf = (imageId: string) => metaData.get('imagePlaneModule', imageId);
+  if (!imageIds?.length || !imageIds.every(imageId => planeOf(imageId)?.imagePositionPatient)) {
+    return undefined;
+  }
+  const { rowCosines, columnCosines } = planeOf(imageIds[0]);
+  if (!rowCosines || !columnCosines) {
+    return undefined;
+  }
+  // The third column of the direction of a volume is no normal: with a tilted gantry it joins
+  // the origins of the slices.
+  const normal = vec3.cross(vec3.create(), rowCosines, columnCosines) as CoreTypes.Point3;
+  if (!isAlongPlane(axes, normal)) {
+    return undefined;
+  }
+  const spacing = csUtils.calculateSpacingBetweenImageIds(imageIds);
+  const slices = {
+    direction: [...rowCosines, ...columnCosines, ...normal] as CoreTypes.Mat3,
+    spacing: [1, 1, spacing] as CoreTypes.Point3,
+    imageIds,
+  };
+  const ends = endsOf(axes);
+  const imageId = csUtils.getClosestImageId(slices, ends[0], normal, { ignoreSpacing: true });
+  const { imagePositionPatient } = planeOf(imageId);
+  const isOnImage = (point: CoreTypes.Point3) =>
+    Math.abs(vec3.dot(vec3.subtract(vec3.create(), point, imagePositionPatient), normal)) <=
+    spacing / 2 + 1e-3;
+  return ends.every(isOnImage) ? imageId : undefined;
 }
 
 /** The segment numbers that DICOM can store. */
@@ -286,15 +345,12 @@ export default function segmentationCommands({
     return { ...layer, dimensionGroupNumber: getShownDimensionGroup(viewport, layer) };
   }
 
-  /** The image of a series, and of one of its dimension groups, that all the points lie on. */
-  function imageOfPoints(
+  /** The image of a series, and of one of its dimension groups, that has the axes. */
+  function imageInSeries(
     { displaySetId, dimensionGroupNumber }: CoreTypes.ViewReference,
-    points: CoreTypes.Point3[]
+    axes: Axes
   ) {
-    // A line that other code added can name no series, which Cornerstone allows.
-    const volumeId = displaySetId
-      ? displaySetService.getDisplaySetByUID(displaySetId)?.volumeId
-      : undefined;
+    const volumeId = displaySetService.getDisplaySetByUID(displaySetId)?.volumeId;
     const volume = volumeId
       ? (cache.getVolume(volumeId) as CoreTypes.IDynamicImageVolume | undefined)
       : undefined;
@@ -303,70 +359,12 @@ export default function segmentationCommands({
     if (!volume || volume.isDynamicVolume() !== !!dimensionGroupNumber) {
       return undefined;
     }
-    const imageIds = dimensionGroupNumber
-      ? volume.getDimensionGroupImageIds(dimensionGroupNumber)
-      : volume.imageIds;
-    const { direction, spacing } = volume;
-    const slices = Array.from(direction).slice(6, 9) as CoreTypes.Point3;
-    const [imageId, ...others] = new Set(
-      points.map(point =>
-        csUtils.getClosestImageId({ direction, spacing, imageIds }, point, slices)
-      )
+    return imageWithAxes(
+      dimensionGroupNumber
+        ? volume.getDimensionGroupImageIds(dimensionGroupNumber)
+        : volume.imageIds,
+      axes
     );
-    return others.length ? undefined : imageId;
-  }
-
-  /**
-   * What `SegmentBidirectionalTool.hydrate` has to know of the place of a line.
-   * Nothing where the pane itself says it. On a layer, and in a pane in another plane than the
-   * images, the image on display that the axes lie on, and its plane: the pane can show another
-   * slice, and `hydrate` would store the axes with the plane of the pane.
-   *
-   * @throws when no image of the series and group on display has the axes. A guess
-   *   would put the line on another series, group or plane.
-   */
-  function placeOfLine(viewport: Viewport, segmentationId: string, points: CoreTypes.Point3[]) {
-    const line = seriesOfLine(viewport, segmentationId);
-    if (!('volumeId' in line) && csUtils.isInAcquisitionPlane(viewport)) {
-      return {};
-    }
-    const { displaySetId, dimensionGroupNumber } = line;
-    const referencedImageId = imageOfPoints(line, points);
-    const plane = referencedImageId && metaData.get('imagePlaneModule', referencedImageId);
-    if (!plane?.rowCosines || !plane.columnCosines) {
-      const group = dimensionGroupNumber ? `dimension group ${dimensionGroupNumber} of ` : '';
-      throw new Error(`No image of ${group}${displaySetId} has the axes`);
-    }
-    const viewUp = vec3.negate(vec3.create(), plane.columnCosines);
-    const viewPlaneNormal = vec3.cross(vec3.create(), plane.rowCosines, viewUp);
-    return {
-      displaySetId,
-      dimensionGroupNumber,
-      referencedImageId,
-      viewPlaneNormal: Array.from(viewPlaneNormal) as CoreTypes.Point3,
-      viewUp: Array.from(viewUp) as CoreTypes.Point3,
-    };
-  }
-
-  /**
-   * The largest bidirectional of a segment in the group or frame the pane shows.
-   * `stale` when the segment changed by the time it is found, or the pane shows
-   * another series, dimension group or video frame, as while cine plays: it
-   * would be drawn there. A scroll in the same series makes no difference.
-   */
-  async function largestBidirectional(
-    viewport: Viewport,
-    segmentationId: string,
-    segmentIndex: number
-  ) {
-    const unchanged = cstUtils.captureRevision({ segmentationId, segmentIndex }, viewport);
-    const [measurement] = await cstUtils.segmentation.getSegmentLargestBidirectional({
-      segmentationId,
-      segmentIndices: [segmentIndex],
-      viewport,
-    });
-    const stale = !unchanged();
-    return stale ? { stale } : { measurement, stale };
   }
 
   /**
@@ -382,32 +380,142 @@ export default function segmentationCommands({
   }
 
   /**
-   * The place of new axes in a pane (`placeOfLine`). Where there is none, the line of the pane
-   * cannot follow its segment. It is outdated then, and its old size does not pass for the new one.
+   * What `SegmentBidirectionalTool.hydrate` has to know to put axes on a line through a pane, or
+   * on the new line of that pane. Nothing where the pane shows them in the plane of its own
+   * images. On a layer, on another series or group, and in a pane in another plane, the image
+   * that has the axes, and its plane: `hydrate` would store them with the plane of the pane.
+   *
+   * It is an image of the line's own series. Where the slices of that series lie elsewhere than
+   * those of the mask, as those of a sagittal T1 under a mask of an axial T2, it is the image
+   * that the mask was drawn on. The line stays on its series.
+   *
+   * Undefined when no image has the axes. A guess would put the line on another series, group or
+   * plane.
    */
-  function placeOfNewAxes(
+  function placeOfAxes(
     viewport: Viewport,
-    { segmentationId, segmentIndex }: SegmentTarget,
-    { majorAxis, minorAxis }: Axes
-  ) {
-    const points = [...majorAxis, ...minorAxis];
-    try {
-      return placeOfLine(viewport, segmentationId, points);
-    } catch (error) {
-      markOutdated(
-        getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).filter(
-          line => isLineOfPane(viewport, line) && !hasPoints(line, points)
-        )
-      );
-      throw error;
+    segmentationId: string,
+    axes: Axes,
+    line?: Annotation
+  ): Parameters<typeof SegmentBidirectionalTool.hydrate>[2] | undefined {
+    const ofPane = seriesOfLine(viewport, segmentationId);
+    const shown = viewport.getViewReference?.();
+    if (
+      (!line || isLineOfPane(viewport, line)) &&
+      !('volumeId' in ofPane) &&
+      csUtils.isInAcquisitionPlane(viewport) &&
+      (!shown?.viewPlaneNormal || isAlongPlane(axes, shown.viewPlaneNormal))
+    ) {
+      return {};
     }
+    const { displaySetId, dimensionGroupNumber } = line?.metadata ?? ofPane;
+    // A line that other code added can name no series, which Cornerstone allows.
+    if (!displaySetId) {
+      return undefined;
+    }
+    const maskedIds = maskedImageIds(segmentationId);
+    // For a line without a group, `hydrate` would take the one that the pane shows.
+    const staysInGroup = !!dimensionGroupNumber || !shown?.dimensionGroupNumber;
+    const referencedImageId =
+      imageInSeries({ displaySetId, dimensionGroupNumber }, axes) ??
+      (staysInGroup && !hasImagesOfEachGroup(maskedIds)
+        ? imageWithAxes(maskedIds, axes)
+        : undefined);
+    if (!referencedImageId) {
+      return undefined;
+    }
+    const { rowCosines, columnCosines } = metaData.get('imagePlaneModule', referencedImageId);
+    const viewUp = vec3.negate(vec3.create(), columnCosines);
+    const viewPlaneNormal = vec3.cross(vec3.create(), rowCosines, viewUp);
+    return {
+      ...(line && { annotationUID: line.annotationUID }),
+      displaySetId,
+      dimensionGroupNumber,
+      referencedImageId,
+      viewPlaneNormal: Array.from(viewPlaneNormal) as CoreTypes.Point3,
+      viewUp: Array.from(viewUp) as CoreTypes.Point3,
+    };
   }
 
-  /** The bidirectionals of a shape that all dimension groups share, or none for another shape. */
-  function sharedLines(segmentationId: string, segmentIndex: number) {
-    const lines = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex);
-    const mask = segmentationService.getSegmentation(segmentationId);
-    return lines.length && hasSharedShapes(mask, sourceOf(segmentationId)) ? lines : [];
+  /** What a pane shows, as far as a search for the axes of a segment depends on it. */
+  function viewOf(viewport: Viewport, segmentationId: string) {
+    const { displaySetId, dimensionGroupNumber, referencedImageId } =
+      viewport.getViewReference?.() ?? {};
+    const source = sourceOf(segmentationId);
+    const sourceGroup = getShownDimensionGroup(viewport, {
+      displaySetId: source?.displaySetInstanceUID,
+      volumeId: source?.volumeId,
+    });
+    const frame = viewport.type === csEnums.ViewportType.VIDEO ? referencedImageId : undefined;
+    return JSON.stringify([displaySetId, dimensionGroupNumber, sourceGroup, frame]);
+  }
+
+  /**
+   * The largest bidirectional of a segment in the group or frame the pane shows.
+   * `stale` when the segment changed by the time it is found, or the pane shows
+   * another series, dimension group or video frame, as while cine plays: it
+   * would be drawn there. A scroll in the same series makes no difference, and
+   * with `inAnyView` nothing that the pane shows does.
+   */
+  async function largestBidirectional(
+    viewport: Viewport,
+    segmentationId: string,
+    segmentIndex: number,
+    { inAnyView = false } = {}
+  ) {
+    const unchanged = cstUtils.captureRevision(
+      { segmentationId, segmentIndex },
+      inAnyView ? undefined : viewport
+    );
+    const [measurement] = await cstUtils.segmentation.getSegmentLargestBidirectional({
+      segmentationId,
+      segmentIndices: [segmentIndex],
+      viewport,
+    });
+    const stale = !unchanged();
+    return stale ? { stale } : { measurement, stale };
+  }
+
+  /**
+   * The place of new axes in a pane (`placeOfAxes`), for its line if it has one.
+   *
+   * @throws when there is none. The line of the pane cannot follow its segment then. It is
+   *   outdated, and its old size does not pass for the new one.
+   */
+  function placeInPane(viewport: Viewport, segmentationId: string, axes: Axes, line?: Annotation) {
+    const place = placeOfAxes(viewport, segmentationId, axes, line);
+    if (place) {
+      return place;
+    }
+    if (line && !hasPoints(line, endsOf(axes))) {
+      markOutdated([line]);
+    }
+    const { displaySetId, dimensionGroupNumber } = seriesOfLine(viewport, segmentationId);
+    const group = dimensionGroupNumber ? `dimension group ${dimensionGroupNumber} of ` : '';
+    throw new Error(`No image of ${group}${displaySetId} has the axes`);
+  }
+
+  /** Whether all dimension groups of a 4D series share the shape of each segment of a mask. */
+  const isSharedMask = (segmentationId: string) =>
+    hasSharedShapes(segmentationService.getSegmentation(segmentationId), sourceOf(segmentationId));
+
+  /**
+   * Whether a segment of a mask has the same shape in every pane, and so the same axes on each
+   * series and in each dimension group: any mask on a series without groups, and one mask for
+   * all groups. A mask on a video has a shape for each frame. Without a known series, the
+   * images of the mask have to tell it.
+   */
+  function hasOneShape(segmentationId: string) {
+    const imageIds = maskedImageIds(segmentationId);
+    const source = sourceOf(segmentationId);
+    if (
+      !imageIds?.length ||
+      hasImagesOfEachGroup(imageIds) ||
+      source?.viewportType === csEnums.ViewportType.VIDEO
+    ) {
+      return false;
+    }
+    return (!!source && !source.isDynamicVolume) || isSharedByGroups(imageIds);
   }
 
   /** The lines of a segment whose shape changed since they were measured. */
@@ -417,10 +525,10 @@ export default function segmentationCommands({
       return mark ? [{ line, mark }] : [];
     });
 
-  /** The pane through which Cornerstone lets a line of a shared shape be edited: this one first. */
-  function paneToEdit(viewportId: string, { annotationUID, metadata }: Annotation) {
+  /** The panes through which Cornerstone lets a line be edited: this one first. */
+  function panesToEdit(viewportId: string, { annotationUID, metadata }: Annotation) {
     const { segmentationId, segmentIndex } = metadata;
-    return [viewportId, ...cornerstoneViewportService.getViewportIds()].find(id => {
+    return [...new Set([viewportId, ...cornerstoneViewportService.getViewportIds()])].filter(id => {
       const viewport = liveViewport(id);
       const view = viewport && context.forViewport(viewport);
       return (
@@ -430,49 +538,24 @@ export default function segmentationCommands({
     });
   }
 
-  /**
-   * What `hydrate` has to know to give a line of a shared shape new axes in a pane. Nothing
-   * for the line that the pane itself places. For another one, or in another plane, the
-   * image of its own series and group that has the axes: undefined when there is none.
-   */
-  function placeOfSharedLine(
-    viewport: Viewport,
-    line: Annotation,
-    { majorAxis, minorAxis }: Axes
-  ): Parameters<typeof SegmentBidirectionalTool.hydrate>[2] | undefined {
-    if (isLineOfPane(viewport, line) && csUtils.isInAcquisitionPlane(viewport)) {
-      return {};
-    }
-    const { annotationUID, metadata } = line;
-    const { displaySetId, dimensionGroupNumber, viewPlaneNormal, viewUp } = metadata;
-    const referencedImageId = imageOfPoints(metadata, [...majorAxis, ...minorAxis]);
-    return referencedImageId
-      ? {
-          annotationUID,
-          displaySetId,
-          dimensionGroupNumber,
-          referencedImageId,
-          viewPlaneNormal,
-          viewUp,
-        }
-      : undefined;
-  }
-
-  /** Gives a line of a shared shape new axes, through a pane that may edit it, if there is one. */
+  /** Gives a line new axes, through a pane that may edit it and has a place for them, if any. */
   function moveLine(viewportId: string, line: Annotation, axes: Axes): boolean {
     const { segmentationId, segmentIndex } = line.metadata;
-    const paneId = paneToEdit(viewportId, line);
-    const place = paneId && placeOfSharedLine(liveViewport(paneId), line, axes);
-    // Another annotation can have its UID by now.
-    return (
-      !!place &&
-      getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).includes(line) &&
-      !!SegmentBidirectionalTool.hydrate(paneId, [axes.majorAxis, axes.minorAxis], {
-        segmentIndex,
-        segmentationId,
-        ...place,
-      })
-    );
+    for (const id of panesToEdit(viewportId, line)) {
+      const place = placeOfAxes(liveViewport(id), segmentationId, axes, line);
+      if (place) {
+        // Another annotation can have its UID by now.
+        return (
+          getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).includes(line) &&
+          !!SegmentBidirectionalTool.hydrate(id, axesForLine(axes), {
+            segmentIndex,
+            segmentationId,
+            ...place,
+          })
+        );
+      }
+    }
+    return false;
   }
 
   /** Gives outdated lines the axes just found. One that the reader moved since stays, outdated. */
@@ -481,7 +564,7 @@ export default function segmentationCommands({
     lines: { line: Annotation; mark: OutdatedMark }[],
     axes: Axes
   ) {
-    const hasAxes = (line: Annotation) => hasPoints(line, [...axes.majorAxis, ...axes.minorAxis]);
+    const hasAxes = (line: Annotation) => hasPoints(line, endsOf(axes));
     for (const { line, mark } of lines) {
       if (hasAxes(line)) {
         settleOutdated(line, mark, true);
@@ -501,6 +584,44 @@ export default function segmentationCommands({
       // The default hides a second failure for a while, also after a new attempt.
       allowDuplicates: true,
     });
+
+  /**
+   * Tells a reader who asked for the bidirectional of a segment that Cornerstone found no two
+   * axes at right angles in it. No measurement can make an outdated line right again then, and it
+   * would block the export of the measurements for good. So it goes, as one step of Undo.
+   */
+  function showNoAxes(
+    viewport: Viewport,
+    target: { segmentationId: string; segmentIndex: number },
+    lines: Annotation[]
+  ) {
+    const history = csUtils.HistoryMemo.DefaultHistoryMemo;
+    let isRemoved = false;
+    if (lines.length && context.forViewport(viewport).check('edit', target).allowed) {
+      history.startGroupRecording();
+      try {
+        for (const { annotationUID } of lines) {
+          // Cornerstone keeps a locked one, and says why.
+          isRemoved =
+            cstAnnotation.state.removeAnnotation(annotationUID, { recordHistory: true }) ||
+            isRemoved;
+        }
+      } finally {
+        history.endGroupRecording();
+      }
+    }
+    uiNotificationService.show({
+      id: 'segment-bidirectional-no-axes',
+      title: i18n.t('SegmentationPanel:Segment Bidirectional'),
+      message: i18n.t(
+        isRemoved
+          ? 'SegmentationPanel:No long and short axis at right angles were found in this segment. Its outdated measurement was removed.'
+          : 'SegmentationPanel:No long and short axis at right angles were found in this segment.'
+      ),
+      type: 'warning',
+      allowDuplicates: true,
+    });
+  }
 
   const actions = {
     /**
@@ -545,45 +666,42 @@ export default function segmentationCommands({
         }
         return;
       }
+      const isOneShape = hasOneShape(segmentationId);
       if (!measurement) {
+        const measured = outdatedLines(segmentationId, segmentIndex)
+          .map(({ line }) => line)
+          .filter(line => isOneShape || isLineOfPane(viewport, line));
+        showNoAxes(viewport, { segmentationId, segmentIndex }, measured);
         return;
       }
-      // A shared shape has one line in a pane: its own, else one of another series or group
-      // that belongs there. Where Cornerstone refuses that one, no second line replaces it.
-      // Where the series of that other one has no image with the axes, the pane gets its own.
+      // A shape that is the same everywhere has one line in a pane: its own, else one of another
+      // series or group that belongs there. Where Cornerstone refuses that one, no second line
+      // replaces it. Where that other one has no place for the axes, the pane gets its own.
       const view = context.forViewport(viewport);
-      const lines = sharedLines(segmentationId, segmentIndex);
+      const lines = getSegmentBidirectionalAnnotations(segmentationId, segmentIndex);
       const ownLine = lines.find(line => isLineOfPane(viewport, line));
-      const line =
-        ownLine ?? lines.find(({ annotationUID }) => view.inspect({ annotationUID })?.eligible);
-      let place = line && placeOfSharedLine(viewport, line, measurement);
-      if (ownLine && !place) {
-        // The pane is in another plane, and `hydrate` would store the axes with that plane.
-        showNotMeasured();
-        return;
-      }
+      const otherLine =
+        !ownLine && isOneShape
+          ? lines.find(({ annotationUID }) => view.inspect({ annotationUID })?.eligible)
+          : undefined;
+      let place = otherLine && placeOfAxes(viewport, segmentationId, measurement, otherLine);
       try {
-        place ??= placeOfNewAxes(viewport, { segmentationId, segmentIndex }, measurement);
+        place ??= placeInPane(viewport, segmentationId, measurement, ownLine);
       } catch (error) {
         onFailure(error);
         return;
       }
-      const annotation = SegmentBidirectionalTool.hydrate(
-        viewportId,
-        [measurement.majorAxis, measurement.minorAxis],
-        {
-          segmentIndex,
-          segmentationId,
-          ...place,
-        }
-      );
+      const annotation = SegmentBidirectionalTool.hydrate(viewportId, axesForLine(measurement), {
+        segmentIndex,
+        segmentationId,
+        ...place,
+      });
       if (!annotation) {
         // Cornerstone refused it and said why (read-only, locked).
         return;
       }
-      // Lines of other groups have these axes too only where the groups share one shape.
       const measured = outdatedLines(segmentationId, segmentIndex).filter(
-        ({ line }) => lines.includes(line) || line === annotation
+        ({ line }) => line === annotation || (isOneShape && lines.includes(line))
       );
       settleLines(viewportId, measured, measurement);
       commandsManager.run('jumpToMeasurement', { uid: annotation.annotationUID });
@@ -597,32 +715,39 @@ export default function segmentationCommands({
      * by the time the new one is found. Statistics run it without the reader
      * asking, so what cannot be edited here is left alone without a message.
      *
-     * Of a shape that all dimension groups share, every outdated line takes the axes, from
-     * one search. A line that no pane may edit is compared with them once, and stays
-     * outdated when it has others. Of another shape, only the line of the pane is measured, and
-     * only this pane says whether it may be: an outdated one that may not is compared once too.
+     * Where the shape is the same on each series and in each dimension group, every outdated line
+     * takes the axes, from one search and through any pane that may edit it. One that no pane may
+     * edit is compared with them once, and stays outdated when it has others. The line of this
+     * pane is measured only through this pane, unless all groups of a 4D series share the shape.
+     * Where each group has a shape, it is the only one.
+     *
+     * Where the segment has no two axes at right angles, the lines stay outdated. The reader hears
+     * of it from `runSegmentBidirectional`.
+     *
+     * @returns `false` when the segmentation changed during the search, so that its answer was
+     *   dropped, and the same call can still measure the segment. `true` when there is no more to
+     *   do here.
      */
-    updateSegmentBidirectional: async (target: SegmentTarget = {}) => {
+    updateSegmentBidirectional: async (target: SegmentTarget = {}): Promise<boolean> => {
       const { viewportId, segmentationId, segmentIndex } = targetSegment(target);
       const viewport = liveViewport(viewportId);
       if (!segmentationId || !segmentIndex || !viewport) {
-        return;
+        return true;
       }
       const view = context.forViewport(viewport);
-      const isShared = sharedLines(segmentationId, segmentIndex).length > 0;
-      const outdated = outdatedLines(segmentationId, segmentIndex).filter(
+      const isShared = isSharedMask(segmentationId);
+      const isOneShape = hasOneShape(segmentationId);
+      const isOwn = (line: Annotation) => !isShared && isLineOfPane(viewport, line);
+      const others = outdatedLines(segmentationId, segmentIndex).filter(
         ({ line, mark }) =>
-          isShared &&
+          isOneShape &&
+          !isOwn(line) &&
           !awaitsDrawing(line) &&
           hasPoints(line, mark.points) &&
-          (!mark.compared || paneToEdit(viewportId, line))
+          (!mark.compared || panesToEdit(viewportId, line).length)
       );
       const ownLine = () =>
-        isShared
-          ? undefined
-          : getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).find(line =>
-              isLineOfPane(viewport, line)
-            );
+        getSegmentBidirectionalAnnotations(segmentationId, segmentIndex).find(isOwn);
       const mayEdit = ({ annotationUID }: Annotation) =>
         view.check('edit', { annotationUID }).allowed &&
         view.check('edit', { segmentationId, segmentIndex }).allowed;
@@ -630,33 +755,46 @@ export default function segmentationCommands({
       const markBefore = drawn && getOutdatedMark(drawn);
       const isDue =
         drawn && (mayEdit(drawn) || (markBefore && !markBefore.compared && !awaitsDrawing(drawn)));
-      if ((!isDue && !outdated.length) || !hasPixelsIn(viewport, segmentationId, segmentIndex)) {
-        return;
+      if ((!isDue && !others.length) || !hasPixelsIn(viewport, segmentationId, segmentIndex)) {
+        return true;
       }
-      const { measurement } = await largestBidirectional(viewport, segmentationId, segmentIndex);
+      const viewBefore = viewOf(viewport, segmentationId);
+      const { measurement, stale } = await largestBidirectional(
+        viewport,
+        segmentationId,
+        segmentIndex,
+        { inAnyView: isOneShape }
+      );
+      if (stale) {
+        // Where each group has a shape, another one is on display: the same call would measure that.
+        const isSameView = !viewport.isDestroyed && viewOf(viewport, segmentationId) === viewBefore;
+        return !isOneShape && !isSameView;
+      }
       if (!measurement) {
-        return;
+        others.forEach(({ line, mark }) => settleOutdated(line, mark, false));
+        if (isDue && markBefore) {
+          settleOutdated(drawn, markBefore, false);
+        }
+        return true;
       }
-      settleLines(viewportId, outdated, measurement);
-      const { majorAxis, minorAxis } = measurement;
-      const line = ownLine();
-      // Another record can have its UID by now.
-      if (!isDue || line !== drawn) {
-        return;
+      settleLines(viewportId, others, measurement);
+      // The pane can be another one by now, and another record can have the UID of the line.
+      if (!isDue || liveViewport(viewportId) !== viewport || ownLine() !== drawn) {
+        return true;
       }
-      const hasAxes = () => hasPoints(line, [...majorAxis, ...minorAxis]);
-      const mark = getOutdatedMark(line);
-      if (!hasAxes() && mayEdit(line)) {
-        const place = placeOfNewAxes(viewport, { segmentationId, segmentIndex }, measurement);
-        SegmentBidirectionalTool.hydrate(viewportId, [majorAxis, minorAxis], {
+      const hasAxes = () => hasPoints(drawn, endsOf(measurement));
+      const mark = getOutdatedMark(drawn);
+      if (!hasAxes() && mayEdit(drawn)) {
+        SegmentBidirectionalTool.hydrate(viewportId, axesForLine(measurement), {
           segmentIndex,
           segmentationId,
-          ...place,
+          ...placeInPane(viewport, segmentationId, measurement, drawn),
         });
       }
       if (mark) {
-        settleOutdated(line, mark, hasAxes());
+        settleOutdated(drawn, mark, hasAxes());
       }
+      return true;
     },
 
     /**

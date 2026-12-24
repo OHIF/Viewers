@@ -299,6 +299,38 @@ function sharedFindingPlane(
 }
 
 /**
+ * The plane of a finding that lies on an image of another series than its own, as the
+ * bidirectional of a mask that was drawn on that series. A viewport of its own series does not
+ * have the image, and Cornerstone refuses it there. Undefined for any other finding.
+ */
+function planeOnOwnSeries(
+  reference: CoreTypes.ViewReference,
+  points: unknown
+): CoreTypes.ViewReference | undefined {
+  const { FrameOfReferenceUID, displaySetId, dimensionGroupNumber, referencedImageId } = reference;
+  const { viewPlaneNormal, viewUp } = reference;
+  const imageIds = displaySetId ? displaySetRegistry.get(displaySetId)?.imageIds : undefined;
+  const point = Array.isArray(points) ? points[0] : undefined;
+  if (
+    !referencedImageId ||
+    !imageIds?.length ||
+    imageIds.includes(referencedImageId) ||
+    !viewPlaneNormal ||
+    !point
+  ) {
+    return undefined;
+  }
+  return {
+    FrameOfReferenceUID,
+    displaySetId,
+    ...(dimensionGroupNumber && { dimensionGroupNumber }),
+    viewPlaneNormal,
+    viewUp,
+    cameraFocalPoint: [...point] as CoreTypes.Point3,
+  };
+}
+
+/**
  * The reference for a viewport that draws the 4D series of a finding.
  *
  * It leaves out a dimension group that the viewport shows already: Cornerstone
@@ -391,7 +423,7 @@ export function createMeasurementNavigator(
   let pending: AbortController | undefined;
 
   async function navigate({
-    reference,
+    reference: ownReference,
     displaySetId,
     activeViewportId,
     annotationUID,
@@ -411,17 +443,26 @@ export function createMeasurementNavigator(
     pending = controller;
     const { cornerstoneViewportService, viewportGridService } = services;
 
-    if (!reference) {
+    if (!ownReference) {
       return { status: 'failed', reason: 'noReference' };
     }
+    let reference = ownReference;
     const activeId = activeViewportId ?? viewportGridService.getActiveViewportId();
 
     // A jump within the active review belongs there even if another pane shows its source.
     const keepReview = ownsFinding(viewportGridService.get(activeId), collectionId);
-    const compatibleId = cornerstoneViewportService.findNavigationCompatibleViewportId(
+    let compatibleId = cornerstoneViewportService.findNavigationCompatibleViewportId(
       activeId,
       reference
     );
+    const plane = compatibleId ? undefined : planeOnOwnSeries(reference, points);
+    if (plane) {
+      reference = plane;
+      compatibleId = cornerstoneViewportService.findNavigationCompatibleViewportId(
+        activeId,
+        reference
+      );
+    }
     if (
       activeId &&
       compatibleId !== activeId &&
@@ -431,9 +472,9 @@ export function createMeasurementNavigator(
       isPlanar(viewportGridService, activeId)
     ) {
       const active = cornerstoneViewportService.getCornerstoneViewport(activeId);
-      const plane = active && attempt(() => sharedFindingPlane(active, reference, annotationUID));
-      if (plane) {
-        showReference(viewportGridService, activeId, active, plane, points);
+      const shared = active && attempt(() => sharedFindingPlane(active, reference, annotationUID));
+      if (shared) {
+        showReference(viewportGridService, activeId, active, shared, points);
         return { status: 'navigated', viewportId: activeId };
       }
     }

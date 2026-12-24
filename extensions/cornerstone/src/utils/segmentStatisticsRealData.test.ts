@@ -32,12 +32,19 @@ import {
 } from './segmentationHandlers';
 import { getVolumeLoadState } from './volumeLoadState';
 
-jest.mock('comlink', () => ({
-  ...jest.requireActual('comlink'),
-  expose: worker => {
-    (globalThis as any).mockComputeWorker = worker;
-  },
-}));
+// The copy of `comlink` that the worker itself imports. A Cornerstone that is linked into this
+// tree brings its own, and a mock of the one that this file finds would not reach the worker.
+jest.mock(
+  require.resolve('comlink', {
+    paths: [`${require.resolve('@cornerstonejs/tools/workers/computeWorker')}/..`],
+  }),
+  () => ({
+    ...jest.requireActual('comlink'),
+    expose: worker => {
+      (globalThis as any).mockComputeWorker = worker;
+    },
+  })
+);
 
 const SLICES = 3;
 const SIZE = 4;
@@ -296,7 +303,11 @@ function start(
         key.endsWith('readableText') ? { mean: 'Mean', count: 'Count' } : undefined,
     },
     viewportGridService: { getActiveViewportId: () => 'pane' },
-    cornerstoneViewportService: { getCornerstoneViewport: () => viewport || undefined },
+    cornerstoneViewportService: {
+      EVENTS: { VIEWPORT_DATA_CHANGED: 'viewportDataChanged' },
+      subscribe: () => ({ unsubscribe: () => undefined }),
+      getCornerstoneViewport: () => viewport || undefined,
+    },
   };
   const statistics = setupSegmentStatisticsHandler(
     services as never,

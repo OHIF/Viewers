@@ -73,6 +73,8 @@
   "Segment Bidirectional": "Test Segment Bidirectional",
   "Draw a segment before using bidirectional measurement": "Test Draw a segment before using bidirectional measurement",
   "Could not measure this segment. Try again.": "Test Could not measure this segment. Try again.",
+  "No long and short axis at right angles were found in this segment.": "Test No long and short axis at right angles were found in this segment.",
+  "No long and short axis at right angles were found in this segment. Its outdated measurement was removed.": "Test No long and short axis at right angles were found in this segment. Its outdated measurement was removed.",
   "Segment changed": "Test Segment changed",
   "No description": "Test No description"
 }

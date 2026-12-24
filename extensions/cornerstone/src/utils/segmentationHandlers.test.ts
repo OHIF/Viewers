@@ -13,7 +13,12 @@ import {
   setupSegmentationModifiedHandler,
   setupSegmentStatisticsHandler,
 } from './segmentationHandlers';
-import { getOutdatedMark, isBidirectionalOutdated, settleOutdated } from './outdatedBidirectionals';
+import {
+  getOutdatedMark,
+  isBidirectionalOutdated,
+  markOutdated,
+  settleOutdated,
+} from './outdatedBidirectionals';
 import type { SegmentCachedStats } from './updateSegmentationStats';
 
 jest.mock('@cornerstonejs/core', () => ({
@@ -203,6 +208,8 @@ function setup({
     },
     viewportGridService: { getActiveViewportId: () => active },
     cornerstoneViewportService: {
+      EVENTS: { VIEWPORT_DATA_CHANGED: 'viewportData' },
+      subscribe: segmentationService.subscribe,
       getCornerstoneViewport: (id: string) => {
         if (!panes.has(id)) {
           panes.set(id, {
@@ -572,12 +579,12 @@ describe('setupSegmentStatisticsHandler', () => {
       expect([...mockAnnotations.keys()]).toEqual(['b-2']);
     });
 
-    it('draws nothing in a pane that was mounted again', async () => {
+    it('updates the measurement in a pane that was mounted again in the same group', async () => {
       const { cachedStats, commandsManager } = await measure(someStats, ({ remount }) =>
         remount('vp1')
       );
       expect(cachedStats).toHaveProperty('dimensionGroupNumber', 1);
-      expect(commandsManager.runCommand).not.toHaveBeenCalled();
+      expect(commandsManager.runCommand).toHaveBeenCalledTimes(1);
     });
 
     it('updates the measurement in a pane that stayed', async () => {
@@ -653,14 +660,17 @@ describe('setupSegmentStatisticsHandler', () => {
       expect(isBidirectionalOutdated('in 2')).toBe(false);
     });
 
-    it('is outdated, and not measured, where the statistics are turned off', async () => {
+    it('is measured again without statistics where those are turned off', async () => {
       start(undefined, undefined, { 'panelSegmentation.disableUpdateSegmentationStats': true });
       edit();
       expect(isBidirectionalOutdated('in 2')).toBe(true);
+      await settle();
+      expect(runCommand).toHaveBeenCalledTimes(1);
+      // Its own group shows only now.
       show(2);
       await settle();
-      expect(runCommand).not.toHaveBeenCalled();
-      expect(isBidirectionalOutdated('in 2')).toBe(true);
+      expect(runCommand).toHaveBeenCalledTimes(2);
+      expect(viewer.segmentationService.computeSegmentStatistics).not.toHaveBeenCalled();
     });
 
     it('costs a segment without one no metadata, and a series without groups no search of all', () => {
@@ -1491,6 +1501,54 @@ describe('setupSegmentStatisticsHandler', () => {
     });
 
     describe('with bidirectionals, measured again once the round is stored', () => {
+      it.each([
+        ['on, measures each one again', {}, [1]],
+        ['off, leaves them', { 'panelSegmentation.disableUpdateSegmentationStats': true }, []],
+      ])('after a reload with statistics %s', async (_, customizations, expected) => {
+        bidirectional('b1', 1);
+        const { commandsManager, emit, isRunning, answer } = await start(three, {
+          mask: { source: { displaySetId: 'ct' } },
+          customizations,
+        });
+        while (isRunning()) {
+          await answer(10);
+        }
+        expect(commandsManager.runCommand).not.toHaveBeenCalled();
+        emit('invalidate', { displaySetInstanceUID: 'ct', change: 'reload' });
+        await settle();
+        while (isRunning()) {
+          await answer(10);
+        }
+        await settle();
+        expect(updated(commandsManager.runCommand)).toEqual(expected);
+      });
+
+      it('leaves those alone whose segment did not change', async () => {
+        bidirectional('b1', 1);
+        const { commandsManager, answer } = await start();
+        for (const value of [10, 20, 30]) {
+          await answer(value);
+        }
+        await settle();
+        expect(commandsManager.runCommand).not.toHaveBeenCalled();
+      });
+
+      it('queues one again whose search was too late, and no other result', async () => {
+        const lines = [1, 2].map(index => bidirectional('b' + index, index));
+        markOutdated(lines as never);
+        const { commandsManager, answer, measured } = await start({ 1: {}, 2: {} });
+        // As the command answers when the segmentation changed during the search.
+        commandsManager.runCommand.mockResolvedValueOnce(false);
+        await answer(10);
+        await answer(20);
+        expect(updated(commandsManager.runCommand)).toEqual([1, 2]);
+        await settle();
+        await answer(10);
+        await settle();
+        expect(updated(commandsManager.runCommand)).toEqual([1, 2, 1]);
+        expect(measured()).toEqual([1, 2, 1]);
+      });
+
       const updated = (runCommand: jest.Mock) =>
         runCommand.mock.calls.map(([, { segmentIndex }]) => segmentIndex);
 
@@ -1498,7 +1556,8 @@ describe('setupSegmentStatisticsHandler', () => {
         ['leaves out the one that was edited until its next result', 2, [1, 3, 2]],
         ['leaves out all of them after a change of several', undefined, [1, 1, 2, 3]],
       ])('%s', async (_, edited, expected) => {
-        [1, 2, 3].forEach(index => bidirectional('b' + index, index));
+        const lines = [1, 2, 3].map(index => bidirectional('b' + index, index));
+        markOutdated(lines as never);
         const { commandsManager, rounds, answer, isRunning, edit } = await start();
         const { runCommand } = commandsManager;
         runCommand.mockImplementationOnce(async () => {

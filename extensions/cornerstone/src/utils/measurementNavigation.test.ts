@@ -515,6 +515,77 @@ it('does not replace a separate read-only review with a hidden report when a pan
   await expect(navigation).resolves.toEqual({ status: 'opened', viewportId: 'free' });
 });
 
+describe('a finding of a sagittal T1 that lies on an image of an axial T2', () => {
+  // The bidirectional of a mask that was drawn on the T2, measured in a viewport of the T1.
+  const finding: CoreTypes.ViewReference = {
+    FrameOfReferenceUID: 'FOR-1',
+    displaySetId: 't1',
+    referencedImageId: 't2:3',
+    viewPlaneNormal: [0, 0, -1],
+    viewUp: [0, -1, 0],
+  };
+  const points = [
+    [4, 5, 15],
+    [9, 5, 15],
+  ];
+  const plane = {
+    FrameOfReferenceUID: 'FOR-1',
+    displaySetId: 't1',
+    viewPlaneNormal: [0, 0, -1],
+    viewUp: [0, -1, 0],
+    cameraFocalPoint: [4, 5, 15],
+  };
+  const jump = (viewer: ReturnType<typeof createViewer>) =>
+    createMeasurementNavigator(viewer.services).navigate({
+      reference: finding,
+      displaySetId: 't1',
+      points,
+    });
+  /** As Cornerstone, a viewport refuses an image that its series does not have. */
+  const shows =
+    (series: string) =>
+    ({ referencedImageId: imageId }: CoreTypes.ViewReference) =>
+      !imageId || imageId.startsWith(`${series}:`);
+  const createStudy = (seriesOf: Record<string, string>) => {
+    const viewer = createViewer({ sources: seriesOf });
+    const viewports = Object.entries(seriesOf).map(([id, series]) =>
+      viewer.makeViewport(id, shows(series))
+    );
+    viewer.cornerstoneViewportService.findNavigationCompatibleViewportId.mockImplementation(
+      ((_active: string, reference: CoreTypes.ViewReference) =>
+        viewports.find(viewport => viewport.isReferenceViewable(reference))?.id ?? null) as never
+    );
+    return { viewer, viewports };
+  };
+
+  beforeEach(() => {
+    displaySetRegistry.add('t1', { imageIds: ['t1:0', 't1:1'], volumeId: 't1-volume' });
+  });
+  afterEach(() => {
+    displaySetRegistry.remove('t1');
+  });
+
+  it('takes a viewport of the T1 to its plane, and opens nothing', async () => {
+    const { viewer, viewports } = createStudy({ left: 't1' });
+    await expect(jump(viewer)).resolves.toEqual({ status: 'navigated', viewportId: 'left' });
+    expect(viewports[0].setViewReference.mock.calls).toEqual([[plane]]);
+    expect(viewer.opens).toEqual([]);
+  });
+
+  it('takes a viewport that has the image to that image', async () => {
+    const { viewer, viewports } = createStudy({ left: 't2' });
+    await expect(jump(viewer)).resolves.toEqual({ status: 'navigated', viewportId: 'left' });
+    expect(viewports[0].setViewReference.mock.calls).toEqual([[finding]]);
+  });
+
+  it('opens the T1 at its plane when no viewport shows either', async () => {
+    const viewer = createViewer();
+    void jump(viewer);
+    await flush();
+    expect(viewer.opens).toEqual([['left', 't1', { view: { initialViewReference: plane } }]]);
+  });
+});
+
 describe('a finding of a 4D series that a CT pane draws as a layer', () => {
   const image = (group: number) => `pet:7:${group}`;
   const finding = (group: number): CoreTypes.ViewReference => ({
