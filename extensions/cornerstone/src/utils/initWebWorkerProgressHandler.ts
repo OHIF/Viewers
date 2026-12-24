@@ -23,12 +23,16 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
     return `worker-task-${type.toLowerCase().replace(/\s+/g, '-')}`;
   };
 
+  const formatWorkerErrorMessage = (error: any) => {
+    return typeof error === 'string' ? error : error?.message || 'Web Worker failed';
+  };
+
   const showWorkerError = (type: string, normalizedKey: string, error: any) => {
     try {
       uiNotificationService.show({
         id: `${normalizedKey}-error`,
         title: `${type}`,
-        message: typeof error === 'string' ? error : error?.message || 'Web Worker failed',
+        message: formatWorkerErrorMessage(error),
         type: 'error',
         allowDuplicates: false,
         deduplicationInterval: NOTIFICATION_DEDUPLICATION_INTERVAL_MS,
@@ -63,6 +67,7 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
             idlessCount: 0,
             resolve: undefined,
             reject: undefined,
+            error: undefined as unknown,
           };
           activeWorkerTasks.set(normalizedKey, activeTask);
         }
@@ -106,7 +111,7 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
             promiseMessages: {
               loading: `Computing...`,
               success: `Completed successfully`,
-              error: 'Web Worker failed',
+              error: formatWorkerErrorMessage,
             },
           });
           lastNotifiedAt[normalizedKey] = Date.now();
@@ -160,13 +165,15 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
             lastNotifiedAt[normalizedKey] = Date.now();
           }
 
-          if (detail.error) {
+          const finalError = detail.error || taskData.error;
+
+          if (finalError) {
             if (taskData.reject) {
-              taskData.reject(detail.error);
-            } else {
+              taskData.reject(finalError);
+            } else if (detail.error) {
               showWorkerError(type, normalizedKey, detail.error);
             }
-            console.debug(`Worker task "${type}" failed`, detail.error);
+            console.debug(`Worker task "${type}" failed`, finalError);
           } else {
             taskData.resolve?.({ progress, type });
             console.debug(`Worker task "${type}" completed successfully`);
@@ -174,6 +181,9 @@ export function initializeWebWorkerProgressHandler(uiNotificationService: any) {
 
           shouldCleanup = true;
         } else if (detail.error) {
+          // Preserve the first sibling failure so the aggregate notification
+          // rejects when the remaining tasks finish.
+          taskData.error ??= detail.error;
           // Surface a failing concurrent sibling without aborting the tasks
           // that are still active.
           showWorkerError(type, normalizedKey, detail.error);

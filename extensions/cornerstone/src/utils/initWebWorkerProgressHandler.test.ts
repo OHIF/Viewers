@@ -86,9 +86,14 @@ describe('initializeWebWorkerProgressHandler', () => {
       promiseMessages: {
         loading: 'Computing...',
         success: 'Completed successfully',
-        error: 'Web Worker failed',
+        error: expect.any(Function),
       },
     });
+
+    const { promiseMessages } = mockUINotificationService.show.mock.calls[0][0];
+    expect(promiseMessages.error('Detailed failure')).toBe('Detailed failure');
+    expect(promiseMessages.error(new Error('Error object failure'))).toBe('Error object failure');
+    expect(promiseMessages.error(undefined)).toBe('Web Worker failed');
   });
 
   it('should not show duplicate notification for same task type', () => {
@@ -585,8 +590,10 @@ describe('initializeWebWorkerProgressHandler', () => {
 
     eventHandler({ detail: { progress: 100, type, id: 2 } });
 
-    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+    await expect(promises[0]).rejects.toBe(workerError);
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(console.debug).toHaveBeenCalledWith(`Worker task "${type}" failed`, workerError);
+    expect(console.debug).not.toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
   });
 
   it('should reject the notification promise when a notified task reports a string error', async () => {
@@ -707,8 +714,167 @@ describe('initializeWebWorkerProgressHandler', () => {
 
     eventHandler({ detail: { progress: 100, type, id: 2 } });
 
-    await expect(promises[0]).resolves.toEqual({ progress: 100, type });
+    await expect(promises[0]).rejects.toBe(workerError);
     expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(console.debug).toHaveBeenCalledWith(`Worker task "${type}" failed`, workerError);
+    expect(console.debug).not.toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
+  });
+
+  it('should reject aggregate promise when a concurrent id-less sibling fails before the last succeeds', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
+        promises.push(promise);
+      }
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.SURFACE_CLIPPING;
+    const workerError = 'Surface clipping sibling failed';
+
+    eventHandler({ detail: { progress: 0, type } });
+    eventHandler({ detail: { progress: 0, type } });
+
+    eventHandler({ detail: { progress: 100, type, error: workerError } });
+
+    let settled = false;
+    promises[0].then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      }
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(settled).toBe(false);
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+
+    eventHandler({ detail: { progress: 100, type } });
+
+    await expect(promises[0]).rejects.toBe(workerError);
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+    expect(console.debug).not.toHaveBeenCalledWith(`Worker task "${type}" completed successfully`);
+  });
+
+  it('should not emit a duplicate error toast when concurrent cooldown-suppressed tasks finish after a sibling failure', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
+
+    // Complete an initial task to start the 60s cooldown.
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 100, type, id: 1 } });
+
+    jest.advanceTimersByTime(1000);
+
+    // Start two concurrent tasks during cooldown (no progress toast created).
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 0, type, id: 3 } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
+
+    const siblingError = 'Segment 2 failed during cooldown';
+    eventHandler({ detail: { progress: 100, type, id: 2, error: siblingError } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+
+    // Final sibling completes cleanly; no duplicate error toast should be emitted.
+    eventHandler({ detail: { progress: 100, type, id: 3 } });
+
+    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('should recover cleanly for subsequent task groups after a concurrent sibling failure', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
+        promises.push(promise);
+      }
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
+    const siblingError = 'Segment 1 failed';
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 100, type, id: 1, error: siblingError } });
+    eventHandler({ detail: { progress: 100, type, id: 2 } });
+
+    await expect(promises[0]).rejects.toBe(siblingError);
+
+    jest.advanceTimersByTime(60000);
+
+    eventHandler({ detail: { progress: 0, type, id: 3 } });
+    eventHandler({ detail: { progress: 100, type, id: 3 } });
+
+    expect(promises).toHaveLength(2);
+    await expect(promises[1]).resolves.toEqual({ progress: 100, type });
+  });
+
+  it('should preserve the first sibling failure when multiple siblings fail before a clean final completion', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
+        promises.push(promise);
+      }
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
+    const firstError = 'First sibling error';
+    const secondError = 'Second sibling error';
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+    eventHandler({ detail: { progress: 0, type, id: 3 } });
+
+    eventHandler({ detail: { progress: 100, type, id: 1, error: firstError } });
+    eventHandler({ detail: { progress: 100, type, id: 2, error: secondError } });
+    eventHandler({ detail: { progress: 100, type, id: 3 } });
+
+    await expect(promises[0]).rejects.toBe(firstError);
+  });
+
+  it('should reject with the final task error when the final task also fails after a sibling error', async () => {
+    const promises: Promise<unknown>[] = [];
+    mockUINotificationService.show.mockImplementation(({ promise }) => {
+      if (promise) {
+        promises.push(promise);
+      }
+    });
+
+    initializeWebWorkerProgressHandler(mockUINotificationService);
+
+    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
+    const type = cornerstoneTools.Enums.WorkerTypes.POLYSEG_CONTOUR_TO_SURFACE;
+    const firstError = 'First sibling error';
+    const finalError = 'Final task error';
+
+    eventHandler({ detail: { progress: 0, type, id: 1 } });
+    eventHandler({ detail: { progress: 0, type, id: 2 } });
+
+    eventHandler({ detail: { progress: 100, type, id: 1, error: firstError } });
+    eventHandler({ detail: { progress: 100, type, id: 2, error: finalError } });
+
+    await expect(promises[0]).rejects.toBe(finalError);
   });
 
   it('should keep the notification pending for concurrent id-less surface clipping tasks until all complete', async () => {
