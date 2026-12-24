@@ -213,6 +213,8 @@ export type CustomOption<T> = CustomOptionAttribute<T> | T;
 export type initialImageOptions = {
   index?: number;
   preset?: string; // todo: type more
+  /** For the first series only: one that is put into the viewport later starts by itself. */
+  useOnce?: boolean;
 };
 
 export type ViewportOptions = {

@@ -1,6 +1,55 @@
 import { Types } from '@ohif/core';
 import i18n from 'i18next';
 
+import { usePositionPresentationStore } from '../stores/usePositionPresentationStore';
+
+type InitialImage = { index?: number; useOnce?: boolean };
+
+/**
+ * The `frameViewImage` attribute of hanging protocols: the image that a pane of the strip opens on.
+ * The first pane continues where the user is, or was, in the series, and each other pane opens at
+ * its distance from there. So a pane loads its own image only, and no other image can fail it.
+ *
+ * `defaultValue` has the image for a strip that starts at the beginning of the series.
+ */
+export const createFrameViewImage = ({ services }: AppTypes.ServicesManager) =>
+  function frameViewImage(
+    this: { defaultValue: InitialImage },
+    displaySets: unknown
+  ): InitialImage | undefined {
+    // The attributes of viewport options get the display sets of the viewport.
+    const [displaySet] = displaySets as Types.DisplaySet[];
+    const { displaySetInstanceUID, imageIds = [], dynamicVolumeInfo } = displaySet ?? {};
+    if (!displaySetInstanceUID) {
+      return;
+    }
+    const { getPositionPresentationId, positionPresentationStore } =
+      usePositionPresentationStore.getState();
+    // The first pane that shows the acquired images of a series takes this position.
+    const positionId = getPositionPresentationId({
+      viewportOptions: {},
+      displaySetInstanceUIDs: [displaySetInstanceUID],
+    });
+    // The store gets the position of a pane that is on display only when the pane goes.
+    const { cornerstoneViewportService, viewportGridService } = services;
+    const shown = [...viewportGridService.getState().viewports.values()].find(
+      pane => pane.viewportOptions?.presentationIds?.positionPresentationId === positionId
+    );
+    const position =
+      (shown &&
+        cornerstoneViewportService.getPaneView(shown.viewportId, displaySetInstanceUID)
+          ?.initialViewReference) ??
+      positionPresentationStore[positionId]?.viewReference;
+
+    const imageId = position?.referencedImageId;
+    // The time points of a 4D series show the same slices.
+    const images =
+      dynamicVolumeInfo?.dimensionGroups?.find(group => group.includes(imageId)) ?? imageIds;
+    const first = images.indexOf(imageId);
+    const { defaultValue } = this;
+    return first > 0 ? { ...defaultValue, index: first + defaultValue.index } : undefined;
+  };
+
 /**
  * A pane of the strip. It opens on the image at its own place, and the
  * `frameview` group keeps that distance to the other panes while they scroll.
@@ -9,7 +58,8 @@ const createViewport = (index: number, viewportId?: string): Types.HangingProtoc
   viewportOptions: {
     ...(viewportId && { viewportId }),
     toolGroupId: 'default',
-    initialImageOptions: { index },
+    // A series that is dropped on the pane later starts at its own first image.
+    initialImageOptions: { custom: 'frameViewImage', defaultValue: { index, useOnce: true } },
     syncGroups: [
       {
         type: 'zoompan',

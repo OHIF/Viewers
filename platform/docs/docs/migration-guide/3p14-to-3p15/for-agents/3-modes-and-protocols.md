@@ -357,10 +357,12 @@ the CT.
   their arguments, and the change now lasts when the layout changes. Remove code
   that added the viewport again after each change.
 - A filmstrip needs two numbers in each viewport, as in `@ohif/frameView`.
-  `initialImageOptions: { index }` is the image that it opens with. `viewportIndex`, in the options
-  of its `frameview` sync group, is its place in the strip. Use the same number for both. When the
-  first viewport opens on another image, for example where the user was before, the others line up
-  beside it.
+  `initialImageOptions: { custom: 'frameViewImage', defaultValue: { index, useOnce: true } }` is the
+  image that it opens with, counted from where the user is in the series. `viewportIndex`, in the
+  options of its `frameview` sync group, is its place in the strip. Use the same number for both.
+  With `useOnce`, a series that is dropped on the viewport later starts at its own first image. A
+  plain `{ index }` still works, but the viewport then loads that image first wherever the strip
+  stands, and fails when it cannot be read.
 - A synchronizer of your own that listens to `NEW_IMAGE` gets the event as its fourth argument. Return
   when `event.detail.cause` is `'betterStage'`. The image on display only got sharper, and
   following it can undo a scroll of the user.

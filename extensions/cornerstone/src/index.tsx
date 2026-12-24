@@ -38,6 +38,7 @@ import ImageOverlayViewerTool from './tools/ImageOverlayViewerTool';
 import getSOPInstanceAttributes from './utils/measurementServiceMappings/utils/getSOPInstanceAttributes';
 import { findNearbyToolData } from './utils/findNearbyToolData';
 import { createFrameViewSynchronizer } from './synchronizers/frameViewSynchronizer';
+import { createFrameViewImage } from './hps/frameView';
 import { getSopClassHandlerModule } from './getSopClassHandlerModule';
 import { useLutPresentationStore, usePositionPresentationStore } from './stores';
 import { useActiveViewportSegmentationRepresentations } from './hooks/useActiveViewportSegmentationRepresentations';
@@ -183,8 +184,15 @@ const cornerstoneExtension: Types.Extensions.Extension = {
     servicesManager.registerService(ColorbarService.REGISTRATION);
     servicesManager.registerService(ViewedDataService.REGISTRATION);
 
-    const { syncGroupService } = servicesManager.services;
-    syncGroupService.registerCustomSynchronizer('frameview', createFrameViewSynchronizer);
+    const { hangingProtocolService, syncGroupService } = servicesManager.services;
+    syncGroupService.registerCustomSynchronizer('frameview', id =>
+      createFrameViewSynchronizer(id, servicesManager.services)
+    );
+    hangingProtocolService.addCustomAttribute(
+      'frameViewImage',
+      'The image that a viewport of Frame View opens on',
+      createFrameViewImage(servicesManager)
+    );
 
     await init.call(this, props);
   },

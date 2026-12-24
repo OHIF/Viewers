@@ -16,11 +16,15 @@ const SLICES = 10;
 const settle = () => new Promise(resolve => setTimeout(resolve));
 
 /**
- * Four panes in a synchronizer of Cornerstone, over a series of ten slices.
+ * Four panes in a synchronizer of Cornerstone, over a series of ten slices. Other planes, 4D
+ * series and what the viewer asks for are in `hps/frameViewLayout.test.ts`, on real viewports.
  * `slices` holds the requested slices. A pane that is not in there has not loaded yet.
  */
 function filmstrip(slices: Record<string, number>, series: Record<string, string> = {}) {
-  const sync = createFrameViewSynchronizer('strip');
+  const sync = createFrameViewSynchronizer('strip', {
+    cornerstoneViewportService: { getRenderState: () => undefined },
+    viewportGridService: { update: () => undefined },
+  } as unknown as AppTypes.Services);
   const scrolls: [string, number][] = [];
   const announce = (id: string, cause: string) =>
     mockPanes[id].element.dispatchEvent(new CustomEvent(EVENTS.NEW_IMAGE, { detail: { cause } }));
@@ -43,6 +47,8 @@ function filmstrip(slices: Record<string, number>, series: Record<string, string
       getSourceDisplaySetId: () => (id in slices ? (series[id] ?? 'ct') : undefined),
       getSliceIndex: () => slices[id],
       getNumberOfSlices: () => (id in slices ? SLICES : 0),
+      getCurrentImageId: ({ sliceIndex }) => `${series[id] ?? 'ct'}:${sliceIndex}`,
+      isInAcquisitionPlane: () => true,
       scroll: (delta: number) => {
         scrolls.push([id, delta]);
         return scroll(id, delta);

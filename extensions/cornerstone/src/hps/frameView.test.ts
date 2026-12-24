@@ -1,4 +1,5 @@
-import { frameView } from './frameView';
+import { usePositionPresentationStore } from '../stores/usePositionPresentationStore';
+import { createFrameViewImage, frameView } from './frameView';
 
 const gridOf = ({ viewportStructure }: (typeof frameView.stages)[number]) => {
   const { rows, columns } = viewportStructure.properties;
@@ -25,7 +26,7 @@ it.each(frameView.stages.map(stage => [stage.id, stage] as const))(
       viewportOptions.syncGroups.find(group => 'type' in group && group.type === 'frameview');
 
     expect(viewports.map(pane => pane.viewportOptions.initialImageOptions)).toEqual(
-      places.map(index => ({ index }))
+      places.map(index => ({ custom: 'frameViewImage', defaultValue: { index, useOnce: true } }))
     );
     expect(viewports.map(offsetOf)).toEqual(
       places.map(viewportIndex => expect.objectContaining({ options: { viewportIndex } }))
@@ -51,4 +52,28 @@ it('shares no options between panes', () => {
     ...pane.displaySets,
   ]);
   expect(new Set(objects).size).toBe(objects.length);
+});
+
+it('counts the images of one time point, also when a later one of a 4D series is on display', () => {
+  const dimensionGroups = [1, 2].map(group => ['a', 'b', 'c', 'd'].map(name => `${name}${group}`));
+  const { getPositionPresentationId, setPositionPresentation, clearPositionPresentationStore } =
+    usePositionPresentationStore.getState();
+  const id = getPositionPresentationId({ viewportOptions: {}, displaySetInstanceUIDs: ['4d'] });
+  setPositionPresentation(id, { viewReference: { referencedImageId: 'b2' } } as never);
+  const viewportGridService = { getState: () => ({ viewports: new Map() }) };
+  const getImage = createFrameViewImage({ services: { viewportGridService } } as never);
+  const displaySet = {
+    displaySetInstanceUID: '4d',
+    imageIds: dimensionGroups.flat(),
+    dynamicVolumeInfo: { dimensionGroups },
+  };
+  const { defaultValue } = frameView.stages[0].viewports[2].viewportOptions.initialImageOptions as {
+    defaultValue: { index: number };
+  };
+  expect(getImage.call({ defaultValue }, [displaySet as never])).toEqual({
+    index: 3,
+    useOnce: true,
+  });
+  clearPositionPresentationStore();
+  expect(getImage.call({ defaultValue }, [displaySet as never])).toBeUndefined();
 });

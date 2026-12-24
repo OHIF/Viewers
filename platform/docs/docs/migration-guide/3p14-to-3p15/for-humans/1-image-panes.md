@@ -132,6 +132,10 @@ Frame View shows neighboring images side by side. It starts with the image that 
 on. From image 31, a 4 × 4 grid shows images 31 to 46. One step of the mouse wheel moves all of
 them, to 32 to 47. Past the end of the series, the last image repeats.
 
+A viewport that you turn to another plane leaves the strip and scrolls by itself. It joins again when
+you turn it back. When an image cannot be read, only the viewport in its place says so, until you
+scroll on.
+
 ## Livewire on a series scanned at an angle
 
 Some series, such as many head MRs, are scanned at an angle to the patient. An MPR plane can then
