@@ -63,6 +63,14 @@ jobs:
             exit 0
           fi
           echo "Found Run ID: $RUN_ID"
+
+          # The report of a run is deleted after some time. Then the docs go out without it.
+          REPORTS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=coverage-report-pr" --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "$REPORTS" = "0" ]; then
+            echo "::warning::The coverage report of run $RUN_ID is no longer available. Skipping coverage embedding."
+            echo "coverage_found=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           echo "run_id=$RUN_ID" >> $GITHUB_OUTPUT
           echo "coverage_found=true" >> $GITHUB_OUTPUT
 
