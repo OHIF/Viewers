@@ -182,7 +182,7 @@ and it has no `BUILD_ID`.
 The CircleCI job sees the PR only when the branch has an open PR at the start of the
 pipeline; re-run the pipeline after you open the PR, or after you change the line.
 
-A branch build adds the CS3D install and build to each job. The Cypress job runs on 8
+A branch build adds the CS3D install and build to each job. The Cypress job runs on 3
 parallel containers, and each container builds CS3D.
 
 #### The Netlify deploy preview

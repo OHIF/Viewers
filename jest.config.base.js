@@ -13,8 +13,9 @@ module.exports = {
   // jsdom with TextEncoder and TextDecoder, which dcmjs 1.0 needs when it loads.
   testEnvironment: path.join(__dirname, 'jest.environment.js'),
   moduleFileExtensions: ['js', 'jsx', 'ts', 'tsx'],
+  haste: { hasteMapModulePath: path.join(__dirname, 'jest.hasteMap.js') },
   transform: {
-    '^.+\\.[jt]sx?$': 'babel-jest',
+    '^.+\\.[jt]sx?$': path.join(__dirname, 'jest.transform.js'),
   },
   transformIgnorePatterns: [],
   moduleNameMapper: {
@@ -41,7 +42,8 @@ module.exports = {
     [
       'jest-junit',
       {
-        addFileAttribute: true, // CircleCI Only
+        // CircleCI reads the file of a test from this. jest-junit compares with a string.
+        addFileAttribute: 'true',
       },
     ],
   ],
