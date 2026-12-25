@@ -9,7 +9,7 @@ import {
   useSegmentationExpanded,
 } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
-import { useSystem } from '@ohif/core/src';
+import { useSystem } from '@ohif/core';
 import { ExportSegmentationSubMenuItem } from '../components/ExportSegmentationSubMenuItem';
 
 /**
@@ -23,7 +23,6 @@ export const CustomDropdownMenuContent = () => {
     onSegmentationRemoveFromViewport,
     onSegmentationEdit,
     onSegmentationDelete,
-    exportOptions,
     activeSegmentation,
     activeSegmentationId,
     segmentationRepresentationTypes,
@@ -40,16 +39,9 @@ export const CustomDropdownMenuContent = () => {
   const segmentationId = expandedContext
     ? expandedContext.segmentation.segmentationId
     : activeSegmentationId;
-  let allowExport = false;
 
   if (!segmentation || !segmentationId) {
     return null;
-  }
-
-  // Determine if export is allowed for this segmentation
-  if (exportOptions) {
-    const exportOption = exportOptions.find(opt => opt.segmentationId === segmentationId);
-    allowExport = exportOption?.isExportable || false;
   }
 
   const actions = {
@@ -93,7 +85,6 @@ export const CustomDropdownMenuContent = () => {
       <ExportSegmentationSubMenuItem
         segmentationId={segmentationId}
         segmentationRepresentationType={segmentationRepresentationTypes?.[0]}
-        allowExport={allowExport}
         actions={actions}
       />
       <DropdownMenuSeparator />

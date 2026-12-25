@@ -13,10 +13,7 @@ import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
 import { Toolbar, useUIStateStore } from '@ohif/extension-default';
 import SegmentationUtilityButton from '../components/SegmentationUtilityButton';
 import { useSelectedSegmentationsForViewportStore } from '../stores';
-import {
-  hasExportableLabelMapData,
-  hasExportableContourData,
-} from '../utils/segmentationExportUtils';
+import { isSegmentationExportable } from '../utils/segmentationExportUtils';
 
 type PanelSegmentationProps = {
   children?: React.ReactNode;
@@ -203,27 +200,10 @@ export default function PanelSegmentation({
 
   // Generate export options
   // Map each segmentation to an export option for it.
-  // A segmentation is exportable if it has any labelmap or contour data.
-  const exportOptions = segmentationsWithRepresentations.map(({ segmentation }) => {
-    const { representationData, segmentationId } = segmentation;
-    const { Labelmap, Contour } = representationData;
-
-    if (!Labelmap && !Contour) {
-      return { segmentationId, isExportable: true };
-    }
-
-    if (
-      !hasExportableLabelMapData(Labelmap, displaySetService) &&
-      !hasExportableContourData(Contour)
-    ) {
-      return { segmentationId, isExportable: false };
-    }
-
-    return {
-      segmentationId,
-      isExportable: true,
-    };
-  });
+  const exportOptions = segmentationsWithRepresentations.map(({ segmentation }) => ({
+    segmentationId: segmentation.segmentationId,
+    isExportable: isSegmentationExportable(segmentation, displaySetService),
+  }));
 
   // Common props for SegmentationTable
   const tableProps = {
