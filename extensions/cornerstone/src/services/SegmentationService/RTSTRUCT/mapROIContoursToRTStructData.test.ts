@@ -18,4 +18,9 @@ describe('mapROIContoursToRTStructData', () => {
     expect(result.map(({ segmentIndex }) => segmentIndex)).toEqual([1, 2, 3]);
     expect(result[0].geometryId).toBe('uid:ROI 0:segmentIndex-1');
   });
+
+  it('numbers the segments by order when an ROI number is too large for a color table', () => {
+    const result = mapROIContoursToRTStructData({ ROIContours: [roi(5), roi(1000000)] }, 'uid');
+    expect(result.map(({ segmentIndex }) => segmentIndex)).toEqual([1, 2]);
+  });
 });
