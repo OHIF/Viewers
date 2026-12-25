@@ -1,3 +1,6 @@
+// The color table has one entry per segment index, so indices must stay small.
+const MAX_SEGMENT_INDEX = 65535;
+
 /**
  * Maps a DICOM RT Struct ROI Contour to a RTStruct data that can be used
  * in Segmentation Service
@@ -8,8 +11,15 @@
  * and geometry Id
  */
 export function mapROIContoursToRTStructData(structureSet: unknown, rtDisplaySetUID: unknown) {
+  // Segment index 0 is the background, so an ROI numbered 0 shifts every ROI up by one.
+  const offset = structureSet.ROIContours.some(({ ROINumber }) => ROINumber === 0) ? 1 : 0;
+  // ROI numbers can be any integer. Above the limit, number the segments by their order.
+  const useOrder = structureSet.ROIContours.some(
+    ({ ROINumber }) => ROINumber + offset > MAX_SEGMENT_INDEX
+  );
+
   return structureSet.ROIContours.map(
-    ({ contourPoints, ROINumber, ROIName, colorArray, ROIGroup }) => {
+    ({ contourPoints, ROINumber, ROIName, colorArray, ROIGroup }, index) => {
       const data = contourPoints.map(({ points, ...rest }) => {
         const newPoints = points.map(({ x, y, z }) => {
           return [x, y, z];
@@ -22,14 +32,15 @@ export function mapROIContoursToRTStructData(structureSet: unknown, rtDisplaySet
       });
 
       const id = ROIName || ROINumber;
+      const segmentIndex = useOrder ? index + 1 : ROINumber + offset;
 
       return {
         data,
         id,
-        segmentIndex: ROINumber,
+        segmentIndex,
         color: colorArray,
         group: ROIGroup,
-        geometryId: `${rtDisplaySetUID}:${id}:segmentIndex-${ROINumber}`,
+        geometryId: `${rtDisplaySetUID}:${id}:segmentIndex-${segmentIndex}`,
       };
     }
   );
