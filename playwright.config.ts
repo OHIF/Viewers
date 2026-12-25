@@ -44,11 +44,39 @@ export default defineConfig({
     //  use: { ...devices['Desktop Safari'], deviceScaleFactor: 1 },
     //},
   ],
-  webServer: {
-    command:
-      'cross-env APP_CONFIG=config/e2e.js COVERAGE=true OHIF_PORT=3335 OHIF_OPEN=false nyc pnpm --filter @ohif/app exec rsbuild dev --config ../../rsbuild.config.ts',
+  webServer: webServer(),
+});
+
+/**
+ * CI tests the built viewer. A build takes less time than the first compile of
+ * the dev server, and its pages load faster. Coverage needs the instrumented
+ * code of the dev server (`pnpm run test:e2e:coverage`), and a run on a
+ * developer's computer uses the dev server too.
+ */
+function webServer() {
+  const rsbuild = 'pnpm --filter @ohif/app exec rsbuild';
+  const config = '--config ../../rsbuild.config.ts';
+  const viewer = {
     url: 'http://localhost:3335',
     reuseExistingServer: !process.env.CI,
     timeout: 360_000,
-  },
-});
+  };
+
+  if (process.env.CI && process.env.COVERAGE !== 'true') {
+    return {
+      ...viewer,
+      command: `${rsbuild} build ${config} && ${rsbuild} preview ${config}`,
+      env: {
+        NODE_ENV: 'production',
+        APP_CONFIG: 'config/e2e.js',
+        OHIF_PORT: '3335',
+        OHIF_OPEN: 'false',
+      },
+    };
+  }
+
+  return {
+    ...viewer,
+    command: `cross-env APP_CONFIG=config/e2e.js COVERAGE=true OHIF_PORT=3335 OHIF_OPEN=false nyc ${rsbuild} dev ${config}`,
+  };
+}

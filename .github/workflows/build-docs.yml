@@ -31,7 +31,9 @@ jobs:
           cache: pnpm
 
       - name: Configure git for private repos
-        run: git config --global url."https://${GITHUB_TOKEN}:x-oauth-basic@github.com/".insteadOf ssh://git@github.com/
+        run:
+          git config --global url."https://${GITHUB_TOKEN}:x-oauth-basic@github.com/".insteadOf
+          ssh://git@github.com/
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -47,31 +49,16 @@ jobs:
 
       # Removed Playwright tests and coverage generation steps
 
-      - name: Find PR and associated workflow run
+      - name: Find the nightly run with the coverage report
         id: find_pr_run
         env:
           GH_TOKEN: ${{ github.token }}
-          MERGE_COMMIT_SHA: ${{ github.sha }}
         run: |
-          # Find the PR associated with the merge commit SHA
-          # Note: This relies on the merge commit being directly pushed to main
-          PR_DATA=$(gh pr list --state merged --search "$MERGE_COMMIT_SHA" --json number,headRefOid --jq '.[0]')
-          if [ -z "$PR_DATA" ]; then
-            echo "::warning::Could not find merged PR for commit $MERGE_COMMIT_SHA. Skipping coverage embedding."
-            echo "coverage_found=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-          PR_HEAD_SHA=$(echo "$PR_DATA" | jq -r '.headRefOid')
-          PR_NUMBER=$(echo "$PR_DATA" | jq -r '.number')
-          echo "Found PR Number: $PR_NUMBER"
-          echo "Found PR Head SHA: $PR_HEAD_SHA"
-
-          # Find the latest *successful* playwright.yml run for the PR head commit so we
-          # never embed coverage from a failed/incomplete run.
-          RUN_ID=$(gh run list --workflow playwright.yml --commit "$PR_HEAD_SHA" --event pull_request --status success --json databaseId --jq '.[0].databaseId')
+          # The latest successful nightly run on master: the only one with coverage.
+          RUN_ID=$(gh run list --workflow playwright.yml --branch master --event schedule --status success --json databaseId --jq '.[0].databaseId')
 
           if [ -z "$RUN_ID" ]; then
-            echo "::warning::Could not find a successful 'playwright.yml' run for PR $PR_NUMBER (Head SHA: $PR_HEAD_SHA). Skipping coverage embedding."
+            echo "::warning::Could not find a successful nightly 'playwright.yml' run on master. Skipping coverage embedding."
             echo "coverage_found=false" >> $GITHUB_OUTPUT
             exit 0
           fi
