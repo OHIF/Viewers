@@ -7,8 +7,11 @@ test('reviewing a SEG also prevents panel edits of a user mask visible in the sa
   page,
   leftPanelPageObject,
   DOMOverlayPageObject,
+  viewportPageObject,
 }) => {
   await visitStudy(page, STUDY_UID, 'segmentation', 2000);
+  // The viewer refuses a segment in a pane that does not show its images yet.
+  await viewportPageObject.waitForActiveDisplaySet();
   const { viewportId, segmentationId, index } = await page.evaluate(async () => {
     const { commandsManager, services } = window as any;
     const viewportId = services.viewportGridService.getActiveViewportId();

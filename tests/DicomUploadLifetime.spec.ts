@@ -83,7 +83,8 @@ for (const variant of ['default', 'legacy']) {
             (await response.text()) +
             `
           window.config.customizationService.push({"workList.variant":{$set:"${variant}"}});
-          window.config.dataSources.find(ds=>ds.sourceName==='e2e').configuration.dicomUploadEnabled=true;
+          window.config.defaultDataSourceName='ohif';
+          window.config.dataSources.find(ds=>ds.sourceName==='ohif').configuration.dicomUploadEnabled=true;
         `,
         });
       });

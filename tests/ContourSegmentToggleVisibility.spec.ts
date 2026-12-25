@@ -1,8 +1,20 @@
 import { openEditableContours } from './utils/contourStructureSet';
-import { expect, test, getSvgAttribute, navigateWithViewportArrow } from './utils';
+import {
+  expect,
+  test,
+  getSvgAttribute,
+  navigateWithViewportArrow,
+  waitForViewportsRendered,
+} from './utils';
 
 test.beforeEach(
-  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+  async ({
+    page,
+    leftPanelPageObject,
+    DOMOverlayPageObject,
+    rightPanelPageObject,
+    viewportPageObject,
+  }) => {
     await openEditableContours({
       page,
       leftPanelPageObject,
@@ -10,7 +22,9 @@ test.beforeEach(
       rightPanelPageObject,
     });
     await rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(0).click();
-    await page.waitForTimeout(1000);
+    // The pane shows the slice of the segment that was clicked, with its two contours.
+    await expect((await viewportPageObject.getById('default')).svg('path')).toHaveCount(2);
+    await waitForViewportsRendered(page);
   }
 );
 

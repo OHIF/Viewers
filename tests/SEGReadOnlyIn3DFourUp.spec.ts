@@ -33,6 +33,19 @@ async function panesOfSource(page: Page, sourceUID: string): Promise<PaneFinding
   return panes.filter(pane => pane?.sourceDisplaySetUID === sourceUID);
 }
 
+/** The display set that the 3D pane draws. */
+const sourceIn3D = (page: Page): Promise<string | undefined> =>
+  page.evaluate(() => {
+    const { viewportGridService, cornerstoneViewportService } = (window as any).services;
+    const viewportId = [...viewportGridService.getState().viewports.keys()].find(
+      id => cornerstoneViewportService.getCornerstoneViewport(id)?.type === 'volume3d'
+    );
+    return (
+      viewportId &&
+      cornerstoneViewportService.getRenderState(viewportId)?.committed?.sourceDisplaySetId
+    );
+  });
+
 /** Every planar pane of the source draws the SEG read-only, and the 3D pane lists it. */
 async function expectSEGReadOnlyOnSource(page: Page, sourceUID: string, segUID: string) {
   await expect
@@ -86,10 +99,26 @@ test.describe('a SEG opened in 3D four up', () => {
       screenshotPath: screenShotPaths.segReadOnlyIn3DFourUp.beforeSEG,
     });
 
+    const firstCT = await sourceIn3D(page);
+    expect(firstCT).toBeTruthy();
+    // The SEG brings its own CT into the four panes. The 3D pane fits it again, and draws a frame
+    // for each part of it that arrives. Make it small again: a large frame takes seconds without
+    // a graphics card, and the SEG waits for each of them.
+    const reduceNewSource = async () => {
+      await expect
+        .poll(async () => ![undefined, firstCT].includes(await sourceIn3D(page)), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      await reduce3DViewportSize(page);
+    };
     await leftPanelPageObject.loadSeriesByModality('SEG');
-    await expect(DOMOverlayPageObject.viewport.openedBadges).toContainText('SEG · Read only', {
-      timeout: 60_000,
-    });
+    await Promise.all([
+      expect(DOMOverlayPageObject.viewport.openedBadges).toContainText('SEG · Read only', {
+        timeout: 60_000,
+      }),
+      reduceNewSource(),
+    ]);
     await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
     const segUID = await getDisplaySetUID(page, { modality: 'SEG' });

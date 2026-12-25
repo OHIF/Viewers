@@ -133,9 +133,12 @@ the e2e data server, so do not invent UIDs:
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.25403.345050719074.3824.20170125095438.5';
   const mode = 'viewer';
-  await visitStudy(page, studyInstanceUID, mode, 2000); // 2s settle delay is the convention
+  await visitStudy(page, studyInstanceUID, mode, 2000);
 });
 ```
+
+With any last argument but 0, `visitStudy` returns as soon as the panes of the
+first layout have drawn. The number is not a time to wait.
 
 Commonly used studies:
 
@@ -144,7 +147,7 @@ Commonly used studies:
 | `1.3.6.1.4.1.25403.345050719074.3824.20170125095438.5` | `viewer` | Measurements, annotations, context menu |
 | `1.3.6.1.4.1.14519.5.2.1.1706.8374.643249677828306008300337414785` | `viewer` | 3D, MPR, crosshairs |
 | `1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458` | `viewer` / `segmentation` | Labelmap SEG |
-| `1.2.840.113619.2.290.3.3767434740.226.1600859119.501` | `viewer` / `segmentation` / `tmtv` | RTSTRUCT/contour, TMTV (use a `10000` delay in `tmtv`) |
+| `1.2.840.113619.2.290.3.3767434740.226.1600859119.501` | `viewer` / `segmentation` / `tmtv` | RTSTRUCT/contour, TMTV |
 | `1.3.6.1.4.1.14519.5.2.1.7695.4007.324475281161490036195179843543` | `viewer` | SR review |
 
 Test in the mode that provides the feature. Segmentation tools, for example,

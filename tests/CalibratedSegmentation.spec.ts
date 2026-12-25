@@ -91,9 +91,10 @@ async function paintSegment(
 async function openInMPR(page: Page, viewportPageObject: ViewportPageObject) {
   await visitStudyOptions(page, `${axialStudy}&hangingprotocolId=mpr`, {
     mode: 'segmentation',
-    datasources: 'e2e',
     waitForNetworkIdle: false,
   });
+  // The viewer can still be starting here: first wait until it draws, then count its panes.
+  await waitForViewportsRendered(page, { settle: false });
   await expect(viewportPageObject.panes).toHaveCount(3);
   await waitForViewportsRendered(page);
   return viewportPageObject.getById('mpr-axial');

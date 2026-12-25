@@ -236,12 +236,20 @@ export class RightPanelPageObject {
         .filter({ has: this.page.getByText(label, { exact: true }) })
         .locator(':scope > div:last-child > span');
 
-    // Computing a measurement replaces the button under the pointer. A
-    // pointerleave isn't guaranteed when that happens. Dismiss the open
-    // card explicitly before returning the pointer to the image.
+    // Close the card by leaving it with the pointer. Escape is not enough: each time the
+    // pointer enters the card, a timer starts that opens it, and Escape does not stop that
+    // timer, so the card can come back by itself. Leaving the card stops it. Computing a
+    // measurement replaces the button under the pointer, after which no leave may be sent.
+    // Therefore move over the card first.
     const close = async () => {
-      if (await locator.isVisible()) {
-        await this.page.keyboard.press('Escape');
+      const [centre] = await locator.evaluateAll(cards =>
+        cards.map(card => {
+          const { x, y, width, height } = card.getBoundingClientRect();
+          return { x: x + width / 2, y: y + height / 2 };
+        })
+      );
+      if (centre) {
+        await this.page.mouse.move(centre.x, centre.y);
       }
       await this.page.mouse.move(0, 0);
       await locator.waitFor({ state: 'hidden' });

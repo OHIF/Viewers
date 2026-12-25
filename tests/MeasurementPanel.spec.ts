@@ -102,10 +102,8 @@ test('checks if measurement item can be relabeled through the context menu on th
   await expect(measurementRow.title).toHaveText('(empty)');
 
   // Right click and click rename
-  await page.waitForTimeout(200); // small delay for context menu
   const activeViewport = await viewportPageObject.active;
   await activeViewport.nthAnnotation(0).contextMenu.open();
-  await page.waitForTimeout(200); // small delay for context menu
 
   const addLabelButton = DOMOverlayPageObject.viewport.annotationContextMenu.addLabel;
   await expect(addLabelButton.locator).toBeVisible();
@@ -172,7 +170,6 @@ test('checks if measurement item can be deleted under Measurements panel', async
 
   // Delete from measurement
   await rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0).actions.delete();
-  await page.waitForTimeout(200);
 
   // Confirm one measurement is gone
   await expect(rightPanelPageObject.measurementsPanel.panel.rows).toHaveCount(2);
@@ -207,10 +204,8 @@ test('checks if measurement item can be deleted through the context menu on the 
   await DOMOverlayPageObject.viewport.measurementTracking.confirm.click();
 
   // Right click and click rename
-  await page.waitForTimeout(200); // small delay for context menu
   const activeViewport = await viewportPageObject.active;
   await activeViewport.nthAnnotation(0).contextMenu.open();
-  await page.waitForTimeout(200); // small delay for context menu
 
   const deleteButton = DOMOverlayPageObject.viewport.annotationContextMenu.delete;
   await expect(deleteButton.locator).toBeVisible();

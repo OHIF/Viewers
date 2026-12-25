@@ -1,4 +1,5 @@
 import { Locator, Page } from '@playwright/test';
+import { readWhenSettled } from '../utils/readWhenSettled';
 import { DicomTagBrowserPageObject } from './DicomTagBrowserPageObject';
 
 export class DOMOverlayPageObject {
@@ -141,6 +142,12 @@ export class DOMOverlayPageObject {
             };
           },
           open: async (annotation: Locator) => {
+            // A side panel that opens resizes the pane, and the annotation moves with it.
+            await readWhenSettled({
+              read: () => annotation.boundingBox(),
+              interval: 200,
+              message: 'Expected the annotation to stand still before the right click',
+            });
             await annotation.click({ button: 'right', force: true });
           },
         };

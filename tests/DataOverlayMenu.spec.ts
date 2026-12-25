@@ -16,6 +16,8 @@ test('adds, replaces and removes the selected segmentation without replacing the
   const first = '2d-tta_nnU-Net_Segmentation';
   const second = 'Segmentation';
   const slice = 50;
+  // A slice that is asked for before the first image shows is lost.
+  await waitForViewportsRendered(page);
   await pane.sliceNavigation.toSlice(slice);
   const source = (await getPaneFindings(page, 'default')).sourceDisplaySetUID;
   await expect.poll(() => getColoredPixelRatio(page, 'default')).toBe(0);

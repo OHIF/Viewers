@@ -1,13 +1,9 @@
 import type { Page } from '@playwright/test';
-import { expect, test, visitStudyOptions } from './utils';
+import { expect, test } from './utils';
 import { getDisplaySetUID } from './utils/findings';
+import { visitPreclinical4D } from './utils/preclinical4D';
 import { Preclinical4DPageObject } from './pages/Preclinical4DPageObject';
 
-/**
- * A preclinical PET/CT whose PET has 40 dimension groups of 235 slices of
- * 112 x 112 (0.4 mm); the CT has 763 slices of 486 x 486.
- */
-const STUDY_UID = '2.25.232704420736447710317909004159492840763';
 const ORIENTATIONS = ['Axial', 'Sagittal', 'Coronal'];
 
 /**
@@ -104,7 +100,7 @@ test.describe('the fusion of the 4D PET of 40 dimension groups over its CT', () 
   test.setTimeout(10 * 60_000);
 
   test.beforeEach(async ({ page }) => {
-    await visitStudyOptions(page, STUDY_UID, { mode: 'dynamic-volume', waitForNetworkIdle: false });
+    await visitPreclinical4D(page);
     // The panel mounts before it has a PET source. Wait only for that source,
     // so the test can select a group while the 9,400 frames are still streaming.
     await page.waitForFunction(

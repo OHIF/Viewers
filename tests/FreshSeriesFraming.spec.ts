@@ -72,10 +72,22 @@ function readActivePane(page: Page): Promise<ViewportView> {
   });
 }
 
+/** The series of the active pane, also while it has no image on display yet. */
+function readActiveSeries(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => {
+    const { cornerstoneViewportService, viewportGridService, displaySetService } = (window as any)
+      .services;
+    const sourceId = cornerstoneViewportService
+      .getCornerstoneViewport(viewportGridService.getActiveViewportId())
+      ?.getSourceDisplaySetId();
+    return sourceId && displaySetService.getDisplaySetByUID(sourceId)?.SeriesDescription;
+  });
+}
+
 /** Opens a series in the active pane from its thumbnail and waits for it to draw. */
 async function openFromThumbnail(page: Page, leftPanelPageObject, description: string) {
   await leftPanelPageObject.loadSeriesByDescription(description);
-  await expect.poll(async () => (await readActivePane(page)).series).toBe(description);
+  await expect.poll(() => readActiveSeries(page)).toBe(description);
   await waitForViewportsRendered(page);
 }
 

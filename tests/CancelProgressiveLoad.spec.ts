@@ -14,7 +14,7 @@ test('leaving an MPR study cannot repopulate the cache with late CT images', asy
     button.click()
   );
   const frames = await holdFrames(page, series, () => true);
-  await page.goto('/viewer?StudyInstanceUIDs=' + study + '&hangingprotocolId=mpr');
+  await page.goto('/viewer/ohif?StudyInstanceUIDs=' + study + '&hangingprotocolId=mpr');
   await expect.poll(frames.held, { timeout: 30000 }).toBeGreaterThan(0);
 
   // Retain promises for actual in-flight decodes across SPA navigation. A full

@@ -1,16 +1,17 @@
 import type { Page } from '@playwright/test';
-import { expect, getViewportCanvasStats, test, visitStudyOptions } from './utils';
+import { expect, getViewportCanvasStats, test, waitForPaintToSettle } from './utils';
 import { downloadAsString } from './utils/download';
 import { countLabelmapVoxels, getDisplaySetUID, getPaneFindings } from './utils/findings';
+import {
+  holdDimensionGroup,
+  PRECLINICAL_4D_STUDY_UID,
+  visitPreclinical4D,
+} from './utils/preclinical4D';
 import { Preclinical4DPageObject } from './pages/Preclinical4DPageObject';
 
-/**
- * A preclinical PET/CT whose PET has 40 dimension groups (frame reference
- * times from 1 s to 57.5 min) of 235 slices of 112 x 112: 9,400 frames that
- * take minutes to load.
- */
-const STUDY_UID = '2.25.232704420736447710317909004159492840763';
 const MIDDLE_GROUPS = [19, 20, 21];
+// The groups load in their order, so this one is the last.
+const LAST_GROUP = 40;
 const PT_PANES = ['ptAxial', 'ptSagittal', 'ptCoronal'];
 const FUSION_PANES = ['fusionAxial', 'fusionSagittal', 'fusionCoronal'];
 
@@ -223,10 +224,12 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
   test.setTimeout(15 * 60_000);
 
   test.beforeEach(async ({ page }) => {
-    // The first dimension group that loads, recorded from the first page script on.
+    // The dimension groups that load, and those that the volume shows, recorded
+    // from the first page script on.
     await page.addInitScript(() => {
       const w = window as any;
       w.__loadedDimensionGroups = [];
+      w.__shownDimensionGroups = [];
       const listen = () => {
         const { cornerstone } = w;
         if (!cornerstone?.eventTarget) {
@@ -237,12 +240,14 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
           cornerstone.Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED,
           event => w.__loadedDimensionGroups.push(event.detail.dimensionGroupNumber)
         );
+        cornerstone.eventTarget.addEventListener(
+          cornerstone.Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_CHANGED,
+          event => w.__shownDimensionGroups.push(event.detail.dimensionGroupNumber)
+        );
       };
       listen();
     });
-    // The panes render while 9,400 frames stream in: wait for their content,
-    // not for a quiet grid.
-    await visitStudyOptions(page, STUDY_UID, { mode: 'dynamic-volume', waitForNetworkIdle: false });
+    await visitPreclinical4D(page);
     // The panel shell mounts before the study metadata. Wait for the PET
     // source, without waiting for the 9,400 frames to finish loading.
     await expect(new Preclinical4DPageObject(page).panel.loading).toBeVisible({ timeout: 60_000 });
@@ -258,6 +263,7 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
     await expect
       .poll(() => getDynamicVolumeState(page), { timeout: 120_000 })
       .toMatchObject({ shown: 1, shownLoaded: true });
+    const last = await holdDimensionGroup(page, LAST_GROUP);
     const { shown, unloaded } = await getDynamicVolumeState(page);
     expect(unloaded.length).toBeGreaterThan(0);
     const first = await page.evaluate(() => {
@@ -277,13 +283,30 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
       };
     });
     expect(first).toEqual({ firstLoaded: 1, slices: 235, missing: 0, zero: true });
-    for (let i = 0; i < 5; i++) {
-      expect(await isPlaying(page)).toBe(false);
-      expect(await getDynamicVolumeState(page)).toMatchObject({ shown, shownLoaded: true });
-      await page.waitForTimeout(1000);
-    }
+    // While one dimension group is missing, the series does not play: not while
+    // the others load, and not once they have. Each group that the volume
+    // showed in that time is on record.
+    expect(await isPlaying(page)).toBe(false);
+    const shownBefore = await page.evaluate(() => (window as any).__shownDimensionGroups.length);
+    await waitForDimensionGroups(
+      page,
+      Array.from({ length: LAST_GROUP - 1 }, (_, index) => index + 1)
+    );
+    await expect.poll(last.held).toBe(1);
+    await waitForPaintToSettle(page);
+    expect(await isPlaying(page)).toBe(false);
+    expect(await getDynamicVolumeState(page)).toEqual({
+      shown,
+      shownLoaded: true,
+      unloaded: [LAST_GROUP],
+    });
+    expect(await page.evaluate(() => (window as any).__shownDimensionGroups.length)).toBe(
+      shownBefore
+    );
+    await expect(fourD.panel.loading).toBeVisible();
 
     // Once every dimension group has loaded, the series plays.
+    await last.release();
     await waitForDimensionGroups(page, undefined, 600_000);
     await expect(fourD.panel.loading).toBeHidden();
     await expect.poll(() => isPlaying(page), { timeout: 30_000 }).toBe(true);
@@ -348,7 +371,7 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
           };
         },
       });
-    }, STUDY_UID);
+    }, PRECLINICAL_4D_STUDY_UID);
     const charts = page.getByTestId('line-chart');
     await expect(charts).toHaveCount(2);
     await expect
@@ -478,12 +501,13 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
     await expect
       .poll(() => getPaneSources(page))
       .toEqual(Object.fromEntries(PT_PANES.map(id => [id, { source: pt4d, layers: [] }])));
+    const last = await holdDimensionGroup(page, LAST_GROUP);
     await waitForDimensionGroups(page, MIDDLE_GROUPS);
     expect(await isPlaying(page)).toBe(false);
 
     // The user shows a dimension group that has not loaded: it draws nothing.
     const notLoaded = (await getDynamicVolumeState(page)).unloaded.at(-1);
-    expect(notLoaded).toBeDefined();
+    expect(notLoaded).toBe(LAST_GROUP);
     await fourD.panel.setDimensionGroup(notLoaded);
     await expect
       .poll(() => getDynamicVolumeState(page))
@@ -628,6 +652,7 @@ test.describe('the preclinical 4D workflow on a 4D PET of 40 dimension groups', 
     // Kinetic Analysis: once every dimension group has loaded, the chart pane
     // shows the mean of the PET in the segmentation over the 40 groups.
     await fourD.selectStep('Kinetic Analysis');
+    await last.release();
     await waitForDimensionGroups(page, undefined, 600_000);
     await expect(fourD.chartPane).toBeVisible({ timeout: 60_000 });
     await expect(fourD.chartPane.getByText('Time (m)')).toBeVisible();
