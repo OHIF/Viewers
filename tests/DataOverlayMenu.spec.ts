@@ -23,13 +23,27 @@ test('adds, replaces and removes the selected segmentation without replacing the
   await expect.poll(() => getColoredPixelRatio(page, 'default')).toBe(0);
   const before = await pane.pane.screenshot();
 
-  async function checkOverlay(label: string) {
-    await expect(menu.overlaySegmentationRows).toHaveText([label.toUpperCase()]);
+  async function checkOverlay(label: string, replacedId?: string) {
+    // The replaced segmentation stays in the viewport and in the menu until the
+    // new one has loaded.
     await expect
-      .poll(async () => (await getPaneFindings(page, 'default'))?.segmentations, {
-        timeout: 30_000,
-      })
-      .toEqual([expect.objectContaining({ mode: 'view', readOnly: true, wouldDraw: true })]);
+      .poll(
+        async () =>
+          (await getPaneFindings(page, 'default'))?.segmentations.map(row => ({
+            ...row,
+            replaced: row.segmentationId === replacedId,
+          })),
+        { timeout: 30_000 }
+      )
+      .toEqual([
+        expect.objectContaining({
+          mode: 'view',
+          readOnly: true,
+          wouldDraw: true,
+          replaced: false,
+        }),
+      ]);
+    await expect(menu.overlaySegmentationRows).toHaveText([label.toUpperCase()]);
     await menu.toggle();
     await waitForViewportsRendered(page);
     const state = await getPaneFindings(page, 'default');
@@ -46,7 +60,7 @@ test('adds, replaces and removes the selected segmentation without replacing the
 
   await menu.toggle();
   await menu.changeSegmentation(first, second);
-  expect(await checkOverlay(second)).not.toBe(firstId);
+  expect(await checkOverlay(second, firstId)).not.toBe(firstId);
   expect((await pane.pane.screenshot()).equals(firstImage)).toBe(false);
 
   await menu.toggle();
