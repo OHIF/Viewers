@@ -69,6 +69,14 @@ describe('DicomJSONDataSource getImageIdsForDisplaySet', () => {
     ).toEqual([1, 2]);
   });
 
+  it('keeps the frameNumber of any other URL, so that its metadata is found', async () => {
+    const url = 'dicomweb:https://host/f.dcm?token=x&frameNumber=1';
+    const imageIds = await getImageIds([url], 2);
+
+    expect(imageIds).toEqual([`${url}&frame=1`, `${url}&frame=2`]);
+    imageIds.forEach(id => expect(metadataProvider.getUIDsFromImageID(id)).toBeDefined());
+  });
+
   it('leaves URLs that already point to a frame unchanged', async () => {
     const urls = ['dicomweb:https://host/c.dcm?frame=1', 'dicomweb:https://host/c.dcm?frame=2'];
 
