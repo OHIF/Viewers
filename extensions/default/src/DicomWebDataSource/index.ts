@@ -82,6 +82,8 @@ export type DicomWebConfig = {
   supportsNativeDICOMModel?: boolean;
   /** Whether to enable request tag */
   enableRequestTag?: boolean;
+  /** Optional orderby for study searches (e.g. '-StudyDate,-StudyTime'); not sent unless set */
+  studySearchOrderBy?: string | false;
   /** Whether to enable study lazy loading */
   enableStudyLazyLoad?: boolean;
   /** Whether to enable bulkDataURI */
@@ -271,6 +273,7 @@ function createDicomWebApi(dicomWebConfig: DicomWebConfig, servicesManager) {
             mapParams(origParams, {
               supportsFuzzyMatching: dicomWebConfig.supportsFuzzyMatching,
               supportsWildcard: dicomWebConfig.supportsWildcard,
+              studySearchOrderBy: dicomWebConfig.studySearchOrderBy,
             }) || {};
 
           const results = await qidoSearch(dicomWebClient, undefined, undefined, mappedParams);
