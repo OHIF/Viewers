@@ -57,7 +57,7 @@ export default {
         },
         {
           displayName: 'Unit',
-          value: 'areaUnits',
+          value: 'areaUnit',
           type: 'value',
         },
       ],
@@ -115,7 +115,7 @@ export default {
         },
         {
           displayName: 'Unit',
-          value: 'unit',
+          value: 'areaUnit',
           type: 'value',
         },
       ],
