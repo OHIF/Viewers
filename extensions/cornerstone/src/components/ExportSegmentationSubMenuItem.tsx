@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSystem } from '@ohif/core';
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -10,11 +11,11 @@ import {
 } from '@ohif/ui-next';
 
 import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import { isSegmentationExportable } from '../utils/segmentationExportUtils';
 
 interface ExportSegmentationSubMenuItemProps {
   segmentationId: string;
   segmentationRepresentationType: string;
-  allowExport: boolean;
   actions: {
     storeSegmentation: (segmentationId: string, modality?: string) => Promise<unknown>;
     downloadCSVSegmentationReport: (segmentationId: string) => void;
@@ -24,10 +25,18 @@ interface ExportSegmentationSubMenuItemProps {
 export const ExportSegmentationSubMenuItem: React.FC<ExportSegmentationSubMenuItemProps> = ({
   segmentationId,
   segmentationRepresentationType,
-  allowExport,
   actions,
 }) => {
   const { t } = useTranslation('SegmentationPanel');
+  const { servicesManager } = useSystem();
+  const { segmentationService, displaySetService } = servicesManager.services;
+
+  // This mounts each time the menu opens, so ask for the current data here. The panel
+  // does not render again when a contour is drawn or removed.
+  const allowExport = isSegmentationExportable(
+    segmentationService.getSegmentation(segmentationId),
+    displaySetService
+  );
 
   return (
     <DropdownMenuSub>

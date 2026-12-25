@@ -169,3 +169,31 @@ export const hasExportableContourData = (
 
   return contourAnnotationUIDsMap.size > 0;
 };
+
+/**
+ * Checks if a segmentation can be exported.
+ * A segmentation is exportable if it has any labelmap or contour data. One that has
+ * neither representation is not checked and counts as exportable.
+ *
+ * @param segmentation - The segmentation to check
+ * @param displaySetService - The display set service instance
+ * @returns boolean - Whether the segmentation can be exported
+ */
+export const isSegmentationExportable = (
+  segmentation: Pick<cstTypes.Segmentation, 'representationData'> | undefined,
+  displaySetService: any
+): boolean => {
+  if (!segmentation) {
+    return false;
+  }
+
+  const { Labelmap, Contour } = segmentation.representationData;
+
+  if (!Labelmap && !Contour) {
+    return true;
+  }
+
+  return (
+    hasExportableLabelMapData(Labelmap, displaySetService) || hasExportableContourData(Contour)
+  );
+};
