@@ -44,7 +44,8 @@ describe('toggleImageSliceSync', () => {
   it('leaves out viewports that Frame View already keeps in step', () => {
     const { servicesManager, syncGroupService } = setup({
       a: [FRAME_VIEW],
-      b: [FRAME_VIEW],
+      // The type keeps the case that the hanging protocol gave it.
+      b: [{ ...FRAME_VIEW, type: 'frameView' }],
       c: [],
     });
 

@@ -44,7 +44,7 @@ export default function toggleImageSliceSync({
     // would move them all to the same image, and the two would keep undoing each other.
     const isInFrameView = syncGroupService
       .getSynchronizersForViewport(viewportId)
-      .some(sync => syncGroupService.getSynchronizerType(sync) === 'frameview');
+      .some(sync => syncGroupService.getSynchronizerType(sync)?.toLowerCase() === 'frameview');
     if (isInFrameView) {
       return;
     }
