@@ -42,7 +42,7 @@
     "test:unit:ci": "pnpm -r run test:unit:ci && pnpm run test:scripts",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "test:e2e": "cross-env TEST_ENV=true pnpm exec playwright test",
-    "test:e2e:coverage": "nyc --reporter=html pnpm run test:e2e:ci",
+    "test:e2e:coverage": "cross-env COVERAGE=true nyc --reporter=html pnpm run test:e2e:ci",
     "test:e2e:ci": "cross-env TEST_ENV=true pnpm exec playwright test",
     "test:e2e:ui": "cross-env TEST_ENV=true pnpm exec playwright test --ui",
     "test:e2e:reporter": "cross-env TEST_ENV=true pnpm exec playwright test --reporter=html",
