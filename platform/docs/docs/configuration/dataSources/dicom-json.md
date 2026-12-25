@@ -82,9 +82,10 @@ A different reader of these files must accept both shapes.
 :::note
 For a multi-frame instance, copy `NumberOfFrames` from the source object. If a
 URL points to a specific frame, the `frame` query parameter is the DICOM frame
-number. The first frame is `frame=1`, as in WADO-RS `/frames/1`. If the URL has
-no `frame` parameter, one instance entry is enough and OHIF loads all the frames
-of the file.
+number. The first frame is `frame=1`, as in WADO-RS `/frames/1`. If a `dicomweb:`,
+`wadouri:` or `dicomfile:` URL has no `frame` parameter, one instance entry is
+enough and OHIF loads all the frames of the file. A `wadors:` URL always points to
+one frame, so it needs one entry per frame.
 :::
 
 Note that at the instance level metadata we are storing both the `metadata` and

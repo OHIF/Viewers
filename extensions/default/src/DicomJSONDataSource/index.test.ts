@@ -59,6 +59,16 @@ describe('DicomJSONDataSource getImageIdsForDisplaySet', () => {
     ]);
   });
 
+  it('replaces the frameNumber of a WADO URL', async () => {
+    const wadoUrl = 'dicomweb:https://host/wado?requestType=WADO&objectUID=1';
+    const imageIds = await getImageIds([`${wadoUrl}&frameNumber=1`], 2);
+
+    expect(imageIds).toEqual([`${wadoUrl}&frame=1`, `${wadoUrl}&frame=2`]);
+    expect(
+      imageIds.map(imageId => Number(metadataProvider.getUIDsFromImageID(imageId).frameNumber))
+    ).toEqual([1, 2]);
+  });
+
   it('leaves URLs that already point to a frame unchanged', async () => {
     const urls = ['dicomweb:https://host/c.dcm?frame=1', 'dicomweb:https://host/c.dcm?frame=2'];
 

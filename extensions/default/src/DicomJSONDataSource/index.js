@@ -300,7 +300,12 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
           // A single entry for a multi-frame file has one URL for every frame.
           const isWholeFile =
             NumberOfFrames > 1 && instances.length === 1 && isUrlWithoutFrame(imageId);
-          imageIds.push(isWholeFile ? appendFrameQueryToImageId(imageId, i + 1) : imageId);
+          // In a WADO URL, frameNumber would hide the frame from the metadata provider.
+          imageIds.push(
+            isWholeFile
+              ? appendFrameQueryToImageId(imageId.replace(/&frameNumber=\d+/, ''), i + 1)
+              : imageId
+          );
         }
       });
 
