@@ -4,6 +4,7 @@ import qs from 'query-string';
 
 import getImageId from '../DicomWebDataSource/utils/getImageId';
 import getDirectURL from '../utils/getDirectURL';
+import { appendFrameQueryToImageId } from '../utils/appendFrameQueryToImageId';
 import { resolveConfigFetchPolicy, fetchConfigJson } from '../utils/secureConfigFetch';
 
 const metadataProvider = OHIF.classes.MetadataProvider;
@@ -26,6 +27,10 @@ let _store = {
   // }
   // }
 };
+
+// Only these loaders read the frame number from a `frame` query parameter.
+const isUrlWithoutFrame = imageId =>
+  /^(dicomweb|wadouri|dicomfile):/.test(imageId) && !/[?&]frame=/.test(imageId);
 
 function wrapSequences(obj) {
   return Object.keys(obj).reduce(
@@ -292,7 +297,14 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
             frame: NumberOfFrames > 1 ? i : undefined,
             config: dicomJsonConfig,
           });
-          imageIds.push(imageId);
+          // A single entry for a multi-frame file has one URL for every frame.
+          const isWholeFile =
+            NumberOfFrames > 1 && instances.length === 1 && isUrlWithoutFrame(imageId);
+          // The metadata provider reads a WADO URL itself, and there frameNumber hides frame.
+          const wholeFileImageId = imageId.includes('requestType=WADO')
+            ? imageId.replace(/&frameNumber=\d+/, '')
+            : imageId;
+          imageIds.push(isWholeFile ? appendFrameQueryToImageId(wholeFileImageId, i + 1) : imageId);
         }
       });
 
