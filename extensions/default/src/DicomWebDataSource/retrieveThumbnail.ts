@@ -1,4 +1,6 @@
-import { HeadersInterface } from '@ohif/core/src/types/RequestHeaders';
+import type { Types } from '@ohif/core';
+
+type HeadersInterface = Types.HeadersInterface;
 
 export type ThumbnailContext = {
   StudyInstanceUID?: string;

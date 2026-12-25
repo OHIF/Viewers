@@ -4,12 +4,13 @@ type AnnotationStats = {
   annotationUID: string;
   toolName: string;
   referencedImageId?: string;
+  modality?: string;
   FrameOfReferenceUID?: string;
   label?: string;
   text?: string;
   /** The annotation's handle points in world coordinates. */
   points?: number[][];
-  cachedStats: Record<string, TargetStats>;
+  measurements: TargetStats[];
   targetIds: string[];
   firstTargetStats: TargetStats | undefined;
 };
@@ -20,7 +21,7 @@ type Options = {
   intervalMs?: number;
   /**
    * When true (default), only resolves once at least one matching annotation has
-   * populated `cachedStats`. Set to false for tools whose source of truth is
+   * a measurement result. Set to false for tools whose source of truth is
    * `data.label`/`data.text` rather than computed stats (e.g. `ArrowAnnotate`),
    * in which case any matching annotation is returned.
    */
@@ -37,24 +38,28 @@ const getAnnotationStats = async (page, options: Options = {}): Promise<Annotati
     const results: AnnotationStats[] = await page.evaluate(
       ({ toolNames }) => {
         const cornerstoneTools = (window as any).cornerstoneTools;
-        const all = cornerstoneTools?.annotation?.state?.getAllAnnotations?.() ?? [];
+        const all = cornerstoneTools.annotation.state.getAnnotations({});
 
         return all
           .filter(a => !toolNames || toolNames.includes(a?.metadata?.toolName))
           .map(a => {
-            const cachedStats = a?.data?.cachedStats ?? {};
-            const targetIds = Object.keys(cachedStats);
+            const measurements = cornerstoneTools.annotation.get(a.annotationUID).getMeasurements();
+            const targetIds = measurements.map(result => result.targetId);
             return {
               annotationUID: a.annotationUID,
               toolName: a.metadata?.toolName,
               referencedImageId: a.metadata?.referencedImageId,
+              modality: a.metadata?.referencedImageId
+                ? window.cornerstone.metaData.get('instance', a.metadata.referencedImageId)
+                    ?.Modality
+                : undefined,
               FrameOfReferenceUID: a.metadata?.FrameOfReferenceUID,
               label: a?.data?.label,
               text: a?.data?.text,
               points: a?.data?.handles?.points,
-              cachedStats,
+              measurements,
               targetIds,
-              firstTargetStats: targetIds.length ? cachedStats[targetIds[0]] : undefined,
+              firstTargetStats: measurements[0],
             };
           });
       },
@@ -71,7 +76,7 @@ const getAnnotationStats = async (page, options: Options = {}): Promise<Annotati
 
   throw new Error(
     `No annotations${toolNames ? ` for tool(s) ${toolNames.join(',')}` : ''}${
-      requireStats ? ' with populated cachedStats' : ''
+      requireStats ? ' with measurement results' : ''
     } found`
   );
 };

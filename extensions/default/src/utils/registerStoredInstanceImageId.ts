@@ -1,8 +1,30 @@
 import OHIF from '@ohif/core';
+import { asArrayFirst } from '@cornerstonejs/utils';
 
 import { setNonEnumerableInstanceProperty } from './dicomWriter';
 
 const metadataProvider = OHIF.classes.MetadataProvider;
+
+/** The fields of a naturalized instance that registering its imageId reads and sets. */
+export type StoredInstance = {
+  StudyInstanceUID?: string;
+  SeriesInstanceUID?: string;
+  SOPInstanceUID?: string;
+  /** The spelling of some older naturalized instances. */
+  SopInstanceUID?: string;
+  /** Not enumerable, so that it is never written as a DICOM attribute. */
+  imageId?: string;
+  /** The local wadouri imageId of an instance with pixel data. */
+  url?: string;
+};
+
+/**
+ * The part of a data source used here. A data source gives one imageId, or a
+ * list of them, for an instance.
+ */
+type ImageIdSource = {
+  getImageIdsForInstance?: (args: { instance: StoredInstance }) => unknown;
+};
 
 /**
  * Gives a just stored instance the imageId that loading it back would use, and
@@ -20,7 +42,10 @@ const metadataProvider = OHIF.classes.MetadataProvider;
  * @param dataSource - the data source it was stored to, when there is one
  * @returns the imageId of the instance, or undefined when none can be determined
  */
-export function registerStoredInstanceImageId(instance, dataSource?): string | undefined {
+export function registerStoredInstanceImageId(
+  instance: StoredInstance | undefined,
+  dataSource?: ImageIdSource
+): string | undefined {
   if (!instance) {
     return undefined;
   }
@@ -31,7 +56,9 @@ export function registerStoredInstanceImageId(instance, dataSource?): string | u
 
   let imageId: string | undefined;
   try {
-    imageId = dataSource?.getImageIdsForInstance?.({ instance });
+    // The first of a list, as for the display sets that read `imageId`.
+    const derived = asArrayFirst(dataSource?.getImageIdsForInstance?.({ instance }));
+    imageId = typeof derived === 'string' ? derived : undefined;
   } catch (error) {
     OHIF.log.debug('Unable to derive the imageId of a stored instance', error);
   }
@@ -60,7 +87,10 @@ export function registerStoredInstanceImageId(instance, dataSource?): string | u
   return imageId;
 }
 
-export function registerStoredInstanceImageIds(instances, dataSource?): void {
+export function registerStoredInstanceImageIds(
+  instances: StoredInstance | StoredInstance[],
+  dataSource?: ImageIdSource
+): void {
   const list = Array.isArray(instances) ? instances : [instances];
   list.forEach(instance => registerStoredInstanceImageId(instance, dataSource));
 }

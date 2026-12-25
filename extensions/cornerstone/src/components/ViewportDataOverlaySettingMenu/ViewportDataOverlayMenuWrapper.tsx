@@ -9,7 +9,6 @@ import {
   useIconPresentation,
 } from '@ohif/ui-next';
 import ViewportDataOverlayMenu from './ViewportDataOverlayMenu';
-import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
 
 type DataOverlayMenuProps = {
   viewportId: string;
@@ -23,7 +22,6 @@ type DataOverlayMenuProps = {
 
 export function ViewportDataOverlayMenuWrapper(props: DataOverlayMenuProps): ReactNode {
   const { viewportId, location, isOpen = false, onOpen, onClose, disabled, ...rest } = props;
-  const { viewportDisplaySets: displaySets } = useViewportDisplaySets(viewportId);
   const { IconContainer, className: iconClassName, containerProps } = useIconPresentation();
 
   const handleOpenChange = (openState: boolean) => {
@@ -80,11 +78,7 @@ export function ViewportDataOverlayMenuWrapper(props: DataOverlayMenuProps): Rea
         alignOffset={0}
         sideOffset={5}
       >
-        <ViewportDataOverlayMenu
-          className="w-full"
-          viewportId={viewportId}
-          displaySets={displaySets}
-        />
+        <ViewportDataOverlayMenu viewportId={viewportId} />
       </PopoverContent>
     </Popover>
   );

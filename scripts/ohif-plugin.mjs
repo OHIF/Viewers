@@ -24,25 +24,70 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 export const CONFIG_PATH = path.join(REPO_ROOT, 'platform', 'app', 'pluginConfig.json');
 export const SCHEMA_PATH = path.join(REPO_ROOT, 'platform', 'app', 'pluginConfig.schema.json');
 const APP_SRC_DIR = path.join(REPO_ROOT, 'platform', 'app', 'src');
-const WRITE_PLUGIN_IMPORTS = path.join(REPO_ROOT, 'platform', 'app', '.rspack', 'writePluginImportsFile.js');
+const WRITE_PLUGIN_IMPORTS = path.join(
+  REPO_ROOT,
+  'platform',
+  'app',
+  '.rspack',
+  'writePluginImportsFile.js'
+);
 
-// Packages the host must own as singletons (the dedupe-alias set in .rspack/resolveConfig.js:
-// react, react-dom, react/jsx-runtime resolve under the react/react-dom
-// directories). A copy inside a directory-linked plugin's own node_modules
-// can still be picked up through subpath imports (e.g. react-dom/client),
-// which the exact-match aliases do not cover — so doctor warns on presence.
-export const HOST_SINGLETON_PACKAGES = [
-  'react',
-  'react-dom',
-  '@ohif/core',
-  '@ohif/ui-next',
-  '@cornerstonejs/core',
-  '@cornerstonejs/tools',
-  'react-router',
-  'react-router-dom',
-  'i18next',
-  'react-i18next',
-];
+// The package a specifier names: '@scope/name' or 'name' ('react/jsx-runtime'
+// -> 'react').
+export const packageOf = spec =>
+  spec
+    .split('/')
+    .slice(0, spec.startsWith('@') ? 2 : 1)
+    .join('/');
+
+// The specifiers the host's dedupe aliases (.rspack/resolveConfig.js) send to
+// its own copy, from any importer: bare package names, plus react/jsx-runtime.
+export const DEDUPED_SPECIFIERS = Object.keys(
+  createRequire(import.meta.url)(path.join(REPO_ROOT, '.rspack', 'resolveConfig.js')).dedupeAlias
+).map(key => key.replace(/\$$/, ''));
+
+// Packages the host owns as singletons: the packages of those aliases. A copy
+// in a directory-linked plugin's own node_modules (React for the template's
+// tests, the host's packages for typed APIs) is fine for bare imports; only a
+// subpath import (e.g. react-dom/client) reaches it, which doctor reports.
+export const HOST_SINGLETON_PACKAGES = [...new Set(DEDUPED_SPECIFIERS.map(packageOf))];
+
+// Runtime imports in a plugin's src/: { file, line, spec }. Declaration files
+// and type-only imports are skipped; the compiler erases them before bundling.
+const IMPORT_RE =
+  /\b(?:(import|export)(\s+type\b)?([\w$*\s{},]*?)\bfrom\s*|import\s*\(\s*|import\s+|require\s*\(\s*)['"]([^'"\n]+)['"]/g;
+export function runtimeImports(srcDir) {
+  const found = [];
+  const walk = dir => {
+    for (const dirent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, dirent.name);
+      if (dirent.isDirectory()) {
+        if (dirent.name !== 'node_modules') walk(full);
+        continue;
+      }
+      if (!/\.[cm]?[jt]sx?$/.test(dirent.name) || /\.d\.[cm]?ts$/.test(dirent.name)) continue;
+      const text = fs.readFileSync(full, 'utf8');
+      for (const match of text.matchAll(IMPORT_RE)) {
+        const [, , typeKeyword, clause = '', spec] = match;
+        const lineStart = text.lastIndexOf('\n', match.index) + 1;
+        if (/^\s*(\/\/|\/\*|\*)/.test(text.slice(lineStart, match.index))) continue;
+        const named = /^\s*\{([^}]*)\}\s*$/.exec(clause);
+        const allTypes =
+          named &&
+          named[1].split(',').some(part => part.trim()) &&
+          named[1].split(',').every(part => !part.trim() || /^type\s/.test(part.trim()));
+        if (typeKeyword || allTypes) continue;
+        found.push({
+          file: path.relative(path.dirname(srcDir), full).split(path.sep).join('/'),
+          line: text.slice(0, match.index).split('\n').length,
+          spec,
+        });
+      }
+    }
+  };
+  if (fs.existsSync(srcDir)) walk(srcDir);
+  return found;
+}
 
 export const readConfig = (configPath = CONFIG_PATH) =>
   JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -576,20 +621,41 @@ export function cmdDoctor(args, ctx = defaultCtx()) {
     }
   }
 
-  // (d2) a directory-linked plugin carrying its own copy of a
-  // host-singleton package can duplicate it through subpath imports
-  // (e.g. react-dom/client) that the exact-match dedupe aliases do not cover.
+  // (d2) host-singleton packages in a directory-linked plugin. Its own copies
+  // (devDependencies for tests and types) are fine: the dedupe aliases send
+  // its bare imports to the host's copy. A subpath import (e.g.
+  // react-dom/client) is not aliased and loads the plugin's copy, so name each
+  // one that reaches a local copy. A host package in `dependencies` would also
+  // be installed for everyone who installs the plugin.
   for (const { entry, source } of resolved) {
     if (source.kind !== 'directory') continue;
+    const pkg = readJsonSafe(path.join(source.dir, 'package.json')) || {};
+    const inDependencies = HOST_SINGLETON_PACKAGES.filter(name => (pkg.dependencies || {})[name]);
+    if (inDependencies.length) {
+      warn(
+        `${entry.packageName} lists ${inDependencies.join(', ')} in dependencies — host ` +
+          `packages belong in peerDependencies (and in devDependencies when tests or types ` +
+          `need them)`
+      );
+    }
     const locals = HOST_SINGLETON_PACKAGES.filter(name =>
       fs.existsSync(path.join(source.dir, 'node_modules', name))
     );
-    if (locals.length) {
+    if (!locals.length) continue;
+    const reaching = runtimeImports(path.join(source.dir, 'src')).filter(
+      ({ spec }) => !DEDUPED_SPECIFIERS.includes(spec) && locals.includes(packageOf(spec))
+    );
+    for (const { file, line, spec } of reaching) {
       warn(
-        `${entry.packageName}: its node_modules contains host-singleton package(s) ` +
-          `${locals.join(', ')} — subpath imports (e.g. react-dom/client) can load the local ` +
-          `copy instead of the host's; declare them as peerDependencies and remove the local ` +
-          `install (template .npmrc uses auto-install-peers=false)`
+        `${entry.packageName}: ${file}:${line} imports "${spec}", which loads the plugin's own ` +
+          `${packageOf(spec)}, not the host's: only the bare "${packageOf(spec)}" resolves to ` +
+          `the host's copy`
+      );
+    }
+    if (!reaching.length) {
+      ok(
+        `${entry.packageName}: no runtime import in src/ reaches its own ${locals.join(', ')}; ` +
+          `bare imports resolve to the host's copies`
       );
     }
   }

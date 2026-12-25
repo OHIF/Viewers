@@ -1,22 +1,33 @@
-import React from 'react';
-import { ExtensionManager } from '@ohif/core';
+import React, { useEffect } from 'react';
 import { OHIFCornerstoneSRContainer } from './OHIFCornerstoneSRContainer';
 
-function OHIFCornerstoneSRTextViewport(props: withAppTypes) {
-  const { displaySets } = props;
+/** The content tree of a report, as text. A report stored without content says so. */
+function OHIFCornerstoneSRTextViewport(props: {
+  displaySets: AppTypes.DisplaySet[];
+  onViewportReady?: () => void;
+}) {
+  const { displaySets, onViewportReady } = props;
   const displaySet = displaySets[0];
-  const instance = displaySet.instances[0];
+  const instance = displaySet?.instance ?? displaySet?.instances?.[0];
+
+  useEffect(() => {
+    if (displaySet) {
+      onViewportReady?.();
+    }
+  }, [displaySet, onViewportReady]);
 
   return (
     <div className="text-foreground relative flex h-full w-full flex-col overflow-auto p-4">
       <div>
-        {/* The root level is always a container */}
-        <OHIFCornerstoneSRContainer container={instance} />
+        {instance?.ContentSequence ? (
+          // The root level is always a container
+          <OHIFCornerstoneSRContainer container={instance} />
+        ) : (
+          <div data-cy="sr-no-content">This report has no content.</div>
+        )}
       </div>
     </div>
   );
 }
-
-
 
 export default OHIFCornerstoneSRTextViewport;

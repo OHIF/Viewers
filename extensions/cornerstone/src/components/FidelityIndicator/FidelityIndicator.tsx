@@ -42,7 +42,8 @@ function causeSummary(
   const known: Record<string, string> = {
     deviceTextureLimit: t('CauseDeviceLimit'),
     memoryBudget: t('CauseMemoryBudget'),
-    performanceTarget: t('CausePerformance'),
+    performanceTarget:
+      state.transient === false ? t('CausePerformanceLimit') : t('CausePerformance'),
     incompleteLoad: t('CauseIncompleteLoad'),
     missingFrames: t('CauseMissingFrames'),
     lossyDecode: t('CauseLossyDecode'),

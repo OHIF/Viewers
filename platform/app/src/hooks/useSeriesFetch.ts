@@ -1,22 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useAppConfig } from '@state';
 import { utils } from '@ohif/core';
-import { thumbnailNoImageModalities } from '@ohif/core/src/utils/thumbnailNoImageModalities';
 import {
   PreviewThumbnailStatusState,
   type PreviewThumbnailStatus,
   type StudyRow,
 } from '@ohif/ui-next';
 
+const { thumbnailNoImageModalities } = utils;
+
 // A series row carries arbitrary DICOM fields plus the thumbnail status this
 // panel tracks. Only the latter is typed; the rest stays open.
 type PreviewSeries = Record<string, any> & { thumbnailStatus: PreviewThumbnailStatus };
+
+/** Series rows, with the study row and data source they were loaded for. */
+type LoadedSeries = {
+  dataSource: any;
+  selected: StudyRow | null;
+  series: PreviewSeries[];
+};
+
+// One shared array, so renders without rows return the same reference.
+const NO_SERIES: PreviewSeries[] = [];
 
 // Series rows may carry the UID under either casing depending on the data
 // source; read it through one place so callers can't forget a variant.
 function getSeriesUID(row: Record<string, any>): string | undefined {
   return row.seriesInstanceUid || row.SeriesInstanceUID;
+}
+
+/** Releases a blob URL. Any other thumbnail URL belongs to the server. */
+function revokeBlobUrl(src: string | null): void {
+  if (!src?.startsWith('blob:')) {
+    return;
+  }
+  try {
+    URL.revokeObjectURL(src);
+  } catch {}
 }
 
 /**
@@ -61,7 +82,7 @@ async function loadPreviewSeries({
   sortBySeriesDate,
   maxParallelRequests,
   setSeries,
-  ownedBlobUrlsRef,
+  ownedBlobUrls,
 }: {
   selected: StudyRow | null;
   dataSource: any;
@@ -69,11 +90,10 @@ async function loadPreviewSeries({
   sortBySeriesDate: ((rows: any[]) => any[]) | undefined;
   maxParallelRequests: number;
   setSeries: SetSeries;
-  ownedBlobUrlsRef: { current: string[] };
+  ownedBlobUrls: string[];
 }): Promise<void> {
   const studyInstanceUID = (selected as any)?.studyInstanceUid;
   if (!studyInstanceUID) {
-    setSeries([]);
     return;
   }
 
@@ -116,13 +136,13 @@ async function loadPreviewSeries({
       } catch {
         src = null;
       }
-      // Track ownership of blob URLs before the abort check so URLs that
-      // arrive just after abort are still revoked on cleanup.
-      if (src?.startsWith('blob:')) {
-        ownedBlobUrlsRef.current.push(src);
-      }
       if (signal.aborted) {
+        // The cleanup of this run is over, so nothing else would revoke the URL.
+        revokeBlobUrl(src);
         return;
+      }
+      if (src?.startsWith('blob:')) {
+        ownedBlobUrls.push(src);
       }
       setSeries(prev =>
         prev.map(seriesItem => {
@@ -152,9 +172,13 @@ async function loadPreviewSeries({
  * Fetches the series for the selected study and, where applicable, their
  * thumbnails, exposing the resulting list and an image-error handler.
  *
+ * The list is empty until the search for the current study and data source
+ * returns, so rows never appear next to a study they do not belong to.
+ *
  * Owns the blob-URL lifecycle for thumbnails produced by the `fetch` strategy:
- * every created `blob:` URL is tracked and revoked on study change / unmount,
- * and `onThumbnailImageError` revokes a single failed thumbnail's URL.
+ * every created `blob:` URL is revoked on study change / unmount, or on arrival
+ * when it comes in after that, and `onThumbnailImageError` revokes a single
+ * failed thumbnail's URL.
  */
 export function useSeriesFetch({
   dataSource,
@@ -166,11 +190,7 @@ export function useSeriesFetch({
   series: PreviewSeries[];
   onThumbnailImageError: (seriesUID: string) => void;
 } {
-  const [series, setSeries] = useState<PreviewSeries[]>([]);
-  // Blob URLs created by this panel (via the `fetch` thumbnail strategy).
-  // Tracked so we can URL.revokeObjectURL them on study change / unmount —
-  // otherwise every fetched series leaks one blob worth of memory.
-  const ownedBlobUrlsRef = useRef<string[]>([]);
+  const [loaded, setLoaded] = useState<LoadedSeries | null>(null);
   const [appConfig] = useAppConfig();
   const { sortBySeriesDate } = utils as any;
 
@@ -186,52 +206,62 @@ export function useSeriesFetch({
     // CS3D's imageLoadPoolManager.maxNumRequests.thumbnail.
     const maxParallelRequests = Math.max(1, appConfig?.maxNumRequests?.thumbnail ?? 5);
 
+    // Blob URLs this run received (via the `fetch` thumbnail strategy). Without
+    // revoking them, every fetched series leaks one blob worth of memory. Each
+    // run has its own list, so ending one leaves the URLs of the next alone.
+    const ownedBlobUrls: string[] = [];
+
     void loadPreviewSeries({
       selected,
       dataSource,
       signal,
       sortBySeriesDate,
       maxParallelRequests,
-      setSeries,
-      ownedBlobUrlsRef,
+      setSeries: next =>
+        setLoaded(prev => ({
+          dataSource,
+          selected,
+          series: typeof next === 'function' ? next(prev?.series ?? NO_SERIES) : next,
+        })),
+      ownedBlobUrls,
     });
 
     return () => {
       abortController.abort();
-      // Revoke blob URLs this run created. Safe even though the old series
-      // may still be in the DOM briefly: revokeObjectURL only invalidates
-      // future loads, the already-rendered <img> keeps its pixels.
-      const urls = ownedBlobUrlsRef.current;
-      ownedBlobUrlsRef.current = [];
-      urls.forEach(url => {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {}
-      });
+      // Drop the rows with their URLs. Otherwise selecting this study again
+      // would show them with dead images until its new search returns.
+      setLoaded(null);
+      ownedBlobUrls.forEach(revokeBlobUrl);
     };
   }, [dataSource, selected, sortBySeriesDate, appConfig?.maxNumRequests?.thumbnail]);
 
+  // Hide stale rows on the first render, before the effect cleans up. Two
+  // data sources can hold the same study and each new row starts a search.
+  const series =
+    loaded && loaded.dataSource === dataSource && loaded.selected === selected
+      ? loaded.series
+      : NO_SERIES;
+
   const onThumbnailImageError = (seriesUID: string) => {
-    setSeries(prevSeriesList =>
-      prevSeriesList.map(seriesItem => {
-        if (getSeriesUID(seriesItem) !== seriesUID) {
-          return seriesItem;
-        }
-        const thumbnailStatus = seriesItem.thumbnailStatus as PreviewThumbnailStatus | undefined;
-        if (
-          thumbnailStatus?.status === PreviewThumbnailStatusState.Ready &&
-          thumbnailStatus.src?.startsWith('blob:')
-        ) {
-          try {
-            URL.revokeObjectURL(thumbnailStatus.src);
-          } catch {}
-        }
-        return {
-          ...seriesItem,
-          thumbnailStatus: { status: PreviewThumbnailStatusState.NotAvailable },
-        };
-      })
-    );
+    // Each search makes fresh rows, even on a return visit to the same study.
+    // Handle a late error only for the row that rendered the failed image.
+    const failed = series.find(row => getSeriesUID(row) === seriesUID);
+    if (!failed) {
+      return;
+    }
+    if (failed.thumbnailStatus.status === PreviewThumbnailStatusState.Ready) {
+      revokeBlobUrl(failed.thumbnailStatus.src);
+    }
+    setLoaded(prev => {
+      if (!prev?.series.includes(failed)) {
+        return prev;
+      }
+      const thumbnailStatus = { status: PreviewThumbnailStatusState.NotAvailable };
+      return {
+        ...prev,
+        series: prev.series.map(row => (row === failed ? { ...row, thumbnailStatus } : row)),
+      };
+    });
   };
 
   return { series, onThumbnailImageError };

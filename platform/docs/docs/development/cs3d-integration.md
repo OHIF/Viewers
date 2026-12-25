@@ -8,7 +8,11 @@ summary: How to test OHIF against specific Cornerstone3D branches or versions, b
 # Cornerstone3D Integration Testing
 
 OHIF can be tested against a specific Cornerstone3D (CS3D) branch or published version.
-This is useful for:
+The viewer requires Cornerstone 6. While testing a beta, use its exact published
+version. The stable ranges below illustrate how to select a release once one
+is available.
+
+Use this workflow for
 
 - Validating OHIF changes against unreleased CS3D features
 - Upgrading CS3D versions with automated testing
@@ -30,7 +34,7 @@ CS3D_REF: main
 or
 
 ```
-CS3D_REF: 5.10.6
+CS3D_REF: 6.0.0-beta.31
 ```
 
 The line itself is the request. There is no label, and there is no default: a PR with no
@@ -98,23 +102,23 @@ run the ordinary suite.
 | Input | Behavior |
 |-------|----------|
 | *(empty)* | Run the ordinary suite against the pinned CS3D version |
-| `5.10.6` | Install exact version 5.10.6 |
-| `5.11.0-beta.1` | Install exact prerelease |
-| `5.10.x` | Install latest 5.10.x release |
-| `5.x` | Install latest published 5.x release |
-| `4.19+` | Install the latest 4.19.0 or later release within major version 4 |
+| `6.0.0` | Install exact version 6.0.0 |
+| `6.0.0-beta.31` | Install exact prerelease |
+| `6.0.x` | Install latest 6.0.x release |
+| `6.x` | Install latest published 6.x release |
+| `6.0+` | Install the latest 6.0.0 or later release within major version 6 |
 | `main` | Clone and build the `cornerstonejs/cornerstone3D` `main` branch from source |
 
-The version forms are exactly these five: `5.10.6`, `5.11.0-beta.1`, `5.10.x`, `5.x` and
-`4.19+`. A value that is written only from digits, dots, `x` and `+`, and that is not one of
+The version forms are exactly these five: `6.0.0`, `6.0.0-beta.31`, `6.0.x`, `6.x` and
+`6.0+`. A value that is written only from digits, dots, `x` and `+`, and that is not one of
 the five, is rejected by the gate with a message that names the accepted forms. A two-part
-number such as `5.10` is the common mistake: write `5.10.x` for the latest 5.10 release, or
+number such as `6.0` is the common mistake: write `6.0.x` for the latest 6.0 release, or
 name the exact release. A branch whose name merely starts with a digit, such as
-`5.x-backport`, is still treated as a branch.
+`6.x-backport`, is still treated as a branch.
 
 ### Branch vs Version Behavior
 
-**Version path** (e.g., `5.x`, `5.10.6`):
+**Version path** (e.g., `6.x`, `6.0.0`):
 - Installs OHIF dependencies normally
 - Updates all `@cornerstonejs/*` versions in workspace package.json files
 - Re-installs to fetch the specified versions from npm
@@ -178,7 +182,7 @@ and it has no `BUILD_ID`.
 The CircleCI job sees the PR only when the branch has an open PR at the start of the
 pipeline; re-run the pipeline after you open the PR, or after you change the line.
 
-A branch build adds the CS3D install and build to each job. The Cypress job runs on 8
+A branch build adds the CS3D install and build to each job. The Cypress job runs on 3
 parallel containers, and each container builds CS3D.
 
 #### The Netlify deploy preview
@@ -194,7 +198,7 @@ What a PR author and a reviewer can expect from `deploy-preview-<N>`:
 - A version line: the pins move to that version. A branch line: the build clones, builds and
   links that branch of `cornerstonejs/cornerstone3D`. The build takes longer, because it also
   installs and builds CS3D; keep the total under the build time limit of the Netlify site.
-- A rejected line, for example `CS3D_REF: 5.10`, fails the deploy preview.
+- A rejected line, for example `CS3D_REF: 6.0`, fails the deploy preview.
 - When the build cannot read the PR body (for example because of the GitHub rate limit), the
   deploy preview uses the pinned CS3D, and the deploy log shows a warning. A PR with no line
   does not fail for that reason. A PR that needs an unreleased CS3D API still fails on its
@@ -230,20 +234,20 @@ versions, so that the build cache does not keep the CS3D of the PR.
 Once the CS3D change is released, change the line rather than deleting it:
 
 ```
-CS3D_REF: feat/my-feature now 5.10.6
+CS3D_REF: feat/my-feature now 6.0.0
 ```
 
 The version after `now` is a **record, not a request**. On every run the workflow compares
 it against the version this repo pins and keeps whichever is newer, so the line can never
-drag the pin backwards. A line still saying `now 5.10.6` in a repo that has moved on to
-5.11.0 tests 5.11.0.
+drag the pin backwards. A line still saying `now 6.0.0` in a repo that has moved on to
+6.1.0 tests 6.1.0.
 
 That is what lets the line stay in place as history: the branch name remains visible as the
 reason the pinned version moved, and once the repo pins that version or something newer the
 line stops changing the run — no rewrite and no reinstall. The merge
 guard also passes, because what the PR depends on is a published release.
 
-The version after `now` must be one concrete release, such as `5.10.6` or `5.11.0-beta.1`.
+The version after `now` must be one concrete release, such as `6.0.0` or `6.0.0-beta.31`.
 A range is rejected, because it would resolve to a different version on a later run and the
 record would stop meaning what it said.
 
@@ -280,7 +284,9 @@ recorded in workflow annotations (`::notice::` messages). To apply the version u
 
 1. After the PR is approved and the version test passes, note the tested version from the logs
 2. Run `node .scripts/cs3d-set-version.mjs <version>` locally or as part of the merge process
-3. Commit the updated package.json files
+3. Run `pnpm run install:update-lockfile`, then `pnpm install --frozen-lockfile`.
+4. Rerun the tests. Check 4D playback and switch studies during an active load.
+   Commit the manifests and lockfile together.
 
 ## Local Development
 
@@ -324,20 +330,20 @@ yarn cs3d:unlink
 
 ### Wildcard Versions
 
-The `cs3d-resolve-version.mjs` script resolves patterns like `5.x` or `5.10.x`:
+The `cs3d-resolve-version.mjs` script resolves patterns like `6.x` or `6.0.x`:
 
 ```bash
-node .scripts/cs3d-resolve-version.mjs 5.x
-# prints: 5.10.6  (or whatever the latest 5.x release is)
+node .scripts/cs3d-resolve-version.mjs 6.x
+# prints: 6.0.0  (or whatever the latest 6.x release is)
 ```
 
 ### Updating All CS3D Versions
 
 ```bash
-node .scripts/cs3d-set-version.mjs 5.10.6
+node .scripts/cs3d-set-version.mjs 6.0.0
 # Updates all @cornerstonejs/* dependencies across the workspace
 
-node .scripts/cs3d-set-version.mjs 5.10.6 --only-if-newer
+node .scripts/cs3d-set-version.mjs 6.0.0 --only-if-newer
 # Same, but refuses to move the pin backwards
 ```
 

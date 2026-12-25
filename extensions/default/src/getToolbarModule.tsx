@@ -1,3 +1,4 @@
+import type { Types } from '@ohif/core';
 import { utils } from '@ohif/ui-next';
 
 import ToolbarLayoutSelectorWithServices from './Toolbar/ToolbarLayoutSelector';
@@ -12,7 +13,10 @@ import { ToolBoxButtonGroupWrapper, ToolBoxButtonWrapper } from './Toolbar/ToolB
 import { ToolButtonWrapper } from './Toolbar/ToolButtonWrapper';
 import { Toolbar } from './Toolbar';
 
-export default function getToolbarModule({ commandsManager, servicesManager }: withAppTypes) {
+export default function getToolbarModule({
+  commandsManager,
+  servicesManager,
+}: Types.Extensions.ExtensionParams) {
   const { cineService } = servicesManager.services;
   return [
     // new

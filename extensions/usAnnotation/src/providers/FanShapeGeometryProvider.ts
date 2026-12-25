@@ -1,15 +1,12 @@
-import getInstanceByImageId from '../getInstanceByImageId';
+import { metaData } from '@cornerstonejs/core';
 
 class FanShapeGeometryProvider {
-  services;
-  constructor(services) {
-    this.services = services;
-  }
   get(query, imageId) {
     if (query !== 'ultrasoundFanShapeGeometry') {
       return null;
     }
-    const instance = getInstanceByImageId(this.services, imageId);
+    // The instance of the image, from the metadata of its image id.
+    const instance = metaData.get('instance', imageId);
     // here you can add your logic to retrieve the fan shape geometry
     // based on the instance or imageId
     // The value returned should be an object with the following structure:

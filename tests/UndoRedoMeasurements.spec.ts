@@ -7,7 +7,7 @@ import {
   press,
   readWhenSettled,
   test,
-  visitStudy,
+  visitStudyOptions,
   waitForAnnotationCompleted,
   waitForViewportNotBlank,
   waitForViewportsRendered,
@@ -66,7 +66,7 @@ async function drawLength(page: Page, viewport: IViewportPageObject, [start, end
 
 test.beforeEach(
   async ({ page, mainToolbarPageObject, rightPanelPageObject, viewportPageObject }) => {
-    await visitStudy(page, STUDY_UID, 'viewer', 2000);
+    await visitStudyOptions(page, STUDY_UID, { waitForNetworkIdle: false });
     await waitForViewportNotBlank({ page });
 
     await rightPanelPageObject.toggle();
@@ -167,6 +167,11 @@ test('should undo and redo a measurement deleted from the panel', async ({
   await expect(rows, 'Expected undo to bring the deleted row back').toHaveCount(1);
   await expect(viewport.nthAnnotation(0).locator).toBeVisible();
   await expect(lengthValueAt(rightPanelPageObject, 0)).toHaveText(drawnValue);
+
+  // The measurement is unsaved again, so leaving the viewer asks first.
+  await page.getByTestId('return-to-work-list').click();
+  await page.getByTestId('keep-editing').click();
+  await expect(rows).toHaveCount(1);
 
   await mainToolbarPageObject.redo.click();
   await expect(rows, 'Expected redo to delete the row again').toHaveCount(0);

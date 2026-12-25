@@ -99,7 +99,6 @@ const renderRangeSetting = option => {
           value={option.value}
           onChange={value => option.onChange?.(value)}
           allowNumberEdit={true}
-          inputClassName="ml-1 w-4/5 cursor-pointer"
         />
       </div>
     </div>

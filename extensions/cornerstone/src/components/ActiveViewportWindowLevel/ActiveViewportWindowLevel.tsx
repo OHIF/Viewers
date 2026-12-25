@@ -1,23 +1,8 @@
-import React, { ReactElement } from 'react';
+import React from 'react';
 import { useViewportGrid } from '@ohif/ui-next';
-import ViewportWindowLevel from '../ViewportWindowLevel/ViewportWindowLevel';
+import ViewportWindowLevel from '../ViewportWindowLevel';
 
-const ActiveViewportWindowLevel = ({ servicesManager }: withAppTypes): ReactElement<any> => {
-  const [viewportGrid] = useViewportGrid();
-  const { activeViewportId } = viewportGrid;
-
-  return (
-    <>
-      {activeViewportId && (
-        <ViewportWindowLevel
-          servicesManager={servicesManager}
-          viewportId={activeViewportId}
-        />
-      )}
-    </>
-  );
-};
-
-
-
-export default ActiveViewportWindowLevel;
+export default function ActiveViewportWindowLevel() {
+  const [{ activeViewportId }] = useViewportGrid();
+  return activeViewportId ? <ViewportWindowLevel viewportId={activeViewportId} /> : null;
+}

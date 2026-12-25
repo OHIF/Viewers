@@ -1,88 +1,33 @@
 import { useState, useEffect } from 'react';
 import debounce from 'lodash.debounce';
-import { roundNumber } from '@ohif/core/src/utils';
-import { SegmentationData } from '../services/SegmentationService/SegmentationService';
 import { useSystem } from '@ohif/core';
 
-function mapSegmentationToDisplay(segmentation, customizationService) {
-  const { label, segments } = segmentation;
+import type { SegmentationData } from '../services/SegmentationService/SegmentationService';
+import { segmentDisplayText } from '../utils/segmentDisplayText';
 
-  // Get the readable text mapping once
-  const readableTextMap = customizationService.getCustomization('panelSegmentation.readableText');
-
-  // Helper function to recursively map cachedStats to readable display text
-  function mapStatsToDisplay(stats, indent = 0) {
-    const primary = [];
-    const indentation = '  '.repeat(indent);
-
-    for (const key in stats) {
-      if (Object.prototype.hasOwnProperty.call(stats, key)) {
-        const value = stats[key];
-        const readableText = readableTextMap?.[key];
-
-        if (!readableText) {
-          continue;
-        }
-
-        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-          // Add empty row before category (except for the first category)
-          if (primary.length > 0) {
-            primary.push('');
-          }
-          // Add category title
-          primary.push(`${indentation}${readableText}`);
-          // Recursively handle nested objects
-          primary.push(...mapStatsToDisplay(value, indent + 1));
-        } else {
-          // For non-nested values, don't add empty rows
-          primary.push(`${indentation}${readableText}: ${roundNumber(value, 2)}`);
-        }
-      }
+/** A segmentation with each segment's selection and description, for lists outside a pane. */
+function toListedSegmentation(
+  segmentation: SegmentationData,
+  readableText: Record<string, string> | undefined
+): SegmentationData {
+  const segments = {};
+  for (const [key, segment] of Object.entries(segmentation.segments)) {
+    if (!segment) {
+      continue;
     }
-
-    return primary;
-  }
-
-  // Get customization for display text mapping
-  const displayTextMapper = segment => {
-    const defaultDisplay = {
-      primary: [],
-      secondary: [],
-    };
-
-    // If the segment has cachedStats, map it to readable text
-    if (segment.cachedStats) {
-      const primary = mapStatsToDisplay(segment.cachedStats);
-      defaultDisplay.primary = primary;
-    }
-
-    return defaultDisplay;
-  };
-
-  const updatedSegments = {};
-
-  Object.entries(segments).forEach(([segmentIndex, segment]) => {
-    updatedSegments[segmentIndex] = {
+    segments[key] = {
       ...segment,
-      displayText: displayTextMapper(segment),
+      active: segmentation.activeSegmentIndex === Number(key),
+      displayText: segmentDisplayText(segment.cachedStats, readableText),
     };
-  });
-
-  // Map the segments and apply the display text mapper
-  return {
-    ...segmentation,
-    label,
-    segments: updatedSegments,
-  };
+  }
+  return { ...segmentation, segments };
 }
 
 /**
- * Custom hook that provides segmentation data.
- * @param options - The options object.
- * @param options.servicesManager - The services manager object.
- * @param options.subscribeToDataModified - Whether to subscribe to segmentation data modifications.
- * @param options.debounceTime - Debounce time in milliseconds for updates.
- * @returns An array of segmentation data.
+ * Every segmentation of the session, whatever pane shows it.
+ * @param options.subscribeToDataModified - also refresh after edits of the data
+ * @param options.debounceTime - debounce of the refreshes, in milliseconds
  */
 export function useSegmentations(options?: {
   subscribeToDataModified?: boolean;
@@ -96,18 +41,14 @@ export function useSegmentations(options?: {
 
   useEffect(() => {
     const update = () => {
-      const segmentations = segmentationService.getSegmentations();
-
-      if (!segmentations?.length) {
-        setSegmentations([]);
-        return;
-      }
-
-      const mappedSegmentations = segmentations.map(segmentation =>
-        mapSegmentationToDisplay(segmentation, customizationService)
+      const readableText = customizationService.getCustomization(
+        'panelSegmentation.readableText'
+      ) as Record<string, string> | undefined;
+      setSegmentations(
+        segmentationService
+          .getSegmentations()
+          .map(segmentation => toListedSegmentation(segmentation, readableText))
       );
-
-      setSegmentations(mappedSegmentations);
     };
 
     const debouncedUpdate =
@@ -115,30 +56,21 @@ export function useSegmentations(options?: {
 
     update();
 
-    const subscriptions = [
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-        debouncedUpdate
-      ),
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REMOVED,
-        debouncedUpdate
-      ),
+    const { EVENTS } = segmentationService;
+    const events = [
+      EVENTS.SEGMENTATION_ADDED,
+      EVENTS.SEGMENTATION_MODIFIED,
+      EVENTS.SEGMENTATION_REMOVED,
+      ...(subscribeToDataModified ? [EVENTS.SEGMENTATION_DATA_MODIFIED] : []),
     ];
-
-    if (subscribeToDataModified) {
-      subscriptions.push(
-        segmentationService.subscribe(
-          segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
-          debouncedUpdate
-        )
-      );
-    }
+    const subscriptions = events.map(event =>
+      segmentationService.subscribe(event, debouncedUpdate)
+    );
 
     return () => {
       subscriptions.forEach(subscription => subscription.unsubscribe());
       if (debounceTime > 0) {
-        debouncedUpdate.cancel();
+        (debouncedUpdate as ReturnType<typeof debounce>).cancel();
       }
     };
   }, [segmentationService, customizationService, debounceTime, subscribeToDataModified]);

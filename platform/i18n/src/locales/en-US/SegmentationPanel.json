@@ -1,4 +1,10 @@
 {
+  "Read-only": "Read-only",
+  "Read-only {{kind}}": "Read-only {{kind}}",
+  "Unsaved changes": "Unsaved changes",
+  "Saved": "Saved",
+  "Delete segmentation?": "Delete segmentation?",
+  "Unsaved changes to this segmentation will be lost.": "Unsaved changes to this segmentation will be lost.",
   "Active": "Active",
   "Add new segmentation": "Add new segmentation",
   "Add segment": "Add segment",
@@ -66,5 +72,9 @@
   "Add segment to enable this tool": "Add segment to enable this tool",
   "Segment Bidirectional": "Segment Bidirectional",
   "Draw a segment before using bidirectional measurement": "Draw a segment before using bidirectional measurement",
+  "Could not measure this segment. Try again.": "Could not measure this segment. Try again.",
+  "No long and short axis at right angles were found in this segment.": "No long and short axis at right angles were found in this segment.",
+  "No long and short axis at right angles were found in this segment. Its outdated measurement was removed.": "No long and short axis at right angles were found in this segment. Its outdated measurement was removed.",
+  "Segment changed": "Segment changed",
   "No description": "No description"
 }

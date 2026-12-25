@@ -112,7 +112,7 @@ const SegmentationExpandedContent = ({ children }: { children: React.ReactNode }
 
 // Main compound component
 const SegmentationExpandedRoot = ({ children }) => {
-  const { data, activeSegmentationId, onSegmentationClick, mode, segmentationRepresentationTypes } =
+  const { data, activeSegmentationId, mode, segmentationRepresentationTypes } =
     useSegmentationTableContext('SegmentationExpanded');
 
   const { ref: scrollableContainerRef, maxHeight } = useDynamicMaxHeight(data);
@@ -150,7 +150,6 @@ const SegmentationExpandedRoot = ({ children }) => {
                   segmentation={segmentationInfo.segmentation}
                   representation={segmentationInfo.representation}
                   isActive={isActive}
-                  onSegmentationClick={onSegmentationClick}
                 >
                   {children}
                 </SegmentationExpandedProvider>

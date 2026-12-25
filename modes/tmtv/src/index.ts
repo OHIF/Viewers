@@ -1,4 +1,3 @@
-import { classes } from '@ohif/core';
 import {
   isValidMode,
   layoutTemplate,
@@ -11,13 +10,10 @@ import i18n from 'i18next';
 import { id } from './id.js';
 import initToolGroups, { toolGroupIds } from './initToolGroups.js';
 import setCrosshairsConfiguration from './utils/setCrosshairsConfiguration.js';
-import setFusionActiveVolume from './utils/setFusionActiveVolume.js';
-
-const { MetadataProvider } = classes;
 
 export const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   thumbnailList: '@ohif/extension-default.panelModule.seriesList',
 };
 
@@ -43,37 +39,29 @@ export const extensionDependencies = {
 
 /**
  * Extends the basic mode enter (tool groups, toolbar, tool group additions)
- * with the TMTV specifics: the fusion viewport crosshairs/active-volume
- * configuration and the PT VOI hanging protocol attribute.
+ * with the TMTV specifics: the crosshairs slab of the fusion panes and the PT
+ * VOI hanging protocol attribute. The ROIs of the fusion panes measure the
+ * PET through their tool configuration (see `initToolGroups`).
  */
 export function onModeEnter(ctx: withAppTypes) {
   basicOnModeEnter.call(this, ctx);
 
   const { servicesManager, extensionManager, commandsManager } = ctx;
-  const { toolGroupService, customizationService, hangingProtocolService, displaySetService } =
-    servicesManager.services;
+  const { toolGroupService, customizationService, viewportGridService } = servicesManager.services;
 
   const utilityModule = extensionManager.getModuleEntry(
     '@ohif/extension-cornerstone.utilityModule.tools'
-  );
+  ) as { exports: { toolNames: Record<string, string> } };
 
   const { toolNames } = utilityModule.exports;
 
-  const { unsubscribe } = toolGroupService.subscribe(toolGroupService.EVENTS.VIEWPORT_ADDED, () => {
-    // For fusion toolGroup we need to add the volumeIds for the crosshairs
-    // since in the fusion viewport we don't want both PT and CT to render MIP
-    // when slabThickness is modified
-    const { displaySetMatchDetails } = hangingProtocolService.getMatchDetails();
-
-    setCrosshairsConfiguration(
-      displaySetMatchDetails,
-      toolNames,
-      toolGroupService,
-      displaySetService
-    );
-
-    setFusionActiveVolume(displaySetMatchDetails, toolNames, toolGroupService, displaySetService);
-  });
+  // The tool group service publishes through the pub-sub interface it mixes in.
+  const toolGroupEvents = toolGroupService as unknown as {
+    subscribe: (event: string, callback: () => void) => { unsubscribe: () => void };
+  };
+  const { unsubscribe } = toolGroupEvents.subscribe(toolGroupService.EVENTS.VIEWPORT_ADDED, () =>
+    setCrosshairsConfiguration({ toolNames, toolGroupService, viewportGridService })
+  );
 
   this._unsubscriptions.push(unsubscribe);
 
@@ -88,37 +76,6 @@ export function onModeEnter(ctx: withAppTypes) {
       },
     },
   });
-
-  // For the hanging protocol we need to decide on the window level
-  // based on whether the SUV is corrected or not, hence we can't hard
-  // code the window level in the hanging protocol but we add a custom
-  // attribute to the hanging protocol that will be used to get the
-  // window level based on the metadata
-  hangingProtocolService.addCustomAttribute(
-    'getPTVOIRange',
-    'get PT VOI based on corrected or not',
-    props => {
-      const ptDisplaySet = props.find(imageSet => imageSet.Modality === 'PT');
-
-      if (!ptDisplaySet) {
-        return;
-      }
-
-      const { imageId } = ptDisplaySet.images[0];
-      const imageIdScalingFactor = MetadataProvider.get('scalingModule', imageId);
-
-      const isSUVAvailable = imageIdScalingFactor && imageIdScalingFactor.suvbw;
-
-      if (isSUVAvailable) {
-        return {
-          windowWidth: 5,
-          windowCenter: 2.5,
-        };
-      }
-
-      return;
-    }
-  );
 }
 
 export const tmtvLayout = {

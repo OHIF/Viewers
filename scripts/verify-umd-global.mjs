@@ -69,14 +69,14 @@ if (!existsSync(path.join(distDir, umdFile))) {
 // the 'react'/'react-dom'/'react/jsx-runtime' string entries plus the /^@ohif/
 // regex packages used by dicom-pdf — @ohif/core and @ohif/i18n).
 //
-// Spec substitution note: the spec's stub loop assigns `{}` for every key, but
-// the dicom-pdf bundle calls React.lazy at module-evaluation time, so a bare
-// `{}` react stub throws inside the factory. The react stub therefore carries
-// the minimal callable members; the other keys stay `{}` as specced.
+// These two APIs run when the module is evaluated. Keep the stubs small so
+// missing host externals still fail the import.
 const stubBlock = noStubs
   ? '<script>/* --no-stubs: host globals deliberately absent */</script>'
   : `<script>
   for (const k of ['react','react-dom','react/jsx-runtime','@ohif/core','@ohif/i18n']) window[k] = {};
+  const logger = { getLogger: () => logger };
+  window['@ohif/core'] = { ohifLog: logger };
   window['react'] = {
     lazy: component => component,
     createElement: () => null,

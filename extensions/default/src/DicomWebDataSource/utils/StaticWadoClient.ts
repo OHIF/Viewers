@@ -1,7 +1,29 @@
 import { api } from 'dicomweb-client';
 import fixMultipart from './fixMultipart';
 
-const { DICOMwebClient } = api;
+// dicomweb-client 0.x declares several async requests as synchronous arrays.
+// Describe the actual transport once so subclasses and viewers agree on the
+// promise contract, including clients that serve frames from local files.
+type Client = InstanceType<typeof api.DICOMwebClient>;
+type Requests =
+  | 'searchForStudies'
+  | 'searchForSeries'
+  | 'searchForInstances'
+  | 'retrieveInstanceFrames';
+interface AsyncClient extends Omit<Client, Requests | 'retrieveBulkData'> {
+  searchForStudies(...args: Parameters<Client['searchForStudies']>): Promise<object[]>;
+  searchForSeries(...args: Parameters<Client['searchForSeries']>): Promise<object[]>;
+  searchForInstances(...args: Parameters<Client['searchForInstances']>): Promise<object[]>;
+  retrieveInstanceFrames(
+    ...args: Parameters<Client['retrieveInstanceFrames']>
+  ): Promise<ArrayBuffer[]>;
+  retrieveBulkData(
+    ...args: Parameters<Client['retrieveBulkData']>
+  ): ReturnType<Client['retrieveBulkData']>;
+}
+const DICOMwebClient = api.DICOMwebClient as unknown as new (
+  ...args: ConstructorParameters<typeof api.DICOMwebClient>
+) => AsyncClient;
 
 const anyDicomwebClient = DICOMwebClient as any;
 
@@ -29,7 +51,7 @@ if (!anyDicomwebClient._orig_buildMultipartAcceptHeaderFieldValue) {
  * by manually implementing a query option.
  */
 
-export default class StaticWadoClient extends api.DICOMwebClient {
+export default class StaticWadoClient extends DICOMwebClient {
   static studyFilterKeys = {
     studyinstanceuid: '0020000D',
     patientname: '00100010',
@@ -81,7 +103,7 @@ export default class StaticWadoClient extends api.DICOMwebClient {
    * Retrieves instance frames using the image/* media type when configured
    * to do so (static wado back end).
    */
-  public retrieveInstanceFrames(options) {
+  public retrieveInstanceFrames(options): Promise<ArrayBuffer[]> {
     if (this.staticWado) {
       return super.retrieveInstanceFrames({
         ...options,

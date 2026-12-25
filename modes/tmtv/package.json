@@ -32,11 +32,8 @@
   "peerDependencies": {
     "@ohif/core": "workspace:*",
     "@ohif/extension-cornerstone": "workspace:*",
-    "@ohif/extension-cornerstone-dicom-sr": "workspace:*",
+    "@ohif/extension-cornerstone-dicom-seg": "workspace:*",
     "@ohif/extension-default": "workspace:*",
-    "@ohif/extension-dicom-pdf": "workspace:*",
-    "@ohif/extension-dicom-video": "workspace:*",
-    "@ohif/extension-measurement-tracking": "workspace:*",
     "@ohif/extension-tmtv": "workspace:*",
     "@ohif/mode-basic": "workspace:*"
   },

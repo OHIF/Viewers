@@ -6,18 +6,19 @@ import {
   measurementTextFormatters,
   screenShotPaths,
   test,
-  visitStudy,
+  visitRenderedStudy,
   waitForPaintToSettle,
-  waitForViewportRenderCycle,
+  waitForRenderCycleForAction,
+  waitForViewportsRendered,
 } from './utils';
+import { getPaneFindings, getPaneIds } from './utils/findings';
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.25403.345050719074.3824.20170125095438.5';
-  const mode = 'viewer';
-  await visitStudy(page, studyInstanceUID, mode, 5000);
+  await visitRenderedStudy(page, studyInstanceUID);
 });
 
-test('should hydrate in MPR correctly', async ({
+test('jumps to a tracked bidirectional measurement in MPR', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
@@ -28,30 +29,19 @@ test('should hydrate in MPR correctly', async ({
   await rightPanelPageObject.toggle();
   await rightPanelPageObject.measurementsPanel.select();
 
-  await leftPanelPageObject.loadSeriesByDescription('Body 4.0 CE', 1);
+  const [viewportId] = await getPaneIds(page);
+  const shownSeries = async () => (await getPaneFindings(page, viewportId))?.sourceDisplaySetUID;
+  const firstSeries = await shownSeries();
+  expect(firstSeries).toBeTruthy();
+  await waitForRenderCycleForAction(
+    page,
+    () => leftPanelPageObject.loadSeriesByDescription('Body 4.0 CE', 1),
+    { needsRenderTimeout: 20_000 }
+  );
+  await expect.poll(shownSeries).not.toBe(firstSeries);
+  await waitForViewportsRendered(page);
 
-  await page.waitForTimeout(5000);
-
-  await page.evaluate(() => {
-    // Access cornerstone directly from the window object
-    const cornerstone = window.cornerstone;
-    if (!cornerstone) {
-      return;
-    }
-
-    const enabledElements = cornerstone.getEnabledElements();
-    if (enabledElements.length === 0) {
-      return;
-    }
-
-    const viewport = enabledElements[0].viewport;
-    if (viewport) {
-      viewport.setImageIdIndex(20);
-      viewport.render();
-    }
-  });
-
-  await page.waitForTimeout(5000);
+  await (await viewportPageObject.active).sliceNavigation.toSlice(20);
 
   await mainToolbarPageObject.measurementTools.bidirectional.click();
   const activeViewport = await viewportPageObject.active;
@@ -59,8 +49,6 @@ test('should hydrate in MPR correctly', async ({
     { x: 405, y: 277 },
     { x: 515, y: 339 },
   ]);
-
-  await page.waitForTimeout(2000);
 
   await DOMOverlayPageObject.viewport.measurementTracking.confirm.click();
 
@@ -100,26 +88,7 @@ test('should hydrate in MPR correctly', async ({
   });
 
   // Focus on the canvas first, then use mouse wheel to scroll away
-  await page.evaluate(() => {
-    // Access cornerstone directly from the window object
-    const cornerstone = window.cornerstone;
-    if (!cornerstone) {
-      return;
-    }
-
-    const enabledElements = cornerstone.getEnabledElements();
-    if (enabledElements.length === 0) {
-      return;
-    }
-
-    const viewport = enabledElements[0].viewport;
-    if (viewport) {
-      viewport.setImageIdIndex(0);
-      viewport.render();
-    }
-  });
-
-  await page.waitForTimeout(5000);
+  await (await viewportPageObject.active).sliceNavigation.toSlice(0);
 
   await checkForViewportScreenshot({
     page,
@@ -136,13 +105,12 @@ test('should hydrate in MPR correctly', async ({
   });
 
   await mainToolbarPageObject.layoutSelection.MPR.click();
-
-  await page.waitForTimeout(5000);
+  await expect(viewportPageObject.panes).toHaveCount(3);
+  await waitForViewportsRendered(page, { timeout: 30_000 });
 
   // jump in viewport again
   await rightPanelPageObject.measurementsPanel.panel.nthMeasurement(0).click();
-
-  await page.waitForTimeout(3000);
+  await waitForViewportsRendered(page);
 
   await checkForGridScreenshot({
     page,
@@ -150,16 +118,19 @@ test('should hydrate in MPR correctly', async ({
     screenshotPath: screenShotPaths.jumpToMeasurementMPR.jumpInMPR,
   });
 
-  const seriesChangeRenderCycle = waitForViewportRenderCycle(page, { renderedTimeout: 30000 });
-
-  await leftPanelPageObject.loadSeriesByDescription('Lung 3.0 CE');
-
-  await seriesChangeRenderCycle;
-  // Series change unloads the old volume and progressively streams the new
-  // one; the wait helper resolves when loadStatus.loaded flips true, but the
-  // MPR mappers can still be sampling stale low-res frames for one tick.
-  // Give the streaming tail a chance to upload before screenshotting.
-  await page.waitForTimeout(2000);
+  const sourcesInMPR = async () => {
+    const panes = await Promise.all((await getPaneIds(page)).map(id => getPaneFindings(page, id)));
+    return [...new Set(panes.map(pane => pane?.sourceDisplaySetUID))];
+  };
+  const [measuredSeries] = await sourcesInMPR();
+  await waitForRenderCycleForAction(
+    page,
+    () => leftPanelPageObject.loadSeriesByDescription('Lung 3.0 CE'),
+    { renderedTimeout: 30_000 }
+  );
+  // Every pane draws the new series, and its volume has loaded.
+  await expect.poll(async () => (await sourcesInMPR()).includes(measuredSeries)).toBe(false);
+  await waitForViewportsRendered(page, { timeout: 30_000 });
   await waitForPaintToSettle(page);
 
   await checkForGridScreenshot({

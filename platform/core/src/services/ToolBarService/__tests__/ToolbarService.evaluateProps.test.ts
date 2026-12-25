@@ -1,14 +1,15 @@
 import ToolbarService from '../ToolbarService';
+import type { ButtonProps, EvaluateFunction } from '../types';
 
 // The array form of `evaluate` must keep `hideWhenDisabled` (OHIF#5587).
 describe('ToolbarService.handleEvaluate — evaluateProps', () => {
-  const createService = (evaluators: Record<string, (args) => unknown>) => {
+  const createService = (evaluators: Record<string, EvaluateFunction>) => {
     // handleEvaluate only touches the evaluator registry, so the managers can be
     // omitted; _getButtonUITypes is reached only when `options` is a string.
     const service = new ToolbarService(undefined as never, undefined as never, undefined as never);
-    // @ts-expect-error reaching into the private registry keeps the test free of
-    // an extension manager.
-    service._evaluateFunction = evaluators;
+    for (const [name, evaluate] of Object.entries(evaluators)) {
+      service.registerEvaluateFunction(name, evaluate);
+    }
     return service;
   };
 
@@ -18,7 +19,7 @@ describe('ToolbarService.handleEvaluate — evaluateProps', () => {
       'evaluate.modality.supported': () => ({ disabled: true }),
     });
 
-    const props = {
+    const props: ButtonProps = {
       evaluate: [
         'evaluate.cornerstoneTool',
         {
@@ -40,9 +41,12 @@ describe('ToolbarService.handleEvaluate — evaluateProps', () => {
       a: () => ({ disabled: false, className: 'from-a' }),
       b: () => ({ disabled: true }),
     });
-    const props = { evaluate: ['a', { name: 'b', hideWhenDisabled: true }] };
+    const props: ButtonProps = { evaluate: ['a', { name: 'b', hideWhenDisabled: true }] };
 
     service.handleEvaluate(props);
+    if (typeof props.evaluate !== 'function') {
+      throw new Error('The toolbar did not resolve the evaluators');
+    }
     const result = props.evaluate({});
 
     expect(result.disabled).toBe(true);
@@ -51,7 +55,7 @@ describe('ToolbarService.handleEvaluate — evaluateProps', () => {
 
   it('keeps working for the single-object form, which was never broken', () => {
     const service = createService({ a: () => ({ disabled: true }) });
-    const props = { evaluate: { name: 'a', hideWhenDisabled: true } };
+    const props: ButtonProps = { evaluate: { name: 'a', hideWhenDisabled: true } };
 
     service.handleEvaluate(props);
 
@@ -61,11 +65,11 @@ describe('ToolbarService.handleEvaluate — evaluateProps', () => {
 
 // A disabled button with `hideWhenDisabled` on an array evaluator must hide.
 describe('ToolbarService.refreshToolbarState — hideWhenDisabled visibility', () => {
-  const US_ONLY_EVALUATORS = {
+  const US_ONLY_EVALUATORS: Record<string, EvaluateFunction> = {
     'evaluate.cornerstoneTool': () => ({ disabled: false }),
     // Stands in for evaluate.modality.supported: disabled unless the study is US.
     'evaluate.modality.supported': ({ modality, supportedModalities }) =>
-      supportedModalities?.includes(modality)
+      Array.isArray(supportedModalities) && supportedModalities.includes(modality)
         ? undefined
         : { disabled: true, disabledText: 'Not supported for this modality' },
   };
@@ -87,8 +91,9 @@ describe('ToolbarService.refreshToolbarState — hideWhenDisabled visibility', (
 
   const build = button => {
     const service = new ToolbarService(undefined as never, undefined as never, undefined as never);
-    // @ts-expect-error private registry, so the test needs no extension manager
-    service._evaluateFunction = US_ONLY_EVALUATORS;
+    for (const [name, evaluate] of Object.entries(US_ONLY_EVALUATORS)) {
+      service.registerEvaluateFunction(name, evaluate);
+    }
     service.register([button] as never);
     return service;
   };

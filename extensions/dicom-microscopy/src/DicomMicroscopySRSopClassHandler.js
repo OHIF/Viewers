@@ -1,10 +1,7 @@
-import OHIF, { DicomMetadataStore } from '@ohif/core';
 import loadSR from './utils/loadSR';
-import toArray from './utils/toArray';
+import { getContentItems, getMeasurementGroups } from './utils/contentItems';
 import DCM_CODE_VALUES from './utils/dcmCodeValues';
-import getSourceDisplaySet from './utils/getSourceDisplaySet';
-
-const { utils } = OHIF;
+import { configureSlideOverlay } from './utils/getSourceDisplaySet';
 
 const SOP_CLASS_UIDS = {
   COMPREHENSIVE_3D_SR: '1.2.840.10008.5.1.4.1.1.88.34',
@@ -17,9 +14,10 @@ const UNSUPPORTED_HANDLER_ID =
   '@ohif/extension-default.sopClassHandlerModule.not-supported-display-sets-handler';
 
 /**
- * The split-rule step of the `structuredReport` name. The handler shows only
- * Comprehensive 3D SR, as on the SOP class handler path; another SR class gets
- * the fields of the unsupported display set.
+ * The `extendDisplaySet` of the `structuredReport` handler name. The handler
+ * shows only Comprehensive 3D SR; another SR class gets the fields of the
+ * unsupported display set. A structured report display set holds one SOP
+ * instance, and shows that instance.
  */
 function _extendDisplaySet(displaySet, options) {
   if (displaySet.instances?.[0]?.SOPClassUID !== SOP_CLASS_UIDS.COMPREHENSIVE_3D_SR) {
@@ -28,58 +26,28 @@ function _extendDisplaySet(displaySet, options) {
       ?.extendDisplaySet?.(displaySet, options);
     return;
   }
-  _applyFields(displaySet, displaySet.instances, options);
+  _applyFields(displaySet, options);
 }
 
+/** The frame of reference of the first region in the report. A measurement group can have none. */
 function _getReferencedFrameOfReferenceUID(naturalizedDataset) {
-  const { ContentSequence } = naturalizedDataset;
-
-  const imagingMeasurementsContentItem = toArray(ContentSequence).find(
-    ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.IMAGING_MEASUREMENTS
-  );
-
-  const firstMeasurementGroupContentItem = toArray(
-    imagingMeasurementsContentItem.ContentSequence
-  ).find(ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.MEASUREMENT_GROUP);
-
-  const imageRegionContentItem = toArray(firstMeasurementGroupContentItem.ContentSequence).find(
-    ci => ci.ConceptNameCodeSequence.CodeValue === DCM_CODE_VALUES.IMAGE_REGION
-  );
-
-  return imageRegionContentItem.ReferencedFrameOfReferenceUID;
-}
-
-function _getDisplaySetsFromSeries(instances, servicesManager, extensionManager) {
-  // If the series has no instances, stop here
-  if (!instances || !instances.length) {
-    throw new Error('No instances were provided');
-  }
-
-  // The legacy display set has no `instances` field.
-  const displaySet = {};
-  _applyFields(displaySet, instances, { servicesManager, extensionManager });
-  return [displaySet];
+  return getMeasurementGroups(naturalizedDataset)
+    .flatMap(group => getContentItems(group, DCM_CODE_VALUES.IMAGE_REGION))
+    .find(region => region.ReferencedFrameOfReferenceUID)?.ReferencedFrameOfReferenceUID;
 }
 
 /**
- * Adds the microscopy SR fields to `displaySet`. Shared by the legacy builder and the
- * split-rule path (the `structuredReport` handler).
+ * Adds the microscopy SR fields to `displaySet`, and a `load` that prepares the
+ * regions of the report in its source frame of reference.
  */
-function _applyFields(displaySet, instances, { servicesManager, extensionManager }) {
+function _applyFields(displaySet, { servicesManager }) {
   const { displaySetService, microscopyService } = servicesManager.services;
 
-  const instance = instances[0];
-
-  // TODO ! Consumption of DICOMMicroscopySRSOPClassHandler to a derived dataset or normal dataset?
-  // TODO -> Easy to swap this to a "non-derived" displaySet, but unfortunately need to put it in a different extension.
-  const naturalizedDataset = DicomMetadataStore.getSeries(
-    instance.StudyInstanceUID,
-    instance.SeriesInstanceUID
-  ).instances[0];
-  const ReferencedFrameOfReferenceUID = _getReferencedFrameOfReferenceUID(naturalizedDataset);
+  // The report this display set shows: each stored report is a display set.
+  const [instance] = displaySet.instances;
+  const ReferencedFrameOfReferenceUID = _getReferencedFrameOfReferenceUID(instance);
 
   const {
-    FrameOfReferenceUID,
     SeriesDescription,
     ContentDate,
     ContentTime,
@@ -95,7 +63,6 @@ function _applyFields(displaySet, instances, { servicesManager, extensionManager
     plugin: 'microscopy',
     Modality: 'SR',
     altImageText: 'Microscopy SR',
-    displaySetInstanceUID: displaySet.displaySetInstanceUID ?? utils.guid(),
     SOPInstanceUID,
     SeriesInstanceUID,
     StudyInstanceUID,
@@ -108,41 +75,18 @@ function _applyFields(displaySet, instances, { servicesManager, extensionManager
     SeriesTime: ContentTime,
     SeriesNumber,
     instance,
-    metadata: naturalizedDataset,
     isDerived: true,
-    isLoading: false,
-    isLoaded: false,
-    loadError: false,
   });
 
-  displaySet.load = function (referencedDisplaySet) {
-    return loadSR(microscopyService, displaySet, referencedDisplaySet).catch(error => {
-      displaySet.isLoaded = false;
-      displaySet.loadError = true;
-      throw new Error(error);
-    });
-  };
-
-  displaySet.getSourceDisplaySet = function () {
-    let allDisplaySets = [];
-    const studyMetadata = DicomMetadataStore.getStudy(StudyInstanceUID);
-    studyMetadata.series.forEach(series => {
-      const displaySets = displaySetService.getDisplaySetsForSeries(series.SeriesInstanceUID);
-      allDisplaySets = allDisplaySets.concat(displaySets);
-    });
-    return getSourceDisplaySet(allDisplaySets, displaySet);
-  };
+  configureSlideOverlay(displaySet, displaySetService, slide =>
+    loadSR(microscopyService, displaySet, slide)
+  );
 }
 
-export default function getDicomMicroscopySRSopClassHandler({ servicesManager, extensionManager }) {
-  const getDisplaySetsFromSeries = instances => {
-    return _getDisplaySetsFromSeries(instances, servicesManager, extensionManager);
-  };
-
+export default function getDicomMicroscopySRSopClassHandler() {
   return {
     name: 'DicomMicroscopySRSopClassHandler',
     sopClassUids: [SOP_CLASS_UIDS.COMPREHENSIVE_3D_SR],
-    getDisplaySetsFromSeries,
     handlerNames: ['structuredReport'],
     extendDisplaySet: _extendDisplaySet,
   };

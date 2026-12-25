@@ -69,7 +69,7 @@ describe('hasExportableLabelMapData', () => {
 
   it('scans the top-level image ids when the only layer has none', () => {
     const singleLayerLabelmap = {
-      labelmaps: { layer: { labelmapId: 'layer', imageIds: [] } },
+      labelmaps: { layer: { labelmapId: 'layer', storageKind: 'stack' as const, imageIds: [] } },
       imageIds: ['labelmap:3'],
       referencedImageIds: ['source:1'],
     };

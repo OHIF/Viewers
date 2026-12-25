@@ -3,23 +3,26 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   Icons,
   useSegmentationTableContext,
   useSegmentationExpanded,
 } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
-import { useSystem } from '@ohif/core/src';
+import { useSystem } from '@ohif/core';
 import { ExportSegmentationSubMenuItem } from '../components/ExportSegmentationSubMenuItem';
 
-/**
- * Custom dropdown menu component for segmentation panel that uses context for data
- */
 export const CustomDropdownMenuContent = () => {
   const { commandsManager } = useSystem();
   const { t } = useTranslation('SegmentationPanel');
+  const context = useSegmentationTableContext('CustomDropdownMenu');
   const {
     onSegmentationAdd,
+    disableEditing,
     onSegmentationRemoveFromViewport,
     onSegmentationEdit,
     onSegmentationDelete,
@@ -27,41 +30,41 @@ export const CustomDropdownMenuContent = () => {
     activeSegmentation,
     activeSegmentationId,
     segmentationRepresentationTypes,
-    disableEditing,
-  } = useSegmentationTableContext('CustomDropdownMenu');
-
-  // Prefer the expanded context when rendered inside one, otherwise fall back to
-  // the active segmentation from the table context. useSegmentationExpanded returns
-  // undefined outside a provider rather than throwing, so no try/catch is needed -
-  // catching it would put a hook call inside a try block, which breaks the rules of
-  // hooks and makes the React Compiler bail on the whole component.
+  } = context;
+  const { removedSegmentations = [] } = context;
   const expandedContext = useSegmentationExpanded();
-  const segmentation = expandedContext ? expandedContext.segmentation : activeSegmentation;
+  const segmentation = expandedContext?.segmentation ?? activeSegmentation;
   const segmentationId = expandedContext
     ? expandedContext.segmentation.segmentationId
     : activeSegmentationId;
-  let allowExport = false;
 
   if (!segmentation || !segmentationId) {
     return null;
   }
 
-  // Determine if export is allowed for this segmentation
-  if (exportOptions) {
-    const exportOption = exportOptions.find(opt => opt.segmentationId === segmentationId);
-    allowExport = exportOption?.isExportable || false;
-  }
+  const canEdit = !disableEditing && segmentation.editable;
+  const allowExport =
+    exportOptions?.find(option => option.segmentationId === segmentationId)?.isExportable ?? false;
 
   const actions = {
-    storeSegmentation: async (segmentationId, modality = 'SEG') => {
-      commandsManager.run({
-        commandName: 'storeSegmentation',
-        commandOptions: { segmentationId, modality },
+    storeSegmentation: async (id: string, modality = 'SEG') => {
+      // Outside the `try`: nobody has been told of an error before the save starts, so it goes on
+      // to the error handler of the application.
+      const saving = commandsManager.run({
+        commandName: 'saveSegmentation',
+        commandOptions: { segmentationId: id, modality },
         context: 'CORNERSTONE',
       });
+      try {
+        await saving;
+      } catch (error) {
+        // The command has shown this error, and says there what to do. Unhandled, it would bring
+        // up a general message on top of that.
+        console.error('The segmentation was not saved', error);
+      }
     },
-    downloadCSVSegmentationReport: segmentationId => {
-      commandsManager.run('downloadCSVSegmentationReport', { segmentationId });
+    downloadCSVSegmentationReport: (id: string) => {
+      commandsManager.run('downloadCSVSegmentationReport', { segmentationId: id });
     },
   };
 
@@ -80,27 +83,66 @@ export const CustomDropdownMenuContent = () => {
           <span className="pl-2">{t('Create New Segmentation')}</span>
         </DropdownMenuItem>
       )}
+      {removedSegmentations.length > 0 && (
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className="pl-1">
+            <Icons.Series className="text-foreground" />
+            <span className="pl-2">{t('Add to Viewport')}</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent>
+              {removedSegmentations.map(item => (
+                <DropdownMenuItem
+                  key={item.segmentationId}
+                  onClick={() =>
+                    commandsManager.run('addSegmentationToViewport', {
+                      segmentationId: item.segmentationId,
+                    })
+                  }
+                >
+                  {item.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{t('Manage Current Segmentation')}</DropdownMenuLabel>
+      {segmentation.canLoad && (
+        <DropdownMenuItem
+          onClick={() => commandsManager.run('loadOpened', { segmentationId })}
+          data-cy="segmentation-menu-load"
+        >
+          <Icons.LayerSegmentation className="text-foreground" />
+          <span className="pl-2">{t('Common:Load')}</span>
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem onClick={() => onSegmentationRemoveFromViewport(segmentationId)}>
         <Icons.Series className="text-foreground" />
         <span className="pl-2">{t('Remove from Viewport')}</span>
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => onSegmentationEdit(segmentationId)}>
-        <Icons.Rename className="text-foreground" />
-        <span className="pl-2">{t('Rename')}</span>
-      </DropdownMenuItem>
+      {canEdit && (
+        <DropdownMenuItem onClick={() => onSegmentationEdit(segmentationId)}>
+          <Icons.Rename className="text-foreground" />
+          <span className="pl-2">{t('Rename')}</span>
+        </DropdownMenuItem>
+      )}
       <ExportSegmentationSubMenuItem
         segmentationId={segmentationId}
         segmentationRepresentationType={segmentationRepresentationTypes?.[0]}
         allowExport={allowExport}
         actions={actions}
       />
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => onSegmentationDelete(segmentationId)}>
-        <Icons.Delete className="text-red-600" />
-        <span className="pl-2 text-red-600">{t('Delete')}</span>
-      </DropdownMenuItem>
+      {canEdit && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => onSegmentationDelete(segmentationId)}>
+            <Icons.Delete className="text-red-600" />
+            <span className="pl-2 text-red-600">{t('Delete')}</span>
+          </DropdownMenuItem>
+        </>
+      )}
     </DropdownMenuContent>
   );
 };

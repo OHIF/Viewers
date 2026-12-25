@@ -1,138 +1,84 @@
 import React, { useState } from 'react';
-import { ViewportActionArrows } from '@ohif/ui-next';
-import { useSystem } from '@ohif/core/src';
-import { utils } from '../..';
-import { useViewportSegmentations } from '../../hooks';
+import { useSystem } from '@ohif/core';
+import { useViewportGrid, ViewportActionArrows } from '@ohif/ui-next';
+import { Enums as csToolsEnums } from '@cornerstonejs/tools';
+import { useViewportSegmentations } from '../../hooks/useViewportSegmentations';
 import { useMeasurementTracking } from '../../hooks/useMeasurementTracking';
-import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
-import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import { cycle, segmentIndices } from '../../utils/segmentUtils';
+import { useMeasurements } from '../../hooks/useMeasurements';
 
-/**
- * NavigationComponent provides navigation controls for viewports containing
- * special displaySets (SR, SEG, RTSTRUCT) to navigate between segments or measurements
+/** Arrows navigate findings of the opened collection, then the active
+ * segmentation, the tracked series or the stored reports of the pane. Neither
+ * a review nor a stored report requires an edit target.
  */
-function NavigationComponent({ viewportId }: { viewportId: string }) {
-  const { servicesManager } = useSystem();
-  const { segmentationService, cornerstoneViewportService, measurementService } =
-    servicesManager.services;
-
-  // Get tracking information
+export default function NavigationComponent({ viewportId }: { viewportId: string }) {
+  const { servicesManager, commandsManager } = useSystem();
+  const { segmentationService, displaySetService, measurementService } = servicesManager.services;
+  const [{ viewports }] = useViewportGrid();
+  const pane = viewports.get(viewportId)?.content;
   const { isTracked, trackedMeasurementUIDs } = useMeasurementTracking({ viewportId });
-  const { viewportDisplaySets } = useViewportDisplaySets(viewportId);
-  const [measurementSelected, setMeasurementSelected] = useState(0);
-  const isSRDisplaySet = viewportDisplaySets.some(displaySet => displaySet?.Modality === 'SR');
-  const cornerstoneViewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-  // Get segmentation information
-  const { segmentationsWithRepresentations } = useViewportSegmentations({
+  const measurements = useMeasurements({ viewportId });
+  const [lastUid, setLastUid] = useState<string>();
+  const { segmentationsWithRepresentations, activeSegmentationId } = useViewportSegmentations({
     viewportId,
   });
+  const opened = pane?.opened;
+  const review = pane?.display?.editing === false;
+  const collection = opened ?? pane?.display?.drawTo;
+  const report = collection && displaySetService.getDisplaySetByUID(collection)?.Modality === 'SR';
+  const rows = segmentationsWithRepresentations.filter(
+    row => row.representation?.type !== csToolsEnums.SegmentationRepresentations.Surface
+  );
+  const selected = review ? opened : (pane?.display?.activeSegmentationId ?? activeSegmentationId);
+  const current =
+    rows.find(row => row.segmentation.segmentationId === selected) ??
+    rows.find(row => row.representation?.active) ??
+    (rows.length === 1 ? rows[0] : undefined);
+  const segmentation = !report && current?.segmentation;
+  const segments = segmentation ? segmentIndices(segmentation) : [];
+  const uids =
+    isTracked && !report
+      ? trackedMeasurementUIDs
+      : measurements
+          .filter(m => (report ? m.collectionId === collection : m.isReadOnly))
+          .map(m => m.uid);
 
-  const hasSegmentations =
-    segmentationsWithRepresentations.length > 0 &&
-    segmentationsWithRepresentations.some(
-      segmentation => segmentation?.representation?.type !== SegmentationRepresentations.Surface
-    );
+  if (!segments.length && !uids.length) {
+    return null;
+  }
 
-  // prefer segment navigation if available
-  const navigationMode = hasSegmentations
-    ? 'segment'
-    : isSRDisplaySet
-      ? 'measurement'
-      : isTracked
-        ? 'measurement'
-        : null;
-
-  const handleMeasurementNavigation = (direction: number) => {
-    const measurementDisplaySet = viewportDisplaySets.find(
-      displaySet => displaySet?.Modality === 'SR'
-    );
-
-    if (measurementDisplaySet) {
-      const measurements = measurementDisplaySet.measurements;
-      if (measurements.length <= 0) {
+  function navigate(direction: 1 | -1) {
+    if (report && opened) {
+      commandsManager.runCommand('navigateStructuredReportFinding', { viewportId, direction });
+      return;
+    }
+    if (segmentation && segments.length) {
+      const { segmentationId } = segmentation;
+      const active = segmentationService.getSegmentation(segmentationId)?.activeSegmentIndex;
+      const segmentIndex = cycle(segments, active, direction);
+      if (segmentIndex === undefined) {
         return;
       }
-
-      const newIndex = getNextIndex(measurementSelected, direction, measurements.length);
-      setMeasurementSelected(newIndex);
-
-      const measurement = measurements[newIndex];
-      cornerstoneViewport.setViewReference({
-        referencedImageId: measurement.imageId,
-      });
+      segmentationService.setActiveSegment(segmentationId, segmentIndex);
+      segmentationService.jumpToSegment(segmentationId, segmentIndex, { viewportId, direction });
       return;
     }
-
-    if (isTracked && trackedMeasurementUIDs.length > 0) {
-      const newIndex = getNextIndex(measurementSelected, direction, trackedMeasurementUIDs.length);
-      setMeasurementSelected(newIndex);
-      measurementService.jumpToMeasurement(viewportId, trackedMeasurementUIDs[newIndex]);
-    }
-  };
-
-  const handleSegmentNavigation = (direction: number) => {
-    if (!segmentationsWithRepresentations.length) {
+    const selectedUid = measurements.find(m => m.isSelected && uids.includes(m.uid))?.uid;
+    // A loaded report initially shows its first finding. Preserve
+    // that starting position even if the user scrolls away before stepping.
+    const uid = selectedUid ?? (uids.includes(lastUid) ? lastUid : report ? uids[0] : undefined);
+    const next = cycle(uids, uid, direction);
+    if (!next) {
       return;
     }
-
-    const activeSegmentationWithRepresentation = segmentationsWithRepresentations.find(
-      segmentation => segmentation?.representation?.active
-    );
-    const segmentationId = activeSegmentationWithRepresentation.segmentation.segmentationId;
-
-    utils.handleSegmentChange({
-      direction,
-      segmentationId,
-      viewportId,
-      selectedSegmentObjectIndex: 0,
-      segmentationService,
-    });
-  };
-
-  // Handle navigation between segments/measurements
-  const handleNavigate = (direction: number) => {
-    if (navigationMode === 'segment') {
-      handleSegmentNavigation(direction);
-    } else if (navigationMode === 'measurement') {
-      handleMeasurementNavigation(direction);
-    }
-  };
-
-  // Only render if we have a navigation mode
-  if (!navigationMode) {
-    return null;
+    setLastUid(next);
+    measurementService.jumpToMeasurement(viewportId, next);
   }
 
   return (
     <ViewportActionArrows
-      onArrowsClick={handleNavigate}
+      onArrowsClick={navigate}
       className="h-6"
     />
   );
 }
-
-/**
- * Calculate the next index with circular navigation support
- * @param currentIndex Current index position
- * @param direction Direction of movement (1 for next, -1 for previous)
- * @param totalItems Total number of items to navigate through
- * @returns The next index with wrap-around support
- */
-function getNextIndex(currentIndex: number, direction: number, totalItems: number): number {
-  if (totalItems <= 0) {
-    return 0;
-  }
-
-  // Use modulo to handle circular navigation
-  let nextIndex = (currentIndex + direction) % totalItems;
-
-  // Handle negative index when going backwards from index 0
-  if (nextIndex < 0) {
-    nextIndex = totalItems - 1;
-  }
-
-  return nextIndex;
-}
-
-export default NavigationComponent;

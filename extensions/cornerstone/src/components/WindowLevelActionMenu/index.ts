@@ -5,7 +5,3 @@ export * from './WindowLevelActionMenu';
 export * from './WindowLevelActionMenuWrapper';
 export * from './VolumeRenderingOptions';
 export * from './VolumeRenderingPresets';
-export * from './VolumeRenderingQuality';
-export * from './VolumeLighting';
-export * from './VolumeShade';
-export * from './VolumeShift';

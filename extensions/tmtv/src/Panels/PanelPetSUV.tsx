@@ -1,31 +1,21 @@
-import React, { useEffect, useState } from 'react';
-import { DicomMetadataStore } from '@ohif/core';
+import React, { useState } from 'react';
+import { DicomMetadataStore, useSystem } from '@ohif/core';
 import { useTranslation } from 'react-i18next';
 import { Button, Input, Label, PanelSection } from '@ohif/ui-next';
-import { useSystem } from '@ohif/core/src';
+import { useAssignedPet, usePetUnit } from './useAssignedPet';
 import syncStartDateTime from '../utils/syncStartDateTime';
 
-const DEFAULT_MEATADATA = {
-  PatientWeight: null,
-  PatientSex: null,
-  SeriesTime: null,
-  RadiopharmaceuticalInformationSequence: {
-    RadionuclideTotalDose: null,
-    RadionuclideHalfLife: null,
-    RadiopharmaceuticalStartTime: null,
-  },
+type InputRowProps = React.HTMLAttributes<HTMLDivElement>;
+type InputRowLabelProps = {
+  htmlFor: string;
+  children?: React.ReactNode;
+  unit?: string;
+  className?: string;
 };
+type InputRowInputProps = React.ComponentProps<typeof Input>;
 
-/*
- * PETSUV panel enables the user to modify the patient related information, such as
- * patient sex, patientWeight. This is allowed since
- * sometimes these metadata are missing or wrong. By changing them
- * @param param0
- * @returns
- */
-
-// InputRow compound component
-const InputRow = ({ children, className, ...props }) => {
+/** A label and an input on one row. */
+function InputRow({ children, className, ...props }: InputRowProps) {
   return (
     <div
       className={`flex flex-row items-center space-x-4 ${className || ''}`}
@@ -34,116 +24,72 @@ const InputRow = ({ children, className, ...props }) => {
       {children}
     </div>
   );
-};
+}
 
-// InputRow sub-components
-InputRow.Label = ({ children, unit, className, ...props }) => (
-  <Label
-    className={`min-w-32 flex-shrink-0 ${className || ''}`}
-    {...props}
-  >
-    {children}
-    {unit && <span className="text-muted-foreground"> {unit}</span>}
-  </Label>
-);
+function InputRowLabel({ children, unit, className, htmlFor }: InputRowLabelProps) {
+  return (
+    <Label
+      htmlFor={htmlFor}
+      className={`min-w-32 flex-shrink-0 ${className || ''}`}
+    >
+      {children}
+      {unit && <span className="text-muted-foreground"> {unit}</span>}
+    </Label>
+  );
+}
 
-InputRow.Input = ({ className, ...props }) => (
-  <Input
-    className={`h-7 flex-1 ${className || ''}`}
-    {...props}
-  />
-);
+function InputRowInput({ className, ...props }: InputRowInputProps) {
+  return (
+    <Input
+      className={`h-7 flex-1 ${className || ''}`}
+      {...props}
+    />
+  );
+}
 
-// Set display names for better debugging
-InputRow.Label.displayName = 'InputRow.Label';
-InputRow.Input.displayName = 'InputRow.Input';
+InputRow.Label = InputRowLabel;
+InputRow.Input = InputRowInput;
 
+/** Keep draft patient data with this acquisition only. */
 export default function PanelPetSUV() {
-  const { commandsManager, servicesManager } = useSystem();
-  const { t } = useTranslation('PanelSUV');
-  const { displaySetService, hangingProtocolService } = servicesManager.services;
-  const [metadata, setMetadata] = useState(DEFAULT_MEATADATA);
-  const [ptDisplaySet, setPtDisplaySet] = useState(null);
+  const ptDisplaySet = useAssignedPet();
+  return ptDisplaySet ? (
+    <PetSUVForm
+      key={ptDisplaySet.displaySetInstanceUID}
+      ptDisplaySet={ptDisplaySet}
+    />
+  ) : null;
+}
 
-  const handleMetadataChange = metadata => {
-    setMetadata(prevState => {
-      const newState = { ...prevState };
-      Object.keys(metadata).forEach(key => {
-        if (typeof metadata[key] === 'object') {
+function PetSUVForm({ ptDisplaySet }: { ptDisplaySet: AppTypes.DisplaySet }) {
+  const { commandsManager, servicesManager } = useSystem();
+  const unit = usePetUnit(ptDisplaySet);
+  const { t } = useTranslation('PanelSUV');
+  const { displaySetService } = servicesManager.services;
+  const [metadata, setMetadata] = useState(() =>
+    commandsManager.runCommand('getPTMetadata', { ptDisplaySet })
+  );
+  if (!metadata) {
+    return null;
+  }
+  const handleMetadataChange = changes => {
+    setMetadata(previous => {
+      const newState = { ...previous };
+      Object.keys(changes).forEach(key => {
+        if (typeof changes[key] === 'object') {
           newState[key] = {
-            ...prevState[key],
-            ...metadata[key],
+            ...previous[key],
+            ...changes[key],
           };
         } else {
-          newState[key] = metadata[key];
+          newState[key] = changes[key];
         }
       });
       return newState;
     });
   };
 
-  const getMatchingPTDisplaySet = viewportMatchDetails => {
-    const ptDisplaySet = commandsManager.runCommand('getMatchingPTDisplaySet', {
-      viewportMatchDetails,
-    });
-
-    if (!ptDisplaySet) {
-      return;
-    }
-
-    const metadata = commandsManager.runCommand('getPTMetadata', {
-      ptDisplaySet,
-    });
-
-    return {
-      ptDisplaySet,
-      metadata,
-    };
-  };
-
-  useEffect(() => {
-    const displaySets = displaySetService.getActiveDisplaySets();
-    const { viewportMatchDetails } = hangingProtocolService.getMatchDetails();
-    if (!displaySets.length) {
-      return;
-    }
-
-    const displaySetInfo = getMatchingPTDisplaySet(viewportMatchDetails);
-
-    if (!displaySetInfo) {
-      return;
-    }
-
-    const { ptDisplaySet, metadata } = displaySetInfo;
-    setPtDisplaySet(ptDisplaySet);
-    setMetadata(metadata);
-  }, []);
-
-  // get the patientMetadata from the StudyInstanceUIDs and update the state
-  useEffect(() => {
-    const { unsubscribe } = hangingProtocolService.subscribe(
-      hangingProtocolService.EVENTS.PROTOCOL_CHANGED,
-      ({ viewportMatchDetails }) => {
-        const displaySetInfo = getMatchingPTDisplaySet(viewportMatchDetails);
-
-        if (!displaySetInfo) {
-          return;
-        }
-        const { ptDisplaySet, metadata } = displaySetInfo;
-        setPtDisplaySet(ptDisplaySet);
-        setMetadata(metadata);
-      }
-    );
-    return () => {
-      unsubscribe();
-    };
-  }, []);
-
   function updateMetadata() {
-    if (!ptDisplaySet) {
-      throw new Error('No ptDisplaySet found');
-    }
-
     // metadata should be dcmjs naturalized
     DicomMetadataStore.updateMetadataForSeries(
       ptDisplaySet.StudyInstanceUID,
@@ -151,8 +97,15 @@ export default function PanelPetSUV() {
       metadata
     );
 
-    // update the displaySets
-    displaySetService.setDisplaySetMetadataInvalidated(ptDisplaySet.displaySetInstanceUID);
+    // The factors changed for the whole series: also for the other display sets of it, which
+    // may not show now.
+    for (const displaySet of displaySetService.getDisplaySetsForSeries(
+      ptDisplaySet.SeriesInstanceUID
+    )) {
+      if (displaySet.StudyInstanceUID === ptDisplaySet.StudyInstanceUID) {
+        displaySetService.notifyDisplaySetUpdated(displaySet.displaySetInstanceUID, 'reload');
+      }
+    }
 
     // Crosshair position depends on the metadata values such as the positioning interaction
     // between series, so when the metadata is updated, the crosshairs need to be reset.
@@ -166,14 +119,36 @@ export default function PanelPetSUV() {
         className="ohif-scrollbar flex min-h-0 flex-auto select-none flex-col justify-between overflow-auto"
         data-cy="petSUV-panel"
       >
-        <div className="flex min-h-0 flex-1 flex-col bg-background text-base">
+        <div className="bg-background flex min-h-0 flex-1 flex-col text-base">
           <PanelSection defaultOpen={true}>
             <PanelSection.Header>{t('Patient Information')}</PanelSection.Header>
             <PanelSection.Content>
               <div className="bg-muted flex flex-col gap-3 p-2">
+                {unit === 'native' && (
+                  <p
+                    role="status"
+                    data-cy="pet-native-units"
+                    className="text-muted-foreground text-sm"
+                  >
+                    {t('SUV unavailable. PET values are in the original units.')}
+                  </p>
+                )}
+                {unit === 'mixed' && (
+                  <p
+                    role="status"
+                    data-cy="pet-mixed-units"
+                    className="text-muted-foreground text-sm"
+                  >
+                    {t(
+                      'Some PET images are on another SUV scale. Reload the data to use one scale.'
+                    )}
+                  </p>
+                )}
                 <InputRow>
-                  <InputRow.Label>{t('Patient Sex')}</InputRow.Label>
+                  <InputRow.Label htmlFor="pet-sex-input">{t('Patient Sex')}</InputRow.Label>
                   <InputRow.Input
+                    id="pet-sex-input"
+                    data-cy="pet-sex-input"
                     value={metadata.PatientSex || ''}
                     onChange={e => {
                       handleMetadataChange({
@@ -184,21 +159,34 @@ export default function PanelPetSUV() {
                 </InputRow>
 
                 <InputRow>
-                  <InputRow.Label unit="kg">{t('Weight')}</InputRow.Label>
+                  <InputRow.Label
+                    htmlFor="weight-input"
+                    unit="kg"
+                  >
+                    {t('Weight')}
+                  </InputRow.Label>
                   <InputRow.Input
+                    id="weight-input"
+                    data-cy="weight-input"
                     value={metadata.PatientWeight || ''}
                     onChange={e => {
                       handleMetadataChange({
                         PatientWeight: e.target.value,
                       });
                     }}
-                    id="weight-input"
                   />
                 </InputRow>
 
                 <InputRow>
-                  <InputRow.Label unit="bq">{t('Total Dose')}</InputRow.Label>
+                  <InputRow.Label
+                    htmlFor="pet-total-dose-input"
+                    unit="bq"
+                  >
+                    {t('Total Dose')}
+                  </InputRow.Label>
                   <InputRow.Input
+                    id="pet-total-dose-input"
+                    data-cy="pet-total-dose-input"
                     value={
                       metadata.RadiopharmaceuticalInformationSequence.RadionuclideTotalDose || ''
                     }
@@ -213,8 +201,15 @@ export default function PanelPetSUV() {
                 </InputRow>
 
                 <InputRow>
-                  <InputRow.Label unit="s">{t('Half Life')}</InputRow.Label>
+                  <InputRow.Label
+                    htmlFor="pet-half-life-input"
+                    unit="s"
+                  >
+                    {t('Half Life')}
+                  </InputRow.Label>
                   <InputRow.Input
+                    id="pet-half-life-input"
+                    data-cy="pet-half-life-input"
                     value={
                       metadata.RadiopharmaceuticalInformationSequence.RadionuclideHalfLife || ''
                     }
@@ -229,8 +224,12 @@ export default function PanelPetSUV() {
                 </InputRow>
 
                 <InputRow>
-                  <InputRow.Label unit="s">{t('Injection Time')}</InputRow.Label>
+                  <InputRow.Label htmlFor="pet-injection-time-input">
+                    {t('Injection Time')}
+                  </InputRow.Label>
                   <InputRow.Input
+                    id="pet-injection-time-input"
+                    data-cy="pet-injection-time-input"
                     value={
                       metadata.RadiopharmaceuticalInformationSequence
                         .RadiopharmaceuticalStartTime || ''
@@ -251,10 +250,12 @@ export default function PanelPetSUV() {
                 </InputRow>
 
                 <InputRow>
-                  <InputRow.Label unit="s">{t('Acquisition Time')}</InputRow.Label>
+                  <InputRow.Label htmlFor="pet-series-time">{t('Series Time')}</InputRow.Label>
                   <InputRow.Input
+                    id="pet-series-time"
+                    data-cy="pet-series-time"
                     value={metadata.SeriesTime || ''}
-                    onChange={() => {}}
+                    readOnly
                   />
                 </InputRow>
 
@@ -262,6 +263,7 @@ export default function PanelPetSUV() {
                   variant="default"
                   size="sm"
                   className="self-end px-4"
+                  dataCY="pet-reload-data"
                   onClick={updateMetadata}
                 >
                   {t('Reload Data')}
@@ -274,5 +276,3 @@ export default function PanelPetSUV() {
     </>
   );
 }
-
-

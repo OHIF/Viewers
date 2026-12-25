@@ -15,7 +15,7 @@ const SelectTrigger = ({
   children,
   ref,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger>) => (
+}: React.PropsWithChildren<React.ComponentProps<typeof SelectPrimitive.Trigger>>) => (
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
@@ -115,7 +115,7 @@ const SelectItem = ({
   children,
   ref,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) => (
+}: React.PropsWithChildren<React.ComponentProps<typeof SelectPrimitive.Item>>) => (
   <SelectPrimitive.Item
     ref={ref}
     className={cn(

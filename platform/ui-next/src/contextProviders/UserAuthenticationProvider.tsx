@@ -1,108 +1,60 @@
-import React, { createContext, useContext, useEffect, useReducer } from 'react';
+import React, { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import type { UserAuthenticationService } from '@ohif/core';
 
-const DEFAULT_STATE = {
+type UserAuthenticationState = ReturnType<UserAuthenticationService['getState']>;
+
+/** The service methods `useUserAuthentication()` gives, bound to the service. */
+type UserAuthenticationApi = Pick<
+  UserAuthenticationService,
+  | 'getState'
+  | 'setUser'
+  | 'getUser'
+  | 'getAuthorizationHeader'
+  | 'handleUnauthenticated'
+  | 'reset'
+  | 'set'
+>;
+
+/** `[state, api]`. Outside a provider: no user, private routes open, no api. */
+type UserAuthenticationContextValue = [UserAuthenticationState, UserAuthenticationApi | null];
+
+const DEFAULT_STATE: UserAuthenticationState = {
   user: null,
   enabled: false,
 };
 
-export const UserAuthenticationContext = createContext(DEFAULT_STATE);
+export const UserAuthenticationContext = createContext<UserAuthenticationContextValue>([
+  DEFAULT_STATE,
+  null,
+]);
 
-export function UserAuthenticationProvider({ children, service }) {
-  const userAuthenticationReducer = (state, action) => {
-    switch (action.type) {
-      case 'SET_USER': {
-        return {
-          ...state,
-          ...{ user: action.payload.user },
-        };
-      }
-      case 'RESET': {
-        return {
-          user: null,
-        };
-      }
+/**
+ * Gives the service's user and `enabled` to the tree. The state lives in the
+ * service, which every api call changes at once, so a caller reads the new
+ * state before the next render, and a remounted provider keeps it. The
+ * provider lends the service nothing.
+ */
+export function UserAuthenticationProvider({
+  children,
+  service,
+}: {
+  children: ReactNode;
+  service: UserAuthenticationService;
+}) {
+  const state = useSyncExternalStore(service.subscribeToState, service.getState, service.getState);
 
-      case 'SET': {
-        return {
-          ...state,
-          ...action.payload,
-        };
-      }
-
-      default:
-        return action.payload;
-    }
-  };
-
-  const [userAuthenticationState, dispatch] = useReducer(userAuthenticationReducer, DEFAULT_STATE);
-
-  const getState = () => userAuthenticationState;
-
-  const setUser = user =>
-    dispatch({
-      type: 'SET_USER',
-      payload: {
-        user,
-      },
-    });
-
-  const getUser = () => userAuthenticationState.user;
-
-  const reset = () =>
-    dispatch({
-      type: 'RESET',
-      payload: {},
-    });
-
-  const set = payload =>
-    dispatch({
-      type: 'SET',
-      payload,
-    });
-
-  /**
-   * Sets the implementation of the UserAuthenticationService that can be used by extensions.
-   *
-   * @returns void
-   */
-  // TODO: should this be a useEffect or not?
-  useEffect(() => {
-    if (service) {
-      service.setServiceImplementation({
-        getState,
-        setUser,
-        getUser,
-        reset,
-        set,
-      });
-    }
-  }, [getState, service, setUser, getUser, reset, set]);
-
-  // TODO: This may not be correct, but I think we need to set the implementation for the service
-  // immediately when this runs, since otherwise the authentication redirects will fail.
-  // (useEffect only runs after the child components - in this case, routing logic - has failed)
-  if (service) {
-    service.setServiceImplementation({
-      getState,
-      setUser,
-      getUser,
-      reset,
-      set,
-    });
-  }
-
-  const api = {
-    getState,
-    setUser,
-    getUser,
+  const api: UserAuthenticationApi = {
+    getState: service.getState,
+    setUser: service.setUser,
+    getUser: service.getUser,
     getAuthorizationHeader: service.getAuthorizationHeader,
     handleUnauthenticated: service.handleUnauthenticated,
-    reset,
-    set,
+    reset: service.reset,
+    set: service.set,
   };
 
   return (
-    <UserAuthenticationContext.Provider value={[userAuthenticationState, api]}>
+    <UserAuthenticationContext.Provider value={[state, api]}>
       {children}
     </UserAuthenticationContext.Provider>
   );
@@ -112,7 +64,5 @@ export default UserAuthenticationProvider;
 
 const UserAuthenticationConsumer = UserAuthenticationContext.Consumer;
 export { UserAuthenticationConsumer };
-
-
 
 export const useUserAuthentication = () => useContext(UserAuthenticationContext);

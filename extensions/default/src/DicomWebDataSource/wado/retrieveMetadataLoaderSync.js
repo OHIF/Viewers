@@ -26,7 +26,7 @@ export default class RetrieveMetadataLoaderSync extends RetrieveMetadataLoader {
   }
 
   /**
-   * @returns {Array} Array of loaders. To be consumed as queue
+   * @returns {Generator<() => Promise<unknown[]>>} Loaders in order of preference.
    */
   *getLoaders() {
     const loaders = [];

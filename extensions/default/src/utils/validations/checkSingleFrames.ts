@@ -4,7 +4,7 @@ import areAllImagePositionsEqual from './areAllImagePositionsEqual';
 import areAllImageSpacingEqual from './areAllImageSpacingEqual';
 import { DisplaySetMessage, DisplaySetMessageList, utils } from '@ohif/core';
 
-const { areAllImageOrientationsEqual } = utils;
+const { areAllImageOrientationsEqual, hasImagePositions, sortInstancesByPosition } = utils;
 
 /**
  * Runs various checks in a single frame series
@@ -15,6 +15,11 @@ export default function checkSingleFrames(
   instances: Array<any>,
   messages: DisplaySetMessageList
 ): void {
+  const canMeasureSpacing = hasImagePositions(instances);
+  if (!canMeasureSpacing) {
+    messages.addMessage(DisplaySetMessage.CODES.NO_POSITION_INFORMATION);
+  }
+
   if (instances.length > 2) {
     if (!areAllImageDimensionsEqual(instances)) {
       messages.addMessage(DisplaySetMessage.CODES.INCONSISTENT_DIMENSIONS);
@@ -28,9 +33,13 @@ export default function checkSingleFrames(
       messages.addMessage(DisplaySetMessage.CODES.INCONSISTENT_ORIENTATIONS);
     }
 
-    if (!areAllImagePositionsEqual(instances)) {
+    if (!canMeasureSpacing) {
+      return;
+    }
+    const ordered = sortInstancesByPosition(instances);
+    if (!areAllImagePositionsEqual(ordered)) {
       messages.addMessage(DisplaySetMessage.CODES.INCONSISTENT_POSITION_INFORMATION);
     }
-    areAllImageSpacingEqual(instances, messages);
+    areAllImageSpacingEqual(ordered, messages);
   }
 }

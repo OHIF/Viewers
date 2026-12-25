@@ -1,122 +1,62 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SidePanel } from '@ohif/ui-next';
-import { Types } from '@ohif/core';
+import type { Types } from '@ohif/core';
 
-export type SidePanelWithServicesProps = {
-  servicesManager: AppTypes.ServicesManager;
-  side: 'left' | 'right';
-  className?: string;
-  activeTabIndex: number;
-  tabs?: any;
-  expandedWidth?: number;
-  onClose: () => void;
-  onOpen: () => void;
-  isExpanded: boolean;
-  collapsedWidth?: number;
-  expandedInsideBorderSize?: number;
-  collapsedInsideBorderSize?: number;
-  collapsedOutsideBorderSize?: number;
-};
+export type SidePanelWithServicesProps = Omit<
+  React.ComponentProps<typeof SidePanel>,
+  'activeTabIndex' | 'onActiveTabIndexChange'
+> & { servicesManager: AppTypes.ServicesManager };
 
-const SidePanelWithServices = ({
+function SidePanelWithServices({
   servicesManager,
-  side,
-  activeTabIndex: activeTabIndexProp,
+  tabs,
   isExpanded,
-  tabs: tabsProp,
   onOpen,
-  onClose,
   ...props
-}: SidePanelWithServicesProps) => {
+}: SidePanelWithServicesProps) {
   const { panelService, toolbarService, viewportGridService } = servicesManager.services;
+  // Workflow steps may reorder or replace the tabs. A previous slot can now
+  // contain an entirely different panel.
+  const [selectedId, setSelectedId] = useState<string>();
+  const activeTabIndex = Math.max(
+    0,
+    tabs.findIndex(tab => tab.id === selectedId)
+  );
+  const activeId = tabs[activeTabIndex]?.id;
 
-  // Tracks whether this SidePanel has been opened at least once since this SidePanel was inserted into the DOM.
-  // Thus going to the Study List page and back to the viewer resets this flag for a SidePanel.
-  const [sidePanelExpanded, setSidePanelExpanded] = useState(isExpanded);
-  const [activeTabIndex, setActiveTabIndex] = useState(activeTabIndexProp ?? 0);
-  const [closedManually, setClosedManually] = useState(false);
-  const [tabs, setTabs] = useState(tabsProp ?? panelService.getPanels(side));
-
-  const handleActiveTabIndexChange = useCallback(
-    ({ activeTabIndex }) => {
+  useEffect(() => {
+    if (activeId && isExpanded) {
       const { activeViewportId: viewportId } = viewportGridService.getState();
       toolbarService.refreshToolbarState({ viewportId });
-
-      setActiveTabIndex(activeTabIndex);
-    },
-    [toolbarService, viewportGridService]
-  );
-
-  const handleOpen = useCallback(() => {
-    setSidePanelExpanded(true);
-    onOpen?.();
-  }, [onOpen]);
-
-  const handleClose = useCallback(() => {
-    setSidePanelExpanded(false);
-    setClosedManually(true);
-    onClose?.();
-  }, [onClose]);
+    }
+  }, [activeId, isExpanded, toolbarService, viewportGridService]);
 
   useEffect(() => {
-    setSidePanelExpanded(isExpanded);
-  }, [isExpanded]);
-
-  /** update the active tab index from outside */
-  useEffect(() => {
-    setActiveTabIndex(activeTabIndexProp ?? 0);
-  }, [activeTabIndexProp]);
-
-  useEffect(() => {
-    const { unsubscribe } = panelService.subscribe(
-      panelService.EVENTS.PANELS_CHANGED,
-      panelChangedEvent => {
-        if (panelChangedEvent.position !== side) {
+    const subscription = panelService.subscribe(
+      panelService.EVENTS.ACTIVATE_PANEL,
+      ({ panelId, forceActive }: Types.ActivatePanelEvent) => {
+        if ((!isExpanded && !forceActive) || !tabs.some(tab => tab.id === panelId)) {
           return;
         }
-
-        setTabs(panelService.getPanels(side));
-      }
-    );
-
-    return () => {
-      unsubscribe();
-    };
-  }, [panelService, side]);
-
-  useEffect(() => {
-    const activatePanelSubscription = panelService.subscribe(
-      panelService.EVENTS.ACTIVATE_PANEL,
-      (activatePanelEvent: Types.ActivatePanelEvent) => {
-        if (sidePanelExpanded || activatePanelEvent.forceActive) {
-          const tabIndex = tabs.findIndex(tab => tab.id === activatePanelEvent.panelId);
-          if (tabIndex !== -1) {
-            if (!closedManually) {
-              setSidePanelExpanded(true);
-            }
-            setActiveTabIndex(tabIndex);
-          }
+        setSelectedId(panelId);
+        if (!isExpanded) {
+          onOpen();
         }
       }
     );
-
-    return () => {
-      activatePanelSubscription.unsubscribe();
-    };
-  }, [tabs, sidePanelExpanded, panelService, closedManually]);
+    return () => subscription.unsubscribe();
+  }, [tabs, isExpanded, onOpen, panelService]);
 
   return (
     <SidePanel
       {...props}
-      side={side}
       tabs={tabs}
       activeTabIndex={activeTabIndex}
-      isExpanded={sidePanelExpanded}
-      onOpen={handleOpen}
-      onClose={handleClose}
-      onActiveTabIndexChange={handleActiveTabIndexChange}
+      isExpanded={isExpanded}
+      onOpen={onOpen}
+      onActiveTabIndexChange={({ activeTabIndex }) => setSelectedId(tabs[activeTabIndex].id)}
     />
   );
-};
+}
 
 export default SidePanelWithServices;

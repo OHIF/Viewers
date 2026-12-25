@@ -329,10 +329,10 @@ Two shipped modules demonstrate the pattern:
   `toolGroupAdditions`, swaps the right panels via `rightPanels`, and enables editing via
   `panelSegmentation.disableEditing`.
 - [`segmentation/segmentationAnnotationTools.jsonc`](https://github.com/OHIF/Viewers/blob/master/platform/app/public/customizations/segmentation/segmentationAnnotationTools.jsonc)
-  (`?customization=segmentation/segmentationAnnotationTools`) enables the annotation tools inside the
-  segmentation mode: in the `mode.segmentation` block it adds a `MeasurementTools` section to the
-  primary bar, `$push`es a `{ $reference }` to `cornerstone.annotationTools` onto
-  `toolGroupAdditions`, and `$push`es the measurement panel onto `rightPanels`.
+  (`?customization=segmentation/segmentationAnnotationTools`) adds a `MeasurementTools`
+  section to the main toolbar. Segmentation mode already registers the measurement
+  tools and panel so users can view, edit and save an SR. An older customization
+  that adds the same panel again will show two tabs.
 
 Each payload value uses [immutability-helper](https://github.com/kolodny/immutability-helper)
 commands (`$set`, `$push`, `$merge`, ...) exactly like `window.config` customizations, so a module can
@@ -347,7 +347,7 @@ also append to a list or merge into an existing object rather than replacing it 
 
 #### 5. Select the GPU settings preset
 
-Select the GPU settings preset that a volume viewport fits its texture to (key:
+Select the GPU settings preset that a viewport fits its volume texture to (key:
 `cornerstone.gpuSettingsPreset`). The value is the `id` of a Cornerstone3D GPU settings preset. A
 preset is a named set of values: the largest texture edge and the texture memory. A viewport reduces
 its texture to fit those values, which is a lossy final downsampling.

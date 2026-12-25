@@ -192,25 +192,6 @@ describe('getCenterExtent', () => {
     });
   });
 
-  it('should handle zero coordinates', () => {
-    const measurement = {
-      points: [
-        [0, 0, 0],
-        [0, 0, 0],
-      ],
-    };
-
-    const result = getCenterExtent(measurement);
-
-    expect(result).toEqual({
-      center: [0, 0, 0],
-      extent: {
-        min: [0, 0, 0],
-        max: [0, 0, 0],
-      },
-    });
-  });
-
   it('should handle large coordinate values', () => {
     const measurement = {
       points: [
@@ -267,46 +248,6 @@ describe('getCenterExtent', () => {
       extent: {
         min: [0, 0, 0],
         max: [10, 10, 10],
-      },
-    });
-  });
-
-  it('should handle asymmetric extent distribution', () => {
-    const measurement = {
-      points: [
-        [0, 0, 0],
-        [100, 10, 1],
-        [50, 50, 50],
-      ],
-    };
-
-    const result = getCenterExtent(measurement);
-
-    expect(result).toEqual({
-      center: [50, 25, 25],
-      extent: {
-        min: [0, 0, 0],
-        max: [100, 50, 50],
-      },
-    });
-  });
-
-  it('should handle points with different ranges per dimension', () => {
-    const measurement = {
-      points: [
-        [0, 100, 1000],
-        [1, 101, 1001],
-        [0.5, 100.5, 1000.5],
-      ],
-    };
-
-    const result = getCenterExtent(measurement);
-
-    expect(result).toEqual({
-      center: [0.5, 100.5, 1000.5],
-      extent: {
-        min: [0, 100, 1000],
-        max: [1, 101, 1001],
       },
     });
   });

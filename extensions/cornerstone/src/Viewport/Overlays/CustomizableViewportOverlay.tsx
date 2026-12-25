@@ -1,34 +1,21 @@
-// React Compiler opt-out: this file reads and mutates external cornerstone3D
-// state (the enabled element, the camera, GL actors) during render and from
-// imperative event handlers. The compiler's memoization assumes referential
-// purity, so compiling it silently drops updates.
-'use no memo';
-
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { vec3 } from 'gl-matrix';
-import { metaData, Enums, eventTarget } from '@cornerstonejs/core';
-import { Enums as csToolsEnums, UltrasoundPleuraBLineTool } from '@cornerstonejs/tools';
-import type { ImageSliceData } from '@cornerstonejs/core/types';
+import React from 'react';
+import { metaData } from '@cornerstonejs/core';
+import type { ImageSliceData } from './sliceState';
 import { ViewportOverlay, formatDICOMDate } from '@ohif/ui-next';
-import type { InstanceMetadata } from '@ohif/core/src/types';
 import { formatDICOMTime, formatNumberPrecision } from './utils';
 import { utils } from '@ohif/core';
-import { StackViewportData, VolumeViewportData } from '../../types/CornerstoneCacheService';
-import { getViewportAdapter } from '../../services/ViewportService/adapter';
-import { getViewportDataShapeType } from '../../utils/viewportDataShape';
 import { formatWindowLevel, getVOILUTLabel, getVOIStep } from '../../utils/voiLUTFunction';
 
 import './CustomizableViewportOverlay.css';
 import { useViewportRendering } from '../../hooks';
 
-const EPSILON = 1e-4;
-const { formatPN, formatValue } = utils;
+type InstanceMetadata = AppTypes.StudyMetadata.InstanceMetadata;
 
-type ViewportData = StackViewportData | VolumeViewportData;
+const { formatPN, formatValue } = utils;
 
 interface OverlayItemProps {
   element: HTMLElement;
-  viewportData: ViewportData;
+  displaySets: AppTypes.DisplaySet[];
   imageSliceData: ImageSliceData;
   servicesManager: AppTypes.ServicesManager;
   viewportId: string;
@@ -49,7 +36,7 @@ interface OverlayItemProps {
     VOILUTFunction?: string;
     /** True when a VOI LUT Sequence maps the display. */
     voiLUTSequenceApplied?: boolean;
-    /** The display set (layer) that the W/L values describe. */
+    /** The display set that the W/L values describe: the source of the pane. */
     displaySetInstanceUID?: string;
   };
   instanceNumber?: number;
@@ -68,35 +55,41 @@ const OverlayItemComponents = {
  */
 function CustomizableViewportOverlay({
   element,
-  viewportData,
+  displaySets,
   imageSliceData,
   viewportId,
   servicesManager,
 }: {
   element: HTMLElement;
-  viewportData: ViewportData;
+  displaySets: AppTypes.DisplaySet[];
   imageSliceData: ImageSliceData;
   viewportId: string;
   servicesManager: AppTypes.ServicesManager;
 }) {
-  const { cornerstoneViewportService, customizationService, toolGroupService, displaySetService } =
-    servicesManager.services;
-  const [scale, setScale] = useState(1);
-  const [annotationState, setAnnotationState] = useState(0);
+  const { customizationService, toolGroupService } = servicesManager.services;
+  // The source comes first in mount order. A reformatted slice may have no
+  // individual DICOM instance. In particular, never index the source series
+  // with the slice number of a reformat.
+  const [displaySet] = displaySets;
+  // The W/L readout is the window of the source: the one that the W/L tool and
+  // a VOI sync change. A layer over it, such as a parametric map or the PT of
+  // a fusion, keeps its own window, which the layer controls show.
   const {
     isViewportBackgroundLight: isLight,
     windowLevel,
     VOILUTFunction,
     voiLUTSequenceApplied,
     activeDisplaySetInstanceUID,
-  } = useViewportRendering(viewportId);
+  } = useViewportRendering(viewportId, {
+    displaySetInstanceUID: displaySet?.displaySetInstanceUID,
+  });
   const voi = {
     ...windowLevel,
     VOILUTFunction,
     voiLUTSequenceApplied,
     displaySetInstanceUID: activeDisplaySetInstanceUID,
   };
-  const { imageIndex } = imageSliceData;
+  const { imageId, zoom: scale } = imageSliceData;
 
   // Historical usage defined the overlays as separate items due to lack of
   // append functionality.  This code enables the historical usage, but
@@ -111,157 +104,82 @@ function CustomizableViewportOverlay({
     'viewportOverlay.bottomRight'
   );
 
-  const instanceNumber = useMemo(
-    () =>
-      viewportData
-        ? getInstanceNumber(viewportData, viewportId, imageIndex, cornerstoneViewportService)
-        : null,
-    [viewportData, viewportId, imageIndex, cornerstoneViewportService]
-  );
+  const instance = imageId && metaData.get('instance', imageId);
+  const number =
+    imageId &&
+    (metaData.get('generalImageModule', imageId)?.instanceNumber ?? instance?.InstanceNumber);
+  const instanceNumber =
+    number != null && number !== '' && Number.isFinite(Number(number)) ? Number(number) : undefined;
 
-  const displaySetProps = useMemo(() => {
-    const displaySets = getDisplaySets(viewportData, displaySetService);
-    if (!displaySets) {
-      return null;
-    }
-    const [displaySet] = displaySets;
-    const { instances, instance: referenceInstance } = displaySet;
-    return {
-      displaySets,
-      displaySet,
-      instance: instances?.[imageIndex],
-      instances,
-      referenceInstance,
-    };
-  }, [viewportData, viewportId, instanceNumber, cornerstoneViewportService]);
-
-  const annotationModified = useCallback(evt => {
-    if (evt.detail.annotation.metadata.toolName === UltrasoundPleuraBLineTool.toolName) {
-      // Update the annotation state to trigger a re-render
-      setAnnotationState(prevState => prevState + 1);
-    }
-  }, []);
-
-  useEffect(() => {
-    eventTarget.addEventListener(csToolsEnums.Events.ANNOTATION_MODIFIED, annotationModified);
-
-    return () => {
-      eventTarget.removeEventListener(csToolsEnums.Events.ANNOTATION_MODIFIED, annotationModified);
-    };
-  }, [annotationModified]);
-  /**
-   * Updating the scale when the viewport changes its zoom
-   */
-  useEffect(() => {
-    const updateScale = eventDetail => {
-      const { previousCamera, camera } = eventDetail.detail;
-
-      if (
-        previousCamera.parallelScale !== camera.parallelScale ||
-        previousCamera.scale !== camera.scale
-      ) {
-        const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-        if (!viewport) {
-          return;
-        }
-
-        const scale = viewport.getZoom();
-
-        setScale(scale);
-      }
-    };
-
-    element.addEventListener(Enums.Events.CAMERA_MODIFIED, updateScale);
-
-    return () => {
-      element.removeEventListener(Enums.Events.CAMERA_MODIFIED, updateScale);
-    };
-  }, [viewportId, viewportData, cornerstoneViewportService, element]);
-
-  const _renderOverlayItem = useCallback(
-    (item, props) => {
-      const overlayItemProps = {
-        ...props,
-        element,
-        viewportData,
-        imageSliceData,
-        viewportId,
-        servicesManager,
-        customization: item,
-        isLight,
-        formatters: {
-          formatPN,
-          formatDate: formatDICOMDate,
-          formatTime: formatDICOMTime,
-          formatNumberPrecision,
-        },
-      };
-
-      if (!item) {
-        return null;
-      }
-
-      const { inheritsFrom } = item;
-      const OverlayItemComponent = OverlayItemComponents[inheritsFrom];
-
-      if (OverlayItemComponent) {
-        return <OverlayItemComponent {...overlayItemProps} />;
-      } else {
-        const renderItem = customizationService.transform(item);
-
-        if (
-          renderItem &&
-          typeof renderItem === 'object' &&
-          'contentF' in renderItem &&
-          typeof renderItem.contentF === 'function'
-        ) {
-          return renderItem.contentF(overlayItemProps);
-        }
-      }
-    },
-    [
+  function renderOverlayItem(item, props) {
+    const overlayItemProps = {
+      ...props,
       element,
-      viewportData,
+      displaySets,
       imageSliceData,
       viewportId,
       servicesManager,
-      customizationService,
-      displaySetProps,
+      customization: item,
+      isLight,
+      formatters: {
+        formatPN,
+        formatDate: formatDICOMDate,
+        formatTime: formatDICOMTime,
+        formatNumberPrecision,
+      },
+    };
+
+    if (!item) {
+      return null;
+    }
+
+    const { inheritsFrom } = item;
+    const OverlayItemComponent = OverlayItemComponents[inheritsFrom];
+
+    if (OverlayItemComponent) {
+      return <OverlayItemComponent {...overlayItemProps} />;
+    } else {
+      const renderItem = customizationService.transform(item);
+
+      if (
+        renderItem &&
+        typeof renderItem === 'object' &&
+        'contentF' in renderItem &&
+        typeof renderItem.contentF === 'function'
+      ) {
+        return renderItem.contentF(overlayItemProps);
+      }
+    }
+  }
+
+  function getContent(customization, keyPrefix) {
+    const props = {
+      displaySets,
+      displaySet,
+      instance,
+      instances: displaySet?.instances,
+      referenceInstance: displaySet?.instance,
+      imageSliceData,
+      formatters: { formatDate: formatDICOMDate },
       voi,
       scale,
       instanceNumber,
-      annotationState,
+      viewportId,
+      toolGroupService,
       isLight,
-    ]
-  );
+    };
 
-  const getContent = useCallback(
-    (customization, keyPrefix) => {
-      const props = {
-        ...displaySetProps,
-        formatters: { formatDate: formatDICOMDate },
-        voi,
-        scale,
-        instanceNumber,
-        viewportId,
-        toolGroupService,
-        isLight,
-      };
-
-      return (
-        <>
-          {customization.map((item, index) => (
-            <div key={`${keyPrefix}_${index}`}>
-              {((!item?.condition || item.condition(props)) && _renderOverlayItem(item, props)) ||
-                null}
-            </div>
-          ))}
-        </>
-      );
-    },
-    [_renderOverlayItem]
-  );
+    return (
+      <>
+        {customization?.map((item, index) => (
+          <div key={`${keyPrefix}_${index}`}>
+            {((!item?.condition || item.condition(props)) && renderOverlayItem(item, props)) ||
+              null}
+          </div>
+        ))}
+      </>
+    );
+  }
 
   return (
     <ViewportOverlay
@@ -273,121 +191,6 @@ function CustomizableViewportOverlay({
       shadowClass={isLight ? 'shadow-light' : 'shadow-dark'}
     />
   );
-}
-
-/**
- * Gets an array of display sets for the given viewport, based on the viewport data.
- * Returns null if none found.
- */
-function getDisplaySets(viewportData, displaySetService) {
-  if (!viewportData?.data?.length) {
-    return null;
-  }
-  const displaySets = viewportData.data
-    .map(datum => displaySetService.getDisplaySetByUID(datum.displaySetInstanceUID))
-    .filter(it => !!it);
-  if (!displaySets.length) {
-    return null;
-  }
-  return displaySets;
-}
-
-const getInstanceNumber = (viewportData, viewportId, imageIndex, cornerstoneViewportService) => {
-  let instanceNumber;
-
-  switch (getViewportDataShapeType(viewportData)) {
-    case Enums.ViewportType.STACK:
-      instanceNumber = _getInstanceNumberFromStack(viewportData, imageIndex);
-      break;
-    case Enums.ViewportType.ORTHOGRAPHIC:
-      instanceNumber = _getInstanceNumberFromVolume(
-        viewportData,
-        viewportId,
-        cornerstoneViewportService,
-        imageIndex
-      );
-      break;
-  }
-
-  return instanceNumber ?? null;
-};
-
-function _getInstanceNumberFromStack(viewportData, imageIndex) {
-  const imageIds = viewportData.data[0].imageIds;
-  const imageId = imageIds[imageIndex];
-
-  if (!imageId) {
-    return;
-  }
-
-  const generalImageModule = metaData.get('generalImageModule', imageId) || {};
-  const { instanceNumber } = generalImageModule;
-
-  const stackSize = imageIds.length;
-
-  if (stackSize <= 1) {
-    return;
-  }
-
-  return parseInt(instanceNumber);
-}
-
-// Since volume viewports can be in any view direction, they can render
-// a reconstructed image which don't have imageIds; therefore, no instance and instanceNumber
-// Here we check if viewport is in the acquisition direction and if so, we get the instanceNumber
-function _getInstanceNumberFromVolume(
-  viewportData,
-  viewportId,
-  cornerstoneViewportService,
-  imageIndex
-) {
-  const volumes = viewportData.data;
-
-  if (!volumes) {
-    return;
-  }
-
-  // Todo: support fusion of acquisition plane which has instanceNumber
-  const { volume } = volumes[0];
-
-  if (!volume) {
-    return;
-  }
-
-  const { direction, imageIds } = volume;
-
-  const cornerstoneViewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-  if (!cornerstoneViewport) {
-    return;
-  }
-
-  const viewPlaneNormal = getViewportAdapter(cornerstoneViewport).getViewPlaneNormal();
-
-  if (!viewPlaneNormal) {
-    return;
-  }
-  // checking if camera is looking at the acquisition plane (defined by the direction on the volume)
-
-  const scanAxisNormal = direction.slice(6, 9);
-
-  // check if viewPlaneNormal is parallel to scanAxisNormal
-  const cross = vec3.cross(vec3.create(), viewPlaneNormal, scanAxisNormal);
-  const isAcquisitionPlane = vec3.length(cross) < EPSILON;
-
-  if (isAcquisitionPlane) {
-    const imageId = imageIds[imageIndex];
-
-    if (!imageId) {
-      // No image at this index (e.g. a single-image volume scrolled out of
-      // range). Return undefined so the overlay falls back to the slice count
-      // instead of rendering an empty object as "[object Object]".
-      return;
-    }
-
-    const { instanceNumber } = metaData.get('generalImageModule', imageId) || {};
-    return parseInt(instanceNumber);
-  }
 }
 
 function OverlayItem(props) {
@@ -414,17 +217,20 @@ function OverlayItem(props) {
  * Window Level / Center Overlay item
  * //
  */
-function VOIOverlayItem({ voi, customization, viewportData }: OverlayItemProps) {
-  const { windowWidth, windowCenter, VOILUTFunction, voiLUTSequenceApplied, displaySetInstanceUID } =
-    voi;
+function VOIOverlayItem({ voi, customization, displaySets }: OverlayItemProps) {
+  const {
+    windowWidth,
+    windowCenter,
+    VOILUTFunction,
+    voiLUTSequenceApplied,
+    displaySetInstanceUID,
+  } = voi;
   const { title } = customization;
   if (typeof windowCenter !== 'number' || typeof windowWidth !== 'number') {
     return null;
   }
   const label = getVOILUTLabel(VOILUTFunction, voiLUTSequenceApplied);
-  const step = voiLUTSequenceApplied
-    ? undefined
-    : getVOIStep(viewportData?.data, displaySetInstanceUID);
+  const step = voiLUTSequenceApplied ? undefined : getVOIStep(displaySets, displaySetInstanceUID);
   const { width, center } = formatWindowLevel(windowWidth, windowCenter, step);
 
   return (
@@ -465,8 +271,11 @@ function InstanceNumberOverlayItem({
   imageSliceData,
   customization,
 }: OverlayItemProps) {
-  const { imageIndex, numberOfSlices } = imageSliceData;
+  const { sliceIndex, numberOfSlices } = imageSliceData;
   const { title } = customization;
+  if (!numberOfSlices) {
+    return null;
+  }
 
   return (
     <div
@@ -478,10 +287,10 @@ function InstanceNumberOverlayItem({
         {instanceNumber !== undefined && instanceNumber !== null ? (
           <>
             <span className="mr-0.5 shrink-0 opacity-[0.70]">I:</span>
-            <span>{`${instanceNumber} (${imageIndex + 1}/${numberOfSlices})`}</span>
+            <span>{`${instanceNumber} (${sliceIndex + 1}/${numberOfSlices})`}</span>
           </>
         ) : (
-          `${imageIndex + 1}/${numberOfSlices}`
+          `${sliceIndex + 1}/${numberOfSlices}`
         )}
       </span>
     </div>

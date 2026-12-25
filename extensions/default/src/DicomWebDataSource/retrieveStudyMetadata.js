@@ -27,10 +27,6 @@ export function retrieveStudyMetadata(
   sortFunction,
   dicomWebConfig = {}
 ) {
-  // @TODO: Whenever a study metadata request has failed, its related promise will be rejected once and for all
-  // and further requests for that metadata will always fail. On failure, we probably need to remove the
-  // corresponding promise from the "StudyMetaDataPromises" map...
-
   if (!dicomWebClient) {
     throw new Error(`${moduleName}: Required 'dicomWebClient' parameter not provided.`);
   }
@@ -38,7 +34,17 @@ export function retrieveStudyMetadata(
     throw new Error(`${moduleName}: Required 'StudyInstanceUID' parameter not provided.`);
   }
 
-  const promiseId = `${dicomWebConfig.name}:${StudyInstanceUID}`;
+  // The name of a configuration does not tell archives apart: several can share
+  // one, and the roots of one can change. The study stays last in the key, where
+  // deleteStudyMetadataPromise looks for it.
+  const request = JSON.stringify([
+    dicomWebConfig.name,
+    dicomWebClient.qidoURL,
+    dicomWebClient.wadoURL,
+    enableStudyLazyLoad,
+    filters?.seriesInstanceUID,
+  ]);
+  const promiseId = `${request}:${StudyInstanceUID}`;
 
   // Already waiting on result? Return cached promise
   if (StudyMetaDataPromises.has(promiseId)) {
@@ -74,6 +80,13 @@ export function retrieveStudyMetadata(
 
   // Store the promise in cache
   StudyMetaDataPromises.set(promiseId, promise);
+  // A failure is not an answer: the next call asks the archive again. A newer
+  // request can have the place already.
+  promise.catch(() => {
+    if (StudyMetaDataPromises.get(promiseId) === promise) {
+      StudyMetaDataPromises.delete(promiseId);
+    }
+  });
 
   return promise;
 }
@@ -83,7 +96,7 @@ export function retrieveStudyMetadata(
  * re-retrieve the study metadata when it is next requested.
  *
  * Callers know only the study, so this matches every
- * `<data source name>:<StudyInstanceUID>` key rather than looking the bare UID
+ * `<request>:<StudyInstanceUID>` key rather than looking the bare UID
  * up as one.
  *
  * @param {String} StudyInstanceUID The UID of the Study to be removed from cache

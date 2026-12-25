@@ -12,6 +12,7 @@ import getCommandsModule from './commandsModule';
 // </ohif-module:commands>
 // <ohif-module:sopClassHandler>
 import getSopClassHandlerModule from './getSopClassHandlerModule';
+import getCustomizationModule from './getCustomizationModule';
 // </ohif-module:sopClassHandler>
 // <ohif-module:toolbar>
 import getToolbarModule from './getToolbarModule';
@@ -60,9 +61,12 @@ export default {
   // </ohif-module:commands>
   // <ohif-module:sopClassHandler>
   /**
-   * Claims series (by SOP Class UID) into display sets the viewer can show.
+   * Adds the fields of its kind of object to the display sets that a split
+   * rule makes. The customization module registers that rule for a mode to
+   * apply (see src/getCustomizationModule.ts).
    */
   getSopClassHandlerModule,
+  getCustomizationModule,
   // </ohif-module:sopClassHandler>
   // <ohif-module:toolbar>
   /**

@@ -216,6 +216,7 @@ InputNumberLabel.displayName = 'InputNumber.Label';
 
 // Container for horizontal button layout with constraints that are shared via context
 export interface InputNumberHorizontalControlsProps extends React.HTMLAttributes<HTMLDivElement> {
+  children?: React.ReactNode;
   min?: number;
   max?: number;
   step?: number;
@@ -303,6 +304,7 @@ InputNumberHorizontalControls.displayName = 'InputNumber.HorizontalControls';
 
 // Vertical controls with its own constraints
 export interface InputNumberVerticalControlsProps extends React.HTMLAttributes<HTMLDivElement> {
+  children?: React.ReactNode;
   min?: number;
   max?: number;
   step?: number;

@@ -20,7 +20,7 @@ window.config = {
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // filterQueryParam: false,
   defaultDataSourceName: 'default',
   dataSources: [

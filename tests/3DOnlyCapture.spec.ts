@@ -22,7 +22,8 @@ const getCubeState = async (page: Page) => {
     return {
       mode: toolGroup?.getToolOptions('OrientationControllerTool')?.mode,
       captureIsReady:
-        !!capture?.getActors().length && toolGroup.getViewportIds().includes(captureViewportId),
+        !!capture?.getDisplaySets({ includeSegmentations: false }).length &&
+        !toolGroup.getViewportIds().includes(captureViewportId),
     };
   }, CAPTURE_VIEWPORT_ID);
 
@@ -56,7 +57,6 @@ test('should never show the orientation cube in the captured image', async ({
   await mainToolbarPageObject.capture.click();
   await expect(captureViewport.includeAnnotations).toBeChecked();
   await expect.poll(() => getCubeState(page)).toMatchObject({ captureIsReady: true });
-  // The extra wait of 500 ms is longer than the 100 ms delay of the form.
   await waitPastOrientationCubeDelay(page);
   expect(await getCubeState(page)).toMatchObject(captureHasNoCube);
 

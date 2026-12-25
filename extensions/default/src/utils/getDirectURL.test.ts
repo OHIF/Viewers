@@ -5,7 +5,7 @@ import createRenderedRetrieve from './createRenderedRetrieve';
 const mockedGetBulkdataValue = getBulkdataValue as jest.Mock;
 const mockedCreateRenderedRetrieve = createRenderedRetrieve as jest.Mock;
 
-jest.mock('@ohif/core');
+jest.mock('@ohif/core', () => ({ utils: { b64toBlob: () => new Blob(['video']) } }));
 jest.mock('./getBulkdataValue');
 jest.mock('./createRenderedRetrieve');
 

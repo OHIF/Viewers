@@ -6,6 +6,9 @@ export * from './Predicate';
 export * from './ContextMenuItem';
 export * from './ViewportActionCornersTypes';
 export * from './ActionCorners';
+// Keeps the AppTypes customizations of ui-next (AppTypes.ts) in the
+// declarations of the package. Type-only: nothing runs.
+export type * from './AppTypes';
 
 /**
  * StringNumber often comes back from DICOMweb for integer valued items.

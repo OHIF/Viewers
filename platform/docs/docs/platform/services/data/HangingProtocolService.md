@@ -22,6 +22,28 @@ You can read more about a HangingProtocol Structure and its properties in the
 The rest of this page is dedicated on how the Hanging Protocol Service works and
 what you can do with it.
 
+## Applying a stage
+
+The service applies a stage through the viewport grid: it calls
+`viewportGridService.setLayout` with the stage's layout, and gives each position
+the display sets, the `viewportOptions` and the `displaySetOptions` that the
+protocol matched. The grid turns each match into the
+[content of a viewport](../ui/viewport-grid-service.md#what-a-viewport-shows). An
+image display set is the source, a parametric map is a layer over it, and a SEG,
+an RTSTRUCT or a measurement SR shows on it, read-only until it is loaded. A
+viewport that matched only a derived object opens it as `viewportGridService.open`
+does. The grid finds the images that it references and loads it.
+
+`viewportOptions.display` says which segmentations and measurements a viewport
+shows and edits. The commands of `callbacks.onViewportDataInitialized` run once every
+viewport of the stage is ready.
+
+A display set dropped on a viewport opens through `viewportGridService.open`, which
+asks `getViewportsRequireUpdate(viewportId, displaySetInstanceUID)` for the
+other viewports of the protocol that show the same display set selector (the
+planes of an MPR). In a hanging protocol layout, a display set that does not
+satisfy the required matching rules of the viewport is rejected.
+
 ## Protocols
 
 Protocols are provided by each extension's HangingProtocolModule and are
@@ -106,13 +128,12 @@ must allow the `default` prefix in `customizationUrlPrefixes`.
 
 ## Events
 
-There are two events that get publish in `HangingProtocolService`:
+These events get published in `HangingProtocolService`:
 
 | Event        | Description                                                          |
 | ------------ | -------------------------------------------------------------------- |
-| NEW_LAYOUT   | Fires when a new layout is requested by the `HangingProtocolService` |
-| PROTOCOL_CHANGED | Fires when the the protocol is changed in the hanging protocols, or when the applied stage is changed. |
-| RESTORE_PROTOCOL | Fires when the protocol or stage is restored, for example, after turning off MPR mode |
+| PROTOCOL_CHANGED | The grid applied a matched protocol stage. |
+| PROTOCOL_RESTORED | The grid restored a saved custom layout. |
 | STAGE_ACTIVATION | Fires when the stages are known to have stage.status set. |
 
 ## Stage Activation and Status
@@ -200,7 +221,7 @@ stageActivation: {
   for matching.  Will replacing any protocol with the same id, allowing, for example,
   to replace the default protocol.
 
-- `setActiveProtocols`: Choose the protocols which are active.  Can take a
+- `setActiveProtocolIds`: Choose the protocols which are active.  Can take a
 single protocol id or a list.  When a single one is provided, that one will be
 applied whether or not the required rules match.  Called automatically on mode
 init.
@@ -208,28 +229,37 @@ init.
 - `setActiveStudyUID`: Sets the given study UID as active, which has significance
    in terms of the matching rules being able to match against the active study.
 
-- `run({studies, activeStudy, displaySets }, protocolId)`: runs the HPService with the provided
-  studyMetaData and optional protocolId. If protocol is not given, HP Matching
-  engine will search all the registered protocols for the best matching one
-  based on the constraints.
-
-- `registerImageLoadStrategy`: Adds a custom image load strategy.
+- `run({ studies, activeStudy }, protocolId)` opens a study. Omit the protocol
+  ID to choose the best match from the registered protocols. Each explicit
+  stage change or larger grid uses the current display set catalog, including
+  series that arrived after the first image. Arrival alone does not rearrange
+  the grid. Pass `displaySets` to restrict matching to a fixed list instead.
+  Set `excludeFromHangingProtocol` on a display set such as a generated chart
+  that should only show when someone opens it.
 
 - `addCustomAttribute`: adding a custom attribute for matching. (see below)
 
-- `setProtocol`: applies a protocol to the current studies, it can be used for instance to apply a
-  hanging protocol when pressing a button in the toolbar. We use this for applying 'mpr'
-  hanging protocol when pressing the MPR button in the toolbar. `setProtocol` will
-  accept a set of options that can be used to define the displaySets that will be
-  used for the protocol. If no options are provided, all displaySets will
-  be used to match the protocol.
+- `setProtocol(protocolId, options)` applies a protocol to a loaded study.
+  Select a stage with `stageIndex` or `stageId` and a study with
+  `activeStudyUID`. The service remembers each study's last stage and series
+  choices. A matched viewport that shows the same source again keeps what is
+  open in it, its edit target and the layers that the user added. A custom grid
+  also keeps the viewports that a resize or a one-up hid. The `activeDisplaySet` selector
+  uses the active source and its access policy. Declare extra scalar layers
+  explicitly in the destination protocol. Set `restoreCachedLayout` to
+  `false` to use the stage's layout, or `reset` to `true` to match afresh.
+  `displaySetSelectorMap` overrides individual choices. Mode exit clears
+  the history.
 
-- `getStageIndex`: Finds the stage index for a given set of match keys.  Currently
-   only works on the currently active protocol, but is supposed to be able to work
-   with other protocols as well.
+- `toggleProtocol(protocolId, stageIndex)` switches to a protocol and back.
+  `changeStage(1)` and `changeStage(-1)` skip disabled stages.
 
-- `getMissingViewport`: Returns a viewport object to be used as the missing
-  viewport instance.  This is used to fill out new viewports.
+- `getStageIndex(protocolId, { stageId })` looks up a stage by ID.
+
+- `getViewportsRequireUpdate(viewportId, displaySetInstanceUID, isHangingProtocolLayout)`:
+  Returns the viewports of the protocol that a new display set in `viewportId`
+  updates, with their options. Throws when the display set does not satisfy
+  the required matching rules. `viewportGridService.open` calls it.
 
 Default initialization of the modes handles running the `HangingProtocolService`
 
@@ -263,7 +293,7 @@ defining an extra viewport option in `defaultViewport`.  For example:
 ```javascript
   defaultViewport: {
     viewportOptions: {
-      viewportType: 'stack',
+      viewportType: 'planar',
       toolGroupId: 'default',
       allowUnmatchedView: true,
     },
@@ -281,6 +311,11 @@ are allowed in, and which display set is used to fill them.  In the above case,
 the display set is the same as the other viewports, but the
 `matchedDisplaySetsIndex=-1`, so that means find the next matching display set
 from the display set selector which isn't already filling a view.
+
+`viewportGridService.resizeLayout({ numRows, numCols })` uses this template for each
+new viewport. It takes the template of the default protocol, or of the active one
+with `isHangingProtocolLayout: true`. The active protocol and its matches stay as
+they are.
 
 ## Custom Attribute
 In some situations, you might want to match based on a custom

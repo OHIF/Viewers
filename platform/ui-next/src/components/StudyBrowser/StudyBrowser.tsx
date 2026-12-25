@@ -4,6 +4,7 @@ import { StudyItem } from '../StudyItem';
 import { StudyBrowserSort } from '../StudyBrowserSort';
 import { StudyBrowserViewOptions } from '../StudyBrowserViewOptions';
 import { ScrollArea } from '../ScrollArea';
+import type { StudyBrowserProps } from './types';
 
 const noop = () => {};
 
@@ -22,7 +23,7 @@ const StudyBrowser = ({
   viewPresets,
   ThumbnailMenuItems,
   StudyMenuItems,
-}: withAppTypes) => {
+}: StudyBrowserProps) => {
   const getTabContent = () => {
     const tabData = tabs.find(tab => tab.name === activeTabName);
     const viewPreset = viewPresets
@@ -83,7 +84,5 @@ const StudyBrowser = ({
     </ScrollArea>
   );
 };
-
-
 
 export { StudyBrowser };

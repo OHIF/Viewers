@@ -1,12 +1,12 @@
-import type { actionIcon } from '../types/actionsIcon';
+import type { actionIcon } from '../types/actionIcon';
 
-const defaultActionIcons = [
+const defaultActionIcons: actionIcon[] = [
   {
     id: 'settings',
     iconName: 'Settings',
     label: 'Sort and filter series',
     value: false,
   },
-] as actionIcon[];
+];
 
 export { defaultActionIcons };

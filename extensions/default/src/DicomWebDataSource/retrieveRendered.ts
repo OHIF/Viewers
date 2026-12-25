@@ -1,11 +1,16 @@
-import { HeadersInterface } from '@ohif/core/src/types/RequestHeaders';
+import type { Types } from '@ohif/core';
+import {
+  getDirectResource,
+  renderedResource,
+  type DirectParams,
+  type RenderedURLResult,
+} from '../utils/getDirectURL';
 
-type RetrieveApi = {
-  directURL: (params: unknown) => unknown;
-};
+type HeadersInterface = Types.HeadersInterface;
 
 type RenderedURLConfig = {
   wadoRoot?: string;
+  singlepart?: boolean | string;
 };
 
 type UserAuthenticationService = {
@@ -15,7 +20,6 @@ type UserAuthenticationService = {
 type GetRenderedURLDeps = {
   config: RenderedURLConfig;
   getAuthorizationHeader: () => HeadersInterface;
-  retrieve: RetrieveApi;
   userAuthenticationService?: UserAuthenticationService;
 };
 
@@ -30,25 +34,24 @@ type FetchRenderedURLOptions = RenderedURLOptions & {
   userAuthenticationService?: UserAuthenticationService;
 };
 
-export type RenderedURLResult = {
-  url: string | null;
-  revoke?: () => void;
-};
-
 export function getRenderedURL({
   config,
   getAuthorizationHeader,
-  retrieve,
   userAuthenticationService,
 }: GetRenderedURLDeps) {
   return async function renderedURL(
-    params: unknown,
+    params: DirectParams,
     options: RenderedURLOptions = {}
   ): Promise<RenderedURLResult> {
-    const resolvedUrl = (await retrieve.directURL(params)) as string | undefined | null;
-
+    if (options.signal?.aborted) {
+      return { url: null };
+    }
+    const resource = await getDirectResource(config, params);
+    if (typeof resource !== 'string') {
+      return renderedResource(resource, options);
+    }
     return fetchRenderedURL({
-      url: resolvedUrl,
+      url: resource,
       wadoRoot: config.wadoRoot,
       headers: getAuthorizationHeader(),
       signal: options.signal,
@@ -87,18 +90,12 @@ export async function fetchRenderedURL({
       return { url: null };
     }
 
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-
+    const result = renderedResource(await response.blob());
     if (signal?.aborted) {
-      URL.revokeObjectURL(objectUrl);
+      result.revoke?.();
       return { url: null };
     }
-
-    return {
-      url: objectUrl,
-      revoke: createRevokeOnce(objectUrl),
-    };
+    return result;
   } catch (error) {
     if ((error as { name?: string })?.name === 'AbortError') {
       return { url: null };
@@ -125,17 +122,4 @@ export function isTrustedWadoURL(url: string, wadoRoot?: string): boolean {
   } catch {
     return false;
   }
-}
-
-function createRevokeOnce(objectUrl: string) {
-  let revoked = false;
-
-  return () => {
-    if (revoked) {
-      return;
-    }
-
-    URL.revokeObjectURL(objectUrl);
-    revoked = true;
-  };
 }

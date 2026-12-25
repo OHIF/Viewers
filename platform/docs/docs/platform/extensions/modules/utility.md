@@ -22,9 +22,6 @@ getUtilityModule({ servicesManager }) {
           getCornerstoneLibraries: () => {
             return { cornerstone, cornerstoneTools };
           },
-          getEnabledElement,
-          CornerstoneViewportService,
-          dicomLoaderService,
         },
       },
       {
@@ -37,6 +34,8 @@ getUtilityModule({ servicesManager }) {
         name: 'tools',
         exports: {
           toolNames,
+          getReferenceLineColor: viewportId =>
+            referenceLineColor(servicesManager.services.viewportGridService, viewportId),
           Enums: cs3DToolsEnums,
         },
       },
@@ -45,13 +44,17 @@ getUtilityModule({ servicesManager }) {
 };
 ```
 
-Then a consuming extension can use `getModuleEntry` to access the methods
-Below, which is a code from `TrackedCornerstoneViewport` use the `getUtilityModule` method to get the internal `CornerstoneViewportService` which handles the `Cornerstone` viewport.
+Then a consuming extension can use `getModuleEntry` to access the methods.
+Below, the basic mode uses the `tools` utility module of the `cornerstone`
+extension to get the tool names and the enums when it creates its tool groups.
 
-```js title="extensions/measurement-tracking/src/viewports/TrackedCornerstoneViewport.tsx"
+```js title="modes/basic/src/initToolGroups.ts"
 const utilityModule = extensionManager.getModuleEntry(
-  '@ohif/extension-cornerstone.utilityModule.common'
+  '@ohif/extension-cornerstone.utilityModule.tools'
 );
 
-const { CornerstoneViewportService } = utilityModule.exports;
+const { toolNames, Enums } = utilityModule.exports;
 ```
+
+The Cornerstone viewport service is a service, not a utility export: read it
+with `servicesManager.services.cornerstoneViewportService`.

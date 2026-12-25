@@ -1,248 +1,123 @@
-const mockGetUIDsFromImageID = jest.fn();
-const mockAddSRAnnotation = jest.fn();
-
-jest.mock('@ohif/core', () => ({
-  utils: {
-    sopClassDictionary: {
-      BasicTextSR: 'basic-text-sr',
-      EnhancedSR: 'enhanced-sr',
-      ComprehensiveSR: 'comprehensive-sr',
-      Comprehensive3DSR: 'comprehensive-3d-sr',
-      XRayRadiationDoseSR: 'xray-radiation-dose-sr',
-    },
-    sortStudyInstances: jest.fn(),
-    getLatestInstanceDateTime: () => ({}),
-    guid: () => 'display-set-1',
-  },
-  classes: {
-    MetadataProvider: {
-      getUIDsFromImageID: (...args: unknown[]) => mockGetUIDsFromImageID(...args),
-    },
-  },
-  DisplaySetMessageList: class {},
-  Types: {},
-}));
-
 jest.mock('@ohif/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
 
-jest.mock('@cornerstonejs/adapters', () => ({
-  adaptersSR: {
-    Cornerstone3D: { TEXT_ANNOTATION_POSITION: {}, COMMENT_CODE: {}, CodeScheme: {} },
-  },
-}));
-
-jest.mock('./utils/addSRAnnotation', () => ({
-  __esModule: true,
-  default: (...args: unknown[]) => mockAddSRAnnotation(...args),
-}));
-
-jest.mock('./utils/isRehydratable', () => ({ __esModule: true, default: jest.fn() }));
+import { utils } from '@ohif/core';
 
 import getSopClassHandlerModule, {
-  _checkIfCanAddMeasurementsToDisplaySet,
-  _processNonGeometricallyDefinedMeasurement,
+  extendStructuredReportDisplaySet,
 } from './getSopClassHandlerModule';
-import { SOPClassHandlerId } from './id';
+import { SOPClassHandlerId, SOPClassHandlerId3D } from './id';
 
-const servicesManager = {
-  services: { customizationService: { getCustomization: () => undefined } },
+const { sopClassDictionary } = utils;
+
+const services = {
+  servicesManager: { services: {} },
+  extensionManager: {},
 };
 
-const srWithOneMeasurementOn = (SOPInstanceUID: string) => ({
-  SOPClassUID: 'comprehensive-sr',
-  measurements: [
-    {
-      loaded: false,
-      coords: [{ ReferencedSOPSequence: { ReferencedSOPInstanceUID: SOPInstanceUID } }],
-    },
-  ],
-});
+function reportDisplaySet(instance: Record<string, unknown>) {
+  const displaySet: Record<string, any> = {
+    displaySetInstanceUID: 'sr-display-set',
+    instances: [instance],
+  };
+  extendStructuredReportDisplaySet(displaySet as never, services as never);
+  return displaySet;
+}
 
-describe('_checkIfCanAddMeasurementsToDisplaySet', () => {
-  beforeEach(() => {
-    mockGetUIDsFromImageID.mockReset();
-    mockAddSRAnnotation.mockReset();
-  });
-
-  // Loading an SR after a segmentation was opened ended the session: the hydrated
-  // segmentation's display set carries labelmap `derived:` image ids, which resolve
-  // to no UIDs.
-  it('leaves the display set of a hydrated segmentation alone', () => {
-    const srDisplaySet = srWithOneMeasurementOn('sop-1');
-    const segDisplaySet = {
-      displaySetInstanceUID: 'seg',
-      Modality: 'SEG',
-      isDerivedDisplaySet: true,
-      images: [{ imageId: 'derived:labelmap-1' }],
-    };
-    const dataSource = { getImageIdsForDisplaySet: jest.fn(() => ['derived:labelmap-1']) };
-    mockGetUIDsFromImageID.mockReturnValue(undefined);
-
-    expect(() =>
-      _checkIfCanAddMeasurementsToDisplaySet(
-        srDisplaySet as never,
-        segDisplaySet as never,
-        dataSource,
-        servicesManager as never
-      )
-    ).not.toThrow();
-
-    expect(dataSource.getImageIdsForDisplaySet).not.toHaveBeenCalled();
-    expect(srDisplaySet.measurements[0].loaded).toBe(false);
-  });
-
-  // A segmentation that the client makes carries `isDerived` and
-  // `isOverlayDisplaySet`, and it carries no `isDerivedDisplaySet`.
-  it('leaves the display set of a segmentation that the client made alone', () => {
-    const srDisplaySet = srWithOneMeasurementOn('sop-1');
-    const clientSegDisplaySet = {
-      displaySetInstanceUID: 'seg-in-client',
-      Modality: 'SEG',
-      madeInClient: true,
-      isDerived: true,
-      isOverlayDisplaySet: true,
-    };
-    const dataSource = { getImageIdsForDisplaySet: jest.fn(() => []) };
-
-    _checkIfCanAddMeasurementsToDisplaySet(
-      srDisplaySet as never,
-      clientSegDisplaySet as never,
-      dataSource,
-      servicesManager as never
-    );
-
-    expect(dataSource.getImageIdsForDisplaySet).not.toHaveBeenCalled();
-    expect(srDisplaySet.measurements[0].loaded).toBe(false);
-  });
-
-  // A custom SOP class handler, or a custom data source, can give an image id
-  // that the metadata provider does not know, and it can set no derived flag.
-  it('skips an image id that the metadata provider does not know', () => {
-    const srDisplaySet = srWithOneMeasurementOn('sop-1');
-    const displaySet = { displaySetInstanceUID: 'custom', Modality: 'OT' };
-    const dataSource = {
-      getImageIdsForDisplaySet: jest.fn(() => ['custom:unknown-1', 'wadors:known-1']),
-    };
-    mockGetUIDsFromImageID.mockImplementation(imageId =>
-      imageId === 'wadors:known-1' ? { SOPInstanceUID: 'sop-1', frameNumber: '1' } : undefined
-    );
-
-    expect(() =>
-      _checkIfCanAddMeasurementsToDisplaySet(
-        srDisplaySet as never,
-        displaySet as never,
-        dataSource,
-        servicesManager as never
-      )
-    ).not.toThrow();
-
-    expect(srDisplaySet.measurements[0]).toMatchObject({
-      loaded: true,
-      imageId: 'wadors:known-1',
-    });
-  });
-
-  it('still places a measurement on the source image it references', () => {
-    const srDisplaySet = srWithOneMeasurementOn('sop-1');
-    const sourceDisplaySet = { displaySetInstanceUID: 'nm', Modality: 'NM' };
-    const imageId = 'wadors:https://host/studies/st/series/se/instances/sop-1/frames/1';
-    const dataSource = { getImageIdsForDisplaySet: jest.fn(() => [imageId]) };
-    mockGetUIDsFromImageID.mockReturnValue({ SOPInstanceUID: 'sop-1', frameNumber: '1' });
-
-    _checkIfCanAddMeasurementsToDisplaySet(
-      srDisplaySet as never,
-      sourceDisplaySet as never,
-      dataSource,
-      servicesManager as never
-    );
-
-    expect(mockAddSRAnnotation).toHaveBeenCalledWith(
-      expect.objectContaining({ imageId, displaySet: sourceDisplaySet })
-    );
-    expect(srDisplaySet.measurements[0]).toMatchObject({
-      loaded: true,
-      imageId,
-      displaySetInstanceUID: 'nm',
-    });
-  });
-
-  // An empty ReferencedFrameNumber is invalid DICOM, but some writers emit it;
-  // dcmjs 1.0 naturalizes it as [], and 0.52 gave null. Both mean frame 1.
-  it('places a measurement with an empty ReferencedFrameNumber on frame 1', () => {
-    const srDisplaySet = srWithOneMeasurementOn('sop-1');
-    srDisplaySet.measurements[0].coords[0].ReferencedSOPSequence.ReferencedFrameNumber = [];
-    const imageId = 'wadors:https://host/studies/st/series/se/instances/sop-1/frames/1';
-    const dataSource = { getImageIdsForDisplaySet: jest.fn(() => [imageId]) };
-    mockGetUIDsFromImageID.mockReturnValue({ SOPInstanceUID: 'sop-1', frameNumber: '1' });
-
-    _checkIfCanAddMeasurementsToDisplaySet(
-      srDisplaySet as never,
-      { displaySetInstanceUID: 'ct', Modality: 'CT' } as never,
-      dataSource,
-      servicesManager as never
-    );
-
-    expect(srDisplaySet.measurements[0]).toMatchObject({ loaded: true, imageId, frameNumber: 1 });
-  });
-});
-
-describe('_processNonGeometricallyDefinedMeasurement', () => {
-  // Cornerstone3D adds a HAS CONCEPT MOD calibration item to each NUM of a
-  // calibrated SR. Only the first NUM also has the SCOORD.
-  it('keeps the labels of a calibrated SR with several NUM items', () => {
-    const calibration = { ValueType: 'CODE', RelationshipType: 'HAS CONCEPT MOD' };
-    const num = (CodeMeaning, NumericValue, ContentSequence) => ({
-      ValueType: 'NUM',
-      ConceptNameCodeSequence: { CodeMeaning },
-      MeasuredValueSequence: { NumericValue, MeasurementUnitsCodeSequence: { CodeValue: 'mm' } },
-      ContentSequence,
-    });
-    const scoord = { ValueType: 'SCOORD', GraphicType: 'CIRCLE', GraphicData: [0, 0, 1, 1] };
-    const measurement = _processNonGeometricallyDefinedMeasurement([
-      { ValueType: 'UIDREF', UID: 'uid-1', ConceptNameCodeSequence: {} },
-      {
-        ValueType: 'TEXT',
-        TextValue: 'tracking',
-        ConceptNameCodeSequence: { CodeValue: '112039' },
-      },
-      num('Perimeter', [6.28], [scoord, calibration]),
-      num('Area', [3.14], calibration),
-      num('Radius', [], calibration),
-      num('Mean', [1, 2, 3]),
-      { ...num('Max', [], calibration), MeasuredValueSequence: [] },
-    ]);
-
-    expect(measurement.coords).toHaveLength(1);
-    expect(measurement.labels).toEqual([
-      { label: 'Perimeter', value: '6.28 mm' },
-      { label: 'Area', value: '3.14 mm' },
-      { label: 'Radius', value: ' mm' },
-      { label: 'Mean', value: '1.00, 2.00, 3.00 mm' },
-    ]);
-  });
+const report = (overrides: Record<string, unknown> = {}) => ({
+  StudyInstanceUID: 'study-1',
+  SeriesInstanceUID: 'series-1',
+  SOPInstanceUID: 'sop-1',
+  SOPClassUID: sopClassDictionary.ComprehensiveSR,
+  SeriesNumber: 7,
+  imageId: 'wadors:sr-1',
+  ConceptNameCodeSequence: { CodeValue: '126000', CodingSchemeDesignator: 'DCM' },
+  ContentSequence: [{ ValueType: 'CONTAINER' }],
+  ...overrides,
 });
 
 describe('getSopClassHandlerModule', () => {
+  it('serves the structuredReport handler name of the split rules with extendDisplaySet', () => {
+    const handlers = getSopClassHandlerModule(services as never);
+
+    expect(handlers.map(handler => handler.name)).toEqual(['dicom-sr', 'dicom-sr-3d']);
+    handlers.forEach(handler => {
+      expect(handler.handlerNames).toEqual(['structuredReport']);
+      expect(typeof handler.extendDisplaySet).toBe('function');
+      // The split rules make every display set: no builder of its own.
+      expect(handler).not.toHaveProperty('getDisplaySetsFromSeries');
+    });
+  });
+
   // No handler listed the X-Ray Radiation Dose SR SOP class, so the viewer showed
   // a dose report as an unsupported series. The report holds no TID 1500
   // measurements, so it belongs in the SR text viewport.
   it('makes a text SR display set of an X-Ray Radiation Dose SR', () => {
-    const doseReport = {
-      StudyInstanceUID: 'study-1',
-      SeriesInstanceUID: 'series-1',
-      SOPInstanceUID: 'sop-dose-1',
-      SOPClassUID: 'xray-radiation-dose-sr',
-      // (113701, DCM, "X-Ray Radiation Dose Report"), the root of TID 10001 and TID 10011
-      ConceptNameCodeSequence: { CodeValue: '113701', CodingSchemeDesignator: 'DCM' },
-      ContentSequence: [{ ValueType: 'CONTAINER' }],
-    };
-    const handlers = getSopClassHandlerModule({ servicesManager, extensionManager: {} } as never);
-    // The display set service takes the first handler that lists the SOP class.
-    const handler = handlers.find(h => h.sopClassUids.includes(doseReport.SOPClassUID));
+    const handlers = getSopClassHandlerModule(services as never);
+    const handler = handlers.find(h =>
+      h.sopClassUids.includes(sopClassDictionary.XRayRadiationDoseSR)
+    );
 
     expect(handler?.name).toBe('dicom-sr');
-    expect(handler.getDisplaySetsFromSeries([doseReport])).toMatchObject([
-      { SOPClassHandlerId, isImagingMeasurementReport: false },
-    ]);
+    expect(
+      reportDisplaySet(
+        report({
+          SOPClassUID: sopClassDictionary.XRayRadiationDoseSR,
+          // (113701, DCM, "X-Ray Radiation Dose Report"), the root of TID 10001 and TID 10011
+          ConceptNameCodeSequence: { CodeValue: '113701', CodingSchemeDesignator: 'DCM' },
+        })
+      )
+    ).toMatchObject({ SOPClassHandlerId, isImagingMeasurementReport: false });
+  });
+});
+
+describe('extendStructuredReportDisplaySet', () => {
+  it('describes the one report that the display set holds', () => {
+    const displaySet = reportDisplaySet(report());
+
+    expect(displaySet).toMatchObject({
+      Modality: 'SR',
+      SOPInstanceUID: 'sop-1',
+      SeriesInstanceUID: 'series-1',
+      StudyInstanceUID: 'study-1',
+      SOPClassHandlerId,
+      isImagingMeasurementReport: true,
+      isDerivedDisplaySet: true,
+      isLoaded: false,
+      predecessorImageId: 'wadors:sr-1',
+      measurements: [],
+    });
+    expect(typeof displaySet.load).toBe('function');
+    expect(typeof displaySet.resolveReferences).toBe('function');
+    // Loading unlocks the annotations of the open report.
+    expect(displaySet).not.toHaveProperty('isHydrated');
+    expect(displaySet).not.toHaveProperty('isRehydratable');
+    expect(displaySet).not.toHaveProperty('addInstances');
+  });
+
+  it('names the 3D handler for a Comprehensive 3D SR', () => {
+    expect(
+      reportDisplaySet(report({ SOPClassUID: sopClassDictionary.Comprehensive3DSR }))
+        .SOPClassHandlerId
+    ).toBe(SOPClassHandlerId3D);
+  });
+
+  it('does not read a measurement report stored without its content as one', () => {
+    const displaySet = reportDisplaySet(report({ ContentSequence: undefined }));
+
+    expect(displaySet.isImagingMeasurementReport).toBe(false);
+    expect(displaySet.messages.messages.map(message => message.id)).toHaveLength(1);
+  });
+
+  it('holds exactly one SOP instance and never grows', () => {
+    const twoInstances = { displaySetInstanceUID: 'x', instances: [report(), report()] };
+    expect(() =>
+      extendStructuredReportDisplaySet(twoInstances as never, services as never)
+    ).toThrow('one SOP instance');
+    expect(() =>
+      extendStructuredReportDisplaySet(
+        { displaySetInstanceUID: 'y', instances: [report()] } as never,
+        { ...services, addedInstances: [report()] } as never
+      )
+    ).toThrow('new display set');
   });
 });

@@ -95,6 +95,7 @@ interface MeasurementItem {
   displayText: { primary: string[]; secondary: string[] };
   isVisible: boolean;
   isLocked: boolean;
+  isReadOnly?: boolean;
   toolName: string;
   isExpanded: boolean;
   isUnmapped?: boolean;
@@ -114,7 +115,6 @@ const Row = ({ item, index }: RowProps) => {
     <div data-cy={`measurement-table-row-${index}`}>
       <DataRow
         key={item.uid}
-        description={item.label}
         number={index + 1}
         title={item.label}
         colorHex={item.colorHex}
@@ -126,7 +126,7 @@ const Row = ({ item, index }: RowProps) => {
         onToggleVisibility={e => onAction(e, 'toggleVisibilityMeasurement', uid)}
         onToggleLocked={e => onAction(e, 'toggleLockMeasurement', uid)}
         onColor={e => onAction(e, 'changeMeasurementColor', uid)}
-        disableEditing={disableEditing}
+        disableEditing={disableEditing || item.isReadOnly}
         isVisible={item.isVisible}
         isLocked={item.isLocked}
       >

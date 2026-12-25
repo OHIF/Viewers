@@ -93,156 +93,50 @@ Do not add empty or invented values to satisfy a generic metadata template. For 
 Other DICOM attributes are not required for basic rendering, but they improve the viewer experience. These include patient demographics, study information, series information, instance information, acquisition details, and frame information.
 
 
-## How do I handle large volumes for MPR and Volume Rendering
+## How do I handle large studies for MPR and volume rendering?
 
-Currently there are two ways to handle large volumes for MPR and Volume Rendering if that does not
-fit in the memory of the client machine.
+Use a planar acquisition view for a direct image read. Switching to an
+oblique plane or adding a fusion layer can require a volume. Check whether
+the problem is image retrieval, the image cache or GPU texture allocation
+before changing quality settings.
 
-### `useNorm16Texture`
+- Use `volumeRetrieveOptions` on a data source to change progressive retrieval.
+- Review `maxCacheSize` in bytes for the client image cache.
+- For GPU texture pressure, evaluate the `cornerstone.gpuSettingsPreset`
+  customization and `lossyDownsampling` options on the target hardware.
+  Inspect the fidelity indicator while interacting and after rendering
+  settles. See [rendering settings](../configuration/configurationFiles.md#rendering-and-editing).
 
-WebGL officially supports only 8-bit and 32-bit data types. For most images, 8 bits are not enough, and 32 bits are too much. However, we have to use the 32-bit data type for volume rendering and MPR, which results in suboptimal memory consumption for the application.
+The viewer no longer reads `useNorm16Texture`, `preferSizeOverAccuracy` or
+`useSharedArrayBuffer`. Remove those entries and use the standard viewer
+configuration in place of `default_16bit.js`.
 
-Through [EXT_texture_norm16](https://registry.khronos.org/webgl/extensions/EXT_texture_norm16/) , WebGL can support 16 bit data type which is ideal
-for most images. You can look into the [webgl report](https://webglreport.com/?v=2) to check if you have that extension enabled.
+## How do I show stored measurements in a viewport?
 
-![](../assets/img/webgl-report-norm16.png)
+Open a DICOM SR through the grid. Its handler resolves the referenced images
+and opens the measurements read-only in that viewport. **Load** shares the
+same measurements with compatible viewports and unlocks them where editing
+is allowed. Opening the same row again shows your edits. To read the stored
+report again, delete the loaded report and reopen its row.
 
-
-This is a flag that you can set in your [configuration file](../configuration/configurationFiles.md) to force usage of 16 bit data type for the volume rendering and MPR. This will reduce the memory usage by half.
-
-
-For instance for a large pt/ct study
-
-![](../assets/img/large-pt-ct.jpeg)
-
-Before (without the flag) the app shows 399 MB of memory usage
-
-![](../assets/img/memory-profiling-regular.png)
-
-
-After (with flag, running locally) the app shows 249 MB of memory usage
-
-
-![](../assets/img/webgl-int16.png)
-
-:::note
-Using the 16 bit texture (if supported) will not have any effect in the rendering what so ever, and pixelData
-would be exactly shown as it is. For datasets that cannot be represented with 16 bit data type, the flag will be ignored
-and the 32 bit data type will be used.
-
-
-Read more about these discussions in our PRs
-- https://github.com/Kitware/vtk-js/pull/2058
-:::
-
-
-:::warning
-Although the support for 16-bit data type is available in WebGL, in some settings (e.g., Intel-based macOS) there seems
-to be still some issues with it. You can read and track bugs below.
-
-- https://bugs.chromium.org/p/chromium/issues/detail?id=1246379
-- https://bugs.chromium.org/p/chromium/issues/detail?id=1408247
-:::
-
-### `preferSizeOverAccuracy`
-
-This is another flag that you can set in your [configuration file](../configuration/configurationFiles.md) to force the usage of the `half_float` data type for volume rendering and MPR. The main reason to choose this option over `useNorm16Texture` is its broader support across hardware and browsers. However, it is less accurate than the 16-bit data type and may lead to some rendering artifacts.
-
-```js
-Integers between 0 and 2048 can be exactly represented (and also between −2048 and 0)
-Integers between 2048 and 4096 round to a multiple of 2 (even number)
-Integers between 4096 and 8192 round to a multiple of 4
-Integers between 8192 and 16384 round to a multiple of 8
-Integers between 16384 and 32768 round to a multiple of 16
-Integers between 32768 and 65519 round to a multiple of 32
+```ts
+const { viewportGridService, measurementService } = servicesManager.services;
+const viewportId = viewportGridService.getActiveViewportId();
+await viewportGridService.open(viewportId, reportDisplaySetId);
 ```
 
-As you see in the ranges above 2048 there will be inaccuracies in the rendering.
+After the viewport has committed its source and collections, read the
+measurements and their access in that viewport.
 
-Memory snapshot after enabling `preferSizeOverAccuracy` for the same study as above
-
-![](../assets/img/preferSizeOverAccuracy.png)
-
-
-## How to dynamically load a measurement
-
-You can dynamically load a measurement by using a combination of `MeasurementService` and `CornerstoneTools` Annotation API. Here, we will demonstrate this with an example of loading a `Rectangle` measurement.
-
-![alt text](faq-measure-1.png)
-
-So if we look at the terminal and get the measurement service we can see there is one measurement
-
-![alt text](faq-measure-2.png)
-
-However, this is the `mapped` cornerstone measurement inside OHIF, and it has additional information such as `geReport` and `source`, which are internal details of OHIF Viewers that you don't need to worry about.
-
-we can call the `cornerstoneTools` api to grab the raw annotation data with the `uid`
-
-`cornerstoneTools.annotation.state.getAnnotation("ea45a45c-0731-47d4-9438-d2a53ffea4ff")`
-
-![alt text](faq-measure3.png)
-
-
-
-
-:::note
-Note: There is a `pointsInShape` attribute inside the data that stores the points within the annotation for some tools like `Rectangle` and `EllipticalRoi`. However, you can remove that attribute as well.
-:::
-
-For the sake of this example, I have extracted those keys and uploaded them to our server for fetching.
-
-`
-https://ohif-assets.s3.us-east-2.amazonaws.com/ohif-faq/rectangle-roi.json
-`
-
-Now, let's discuss how to load this measurement dynamically and programmatically.
-
-There are numerous places in OHIF where you can add annotations, but we always recommend having your own extensions and modes to maintain full control over your custom API.
-
-For this example, I will add the logic in the `longitudinal` mode. However, as mentioned, you can create your own extension and mode, and either use `onModeEnter` or other lifecycle hooks to add annotations. Learn more about lifecycle hooks [here](../platform/extensions/lifecycle.md).
-
-
-Of course, you need to load the appropriate measurement for each study. However, for simplicity's sake, I will hardcode the URL in this example.
-
-```js
-import * as cs3dTools from '@cornerstonejs/tools';
-
-onModeEnter: function ({ servicesManager, extensionManager, commandsManager }: withAppTypes) {
-  // rest of logic
-
-  const annotationResponse = await fetch(
-    'https://ohif-assets.s3.us-east-2.amazonaws.com/ohif-faq/rectangle-roi.json'
-  );
-
-  const annotationData = await annotationResponse.json();
-
-  cs3dTools.annotation.state.addAnnotation(annotationData);
-},
+```ts
+const rows = measurementService.getViewportMeasurements(viewportId);
+const stored = rows.map(row => ({ uid: row.uid, display: row.viewport }));
 ```
 
-As you can see, we use the CornerstoneTools API to add the annotation. Since OHIF has mappers set up for CornerstoneTools (`extensions/cornerstone/src/utils/measurementServiceMappings/measurementServiceMappingsFactory.ts`), it will automatically map the annotation to the OHIF measurement service.
-
-If you refresh the viewer, you'll see the measurement loaded on the image.
-
-![alt text](faq-measure-4.png)
-
-But if you notice it does not appear on the right panel, the reason is that the right panel is the tracking measurement panel. You can switch to a non-tracking measurement by changing
-
-`rightPanels: [dicomSeg.panel, tracked.measurements],`
-
-to
-
-`rightPanels: [dicomSeg.panel, '@ohif/extension-default.panelModule.measure'],`
-
-which then it will look like
-
-![alt text](faq-measure-5.png)
-
-
-:::info
-There is also dedicated example for this in the [cornerstone3D examples](https://www.cornerstonejs.org/live-examples/dynamicallyaddannotations).
-:::
-
+For application annotations that already have Cornerstone geometry and
+image references, add them to the default collection as read-only. See the [route example](../platform/modes/routes.md).
+The tracking panel follows the tracking workflow. A panel that should list
+all measurements in the viewport can use `getViewportMeasurements` directly.
 
 ## How do I sort the series in the study panel by a specific value
 
@@ -318,17 +212,9 @@ Notice the arrays and objects, the values are arrays
 :::
 
 
-## How do I change the cine auto mount behavior
+## How do I change which modalities show cine controls?
 
-You can change the cine auto mount behavior by adding the `autoCineModalities` mode customization, the value is an array of modalities that should be mounted with cine.
-
-By default the viewer will mount with cine enabled for `OT` and `US` modalities.
-
-```js
-customizationService.addModeCustomizations([
-  {
-    id: 'autoCineModalities',
-    modalities: ['OT', 'US'],
-  },
-]);
-```
+Set the `autoCineModalities` customization to an array of modality codes.
+The default is `['OT', 'US']`. Dynamic sources also expose dimension group
+controls. See [Cine Service](../platform/services/ui/cine-service.md) for
+playback and synchronization.

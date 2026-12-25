@@ -3,7 +3,7 @@ import { hpLog } from '../../logging';
 
 /**
  * Match a Metadata instance against rules using Validate.js for validation.
- * @param  {InstanceMetadata} metadataInstance Metadata instance object
+ * @param  {import('../../types/StudyMetadata').InstanceMetadata} metadataInstance Metadata instance object
  * @param  {Array} rules Array of MatchingRules instances (StudyMatchingRule|SeriesMatchingRule|ImageMatchingRule) for the match
  * @param {object} options is an object containing additional information
  * @param {object[]} options.studies is a list of all the studies

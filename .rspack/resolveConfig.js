@@ -22,6 +22,11 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 // match on the bare specifier, so subpath imports (e.g. @ohif/ui-next/lib/x)
 // still resolve through normal walk-up and honor each package's `exports`.
 //
+// The set covers every package the host shares with runtime plugins
+// (hostSharedPackages in ./pluginExternals.js) except @ohif/extension-default
+// and @ohif/extension-cornerstone, which their pluginConfig.json entries
+// alias; scripts/ohif-plugin.test.mjs checks that.
+//
 // react / react-dom / @cornerstonejs/* / react-router(-dom) / i18next /
 // react-i18next: real directories in the repo-root node_modules (pnpm
 // node-linker=hoisted, see .npmrc). A cs3d:link'ed local build replaces the
@@ -39,10 +44,10 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 // `react-dom/client` subpath imports, so a plugin-local react-dom copy
 // imported via subpath can still duplicate. Don't try to close it with
 // subpath aliases ('react-dom/client$', …); it's mitigated by the plugin
-// template's `autoInstallPeers: false` and the plugin doctor's
-// local-singleton warning.
+// template's `autoInstallPeers: false` and the plugin doctor, which warns
+// when a subpath import in a directory plugin's src/ reaches its own copy.
 const dedupeAlias = {
-  'react$': path.join(REPO_ROOT, 'node_modules', 'react'),
+  react$: path.join(REPO_ROOT, 'node_modules', 'react'),
   'react-dom$': path.join(REPO_ROOT, 'node_modules', 'react-dom'),
   'react/jsx-runtime$': path.join(REPO_ROOT, 'node_modules', 'react', 'jsx-runtime.js'),
   '@ohif/core$': path.join(REPO_ROOT, 'platform', 'core'),
@@ -53,13 +58,21 @@ const dedupeAlias = {
   '@cornerstonejs/metadata$': path.join(REPO_ROOT, 'node_modules', '@cornerstonejs', 'metadata'),
   'react-router$': path.join(REPO_ROOT, 'node_modules', 'react-router'),
   'react-router-dom$': path.join(REPO_ROOT, 'node_modules', 'react-router-dom'),
-  'i18next$': path.join(REPO_ROOT, 'node_modules', 'i18next'),
+  i18next$: path.join(REPO_ROOT, 'node_modules', 'i18next'),
   'react-i18next$': path.join(REPO_ROOT, 'node_modules', 'react-i18next'),
   // One loglevel for OHIF, Cornerstone3D and dcmjs, also when cs3d:link gives
   // Cornerstone3D its own node_modules.
-  'loglevel$': path.join(REPO_ROOT, 'node_modules', 'loglevel'),
+  loglevel$: path.join(REPO_ROOT, 'node_modules', 'loglevel'),
   // One dcmjs tag registry for OHIF and a linked Cornerstone3D.
   '@dcmjs-org/core$': path.join(REPO_ROOT, 'node_modules', '@dcmjs-org', 'core'),
+  // @ohif/i18n, dcmjs and gl-matrix: in a normal install every import of them
+  // in the app already resolves to these copies, so these entries change only
+  // what a directory plugin with its own copy (or a cs3d:link'ed
+  // Cornerstone3D) gets. One @ohif/i18n matters most: a second copy
+  // initializes i18next again. The workspace source, as for @ohif/core.
+  '@ohif/i18n$': path.join(REPO_ROOT, 'platform', 'i18n'),
+  dcmjs$: path.join(REPO_ROOT, 'node_modules', 'dcmjs'),
+  'gl-matrix$': path.join(REPO_ROOT, 'node_modules', 'gl-matrix'),
 };
 
 const alias = {

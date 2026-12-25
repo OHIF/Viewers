@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Tabs,
   TabsList,
@@ -11,10 +11,7 @@ import {
   SelectContent,
   SelectItem,
 } from '@ohif/ui-next';
-import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
 import { useViewportRendering } from '../../hooks/useViewportRendering';
-import { useSystem } from '@ohif/core';
-import { cache } from '@cornerstonejs/core';
 
 interface VOIManualControlMenuProps {
   viewportId: string;
@@ -26,24 +23,58 @@ const TABS = {
   MANUAL: 'manual',
 };
 
-function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuProps) {
-  const { servicesManager } = useSystem();
-  const { displaySetService } = servicesManager.services;
-  const [activeTab, setActiveTab] = useState(TABS.MINMAX);
-  const { viewportDisplaySets } = useViewportDisplaySets(viewportId);
-  const [selectedDisplaySetUID, setSelectedDisplaySetUID] = useState<string | undefined>(
-    viewportDisplaySets.length > 0 ? viewportDisplaySets[0].displaySetInstanceUID : undefined
+/**
+ * The step of the sliders: 1 for ranges of a hundred values or more, as CT
+ * numbers, and about a hundredth of a smaller range, as PET SUVs.
+ */
+export function getSliderStep(span: number): number {
+  return span > 0 && span < 100 ? 10 ** Math.floor(Math.log10(span / 100)) : 1;
+}
+
+/**
+ * Use the range of the layer's loaded data and include the entire current window.
+ * Scrolling to another image never narrows the sliders or clips the window.
+ */
+export function getSliderBounds(
+  pixelValueRange: { min: number; max: number },
+  voiRange: { lower: number; upper: number },
+  windowLevel: { windowWidth: number; windowCenter: number }
+) {
+  const min = Math.min(pixelValueRange.min, voiRange.lower, windowLevel.windowCenter);
+  const max = Math.max(pixelValueRange.max, voiRange.upper, windowLevel.windowCenter);
+  const step = getSliderStep(max - min);
+  return {
+    min,
+    max,
+    step,
+    // A window is never narrower than one step: Cornerstone takes no window of width 0.
+    width: { min: step, max: Math.max(max - min, windowLevel.windowWidth) },
+  };
+}
+
+function layerLabel(displaySet: AppTypes.DisplaySet): string {
+  return (
+    `${displaySet.SeriesDescription ?? ''}`.trim() ||
+    displaySet.Modality ||
+    displaySet.displaySetInstanceUID
   );
+}
 
-  const { voiRange, setVOIRange, windowLevel, setWindowLevel } = useViewportRendering(viewportId, {
-    displaySetInstanceUID: selectedDisplaySetUID,
-  });
+function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuProps) {
+  const { viewportDisplaySets, activeDisplaySetInstanceUID: topDisplaySetUID } =
+    useViewportRendering(viewportId);
+  const [pickedDisplaySetUID, setPickedDisplaySetUID] = useState<string>();
+  // The layer the reader picked while the pane still shows it, else the top
+  // layer, as the window presets: after the pane changes its display sets the
+  // menu never writes to a layer that is no longer drawn.
+  const selectedDisplaySetUID = viewportDisplaySets.some(
+    ds => ds.displaySetInstanceUID === pickedDisplaySetUID
+  )
+    ? pickedDisplaySetUID
+    : topDisplaySetUID;
 
-  useEffect(() => {
-    if (viewportDisplaySets.length > 0 && !selectedDisplaySetUID) {
-      setSelectedDisplaySetUID(viewportDisplaySets[0].displaySetInstanceUID);
-    }
-  }, [viewportDisplaySets, selectedDisplaySetUID]);
+  const { voiRange, setVOIRange, windowLevel, setWindowLevel, pixelValueRange } =
+    useViewportRendering(viewportId, { displaySetInstanceUID: selectedDisplaySetUID });
 
   if (!voiRange) {
     return null;
@@ -51,28 +82,10 @@ function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuPro
 
   const { upper, lower } = voiRange;
   const { windowWidth, windowCenter } = windowLevel;
-
-  const selectedViewportImageIds =
-    displaySetService.getDisplaySetByUID(selectedDisplaySetUID)?.imageIds;
-
-  let min = Infinity;
-  let max = -Infinity;
-
-  if (selectedViewportImageIds) {
-    for (const imageId of selectedViewportImageIds) {
-      const image = cache.getImage(imageId);
-      if (image) {
-        min = Math.min(min, image.minPixelValue);
-        max = Math.max(max, image.maxPixelValue);
-      }
-    }
-  }
-
-  // Provide reasonable defaults if min/max couldn't be determined
-  if (min === Infinity || max === -Infinity) {
-    min = 0;
-    max = 255;
-  }
+  const { min, max, step, width } = getSliderBounds(pixelValueRange, voiRange, {
+    windowWidth,
+    windowCenter,
+  });
 
   const selectedDisplaySet = viewportDisplaySets.find(
     ds => ds.displaySetInstanceUID === selectedDisplaySetUID
@@ -81,18 +94,17 @@ function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuPro
   return (
     <div className={className}>
       <div className="bg-popover w-72 rounded-lg p-4 shadow-md">
-        <Tabs
-          defaultValue={activeTab}
-          onValueChange={setActiveTab}
-        >
+        <Tabs defaultValue={TABS.MINMAX}>
           <div className="mb-4 flex items-center space-x-2">
             {viewportDisplaySets.length > 1 && (
               <Select
                 value={selectedDisplaySetUID}
-                onValueChange={setSelectedDisplaySetUID}
+                onValueChange={setPickedDisplaySetUID}
               >
                 <SelectTrigger>
-                  <SelectValue>{selectedDisplaySet?.label || 'Select Display Set'}</SelectValue>
+                  <SelectValue>
+                    {selectedDisplaySet ? layerLabel(selectedDisplaySet) : 'Select Display Set'}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {viewportDisplaySets.map(ds => (
@@ -100,7 +112,7 @@ function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuPro
                       key={ds.displaySetInstanceUID}
                       value={ds.displaySetInstanceUID}
                     >
-                      {`${ds.SeriesDescription || ''}`.trim()}
+                      {layerLabel(ds)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -128,11 +140,11 @@ function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuPro
               min={min}
               max={max}
               values={[lower, upper]}
-              step={1}
+              step={step}
               className="space-y-1"
               onChange={(vals: [number, number]) => {
                 const [newLower, newUpper] = vals;
-                if (newLower !== lower || newUpper !== upper) {
+                if (newUpper > newLower && (newLower !== lower || newUpper !== upper)) {
                   setVOIRange({ lower: newLower, upper: newUpper });
                 }
               }}
@@ -144,13 +156,13 @@ function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuPro
             <div className="space-y-1">
               <Numeric.Container
                 mode="singleRange"
-                min={0}
-                max={max}
-                step={1}
+                min={width.min}
+                max={width.max}
+                step={step}
                 value={windowWidth}
                 className="space-y-1"
                 onChange={(val: number) => {
-                  if (val !== windowWidth) {
+                  if (val > 0 && val !== windowWidth) {
                     setWindowLevel({ windowWidth: val, windowCenter });
                   }
                 }}
@@ -165,7 +177,7 @@ function VOIManualControlMenu({ viewportId, className }: VOIManualControlMenuPro
                 mode="singleRange"
                 min={min}
                 max={max}
-                step={1}
+                step={step}
                 value={windowCenter}
                 className="space-y-1"
                 onChange={(val: number) => {

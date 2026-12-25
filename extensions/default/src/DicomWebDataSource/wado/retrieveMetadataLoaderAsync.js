@@ -1,6 +1,8 @@
 import dcmjs from 'dcmjs';
-import { sortStudySeries } from '@ohif/core/src/utils/sortStudy';
+import { utils } from '@ohif/core';
 import RetrieveMetadataLoader from './retrieveMetadataLoader';
+
+const { sortStudySeries } = utils;
 
 // Series Date, Series Time, Series Description and Series Number to be included
 // in the series metadata query result
@@ -22,11 +24,21 @@ export class DeferredPromise {
   getPromise() {
     return this.start();
   }
-  start() {
+  /**
+   * @param {object} [client] The DICOMweb client of the session that starts the
+   *   request. This object can come from the cache of an earlier session, whose
+   *   client has the authorization of that time.
+   */
+  start(client) {
     if (this.internalPromise) {
       return this.internalPromise;
     }
-    this.internalPromise = this.processFunction();
+    const request = this.processFunction(client);
+    this.internalPromise = request;
+    // A failure is not an answer: the next start asks the archive again.
+    request.catch(() => {
+      this.internalPromise = undefined;
+    });
     // in case then and reject functions called before start
     if (this.thenFunction) {
       this.then(this.thenFunction);
@@ -56,7 +68,7 @@ export class DeferredPromise {
 /**
  * Creates an immutable series loader object which loads each series sequentially using the iterator interface.
  *
- * @param {DICOMWebClient} dicomWebClient The DICOMWebClient instance to be used for series load
+ * @param {{ retrieveSeriesMetadata: Function }} client The DICOMweb client for this series
  * @param {string} studyInstanceUID The Study Instance UID from which series will be loaded
  * @param {Array} seriesInstanceUIDList A list of Series Instance UIDs
  *
@@ -71,8 +83,8 @@ function makeSeriesAsyncLoader(client, studyInstanceUID, seriesInstanceUIDList) 
       const { seriesInstanceUID, metadata } = seriesInstanceUIDList.shift();
       const promise = new DeferredPromise();
       promise.setMetadata(metadata);
-      promise.setProcessFunction(() => {
-        return client.retrieveSeriesMetadata({
+      promise.setProcessFunction((currentClient = client) => {
+        return currentClient.retrieveSeriesMetadata({
           studyInstanceUID,
           seriesInstanceUID,
         });
@@ -90,7 +102,7 @@ function makeSeriesAsyncLoader(client, studyInstanceUID, seriesInstanceUIDList) 
  */
 export default class RetrieveMetadataLoaderAsync extends RetrieveMetadataLoader {
   /**
-   * @returns {Array} Array of preLoaders. To be consumed as queue
+   * @returns {Generator<() => Promise<unknown[]>>} Loaders in order of preference.
    */
   *getPreLoaders() {
     const preLoaders = [];

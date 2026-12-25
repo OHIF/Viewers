@@ -93,6 +93,51 @@ _Advanced_
 - [GCP + Cloudflare](./static-assets#gcp--cloudflare)
 - [Azure](./static-assets#azure)
 
+### Files for slice interpolation
+
+The segmentation tools can fill the slices between two drawn ones. The viewer loads the files for this
+at the first interpolation, from a folder in the build output.
+
+```bash title="<root>platform/app/dist/itk/morphological-contour-interpolation-<version>/"
+├── morphological-contour-interpolation.js
+├── morphological-contour-interpolation.wasm
+└── LICENSE
+```
+
+The version is that of the installed `@itk-wasm/morphological-contour-interpolation`, at present
+`1.1.0`.
+
+- **Deploy the folder with the other files.** It needs no setting and follows `PUBLIC_URL`. If your
+  assets are on another origin, that server has to allow cross-origin requests.
+- **If the files are missing,** the interpolation ends without a message and the segmentation does not
+  change. So check them once after a deployment. This takes the file names from your build. Use the
+  address of your assets, with your `PUBLIC_URL`.
+
+```bash
+cd platform/app/dist
+for file in itk/*/*.js itk/*/*.wasm; do
+  echo "$file"
+  curl -sI "https://viewer.example.org/$file" | grep -iE '^(HTTP|content-type)'
+done
+```
+
+Both have to answer `200`, the first with a JavaScript type such as `text/javascript` and the second
+with `application/wasm`. If you see `text/html`, the server sent `index.html` in place of the file.
+That rule is for the routes of the viewer. Keep it away from `itk/`, and check that the folder was
+uploaded.
+
+A viewer that you build with a configuration of your own uses the default of Cornerstone, which is
+the public CDN jsDelivr. To serve the files yourself, do two things in your build.
+
+1. Copy the `.js` and the `.wasm` file from `dist/pipelines` of the installed
+   `@itk-wasm/morphological-contour-interpolation`, with its `LICENSE`. Keep the version in the name of the
+   folder, so that a cached script never meets a newer `.wasm`.
+2. Define `process.env.INTERPOLATION_PIPELINES_PATH` as the path of that folder, relative to
+   `PUBLIC_URL`. A full URL works too.
+
+The AI segmentation model is separate. The browser downloads it from huggingface.co when a user
+first needs it.
+
 ### Testing Build Output Locally
 
 A quick way to test your build output locally is to spin up a small webserver.

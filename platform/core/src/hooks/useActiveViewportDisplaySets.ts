@@ -1,59 +1,16 @@
-import { useEffect, useState } from 'react';
-import { DisplaySet } from '../types';
-import { useSystem } from '../';
-/**
- * Hook that listens for changes in the active viewport and its display sets.
- * It returns the display sets associated with the active viewport.
- *
- * @param servicesManager - Services manager instance
- * @returns Array of display sets for the active viewport
- */
-const useActiveViewportDisplaySets = (): DisplaySet[] => {
+import { useSyncExternalStore } from 'react';
+import { useSystem } from '../contextProviders/SystemProvider';
+import { useDisplaySets } from './useDisplaySets';
+
+/** Mounted layers of the active pane, in rendering order. */
+export default function useActiveViewportDisplaySets() {
   const { servicesManager } = useSystem();
-  const { displaySetService, viewportGridService } = servicesManager.services;
-  // Move this function outside useEffect and memoize it
-  const getDisplaySetsForViewport = (viewportId: string) => {
-    const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
-    return displaySetUIDs.map(uid => displaySetService.getDisplaySetByUID(uid)).filter(Boolean);
-  };
-
-  // Get initial state
-  const viewportId = viewportGridService.getActiveViewportId();
-  const displaySetsNew = getDisplaySetsForViewport(viewportId) || [];
-  const [displaySets, setDisplaySets] = useState<DisplaySet[]>(displaySetsNew);
-
-  useEffect(() => {
-    const handleViewportChange = ({ viewportId }) => {
-      const displaySetsNew = getDisplaySetsForViewport(viewportId);
-      setDisplaySets(displaySetsNew);
-    };
-
-    const handleGridStateChange = ({ state }) => {
-      const activeViewportId = state.activeViewportId;
-      if (activeViewportId) {
-        const displaySetsNew = getDisplaySetsForViewport(activeViewportId);
-        setDisplaySets(displaySetsNew);
-      }
-    };
-
-    // Subscribe to viewport changes
-    const subscriptions = [
-      viewportGridService.subscribe(
-        viewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED,
-        handleViewportChange
-      ),
-      viewportGridService.subscribe(
-        viewportGridService.EVENTS.GRID_STATE_CHANGED,
-        handleGridStateChange
-      ),
-    ];
-
-    return () => {
-      subscriptions.forEach(subscription => subscription.unsubscribe());
-    };
-  }, [viewportGridService, getDisplaySetsForViewport]); // Only depend on stable references
-
-  return displaySets;
-};
-
-export default useActiveViewportDisplaySets;
+  const { viewportGridService: grid } = servicesManager.services;
+  const { viewports, activeViewportId } = useSyncExternalStore(
+    grid.subscribeToState,
+    grid.getState
+  );
+  const catalog = useDisplaySets();
+  const ids = viewports.get(activeViewportId)?.displaySetInstanceUIDs ?? [];
+  return ids.map(id => catalog.find(row => row.displaySetInstanceUID === id)).filter(Boolean);
+}

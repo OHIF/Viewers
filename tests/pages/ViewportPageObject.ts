@@ -14,7 +14,7 @@ import { DataOverlayPageObject } from './DataOverlayPageObject';
 import { DOMOverlayPageObject } from './DOMOverlayPageObject';
 import { MagnifyGlassPageObject } from './MagnifyGlassPageObject';
 
-export type SvgInnerElement = 'circle' | 'path' | 'line' | 'polyline' | 'g';
+export type SvgInnerElement = 'rect' | 'circle' | 'path' | 'line' | 'polyline' | 'g';
 
 type NormalizedDragParams = {
   start: { x: number; y: number };
@@ -88,6 +88,19 @@ export interface IViewportPageObject {
     bottomLeft: IOverlayText;
     bottomRight: IOverlayText;
   };
+  cine: {
+    playPause: Locator;
+    close: Locator;
+    groupSlider: Locator;
+  };
+  /** What the viewport tells when images of its volumes did not load. */
+  missingImages: {
+    message: Locator;
+    retry: {
+      button: Locator;
+      click: () => Promise<void>;
+    };
+  };
   overlayMenu: {
     dataOverlay: DataOverlayPageObject;
     orientation: {
@@ -106,7 +119,7 @@ export interface IViewportPageObject {
     };
   };
   pane: Locator;
-  /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
+  /** The Cornerstone viewport type, e.g. 'planar' or 'volume3d'. */
   getViewportType: () => Promise<string | undefined>;
   /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
   getActiveToolName: () => Promise<string | undefined>;
@@ -140,29 +153,29 @@ export interface IViewportPageObject {
   hideAnnotationText: () => Promise<void>;
   hideOrientationMarkerText: () => Promise<void>;
   hideViewportNotificationText: () => Promise<void>;
-  hideModalityLoadBadgeText: () => Promise<void>;
+  hideOpenedBadgeText: () => Promise<void>;
   hideAllText: () => Promise<void>;
   showViewportOverlayText: () => Promise<void>;
   showAnnotationText: () => Promise<void>;
   showOrientationMarkerText: () => Promise<void>;
   showViewportNotificationText: () => Promise<void>;
-  showModalityLoadBadgeText: () => Promise<void>;
+  showOpenedBadgeText: () => Promise<void>;
   showAllText: () => Promise<void>;
 }
 
 const viewportOverlaySelector = '[data-cy^="viewport-overlay-"]';
 const annotationTextSelector = 'g[data-annotation-uid] text';
 const orientationMarkerSelector = '.ViewportOrientationMarkers';
-// Hydration / measurement-tracking prompt shown over the viewport.
+// Measurement tracking prompt shown over the viewport.
 const viewportNotificationSelector = '[data-cy="viewport-notification"]';
-// "SEG" / "RTSTRUCT" / "SR" badge (with its LOAD button); rendered only while unhydrated.
-const modalityLoadBadgeSelector = '[data-cy^="ModalityLoadBadge-"]';
+// Access and editing status for the findings in this pane.
+const openedBadgeSelector = '[data-cy^="OpenedBadge-"]';
 const allViewportTextSelector = [
   viewportOverlaySelector,
   annotationTextSelector,
   orientationMarkerSelector,
   viewportNotificationSelector,
-  modalityLoadBadgeSelector,
+  openedBadgeSelector,
 ].join(', ');
 
 export class ViewportPageObject {
@@ -270,15 +283,15 @@ export class ViewportPageObject {
       hideViewportNotificationText: async () => {
         await this.hideLocatorElements(viewport.locator(viewportNotificationSelector));
       },
-      hideModalityLoadBadgeText: async () => {
-        await this.hideLocatorElements(viewport.locator(modalityLoadBadgeSelector));
+      hideOpenedBadgeText: async () => {
+        await this.hideLocatorElements(viewport.locator(openedBadgeSelector));
       },
       hideAllText: async () => {
         await textVisibilityMethods.hideViewportOverlayText();
         await textVisibilityMethods.hideAnnotationText();
         await textVisibilityMethods.hideOrientationMarkerText();
         await textVisibilityMethods.hideViewportNotificationText();
-        await textVisibilityMethods.hideModalityLoadBadgeText();
+        await textVisibilityMethods.hideOpenedBadgeText();
       },
 
       showViewportOverlayText: async () => {
@@ -293,15 +306,15 @@ export class ViewportPageObject {
       showViewportNotificationText: async () => {
         await this.showLocatorElements(viewport.locator(viewportNotificationSelector));
       },
-      showModalityLoadBadgeText: async () => {
-        await this.showLocatorElements(viewport.locator(modalityLoadBadgeSelector));
+      showOpenedBadgeText: async () => {
+        await this.showLocatorElements(viewport.locator(openedBadgeSelector));
       },
       showAllText: async () => {
         await textVisibilityMethods.showViewportOverlayText();
         await textVisibilityMethods.showAnnotationText();
         await textVisibilityMethods.showOrientationMarkerText();
         await textVisibilityMethods.showViewportNotificationText();
-        await textVisibilityMethods.showModalityLoadBadgeText();
+        await textVisibilityMethods.showOpenedBadgeText();
       },
     };
 
@@ -385,7 +398,8 @@ export class ViewportPageObject {
     const jumpToImage = async (imageIndex: number) => {
       const viewportId = await this.getViewportId(viewport);
       await page.evaluate(
-        ({ commandsManager, viewportId, imageIndex }) => {
+        ({ viewportId, imageIndex }) => {
+          const { commandsManager } = window as Window & AppTypes.Test;
           return commandsManager.runCommand('jumpToImage', {
             imageIndex,
             viewport: { id: viewportId },
@@ -394,33 +408,25 @@ export class ViewportPageObject {
         {
           viewportId,
           imageIndex,
-          commandsManager: await page.evaluateHandle('window.commandsManager'),
         }
       );
     };
 
     const scrollBy = async (delta: number) => {
       const viewportId = await this.getViewportId(viewport);
-      // Returns the slice the scroll is headed to. A stack viewport may load it after a short
-      // delay, so its target is read from getTargetImageIdIndex; a volume viewport is already on it.
+      // The slice index is the one asked for. Its image can come later.
       const targetSliceIndex = await page.evaluate(
-        ({ services, viewportId, delta }) => {
-          const cornerstoneViewport = (
-            services as any
-          ).cornerstoneViewportService.getCornerstoneViewport(viewportId);
-          if (!cornerstoneViewport) {
-            throw new Error(`No Cornerstone viewport found for ${viewportId}`);
+        ({ viewportId, delta }) => {
+          const { services, cornerstone } = window as Window & AppTypes.Test;
+          const cornerstoneViewport =
+            services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+          if (!(cornerstoneViewport instanceof cornerstone.PlanarViewport)) {
+            throw new Error(`No planar viewport found for ${viewportId}`);
           }
-          cornerstoneViewport.scroll(delta);
-          return (
-            cornerstoneViewport.getTargetImageIdIndex?.() ?? cornerstoneViewport.getSliceIndex()
-          );
+          void cornerstoneViewport.scroll(delta);
+          return cornerstoneViewport.getSliceIndex();
         },
-        {
-          viewportId,
-          delta,
-          services: await page.evaluateHandle('window.services'),
-        }
+        { viewportId, delta }
       );
       await waitForSliceIndex(targetSliceIndex);
       await waitForViewportsRendered(page);
@@ -431,15 +437,16 @@ export class ViewportPageObject {
       const viewportId = await this.getViewportId(viewport);
       await page.waitForFunction(
         ({ viewportId, imageIndex }) => {
-          const cornerstoneViewport = (
-            window as any
-          ).services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
-          if (!cornerstoneViewport) {
+          const { services, cornerstone } = window as Window & AppTypes.Test;
+          const cornerstoneViewport =
+            services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+          if (!(cornerstoneViewport instanceof cornerstone.PlanarViewport)) {
             return false;
           }
           const sliceIndex =
             imageIndex < 0 ? cornerstoneViewport.getNumberOfSlices() + imageIndex : imageIndex;
-          return cornerstoneViewport.getSliceIndex() === sliceIndex;
+          // The view reference names the slice on display.
+          return cornerstoneViewport.getViewReference().sliceIndex === sliceIndex;
         },
         { viewportId, imageIndex }
       );
@@ -527,6 +534,12 @@ export class ViewportPageObject {
       },
       orientationMarkers: this.getOrientationMarkers(viewport),
       overlayText: this.getOverlayText(viewport),
+      cine: {
+        playPause: viewport.getByTestId('cine-player-play-pause'),
+        close: viewport.getByTestId('cine-player-close'),
+        groupSlider: viewport.getByTestId('cine-player').getByRole('slider'),
+      },
+      missingImages: this.getMissingImages(viewport),
       overlayMenu: await this.getOverlayMenu(viewport),
       pane: viewport,
       getViewportType: async () => {
@@ -565,33 +578,31 @@ export class ViewportPageObject {
     };
   }
 
+  private getMissingImages(viewport: Locator) {
+    const message = viewport.getByTestId('viewport-missing-images');
+    const button = message.getByRole('button', { name: 'Retry' });
+    return { message, retry: { button, click: () => button.click() } };
+  }
+
   get active(): Promise<IViewportPageObject> {
     const viewport = this.page.locator('[data-cy="viewport-pane"][data-is-active="true"]');
     return this.viewportPageObjectFactory(viewport);
   }
 
-  /**
-   * Waits until the active viewport has a display set with image ids.
-   *
-   * A display set does not get `imageIds` when it is made: `makeImageSetDisplaySet`
-   * computes the ids but does not store them. `CornerstoneCacheService` sets
-   * `displaySet.imageIds` only when the viewport component mounts and builds its
-   * viewport data. The order is:
-   *
-   * 1. The hanging protocol puts the display set UID in the viewport grid state.
-   * 2. The viewport component mounts and calls `createViewportData` (async).
-   * 3. `CornerstoneCacheService` sets `displaySet.imageIds`.
-   *
-   * Between steps 1 and 3, "Add segmentation" throws in `createAndCacheDerivedImages`,
-   * because `_createSegmentationForDisplaySet` reads the undefined `imageIds`. A wait on
-   * the UID alone stops at step 1, so this wait also checks `imageIds`.
-   */
+  /** A source may already be in the registry while a different image is still on screen. */
   async waitForActiveDisplaySet(): Promise<void> {
     await this.page.waitForFunction(() => {
       const services = (window as any).services;
-      const state = services?.viewportGridService?.getState();
-      const uid = state?.viewports.get(state.activeViewportId)?.displaySetInstanceUIDs?.[0];
-      return !!uid && !!services.displaySetService.getDisplaySetByUID(uid)?.imageIds?.length;
+      const grid = services?.viewportGridService;
+      const id = grid?.getActiveViewportId();
+      const source = id && grid.get(id)?.source;
+      const pane = id && services.cornerstoneViewportService?.getRenderState(id);
+      return (
+        !!source &&
+        pane?.status === 'rendered' &&
+        pane.committed?.sourceDisplaySetId === source &&
+        !!services.displaySetService.getDisplaySetByUID(source)?.imageIds?.length
+      );
     });
   }
 
@@ -599,26 +610,6 @@ export class ViewportPageObject {
     const page = this.page;
 
     const crosshairHoverTimeout = 20000;
-
-    async function getSlabHandleLocator(locator: Locator) {
-      const startTime = Date.now();
-      const rectLocator = locator.locator('rect').first();
-      const circleLocator = locator.locator('circle').first();
-
-      while (Date.now() - startTime < crosshairHoverTimeout) {
-        if ((await rectLocator.count()) > 0) {
-          return rectLocator;
-        }
-
-        if ((await circleLocator.count()) > 0) {
-          return circleLocator;
-        }
-
-        await page.waitForTimeout(250);
-      }
-
-      throw new Error('Could not find slab thickness handle for crosshairs interaction');
-    }
 
     // Drive the drag from the handle's own bounding-box center rather than the
     // async window.mouseX/Y tracker: the tracker can lag behind the hover, which
@@ -645,9 +636,20 @@ export class ViewportPageObject {
     async function increaseSlabThickness(locator: Locator, lineNumber: number, axis: string) {
       const lineLocator = locator.locator('line').nth(lineNumber);
       await lineLocator.click({ force: true });
-      await lineLocator.hover({ force: true, timeout: crosshairHoverTimeout });
 
-      const slabHandleLocator = await getSlabHandleLocator(locator);
+      // Hover a quarter of the way along the line to expose the rectangular
+      // slab handles. The midpoint is reserved for rotation.
+      const bounds = await lineLocator.boundingBox();
+      if (!bounds) {
+        throw new Error('Could not locate the crosshair line for a slab drag');
+      }
+      await lineLocator.hover({
+        force: true,
+        position: { x: bounds.width / 4, y: bounds.height / 4 },
+        timeout: crosshairHoverTimeout,
+      });
+
+      const slabHandleLocator = locator.locator('rect').first();
       await slabHandleLocator.hover({ force: true, timeout: crosshairHoverTimeout });
 
       const dx = axis === 'x' ? DRAG_DISTANCE : 0;
@@ -660,11 +662,22 @@ export class ViewportPageObject {
       await lineLocator.click({ force: true });
       await lineLocator.hover({ force: true, timeout: crosshairHoverTimeout });
 
-      const circleLocator = locator.locator('circle').nth(1);
-      await circleLocator.waitFor({ state: 'attached', timeout: crosshairHoverTimeout });
-      await circleLocator.hover({ force: true, timeout: crosshairHoverTimeout });
-
-      await dragHandleFromCenter(circleLocator, 0, DRAG_DISTANCE);
+      // The rotation handle is at the midpoint of the hovered line. Drag across
+      // that line. Dragging along it can leave the crosshairs at the same angle.
+      await locator.locator('circle').nth(1).waitFor({
+        state: 'attached',
+        timeout: crosshairHoverTimeout,
+      });
+      const bounds = await lineLocator.boundingBox();
+      if (!bounds) {
+        throw new Error('Could not locate the crosshair line for a rotation');
+      }
+      const vertical = bounds.height > bounds.width;
+      await dragHandleFromCenter(
+        lineLocator,
+        vertical ? DRAG_DISTANCE : 0,
+        vertical ? 0 : DRAG_DISTANCE
+      );
     }
 
     function crosshairsFactory(

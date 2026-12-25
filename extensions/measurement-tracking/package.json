@@ -25,12 +25,14 @@
     "dev:dicom-pdf": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
     "build:package-1": "pnpm run build",
-    "start": "pnpm run dev"
+    "start": "pnpm run dev",
+    "test:unit": "jest --watchAll",
+    "test:unit:ci": "jest --ci --runInBand --collectCoverage"
   },
   "peerDependencies": {
-    "@cornerstonejs/core": "5.29.8",
-    "@cornerstonejs/tools": "5.29.8",
+    "@cornerstonejs/tools": "6.0.0-beta.33",
     "@ohif/core": "workspace:*",
+    "@ohif/extension-cornerstone": "workspace:*",
     "@ohif/extension-cornerstone-dicom-sr": "workspace:*",
     "@ohif/extension-default": "workspace:*",
     "@ohif/ui-next": "workspace:*",

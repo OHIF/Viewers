@@ -11,6 +11,12 @@ import {
   visitStudy,
   waitForViewportsRendered,
 } from './utils';
+import {
+  blocksUnload,
+  getStoredSegmentationIds,
+  getPaneFindings,
+  countLabelmapVoxels,
+} from './utils/findings';
 import { expectRowSelected } from './utils/assertions';
 import type { RightPanelPageObject, ViewportPageObject } from './pages';
 import type { IViewportPageObject } from './pages/ViewportPageObject';
@@ -91,10 +97,11 @@ async function expectBidirectionalFromCornerstone({
   const lengthLine = measurementTextFormatters.bidirectionalLengthLine(lengthText, unit);
   const widthLine = measurementTextFormatters.bidirectionalWidthLine(widthText, unit);
 
-  await expect(viewport.getSvgAnnotationStatTextLines(annotationUID)).toHaveText([
-    lengthLine,
-    widthLine,
-  ]);
+  // Cornerstone empties the text line of a note that is gone, and leaves it in the SVG.
+  const labelLines = viewport
+    .getSvgAnnotationStatTextLines(annotationUID)
+    .filter({ hasText: /\S/ });
+  await expect(labelLines).toHaveText([lengthLine, widthLine]);
   await segment.stats.open();
   await expect(segment.stats.bidirectional.length).toHaveText(lengthLine);
   await expect(segment.stats.bidirectional.width).toHaveText(widthLine);
@@ -112,6 +119,75 @@ test.describe('Drawn labelmap segmentation', () => {
     await labelMapPanel.addSegmentationButton.click();
     await expect(labelMapPanel.panel.rows, 'Expected the default segment row').toHaveCount(1);
     await labelMapPanel.tools.brush.click();
+  });
+
+  test('leaving the viewer warns after the first stroke, not for an empty segmentation', async ({
+    page,
+    viewportPageObject,
+    rightPanelPageObject,
+  }) => {
+    expect(await blocksUnload(page)).toBe(false);
+    await (await viewportPageObject.active).normalizedDragAt(brushStroke);
+    await expect(rightPanelPageObject.segmentationPanelStatus.saveState).toHaveText(
+      'Unsaved changes'
+    );
+    expect(await blocksUnload(page)).toBe(true);
+    await page.getByTestId('return-to-work-list').click();
+    await page.getByTestId('keep-editing').click();
+    await expect(rightPanelPageObject.segmentationPanelStatus.saveState).toHaveText(
+      'Unsaved changes'
+    );
+    await page.getByTestId('return-to-work-list').click();
+    await page.getByTestId('discard-changes').click();
+    await expect(page.getByTestId('return-to-work-list')).toHaveCount(0);
+  });
+
+  test('the saved row of a new segmentation shows its live strokes, including later edits', async ({
+    page,
+    viewportPageObject,
+    rightPanelPageObject,
+  }) => {
+    const { panel } = rightPanelPageObject.labelMapSegmentationPanel;
+    const { saveState } = rightPanelPageObject.segmentationPanelStatus;
+    const [id] = await getStoredSegmentationIds(page);
+    const viewport = await viewportPageObject.active;
+    await viewport.normalizedDragAt(brushStroke);
+    await expect(saveState).toHaveText('Unsaved changes');
+    const before = await countLabelmapVoxels(page, id);
+    const known = await page.evaluate(() => {
+      const { extensionManager, services } = window as any;
+      const [archive] = extensionManager.getActiveDataSource();
+      archive.store.dicom = async ({ SOPInstanceUID }) => ({ SOPInstanceUID });
+      return services.displaySetService
+        .getActiveDisplaySets()
+        .map(row => row.displaySetInstanceUID);
+    });
+    await panel.moreMenu.click();
+    await page.getByRole('menuitem', { name: 'Save' }).click();
+    await page.getByRole('menuitem', { name: 'DICOM SEG' }).click();
+    await page.getByTestId('input-dialog-save-button').click();
+    await expect(saveState).toHaveText('Saved', { timeout: 30000 });
+    expect(await blocksUnload(page)).toBe(false);
+    const savedId = await page.evaluate(
+      known =>
+        (window as any).services.displaySetService
+          .getActiveDisplaySets()
+          .find(row => row.Modality === 'SEG' && !known.includes(row.displaySetInstanceUID))
+          .displaySetInstanceUID,
+      known
+    );
+    await viewport.normalizedDragAt({ start: { x: 0.32, y: 0.35 }, end: { x: 0.38, y: 0.35 } });
+    await expect(saveState).toHaveText('Unsaved changes');
+    const after = await countLabelmapVoxels(page, id);
+    expect(after).toBeGreaterThan(before);
+    await page.locator(`[id="thumbnail-${savedId}"]`).dblclick();
+    await waitForViewportsRendered(page);
+    const shown = await getPaneFindings(page, 'default');
+    expect(shown.openedDisplaySetUID).toBeUndefined();
+    expect(shown.activeSegmentationId).toBe(id);
+    expect(await getStoredSegmentationIds(page)).toEqual([id]);
+    expect(await countLabelmapVoxels(page, id)).toEqual(after);
+    expect(await blocksUnload(page)).toBe(true);
   });
 
   test('should jump to the painted slice when clicking a drawn labelmap segment', async ({
@@ -473,6 +549,7 @@ test.describe('Drawn contour segmentation', () => {
     await expect(paths.first()).toHaveAttribute('d', secondContourPath);
 
     await panel.moreMenu.delete();
+    await page.getByTestId('discard-changes').click();
     await expect(panel.rows, 'Expected no segment rows').toHaveCount(0);
     await expect(paths, 'Expected every drawn contour to be removed').toHaveCount(0);
     await expect(contourPanel.addSegmentationButton.button).toBeVisible();

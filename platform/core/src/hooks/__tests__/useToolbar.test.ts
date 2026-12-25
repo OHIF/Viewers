@@ -35,7 +35,7 @@ const createToolbarService = (): MockToolbarService => ({
   getButtonSection: jest.fn().mockReturnValue([]),
   getButtonProps: jest.fn().mockReturnValue({}),
   recordInteraction: jest.fn(),
-  subscribe: jest.fn(() => ({ unsubscribe: jest.fn() })),
+  subscribe: jest.fn((_event, _listener) => ({ unsubscribe: jest.fn<void, []>() })),
   getButton: jest.fn(),
   refreshToolbarState: jest.fn(),
 });
@@ -46,7 +46,7 @@ const createViewportGridService = (): MockViewportGridService => ({
     VIEWPORTS_READY: 'VIEWPORTS_READY',
     LAYOUT_CHANGED: 'LAYOUT_CHANGED',
   },
-  subscribe: jest.fn(() => ({ unsubscribe: jest.fn() })),
+  subscribe: jest.fn((_event, _listener) => ({ unsubscribe: jest.fn<void, []>() })),
   getActiveViewportId: jest.fn().mockReturnValue('ACTIVE_VIEWPORT'),
 });
 
@@ -213,7 +213,11 @@ describe('useToolbar', () => {
           listeners.set(event, new Set());
         }
         listeners.get(event).add(listener);
-        return { unsubscribe: jest.fn(() => listeners.get(event).delete(listener)) };
+        return {
+          unsubscribe: jest.fn(() => {
+            listeners.get(event).delete(listener);
+          }),
+        };
       });
     });
 

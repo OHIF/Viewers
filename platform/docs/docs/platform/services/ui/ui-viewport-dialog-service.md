@@ -8,60 +8,63 @@ summary: Documentation for OHIF's UI Viewport Dialog Service, which creates moda
 # UI Viewport Dialog Service
 
 ## Overview
-This is a new UI service, that creates a modal inside the viewport.
 
-Dialogs have similar characteristics to that of Modals, but often with a
-streamlined focus. They can be helpful when:
+`uiViewportDialogService` owns one active prompt per viewer. The standard
+dialog appears in the viewport named by `viewportId`. Calling `show`
+replaces the entire prompt, including its actions and keyboard handlers.
 
-- We need to grab the user's attention
-- We need user input
-- We need to show additional information
+```ts
+const { uiViewportDialogService: prompt } = servicesManager.services;
 
-If you're curious about the DOs and DON'Ts of dialogs and modals, check out this
-article: ["Best Practices for Modals / Overlays / Dialog Windows"][ux-article]
-
-
-
-<div style={{padding:"56.25% 0 0 0", position:"relative"}}>
-    <iframe src="https://player.vimeo.com/video/549261939?badge=0&amp;autopause=0&amp;player_id=0&amp;app_id=58479"  frameBorder="0" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen style= {{ position:"absolute",top:0,left:0,width:"100%",height:"100%"}} title="measurement-report"></iframe>
-</div>
+prompt.show({
+  viewportId,
+  type: 'info',
+  message: 'Track this series?',
+  actions: [
+    { text: 'Skip', value: false, type: 'secondary' },
+    { text: 'Track', value: true },
+  ],
+  onSubmit: track => {
+    prompt.hide();
+    if (track) {
+      beginTracking(viewportId);
+    }
+  },
+  onOutsideClick: prompt.hide,
+});
+```
 
 ## Interface
 
-For a more detailed look on the options and return values each of these methods
-is expected to support, [check out it's interface in `@ohif/core`][interface]
+`show` requires a `viewportId` and a `message`. The `id`, `type`, `actions`,
+`onSubmit`, `onKeyPress` and `onOutsideClick` options are optional. The standard
+renderer accepts `info`, `success`, `warning` and `error`. Each action has
+`text` and a `value` passed to `onSubmit`.
 
-| API Member     | Description                                            |
-| -------------- | ------------------------------------------------------ |
-| `create()`     | Creates a new Dialog that is displayed until dismissed |
-| `dismiss()`    | Dismisses the specified dialog                         |
-| `dismissAll()` | Dismisses all dialogs                                  |
+`hide()` clears the prompt. Clearing, replacing or leaving the mode invalidates
+the old handlers. None of these actions submits an answer. If a workflow is
+waiting for an answer, arrange its own cancellation when the workflow exits.
 
 ## Implementations
 
-| Implementation           | Consumer                   |
-| ------------------------ | -------------------------- |
-| [ViewportDialogProvider] | Baked into Dialog Provider |
+Pass this viewer's service to `ViewportDialogProvider`. The provider reads
+the current prompt and exposes `useViewportDialog()`, which returns the state
+and an object with `show` and `hide`.
 
-`*` - Denotes maintained by OHIF
-
+A custom integration can also register `show` and `hide` with
+`setServiceImplementation`. These callbacks observe the service-owned prompt.
+Return the release function from the provider effect.
 
 ## State
 
-```js
-const DEFAULT_STATE = {
-  viewportId: null,
-  message: undefined,
-  type: 'info', // "error" | "warning" | "info" | "success"
-  actions: undefined, // array of { type, text, value }
-  onSubmit: () => {
-    console.log('btn value?');
-  },
-  onOutsideClick: () => {
-    console.warn('default: onOutsideClick')
-  },
-  onDismiss: () => {
-    console.log('dismiss? -1');
-  },
-};
+`getState()` returns the current prompt or `null`. The snapshot stays stable
+until the prompt changes. Subscribe to it in React using the same service
+instance for all three arguments.
+
+```tsx
+const dialog = useSyncExternalStore(
+  prompt.subscribeToState,
+  prompt.getState,
+  prompt.getState
+);
 ```

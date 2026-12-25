@@ -2,83 +2,30 @@ import log from '../../log';
 import guid from '../../utils/guid';
 import { PubSubService } from '../_shared/pubSubServiceInterface';
 import { DicomMetadataStore } from '../DicomMetadataStore/DicomMetadataStore';
-
-/**
- * Measurement source schema
- *
- * @typedef {Object} MeasurementSource
- * @property {number} id -
- * @property {string} name -
- * @property {string} version -
- */
-
-/**
- * Measurement schema
- *
- * @typedef {Object} Measurement
- * @property {number} uid -
- * @property {string} SOPInstanceUID -
- * @property {string} FrameOfReferenceUID -
- * @property {string} referenceSeriesUID -
- * @property {string} label -
- * @property {string} description -
- * @property {string} type -
- * @property {string} unit -
- * @property {number} area -
- * @property {Array} points -
- * @property {MeasurementSource} source -
- * @property {boolean} selected -
- */
-
-/* Measurement schema keys for object validation. */
-const MEASUREMENT_SCHEMA_KEYS = [
-  'uid',
-  'color',
-  'data',
-  'getReport',
-  'displayText',
-  'SOPInstanceUID',
-  'FrameOfReferenceUID',
-  'referenceStudyUID',
-  'referenceSeriesUID',
-  'frameNumber',
-  'displaySetInstanceUID',
-  'label',
-  'isLocked',
-  'isVisible',
-  'description',
-  'type',
-  'unit',
-  'points',
-  'source',
-  'toolName',
-  'metadata',
-  // Todo: we shouldn't need to have all these here.
-  'area', // TODO: Add concept names instead (descriptor)
-  'mean',
-  'stdDev',
-  'perimeter',
-  'length',
-  'shortestDiameter',
-  'longestDiameter',
-  'cachedStats',
-  'isSelected',
-  'textBox',
-  'referencedImageId',
-  'isDirty',
-];
+import type {
+  Measurement,
+  MeasurementChanges,
+  MeasurementFilter,
+  MeasurementMapping,
+  MeasurementSource,
+  MeasurementSourceChange,
+  MeasurementSourceProvider,
+  MeasurementState,
+  MeasurementViewportDisplay,
+} from './types';
 
 const EVENTS = {
-  MEASUREMENT_UPDATED: 'event::measurement_updated',
-  INTERNAL_MEASUREMENT_UPDATED: 'event:internal_measurement_updated',
+  /** A user finished drawing a measurement: `{ source, measurement }`. */
   MEASUREMENT_ADDED: 'event::measurement_added',
+  /** A measurement arrived complete, from a report, a restore or an undo: `{ source, measurement }`. */
   RAW_MEASUREMENT_ADDED: 'event::raw_measurement_added',
+  /** A measurement changed, or a drawing started: `{ source, measurement }`. */
+  MEASUREMENT_UPDATED: 'event::measurement_updated',
+  /** A measurement left the source: `{ source, measurement: uid, uid }`. */
   MEASUREMENT_REMOVED: 'event::measurement_removed',
+  /** A clear, a group delete or the mode exit removed these: `{ measurements, ...metadata }`. */
   MEASUREMENTS_CLEARED: 'event::measurements_cleared',
-  /**
-   *  Indicate some viewport should be jumped to.  This will have to be implemented
-   * by a single handler that can look at all viewports to decide who should handle it.
-   */
+  /** A viewer should show a measurement: `{ viewportId, measurement }`. One handler decides the pane. */
   JUMP_TO_MEASUREMENT: 'event:jump_to_measurement',
 };
 
@@ -86,7 +33,7 @@ const VALUE_TYPES = {
   ANGLE: 'value_type::polyline',
   POLYLINE: 'value_type::polyline',
   POINT: 'value_type::point',
-  BIDIRECTIONAL: 'value_type::shortAxisLongAxis', // TODO -> Discuss with Danny. => just using SCOORD values isn't enough here.
+  BIDIRECTIONAL: 'value_type::shortAxisLongAxis',
   ELLIPSE: 'value_type::ellipse',
   RECTANGLE: 'value_type::rectangle',
   MULTIPOINT: 'value_type::multipoint',
@@ -95,26 +42,41 @@ const VALUE_TYPES = {
   ROI_THRESHOLD_MANUAL: 'value_type::roiThresholdManual',
 };
 
-enum MeasurementChangeType {
-  HandlesUpdated = 'HandlesUpdated',
-  LabelChange = 'LabelChange',
-}
+const UNMAPPED_TOOLTIP = 'This measurement is not compatible with this application';
 
-export type MeasurementFilter = (measurement) => boolean;
+type Revision = {
+  /** The annotation that changed, which an undo of its delete puts back. */
+  annotation?: unknown;
+  dirty: boolean;
+  confirmedSave: number;
+};
 
-const sourceMissing = new Set();
+type Connection = {
+  source: MeasurementSource;
+  provider: MeasurementSourceProvider;
+  /**
+   * By uid. Identity changes on content edits. Presentation, selection and
+   * computed stats leave it alone.
+   */
+  revisions: Map<string, Revision>;
+  /** Undo restores the same object. Only the source's history keeps it alive. */
+  removedUnsaved: WeakSet<object>;
+};
+
+export type { MeasurementFilter };
 
 /**
- * MeasurementService class that supports source management and measurement management.
- * Sources can be any library that can provide "annotations" (e.g. cornerstone-tools, cornerstone, etc.)
- * The flow, is that by creating a source and mappings (annotation <-> measurement), we
- * can convert back and forth between the two. MeasurementPanel in OHIF uses the measurement service
- * to manage the measurements, and any edit to the measurements will be reflected back at the
- * library level state (e.g. cornerstone-tools, cornerstone, etc.) by converting the
- * edited measurements back to the original annotations and then updating the annotations.
+ * The measurements of the viewer, read from their source.
  *
- * Note and Todo: We should be able to support measurements that are composed of multiple
- * annotations, but that is not the case at the moment.
+ * The service holds no measurement. A source - the Cornerstone annotation
+ * store in OHIF - keeps the annotations, their locks, eyes and collections;
+ * its provider reads them and runs the user commands on them. A mapping of
+ * each annotation type turns an annotation into the measurement the panels
+ * show. Each read maps the stored annotations again, so a measurement is
+ * never stale and never outlives its annotation.
+ *
+ * The events tell what changed, whoever changed it: a tool, an undo, a
+ * report import or a command of this service.
  */
 class MeasurementService extends PubSubService {
   public static REGISTRATION = {
@@ -129,800 +91,545 @@ class MeasurementService extends PubSubService {
   public static VALUE_TYPES = VALUE_TYPES;
   public readonly VALUE_TYPES = VALUE_TYPES;
 
-  private measurements = new Map();
-  private isMeasurementDeletedIndividually: boolean;
-
-  private sources = {};
-  private mappings = {};
+  private sources = new Map<string, MeasurementSource>();
+  private mappings = new Map<string, MeasurementMapping[]>();
+  private connections = new Map<string, Connection & { disconnect: () => void }>();
+  private saveSequence = 0;
+  /** Collects the removals of a clear, which publishes them in one event. */
+  private clearing: string[] | null = null;
 
   constructor() {
     super(EVENTS);
   }
 
-  /**
-   * Adds the given schema to the measurement service schema list.
-   * This method should be used to add custom tool schema to the measurement service.
-   * @param {Array} schema schema for validation
-   */
-  public addMeasurementSchemaKeys(schema): void {
-    if (!Array.isArray(schema)) {
-      schema = [schema];
-    }
+  // ---------------------------------------------------------------------------
+  // Sources and mappings
 
-    MEASUREMENT_SCHEMA_KEYS.push(...schema);
-  }
-
-  /**
-   * Adds the given valueType to the measurement service valueType object.
-   * This method should be used to add custom valueType to the measurement service.
-   * @param {*} valueType
-   * @returns
-   */
-  addValueType(valueType) {
-    if (VALUE_TYPES[valueType]) {
-      return;
-    }
-
-    // check if valuetype is valid , and if values are strings
-    if (!valueType || typeof valueType !== 'object') {
-      console.warn(`MeasurementService: addValueType: invalid valueType: ${valueType}`);
-      return;
-    }
-
-    Object.keys(valueType).forEach(key => {
-      if (!VALUE_TYPES[key]) {
-        VALUE_TYPES[key] = valueType[key];
-      }
-    });
-  }
-
-  /**
-   * Gets measurements, optionally filtered by the filter
-   * function.
-   *
-   * @return {Measurement[]} Array of measurements
-   */
-  public getMeasurements(filter?: MeasurementFilter) {
-    const measurements = [...this.measurements.values()];
-    return filter
-      ? measurements.filter(measurement => filter.call(this, measurement))
-      : measurements;
-  }
-
-  /**
-   * Get specific measurement by its uid.
-   *
-   * @param {string} uid measurement uid
-   * @return {Measurement} Measurement instance
-   */
-  public getMeasurement(measurementUID: string) {
-    return this.measurements.get(measurementUID);
-  }
-
-  public setMeasurementSelected(measurementUID: string, selected: boolean): void {
-    const measurement = this.getMeasurement(measurementUID);
-    if (!measurement) {
-      return;
-    }
-
-    measurement.isSelected = selected;
-
-    this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-      source: measurement.source,
-      measurement,
-      notYetUpdatedAtSource: false,
-    });
-  }
-
-  /**
-   * Create a new source.
-   *
-   * @param {string} name Name of the source
-   * @param {string} version Source name
-   * @return {MeasurementSource} Measurement source instance
-   */
-  createSource(name, version) {
+  /** The source of this name and version, made on first use. */
+  public createSource(name: string, version: string): MeasurementSource {
     if (!name) {
       throw new Error('Source name not provided.');
     }
-
     if (!version) {
       throw new Error('Source version not provided.');
     }
+    const existing = this.getSource(name, version);
+    if (existing) {
+      return existing;
+    }
+    const source = Object.freeze({ uid: guid(), name, version });
+    this.sources.set(source.uid, source);
+    log.info(`New '${name}@${version}' source added.`);
+    return source;
+  }
 
-    // Go over all the keys inside the sources and check if the source
-    // name and version matches with the existing sources.
-    const sourceKeys = Object.keys(this.sources);
-
-    for (let i = 0; i < sourceKeys.length; i++) {
-      const source = this.sources[sourceKeys[i]];
+  public getSource(name: string, version: string): MeasurementSource | undefined {
+    for (const source of this.sources.values()) {
       if (source.name === name && source.version === version) {
         return source;
       }
     }
-
-    const uid = guid();
-    const source = {
-      uid,
-      name,
-      version,
-    };
-
-    source.annotationToMeasurement = (annotationType, annotation, isUpdate = false) => {
-      return this.annotationToMeasurement(source, annotationType, annotation, isUpdate);
-    };
-
-    source.remove = (measurementUID, eventDetails) => {
-      return this.remove(measurementUID, source, eventDetails);
-    };
-
-    source.getAnnotation = (annotationType, measurementId) => {
-      return this.getAnnotation(source, annotationType, measurementId);
-    };
-
-    log.info(`New '${name}@${version}' source added.`);
-    this.sources[uid] = source;
-
-    return source;
   }
 
-  getSource(name, version) {
-    const { sources } = this;
-    const uid = this._getSourceUID(name, version);
-
-    return sources[uid];
-  }
-
-  getSourceMappings(name, version) {
-    const { mappings } = this;
-    const uid = this._getSourceUID(name, version);
-
-    return mappings[uid];
+  public getSourceMappings(name: string, version: string): MeasurementMapping[] | undefined {
+    const source = this.getSource(name, version);
+    return source ? this.mappings.get(source.uid) : undefined;
   }
 
   /**
-   * Add a new measurement matching criteria along with mapping functions.
+   * Maps the annotations of a tool to measurements. The newest mapping of a
+   * tool wins, so an extension can replace a mapping of another.
    *
-   * @param {MeasurementSource} source Measurement source instance
-   * @param {string} annotationType annotation type to match which can be e.g., Length, Bidirectional, etc.
-   * @param {MatchingCriteria} matchingCriteria The matching criteria
-   * @param {Function} toAnnotationSchema Mapping function to annotation schema
-   * @param {Function} toMeasurementSchema Mapping function to measurement schema
-   * @return void
+   * @param toMeasurement - called with `{ annotation }`; null or undefined leaves the annotation out
    */
-  addMapping(source, annotationType, matchingCriteria, toAnnotationSchema, toMeasurementSchema) {
-    if (!this._isValidSource(source)) {
+  public addMapping(
+    source: MeasurementSource,
+    toolName: string,
+    toMeasurement: MeasurementMapping['toMeasurementSchema']
+  ): void {
+    if (!this.isSource(source)) {
       throw new Error('Invalid source.');
     }
-
-    if (!matchingCriteria) {
-      throw new Error('Matching criteria not provided.');
+    if (!toolName) {
+      throw new Error('Tool name not provided.');
     }
-
-    if (!annotationType) {
-      throw new Error('annotationType not provided.');
-    }
-
-    if (!toAnnotationSchema) {
-      throw new Error('Mapping function to source schema not provided.');
-    }
-
-    if (!toMeasurementSchema) {
-      throw new Error('Measurement mapping function not provided.');
-    }
-
-    const mapping = {
-      matchingCriteria,
-      annotationType,
-      toAnnotationSchema,
-      toMeasurementSchema,
-    };
-
-    if (Array.isArray(this.mappings[source.uid])) {
-      this.mappings[source.uid].push(mapping);
-    } else {
-      this.mappings[source.uid] = [mapping];
-    }
-
-    // log.info(`New measurement mapping added to source '${this._getSourceToString(source)}'.`);
-  }
-
-  /**
-   * Get annotation for specific source.
-   *
-   * @param {MeasurementSource} source Measurement source instance
-   * @param {string} annotationType The source annotationType
-   * @param {string} measurementUID The measurement service measurement uid
-   * @return {Object} Source measurement schema
-   */
-  getAnnotation(source, annotationType, measurementUID) {
-    if (!this._isValidSource(source)) {
-      log.warn('Invalid source. Exiting early.');
-      return;
-    }
-
-    if (!annotationType) {
-      log.warn('No source annotationType provided. Exiting early.');
-      return;
-    }
-
-    const measurement = this.getMeasurement(measurementUID);
-    const mapping = this._getMappingByMeasurementSource(measurement, annotationType);
-
-    if (mapping) {
-      return mapping.toAnnotationSchema(measurement, annotationType);
-    }
-
-    const matchingMapping = this._getMatchingMapping(source, annotationType, measurement);
-
-    if (matchingMapping) {
-      log.info('Matching mapping found:', matchingMapping);
-      const { toAnnotationSchema, annotationType } = matchingMapping;
-      return toAnnotationSchema(measurement, annotationType);
-    }
-  }
-
-  update(measurementUID: string, measurement, notYetUpdatedAtSource = false) {
-    if (!this.measurements.has(measurementUID)) {
-      return;
-    }
-
-    const updatedMeasurement = {
-      ...measurement,
-      modifiedTimestamp: Math.floor(Date.now() / 1000),
-    };
-
-    log.info(`Updating internal measurement representation...`, updatedMeasurement);
-
-    this.measurements.set(measurementUID, updatedMeasurement);
-
-    this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-      source: measurement.source,
-      measurement: updatedMeasurement,
-      notYetUpdatedAtSource,
-    });
-
-    return updatedMeasurement.uid;
-  }
-
-  /**
-   * Add a raw measurement into a source so that it may be
-   * Converted to/from annotation in the same way. E.g. import serialized data
-   * of the same form as the measurement source.
-   * @param {MeasurementSource} source The measurement source instance.
-   * @param {string} annotationType The source annotationType you want to add the measurement to.
-   * @param {object} data The data you wish to add to the source.
-   * @param {function} toMeasurementSchema A function to get the `data` into the same shape as the source annotationType.
-   */
-  addRawMeasurement(source, annotationType, data, toMeasurementSchema, dataSource = {}) {
-    if (!this._isValidSource(source)) {
-      log.warn('Invalid source. Exiting early.');
-      return;
-    }
-
-    const sourceInfo = this._getSourceToString(source);
-
-    if (!annotationType) {
-      log.warn('No source annotationType provided. Exiting early.');
-      return;
-    }
-
-    if (!this._sourceHasMappings(source)) {
-      log.warn(`No measurement mappings found for '${sourceInfo}' source. Exiting early.`);
-      return;
-    }
-
-    let measurement = {};
-    try {
-      measurement = toMeasurementSchema(data);
-      if (!measurement) {
-        return;
-      }
-      measurement.source = source;
-    } catch (error) {
-      log.warn(
-        `Failed to map '${sourceInfo}' measurement for annotationType ${annotationType}:`,
-        error
+    if (typeof toMeasurement !== 'function') {
+      // A call written for OHIF 3.14 has its matching criteria here.
+      throw new Error(
+        `addMapping of ${toolName}: the third argument must be the function that makes the measurement. Remove the matching criteria and the function that makes an annotation.`
       );
+    }
+    const mappings = this.mappings.get(source.uid) ?? [];
+    this.mappings.set(source.uid, [
+      ...mappings.filter(mapping => mapping.annotationType !== toolName),
+      { annotationType: toolName, toMeasurementSchema: toMeasurement },
+    ]);
+  }
+
+  /** Adds value types for the mappings of an extension; existing ones stay. */
+  public addValueType(valueType: Record<string, string>): void {
+    if (!valueType || typeof valueType !== 'object') {
+      log.warn(`MeasurementService: addValueType: invalid valueType: ${valueType}`);
       return;
     }
-
-    if (!this._isValidMeasurement(measurement)) {
-      log.warn(
-        `Attempting to add or update a invalid measurement provided by '${sourceInfo}'. Exiting early.`
-      );
-      return;
+    for (const [key, value] of Object.entries(valueType)) {
+      VALUE_TYPES[key] ??= value;
     }
-
-    const internalUID = data.uid || guid();
-
-    const {
-      annotation: { predecessorImageId, data: annotationData },
-    } = data;
-
-    const newMeasurement = {
-      finding: annotationData.finding,
-      predecessorImageId,
-      findingSites: annotationData.findingSites,
-      site: annotationData.findingSites?.[0],
-      ...measurement,
-      modifiedTimestamp: Math.floor(Date.now() / 1000),
-      uid: internalUID,
-    };
-
-    if (this.measurements.get(internalUID)) {
-      this.measurements.set(internalUID, newMeasurement);
-      this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-        source,
-        measurement: newMeasurement,
-      });
-    } else {
-      log.info('Measurement added', newMeasurement);
-      this.measurements.set(internalUID, newMeasurement);
-      this._broadcastEvent(this.EVENTS.RAW_MEASUREMENT_ADDED, {
-        source,
-        measurement: newMeasurement,
-        data,
-        dataSource,
-      });
-    }
-
-    return newMeasurement.uid;
   }
 
   /**
-   * Adds or update persisted measurements.
-   *
-   * @param {MeasurementSource} source The measurement source instance
-   * @param {string} annotationType The source annotationType
-   * @param {EventDetail} sourceAnnotationDetail for the annotation event
-   * @param {boolean} isUpdate is this an update or an add/completed instead?
-   * @return {string} A measurement uid
+   * Connects the store of a source. From now on the service reads the
+   * source's measurements and runs the commands through the provider, and
+   * publishes the changes the provider reports. Returns the function that
+   * disconnects it.
    */
-  annotationToMeasurement(source, annotationType, sourceAnnotationDetail, isUpdate = false) {
-    if (!this._isValidSource(source)) {
+  public connectSource(source: MeasurementSource, provider: MeasurementSourceProvider): () => void {
+    if (!this.isSource(source)) {
       throw new Error('Invalid source.');
     }
-    if (!annotationType) {
-      throw new Error('No source annotationType provided.');
-    }
-
-    const sourceInfo = this._getSourceToString(source);
-    if (!this._sourceHasMappings(source)) {
-      throw new Error(`No measurement mappings found for '${sourceInfo}' source. Exiting early.`);
-    }
-
-    let measurement = {};
-    try {
-      const sourceMappings = this.mappings[source.uid];
-      const sourceMapping = sourceMappings.find(
-        mapping => mapping.annotationType === annotationType
-      );
-      if (!sourceMapping) {
-        if (!sourceMissing.has(source.uid)) {
-          console.log('No source mapping', source.uid, annotationType, source);
-          sourceMissing.add(source.uid);
-        }
-        this.addUnmappedMeasurement(sourceAnnotationDetail, source);
-        return;
-      }
-      const { toMeasurementSchema } = sourceMapping;
-
-      /* Convert measurement */
-      measurement = toMeasurementSchema(sourceAnnotationDetail);
-      if (!measurement) {
-        return;
-      }
-
-      measurement.source = source;
-    } catch (error) {
-      this.addUnmappedMeasurement(sourceAnnotationDetail, source);
-      console.log('Failed to map', error);
-      throw new Error(
-        `Failed to map '${sourceInfo}' measurement for annotationType ${annotationType}: ${error.message}`
-      );
-    }
-
-    if (!this._isValidMeasurement(measurement)) {
-      throw new Error(
-        `Attempting to add or update a invalid measurement provided by '${sourceInfo}'. Exiting early.`
-      );
-    }
-
-    // Todo: we are using uid on the eventDetail, it should be uid of annotation
-    let internalUID = sourceAnnotationDetail.uid;
-    if (!internalUID) {
-      internalUID = guid();
-      log.info(
-        `Annotation does not have UID, Generating UID for the created Measurement: ${internalUID}`
-      );
-    }
-
-    const oldMeasurement = this.measurements.get(internalUID);
-
-    const newMeasurement = {
-      ...oldMeasurement,
-      ...measurement,
-      modifiedTimestamp: Math.floor(Date.now() / 1000),
-      uid: internalUID,
-    };
-
-    newMeasurement.isDirty =
-      sourceAnnotationDetail.changeType === MeasurementChangeType.HandlesUpdated ||
-      sourceAnnotationDetail.changeType === MeasurementChangeType.LabelChange ||
-      oldMeasurement?.isDirty;
-
-    if (oldMeasurement) {
-      // TODO: Ultimately, each annotation should have a selected flag right from the source.
-      // For now, it is just added in OHIF here and in setMeasurementSelected.
-      this.measurements.set(internalUID, newMeasurement);
-      if (isUpdate) {
-        this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-          source,
-          measurement: newMeasurement,
-          notYetUpdatedAtSource: false,
-        });
-      } else {
-        log.info('Measurement added.', newMeasurement);
-        this._broadcastEvent(this.EVENTS.MEASUREMENT_ADDED, {
-          source,
-          measurement: newMeasurement,
-        });
-      }
-    } else {
-      log.info('Measurement started.', newMeasurement);
-      this.measurements.set(internalUID, newMeasurement);
-    }
-
-    return newMeasurement.uid;
-  }
-
-  /**
-   * Recursively searches for any attribute at any level in the object
-   * @param {any} obj The object to search
-   * @param {string} attributeName The name of the attribute to find
-   * @returns {any} The attribute value if found, undefined otherwise
-   */
-  private findAttributeRecursively(obj: any, attributeName: string): any {
-    if (!obj || typeof obj !== 'object') {
-      return undefined;
-    }
-    if (obj[attributeName]) {
-      return obj[attributeName];
-    }
-    for (const key in obj) {
-      if (obj.hasOwnProperty(key)) {
-        const result = this.findAttributeRecursively(obj[key], attributeName);
-        if (result) {
-          return result;
-        }
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * Adds an unmapped measurement to the measurement service.
-   *
-   * @param {any} sourceAnnotationDetail The source annotation detail
-   * @param {any} source The source
-   */
-  private addUnmappedMeasurement(sourceAnnotationDetail: any, source: any) {
-    if (sourceAnnotationDetail.annotation?.invalidated === true) {
-      console.log('Measurement is invalidated, skipping...', sourceAnnotationDetail);
-      return;
-    }
-
-    if (sourceAnnotationDetail.annotation?.isPreview === true) {
-      console.log('Measurement is preview, skipping...', sourceAnnotationDetail);
-      return;
-    }
-
-    const metadata = this.findAttributeRecursively(sourceAnnotationDetail, 'metadata');
-    const label = this.findAttributeRecursively(sourceAnnotationDetail, 'label');
-    const referencedImageId = this.findAttributeRecursively(
-      sourceAnnotationDetail,
-      'referencedImageId'
-    );
-    const displaySetInstanceUID = this.findAttributeRecursively(
-      sourceAnnotationDetail,
-      'displaySetInstanceUID'
-    );
-
-    const measurement = {
-      ...sourceAnnotationDetail,
-      isUnmapped: true,
-      statusTooltip: 'This measurement is not compatible with this application',
-      source: {
-        name: source.name,
-        version: source.version,
-        uid: source.uid,
-      },
-    };
-
-    if (metadata) {
-      measurement.metadata = metadata;
-    }
-
-    if (label) {
-      measurement.label = label;
-    }
-
-    if (referencedImageId) {
-      measurement.referencedImageId = referencedImageId;
-      const instance = DicomMetadataStore.getInstanceByImageId(referencedImageId);
-      if (!instance) {
-        console.warn("Didn't find instance for", referencedImageId);
-      } else {
-        measurement.referenceStudyUID = instance.StudyInstanceUID;
-        measurement.referenceSeriesUID = instance.SeriesInstanceUID;
-      }
-    }
-
-    if (displaySetInstanceUID) {
-      measurement.displaySetInstanceUID = displaySetInstanceUID;
-    }
-
-    this.measurements.set(sourceAnnotationDetail.uid, measurement);
-  }
-
-  /**
-   * Removes a measurement and broadcasts the removed event.
-   *
-   * @param {string} measurementUID The measurement uid
-   */
-  remove(measurementUID: string): void {
-    const measurement = this.measurements.get(measurementUID);
-
-    if (!measurementUID || !measurement) {
-      console.debug(`No uid provided, or unable to find measurement by uid.`);
-      return;
-    }
-
-    const source = measurement.source;
-
-    this.measurements.delete(measurementUID);
-    this.isMeasurementDeletedIndividually = true;
-    this._broadcastEvent(this.EVENTS.MEASUREMENT_REMOVED, {
+    this.connections.get(source.uid)?.disconnect();
+    const connection = {
       source,
-      measurement: measurementUID,
-    });
-  }
-
-  /**
-   * Remove multiple measurements at once.
-   */
-  removeMany(measurementUIDs: string[]): void {
-    const measurements = [];
-    for (const measurementUID of measurementUIDs) {
-      const measurement = this.measurements.get(measurementUID);
-
-      if (!measurementUID || !measurement) {
-        console.debug(`No uid provided, or unable to find measurement by uid.`);
-        continue;
+      provider,
+      revisions: new Map<string, Revision>(),
+      removedUnsaved: new WeakSet<object>(),
+      disconnect: undefined as () => void,
+    };
+    const unsubscribe = provider.subscribe(change => this.onSourceChange(connection, change));
+    connection.disconnect = () => {
+      unsubscribe();
+      if (this.connections.get(source.uid) === connection) {
+        this.connections.delete(source.uid);
       }
+    };
+    this.connections.set(source.uid, connection);
+    return connection.disconnect;
+  }
 
-      this.measurements.delete(measurementUID);
-      measurements.push(measurement);
+  // ---------------------------------------------------------------------------
+  // Reads
+
+  /** Every measurement of the connected sources, hidden ones and every collection included. */
+  public getMeasurements(filter?: MeasurementFilter): Measurement[] {
+    const measurements: Measurement[] = [];
+    for (const connection of this.connections.values()) {
+      for (const annotation of connection.provider.getAnnotations()) {
+        const measurement = this.read(connection, annotation);
+        if (measurement && (!filter || filter.call(this, measurement))) {
+          measurements.push(measurement);
+        }
+      }
     }
-    if (!measurements.length) {
-      return;
+    return measurements;
+  }
+
+  /**
+   * Captures a report selection just before export. Only a confirmed remote
+   * store can mark it saved. A later edit, deletion, source replacement or
+   * newly added measurement keeps the full selection in the tracking workflow.
+   */
+  public beginSave(filter: MeasurementFilter) {
+    const measurements = this.getMeasurements(filter);
+    const sequence = ++this.saveSequence;
+    // Each revision belongs to one connection. A UID alone can name a
+    // different measurement in another source.
+    const selected = new Set(
+      measurements.map(({ uid, source }) => {
+        const connection = this.connections.get(source.uid);
+        const revision = connection.revisions.get(uid) ?? { dirty: false, confirmedSave: 0 };
+        connection.revisions.set(uid, revision);
+        return revision;
+      })
+    );
+    const confirm = (): boolean => {
+      const now = this.getMeasurements(filter);
+      if (
+        !selected.size ||
+        selected.size !== now.length ||
+        now.some(({ uid, source }) => {
+          const revision = this.connections.get(source.uid)?.revisions.get(uid);
+          return !revision || !selected.has(revision) || revision.confirmedSave >= sequence;
+        })
+      ) {
+        return false;
+      }
+      for (const revision of selected) {
+        revision.dirty = false;
+        revision.confirmedSave = sequence;
+      }
+      return true;
+    };
+    return { measurements, confirm };
+  }
+
+  public getMeasurement(measurementUID: string): Measurement | undefined {
+    return this.find(measurementUID)?.measurement;
+  }
+
+  /**
+   * The measurements that a pane lists, in the order of the source, each with
+   * `viewport`: how the pane shows it (eligible, eye, visible, wouldDraw).
+   * The pane's collections and scope decide; a hidden measurement is listed.
+   */
+  public getViewportMeasurements(
+    viewportId: string,
+    filter?: MeasurementFilter
+  ): Array<Measurement & { viewport: MeasurementViewportDisplay }> {
+    const measurements = [];
+    for (const connection of this.connections.values()) {
+      for (const { uid, ...display } of connection.provider.listForViewport?.(viewportId) ?? []) {
+        const annotation = connection.provider.getAnnotation(uid);
+        const measurement = annotation && this.read(connection, annotation);
+        if (measurement) {
+          const row = { ...measurement, viewport: display };
+          if (!filter || filter.call(this, row)) {
+            measurements.push(row);
+          }
+        }
+      }
     }
-    this._broadcastEvent(this.EVENTS.MEASUREMENTS_CLEARED, { measurements });
+    return measurements;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Commands. Each runs in the source; its events publish the result.
+
+  /**
+   * Changes the label or the finding of a measurement, with undo. Takes the
+   * changes, or a measurement with them (`{ ...measurement, label }`).
+   * False when nothing changed or the source refused it, as for a locked one.
+   */
+  public update(measurementUID: string, changes: MeasurementChanges): boolean {
+    const found = this.find(measurementUID);
+    if (!found || !changes) {
+      return false;
+    }
+    const { connection, measurement } = found;
+    const patch: MeasurementChanges = {};
+    for (const key of ['label', 'finding', 'findingSites'] as const) {
+      if (key in changes && changes[key] !== measurement[key]) {
+        patch[key] = changes[key] as never;
+      }
+    }
+    return Object.keys(patch).length ? connection.provider.update(measurementUID, patch) : false;
+  }
+
+  /** Deletes a measurement as a user edit, with undo. False when it stays, as when locked. */
+  public remove(measurementUID: string): boolean {
+    return this.removeMany([measurementUID]).length > 0;
   }
 
   /**
-   * Clears measurements that match the filter, defaulting to all of them.
-   * That allows, for example, clearing all of a single studies measurements
-   * without needing to clear other measurements.
+   * Deletes measurements as one user edit with one undo step. Returns the
+   * removed uids; locked and protected ones stay.
    */
-  public clearMeasurements(filter?: MeasurementFilter, metadata?: Record<string, unknown>) {
-    // Make a copy of the measurements
-    const toClear = this.getMeasurements(filter);
-    const measurements = [...toClear];
-    toClear.forEach(measurement => this.measurements.delete(measurement.uid));
-    this._broadcastEvent(this.EVENTS.MEASUREMENTS_CLEARED, { measurements, ...metadata });
+  public removeMany(measurementUIDs: string[]): string[] {
+    const uids = new Set(measurementUIDs ?? []);
+    const measurements = this.getMeasurements(m => uids.has(m.uid));
+    const removed = this.removeEach(measurements, undefined);
+    if (removed.length) {
+      if (measurements.length === 1) {
+        const [{ source, uid }] = measurements;
+        this._broadcastEvent(EVENTS.MEASUREMENT_REMOVED, { source, measurement: uid, uid });
+      } else {
+        const gone = new Set(removed);
+        this._broadcastEvent(EVENTS.MEASUREMENTS_CLEARED, {
+          measurements: measurements.filter(m => gone.has(m.uid)),
+        });
+      }
+    }
+    return removed;
   }
 
   /**
-   * Called after the mode.onModeExit is called to reset the state.
-   * To store measurements for later use, store them in the mode.onModeExit
-   * and restore them in the mode onModeEnter.
+   * Deletes the measurements that match the filter, all of them without one,
+   * as one user edit with one undo step, and publishes MEASUREMENTS_CLEARED
+   * with the removed measurements and `metadata`. Locked and protected
+   * measurements stay. The source gets `metadata` too: a tracking context
+   * joins the undo step.
+   *
+   * @returns the uids of the removed measurements
    */
-  onModeExit() {
-    this.clearMeasurements();
+  public clearMeasurements(
+    filter?: MeasurementFilter,
+    metadata?: Record<string, unknown>
+  ): string[] {
+    const measurements = this.getMeasurements(filter);
+    const removed = this.removeEach(measurements, metadata);
+    if (removed.length) {
+      const gone = new Set(removed);
+      this._broadcastEvent(EVENTS.MEASUREMENTS_CLEARED, {
+        measurements: measurements.filter(m => gone.has(m.uid)),
+        ...metadata,
+      });
+    }
+    return removed;
   }
 
-  /**
-   * This method calls the subscription for JUMP_TO_MEASUREMENT
-   */
+  public setMeasurementSelected(measurementUID: string, selected: boolean): void {
+    this.find(measurementUID)?.connection.provider.setSelected(measurementUID, selected);
+  }
 
+  /** Locks an unlocked measurement and unlocks a locked one, with undo. */
+  public toggleLockMeasurement(measurementUID: string): boolean {
+    const found = this.find(measurementUID);
+    if (!found) {
+      return false;
+    }
+    const { connection, measurement } = found;
+    return connection.provider.setLocked(measurementUID, !measurement.isLocked);
+  }
+
+  /** Sets the shared eye of a measurement; without `visibility` it flips it. */
+  public toggleVisibilityMeasurement(measurementUID: string, visibility?: boolean): boolean {
+    const found = this.find(measurementUID);
+    if (!found) {
+      return false;
+    }
+    const { connection, measurement } = found;
+    const next = visibility ?? !measurement.isVisible;
+    return next === measurement.isVisible
+      ? false
+      : connection.provider.setVisible([measurementUID], next);
+  }
+
+  /** Sets the shared eye of each measurement; without `visibility` each one flips. */
+  public toggleVisibilityMeasurementMany(measurementUIDs: string[], visibility?: boolean): boolean {
+    if (visibility === undefined) {
+      return measurementUIDs
+        .map(uid => this.toggleVisibilityMeasurement(uid))
+        .reduce((changed, next) => changed || next, false);
+    }
+    const uids = new Set(measurementUIDs);
+    let changed = false;
+    for (const [connection, measurements] of this.bySource(
+      this.getMeasurements(m => uids.has(m.uid) && m.isVisible !== visibility)
+    )) {
+      changed =
+        connection.provider.setVisible(
+          measurements.map(m => m.uid),
+          visibility
+        ) || changed;
+    }
+    return changed;
+  }
+
+  /** Asks the viewer to show a measurement. */
   public jumpToMeasurement(viewportId: string, measurementUID: string): void {
-    const measurement = this.measurements.get(measurementUID);
-
+    const measurement = this.getMeasurement(measurementUID);
     if (!measurement) {
       log.warn(`No measurement uid, or unable to find by uid.`);
       return;
     }
-    const event = {
-      viewportId,
-      measurement,
-    };
-
-    // A single handler will decide on which window to jump to, previously
-    // this was handled by a consumable event
-    this._broadcastEvent(EVENTS.JUMP_TO_MEASUREMENT, event);
-  }
-
-  _getSourceUID(name, version) {
-    const { sources } = this;
-
-    const sourceUID = Object.keys(sources).find(sourceUID => {
-      const source = sources[sourceUID];
-
-      return source.name === name && source.version === version;
-    });
-
-    return sourceUID;
-  }
-
-  _getMappingByMeasurementSource(measurement, annotationType) {
-    if (this._isValidSource(measurement.source)) {
-      return this.mappings[measurement.source.uid].find(m => m.annotationType === annotationType);
-    }
+    this._broadcastEvent(EVENTS.JUMP_TO_MEASUREMENT, { viewportId, measurement });
   }
 
   /**
-   * Get measurement mapping function if matching criteria.
-   *
-   * @param {MeasurementSource} source Measurement source instance
-   * @param {string} annotationType The source annotationType
-   * @param {Measurement} measurement The measurement service measurement
-   * @return {Object} The mapping based on matched criteria
+   * Ends the session of the mode: every measurement leaves its source,
+   * protected ones too, without undo, and MEASUREMENTS_CLEARED publishes
+   * them. To keep measurements for later, save them on mode exit and restore
+   * them on mode enter.
    */
-  _getMatchingMapping(source, annotationType, measurement) {
-    const sourceMappings = this.mappings[source.uid];
-
-    const sourceMappingsByDefinition = sourceMappings.filter(
-      mapping => mapping.annotationType === annotationType
-    );
-
-    /* Criteria Matching */
-    return sourceMappingsByDefinition.find(({ matchingCriteria }) => {
-      return measurement.points && measurement.points.length === matchingCriteria.points;
-    });
-  }
-
-  /**
-   * Returns formatted string with source info.
-   *
-   * @param {MeasurementSource} source Measurement source
-   * @return {string} Source information
-   */
-  _getSourceToString(source) {
-    return `${source.name}@${source.version}`;
-  }
-
-  /**
-   * Checks if given source is valid.
-   *
-   * @param {MeasurementSource} source Measurement source
-   * @return {boolean} Measurement source validation
-   */
-  _isValidSource(source) {
-    return source && this.sources[source.uid];
-  }
-
-  /**
-   * Checks if a given source has mappings.
-   *
-   * @param {MeasurementSource} source The measurement source
-   * @return {boolean} Validation if source has mappings
-   */
-  _sourceHasMappings(source) {
-    return Array.isArray(this.mappings[source.uid]) && this.mappings[source.uid].length;
-  }
-
-  /**
-   * Check if a given measurement data is valid.
-   *
-   * @param {Measurement} measurementData Measurement data
-   * @return {boolean} Measurement validation
-   */
-  _isValidMeasurement(measurementData) {
-    return Object.keys(measurementData).every(key => {
-      if (!MEASUREMENT_SCHEMA_KEYS.includes(key)) {
-        log.warn(`Invalid measurement key: ${key}`);
-        return false;
+  public onModeExit(): void {
+    const measurements = this.getMeasurements();
+    this.collect(() => {
+      for (const [connection, items] of this.bySource(measurements)) {
+        connection.provider.unload(items.map(m => m.uid));
       }
-
-      return true;
     });
+    for (const connection of this.connections.values()) {
+      connection.revisions.clear();
+      connection.removedUnsaved = new WeakSet();
+    }
+    if (measurements.length) {
+      this._broadcastEvent(EVENTS.MEASUREMENTS_CLEARED, { measurements });
+    }
   }
 
-  /**
-   * Check if a given measurement service event is valid.
-   *
-   * @param {string} eventName The name of the event
-   * @return {boolean} Event name validation
-  //  */
-  // _isValidEvent(eventName) {
-  //   return Object.values(this.EVENTS).includes(eventName);
-  // }
+  // ---------------------------------------------------------------------------
+  // Internals
 
-  /**
-   * Converts object of objects to array.
-   *
-   * @return {Array} Array of objects
-   */
-  _arrayOfObjects = obj => {
-    return Object.entries(obj).map(e => ({ [e[0]]: e[1] }));
-  };
+  private isSource(source: MeasurementSource | undefined): boolean {
+    return !!source && this.sources.get(source.uid) === source;
+  }
 
-  public toggleLockMeasurement(measurementUID: string): void {
-    const measurement = this.measurements.get(measurementUID);
+  private find(measurementUID: string) {
+    if (!measurementUID) {
+      return;
+    }
+    for (const connection of this.connections.values()) {
+      const annotation = connection.provider.getAnnotation(measurementUID);
+      const measurement = annotation && this.read(connection, annotation);
+      if (measurement) {
+        return { connection, measurement };
+      }
+    }
+  }
 
-    if (!measurement) {
-      console.debug(`No measurement found for uid: ${measurementUID}`);
+  private bySource(measurements: Measurement[]): Map<Connection, Measurement[]> {
+    const groups = new Map<Connection, Measurement[]>();
+    for (const measurement of measurements) {
+      const connection = this.connections.get(measurement.source.uid);
+      if (connection) {
+        groups.set(connection, [...(groups.get(connection) ?? []), measurement]);
+      }
+    }
+    return groups;
+  }
+
+  /** Removes as one user edit; the per-item events stay inside. */
+  private removeEach(
+    measurements: Measurement[],
+    metadata: Record<string, unknown> | undefined
+  ): string[] {
+    if (!measurements.length) {
+      return [];
+    }
+    const reported: string[] = [];
+    const removed = this.collect(() => {
+      for (const [connection, items] of this.bySource(measurements)) {
+        reported.push(
+          ...(connection.provider.remove(
+            items.map(m => m.uid),
+            metadata
+          ) ?? [])
+        );
+      }
+    });
+    const gone = new Set([...removed, ...reported]);
+    return measurements.filter(m => gone.has(m.uid)).map(m => m.uid);
+  }
+
+  /** Runs a removal and returns what it removed; the removal events stay inside. */
+  private collect(run: () => void): string[] {
+    const outer = this.clearing;
+    const removed: string[] = [];
+    this.clearing = removed;
+    try {
+      run();
+    } finally {
+      this.clearing = outer;
+      outer?.push(...removed);
+    }
+    return removed;
+  }
+
+  private onSourceChange(connection: Connection, change: MeasurementSourceChange): void {
+    const { source, provider, revisions } = connection;
+
+    if (change.type === 'removed') {
+      for (const uid of change.uids) {
+        const revision = revisions.get(uid);
+        if (revision?.dirty && typeof revision.annotation === 'object') {
+          connection.removedUnsaved.add(revision.annotation);
+        }
+        revisions.delete(uid);
+        if (this.clearing) {
+          this.clearing.push(uid);
+          continue;
+        }
+        this._broadcastEvent(EVENTS.MEASUREMENT_REMOVED, { source, measurement: uid, uid });
+      }
       return;
     }
 
-    measurement.isLocked = !measurement.isLocked;
+    const event =
+      change.type === 'updated'
+        ? EVENTS.MEASUREMENT_UPDATED
+        : change.origin === 'completed'
+          ? EVENTS.MEASUREMENT_ADDED
+          : change.origin === 'import'
+            ? EVENTS.RAW_MEASUREMENT_ADDED
+            : EVENTS.MEASUREMENT_UPDATED;
+    const edits =
+      (change.type === 'updated' && change.edited) ||
+      (change.type === 'added' && change.origin === 'completed');
 
-    this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-      source: measurement.source,
-      measurement,
-      notYetUpdatedAtSource: true,
-    });
+    for (const uid of change.uids) {
+      const annotation = provider.getAnnotation(uid);
+      if (!annotation) {
+        continue;
+      }
+      if (edits || change.type === 'added') {
+        const restored =
+          typeof annotation === 'object' && connection.removedUnsaved.delete(annotation);
+        revisions.set(uid, { annotation, dirty: edits || restored, confirmedSave: 0 });
+      }
+      const measurement = this.read(connection, annotation);
+      if (measurement) {
+        this._broadcastEvent(event, { source, measurement, notYetUpdatedAtSource: false });
+      }
+    }
   }
 
-  public toggleVisibilityMeasurement(measurementUID: string, visibility?: boolean): void {
-    const measurement = this.measurements.get(measurementUID);
-
-    if (!measurement) {
-      console.debug(`No measurement found for uid: ${measurementUID}`);
+  /** Maps one stored annotation, with the state its source keeps for it. */
+  private read(
+    { source, provider, revisions }: Connection,
+    annotation: unknown
+  ): Measurement | undefined {
+    const state = provider.describe(annotation);
+    if (!state?.uid) {
       return;
     }
+    const mapping = this.mappings
+      .get(source.uid)
+      ?.find(item => item.annotationType === state.annotationType);
+    let mapped: Record<string, unknown> | null | undefined;
+    let unmapped = !mapping;
 
-    if (measurement.isVisible === visibility && visibility !== undefined) {
-      return;
-    }
-    measurement.isVisible = visibility !== undefined ? visibility : !measurement.isVisible;
-
-    this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-      source: measurement.source,
-      measurement,
-      notYetUpdatedAtSource: true,
-    });
-  }
-
-  public toggleVisibilityMeasurementMany(measurementUIDs: string[], visibility?: boolean): void {
-    return measurementUIDs.forEach(uid => this.toggleVisibilityMeasurement(uid, visibility));
-  }
-
-  public updateColorMeasurement(measurementUID: string, color: number[]): void {
-    const measurement = this.measurements.get(measurementUID);
-
-    if (!measurement) {
-      console.debug(`No measurement found for uid: ${measurementUID}`);
-      return;
+    if (mapping) {
+      try {
+        mapped = mapping.toMeasurementSchema({ annotation });
+      } catch (error) {
+        log.warn(
+          `MeasurementService: no measurement for ${state.annotationType} ${state.uid}`,
+          error
+        );
+        unmapped = true;
+      }
+      if (!unmapped && !mapped) {
+        return;
+      }
     }
 
-    measurement.color = color;
-
-    this._broadcastEvent(this.EVENTS.MEASUREMENT_UPDATED, {
-      source: measurement.source,
-      measurement,
-      notYetUpdatedAtSource: true,
-    });
+    const fields = unmapped ? unmappedFields(state) : mapped;
+    return {
+      ...fields,
+      uid: state.uid,
+      toolName: (fields.toolName as string) ?? state.annotationType,
+      collectionId: state.collectionId,
+      label: state.label ?? (fields.label as string),
+      finding: state.finding,
+      findingSites: state.findingSites,
+      site: state.findingSites?.[0],
+      predecessorImageId: state.predecessorImageId,
+      isLocked: state.isLocked,
+      isReadOnly: state.isReadOnly,
+      isVisible: state.isVisible,
+      isSelected: state.isSelected,
+      isDirty: revisions.get(state.uid)?.dirty ?? false,
+      source,
+    } as Measurement;
   }
+}
 
-  public setIsMeasurementDeletedIndividually = isDeletedIndividually => {
-    this.isMeasurementDeletedIndividually = isDeletedIndividually;
-  };
-
-  public getIsMeasurementDeletedIndividually = () => {
-    return this.isMeasurementDeletedIndividually;
+/** A row for an annotation that no mapping could read. */
+function unmappedFields(state: MeasurementState): Record<string, unknown> {
+  const { referencedImageId, FrameOfReferenceUID, metadata } = state;
+  const instance = referencedImageId
+    ? DicomMetadataStore.getInstanceByImageId(referencedImageId)
+    : undefined;
+  return {
+    toolName: state.annotationType,
+    metadata,
+    referencedImageId,
+    FrameOfReferenceUID,
+    SOPInstanceUID: instance?.SOPInstanceUID,
+    referenceStudyUID: instance?.StudyInstanceUID,
+    referenceSeriesUID: instance?.SeriesInstanceUID,
+    displaySetInstanceUID: metadata?.displaySetId,
+    isUnmapped: true,
+    statusTooltip: UNMAPPED_TOOLTIP,
   };
 }
 

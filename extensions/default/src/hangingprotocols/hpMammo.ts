@@ -30,7 +30,6 @@ const leftDisplayArea = {
 
 const hpMammography = {
   id: '@ohif/hpMammo',
-  hasUpdatedPriorsInformation: false,
   name: i18n.t('Hps:Mammography Breast Screening'),
   protocolMatchingRules: [
     {

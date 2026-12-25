@@ -1,4 +1,4 @@
-import type { Button } from '@ohif/core/types';
+import type { Types } from '@ohif/core';
 
 import { EVENTS } from '@cornerstonejs/core';
 import { ViewportGridService, ToolbarService } from '@ohif/core';
@@ -19,11 +19,11 @@ const callbacks = (toolName: string) => [
 export const setToolActiveToolbar = {
   commandName: 'setToolActiveToolbar',
   commandOptions: {
-    toolGroupIds: ['default', 'mpr', 'SRToolGroup', 'volume3d'],
+    toolGroupIds: ['default', 'mpr', 'volume3d'],
   },
 };
 
-const toolbarButtons: Button[] = [
+const toolbarButtons: Types.Button[] = [
   // sections
   {
     id: 'MeasurementTools',
@@ -48,14 +48,14 @@ const toolbarButtons: Button[] = [
   },
   // tool defs
   {
-    id: 'modalityLoadBadge',
-    uiType: 'ohif.modalityLoadBadge',
+    id: 'openedBadge',
+    uiType: 'ohif.openedBadge',
     props: {
       icon: 'Status',
       label: i18n.t('Buttons:Status'),
       tooltip: i18n.t('Buttons:Status'),
       evaluate: {
-        name: 'evaluate.modalityLoadBadge',
+        name: 'evaluate.openedBadge',
         hideWhenDisabled: true,
       },
     },
@@ -246,17 +246,11 @@ const toolbarButtons: Button[] = [
     props: {
       icon: 'link',
       label: i18n.t('Buttons:Image Slice Sync'),
-      tooltip: i18n.t('Buttons:Enable position synchronization on stack viewports'),
+      tooltip: i18n.t('Buttons:Synchronize slice position across parallel views'),
       commands: {
         commandName: 'toggleSynchronizer',
         commandOptions: {
           type: 'imageSlice',
-        },
-      },
-      listeners: {
-        [EVENTS.VIEWPORT_NEW_IMAGE_SET]: {
-          commandName: 'toggleImageSliceSync',
-          commandOptions: { toggledState: true },
         },
       },
       evaluate: [
@@ -425,13 +419,7 @@ const toolbarButtons: Button[] = [
       label: i18n.t('Buttons:Calibration'),
       tooltip: i18n.t('Buttons:Calibration Line'),
       commands: setToolActiveToolbar,
-      evaluate: [
-        'evaluate.cornerstoneTool',
-        {
-          name: 'evaluate.viewport.supported',
-          unsupportedViewportTypes: ['video'],
-        },
-      ],
+      evaluate: ['evaluate.cornerstoneTool', 'evaluate.calibration'],
     },
   },
   {
@@ -771,7 +759,7 @@ export const toolbarSections = {
   ],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.topRight]: [
-    'modalityLoadBadge',
+    'openedBadge',
     'trackingStatus',
     'navigationComponent',
     'volumeCroppingMenu',

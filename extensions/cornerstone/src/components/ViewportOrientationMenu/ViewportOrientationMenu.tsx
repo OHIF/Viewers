@@ -1,14 +1,13 @@
 import React from 'react';
 import { cn, Icons, useIconPresentation } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core';
-import { Enums } from '@cornerstonejs/core';
-import { getViewportAdapter } from '../../services/ViewportService/adapter';
+import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
+import { CONSTANTS, PlanarViewport, Enums } from '@cornerstonejs/core';
 import { Popover, PopoverTrigger, PopoverContent, Button, useViewportGrid } from '@ohif/ui-next';
 
 function ViewportOrientationMenu({
   location,
   viewportId,
-  displaySets,
   isOpen = false,
   onOpen,
   onClose,
@@ -17,95 +16,25 @@ function ViewportOrientationMenu({
 }: withAppTypes<{
   location?: string;
   viewportId: string;
-  displaySets: AppTypes.DisplaySet[];
   isOpen?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   disabled?: boolean;
 }>) {
   const { servicesManager, commandsManager } = useSystem();
-  const { cornerstoneViewportService, toolbarService } = servicesManager.services;
-  const viewportInfo = cornerstoneViewportService.getViewportInfo(viewportId);
-  const viewportOrientation = viewportInfo.getOrientation();
-
-  const [gridState] = useViewportGrid();
-  const viewportIdToUse = viewportId || gridState.activeViewportId;
+  const { toolbarService } = servicesManager.services;
+  const { viewport } = useViewportDisplaySets(viewportId);
+  const [{ viewports }] = useViewportGrid();
   const { IconContainer, className: iconClassName, containerProps } = useIconPresentation();
-  const [currentOrientation, setCurrentOrientation] = React.useState<string>(
-    typeof viewportOrientation === 'string' ? viewportOrientation : 'axial'
-  );
+  if (!(viewport instanceof PlanarViewport)) {
+    return null;
+  }
+  const orientation =
+    viewports.get(viewportId)?.content?.view?.orientation ?? viewport.getViewState().orientation;
+  const currentOrientation = getPlaneName(orientation);
 
   const handleOrientationChange = (orientation: string) => {
-    setCurrentOrientation(orientation);
-
-    if (!displaySets.length) {
-      return;
-    }
-
-    // Check if at least one displaySet is reconstructable
-    const hasReconstructableDisplaySet = displaySets.some(ds => ds.isReconstructable);
-
-    if (!hasReconstructableDisplaySet) {
-      console.warn('Cannot change orientation: No reconstructable display sets in viewport');
-      return;
-    }
-
-    // Set the orientation enum based on the selected orientation
-    let orientationEnum;
-    switch (orientation.toLowerCase()) {
-      case 'axial':
-        orientationEnum = Enums.OrientationAxis.AXIAL;
-        break;
-      case 'sagittal':
-        orientationEnum = Enums.OrientationAxis.SAGITTAL;
-        break;
-      case 'coronal':
-        orientationEnum = Enums.OrientationAxis.CORONAL;
-        break;
-      case 'reformat':
-        orientationEnum = Enums.OrientationAxis.REFORMAT;
-        break;
-      default:
-        orientationEnum = Enums.OrientationAxis.ACQUISITION;
-    }
-
-    const displaySetUIDs = displaySets.map(ds => ds.displaySetInstanceUID);
-
-    // A viewport already rendering in volume mode (legacy ORTHOGRAPHIC OR a next
-    // viewport that reports planarNext but renders volume actors, e.g. a CT+PET
-    // fusion) can be reoriented in place. Recreating it via setDisplaySetsForViewports
-    // would pass empty displaySetOptions and drop per-display-set presentation such
-    // as the PET overlay colormap/opacity. Only the genuine stack -> volume (MPR)
-    // case needs recreation.
-    const csViewport = cornerstoneViewportService.getCornerstoneViewport(viewportIdToUse);
-    const isVolumeMode = !!csViewport && getViewportAdapter(csViewport).canReorientInPlace();
-
-    // If viewport is not already in volume mode, we need to convert it
-    if (!isVolumeMode) {
-      // Configure the viewport to be a volume viewport with current display sets
-      const updatedViewport = {
-        viewportId: viewportIdToUse,
-        displaySetInstanceUIDs: displaySetUIDs,
-        viewportOptions: {
-          viewportType: Enums.ViewportType.ORTHOGRAPHIC,
-          orientation: orientationEnum,
-        },
-        displaySetOptions: displaySetUIDs.map(() => ({})),
-      };
-
-      // Update the viewport to be a volume viewport
-      commandsManager.run('setDisplaySetsForViewports', {
-        viewportsToUpdate: [updatedViewport],
-      });
-    } else {
-      // Set the viewport orientation
-      commandsManager.runCommand('setViewportOrientation', {
-        viewportId: viewportIdToUse,
-        orientation: orientationEnum,
-      });
-    }
-
-    // Close the menu after selection
+    commandsManager.runCommand('setViewportOrientation', { viewportId, orientation });
     onClose?.();
   };
 
@@ -116,10 +45,6 @@ function ViewportOrientationMenu({
       onClose?.();
     }
   };
-
-  if (!displaySets.length) {
-    return null;
-  }
 
   // Get proper alignment and side based on the location using toolbar service
   const { align, side } = toolbarService.getAlignAndSide(Number(location));
@@ -149,7 +74,6 @@ function ViewportOrientationMenu({
               variant="ghost"
               size="icon"
               disabled={disabled}
-              onClick={() => {}}
             >
               {Icon}
             </Button>
@@ -162,75 +86,58 @@ function ViewportOrientationMenu({
         side={side}
         style={{ left: 0 }}
       >
-        <Button
-          variant="ghost"
-          className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
-          onClick={() => handleOrientationChange('axial')}
-        >
-          <div className="mr-1 flex w-6 items-center justify-start">
-            {currentOrientation === 'axial' ? (
-              <Icons.Checked className="text-primary h-6 w-6" />
-            ) : null}
-          </div>
-          <div className="flex-1 text-left">Axial</div>
-        </Button>
-        <Button
-          variant="ghost"
-          className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
-          onClick={() => handleOrientationChange('sagittal')}
-        >
-          <div className="mr-1 flex w-6 items-center justify-start">
-            {currentOrientation === 'sagittal' ? (
-              <Icons.Checked className="text-primary h-6 w-6" />
-            ) : null}
-          </div>
-          <div className="flex-1 text-left">Sagittal</div>
-        </Button>
-        <Button
-          variant="ghost"
-          className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
-          onClick={() => handleOrientationChange('coronal')}
-        >
-          <div className="mr-1 flex w-6 items-center justify-start">
-            {currentOrientation === 'coronal' ? (
-              <Icons.Checked className="text-primary h-6 w-6" />
-            ) : null}
-          </div>
-          <div className="flex-1 text-left">Coronal</div>
-        </Button>
-        <Button
-          variant="ghost"
-          className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
-          onClick={() => handleOrientationChange('acquisition')}
-        >
-          <div className="mr-1 flex w-6 items-center justify-start">
-            {currentOrientation === 'acquisition' ? (
-              <Icons.Checked className="text-primary h-6 w-6" />
-            ) : null}
-          </div>
-          <div className="flex-1 text-left">Acquisition</div>
-        </Button>
-        {/* Divider */}
-        <div className="border-input mx-1 my-2 border-t" />
-        <Button
-          variant="ghost"
-          className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
-          onClick={() => handleOrientationChange('reformat')}
-        >
-          <div className="mr-1 flex w-6 items-center justify-start">
-            {currentOrientation === 'reformat' ? (
-              <Icons.Checked className="text-primary h-6 w-6" />
-            ) : null}
-          </div>
-          <div className="flex-1 text-left">Reformat</div>
-        </Button>
+        {planes.map(([plane, label]) => (
+          <Button
+            key={plane}
+            variant="ghost"
+            className="flex h-7 w-full flex-shrink-0 items-center justify-start self-stretch px-1 py-0"
+            data-cy={`orientationMenu-${plane}`}
+            disabled={!viewport.canRenderOrientation(plane)}
+            onClick={() => handleOrientationChange(plane)}
+          >
+            <div className="mr-1 flex w-6 items-center justify-start">
+              {currentOrientation === plane && <Icons.Checked className="text-primary h-6 w-6" />}
+            </div>
+            <div className="flex-1 text-left">{label}</div>
+          </Button>
+        ))}
       </PopoverContent>
     </Popover>
   );
 }
 
-const getIcon = (orientationName: string) => {
-  switch (orientationName.toLowerCase()) {
+const planes = [
+  [Enums.OrientationAxis.AXIAL, 'Axial'],
+  [Enums.OrientationAxis.SAGITTAL, 'Sagittal'],
+  [Enums.OrientationAxis.CORONAL, 'Coronal'],
+  [Enums.OrientationAxis.ACQUISITION, 'Acquisition'],
+  [Enums.OrientationAxis.REFORMAT, 'Reformat'],
+] as const;
+
+const NAMED_PLANES = ['axial', 'sagittal', 'coronal'] as const;
+
+/**
+ * The menu name of an orientation. A plane given by its vectors, as a jump to
+ * a measurement leaves a pane, is the named plane it lies in; another one has
+ * no name.
+ */
+function getPlaneName(orientation: unknown): string | undefined {
+  if (typeof orientation === 'string') {
+    return orientation.toLowerCase();
+  }
+  const normal = (orientation as { viewPlaneNormal?: number[] } | undefined)?.viewPlaneNormal;
+  if (!Array.isArray(normal)) {
+    return Enums.OrientationAxis.ACQUISITION;
+  }
+  const length = Math.hypot(normal[0], normal[1], normal[2]);
+  return NAMED_PLANES.find(name => {
+    const [x, y, z] = CONSTANTS.MPR_CAMERA_VALUES[name].viewPlaneNormal;
+    return length > 0 && Math.abs(normal[0] * x + normal[1] * y + normal[2] * z) / length > 0.999;
+  });
+}
+
+const getIcon = (orientationName: string | undefined) => {
+  switch (orientationName?.toLowerCase()) {
     case 'axial':
       return Icons.OrientationSwitchA;
     case 'sagittal':

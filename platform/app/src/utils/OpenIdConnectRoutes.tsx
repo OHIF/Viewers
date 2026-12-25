@@ -1,11 +1,11 @@
-import React from 'react';
-import { useEffect, useMemo } from 'react';
-import { Route, Routes, useLocation, useNavigate } from 'react-router';
+import React, { useEffect, useEffectEvent, useMemo } from 'react';
+import { useUserAuthentication } from '@ohif/ui-next';
+import { Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import CallbackPage from '../routes/CallbackPage';
 import SignoutCallbackComponent from '../routes/SignoutCallbackComponent';
 import LegacyClient from './legacyOIDCClient';
 import NextClient from './nextOIDCClient';
-import { sanitizeSameOriginRedirect } from './sanitizeRedirect';
+import { readViewerRedirect, sanitizeSameOriginRedirect } from './sanitizeRedirect';
 
 function _isAbsoluteUrl(url) {
   return url.includes('http://') || url.includes('https://');
@@ -50,88 +50,83 @@ const initUserManager = (oidc, routerBasename) => {
   return client(openIdConnectConfiguration);
 };
 
-function LogoutComponent(props) {
-  const { userManager } = props;
-  localStorage.setItem('signoutEvent', 'true');
-  const location = useLocation();
-  const query = new URLSearchParams(location.search);
-  userManager.signoutRedirect({
-    post_logout_redirect_uri: sanitizeSameOriginRedirect(
-      query.get('redirect_uri'),
-      window.location.origin
-    ),
-  });
+// Signing out and signing in leave the page, so the two pages below start them
+// in an effect: once per address, never while rendering.
+
+function LogoutComponent({ userManager }) {
+  const { search } = useLocation();
+
+  useEffect(() => {
+    localStorage.setItem('signoutEvent', 'true');
+    const query = new URLSearchParams(search);
+    userManager.signoutRedirect({
+      post_logout_redirect_uri: sanitizeSameOriginRedirect(
+        query.get('redirect_uri'),
+        window.location.origin
+      ),
+    });
+  }, [userManager, search]);
+
   return null;
 }
 
-function LoginComponent(userManager) {
-  const queryParams = new URLSearchParams(location.search);
-  const iss = queryParams.get('iss');
-  const loginHint = queryParams.get('login_hint');
-  const targetLinkUri = queryParams.get('target_link_uri');
-  if (iss !== oidcAuthority) {
-    console.error('iss of /login does not match the oidc authority');
-    return null;
-  }
+/** A sign-in the identity provider starts (OpenID Connect third-party initiated login). */
+function LoginComponent({ userManager, oidcAuthority }) {
+  const { search } = useLocation();
 
-  userManager.removeUser().then(() => {
-    if (targetLinkUri !== null) {
-      const ohifRedirectTo = {
-        pathname: new URL(targetLinkUri).pathname,
-      };
-      sessionStorage.setItem('ohif-redirect-to', JSON.stringify(ohifRedirectTo));
-    } else {
-      const ohifRedirectTo = {
-        pathname: '/',
-      };
-      sessionStorage.setItem('ohif-redirect-to', JSON.stringify(ohifRedirectTo));
+  useEffect(() => {
+    const queryParams = new URLSearchParams(search);
+    const iss = queryParams.get('iss');
+    const loginHint = queryParams.get('login_hint');
+    const targetLinkUri = queryParams.get('target_link_uri');
+    if (iss !== oidcAuthority) {
+      console.error('iss of /login does not match the oidc authority');
+      return;
     }
 
-    if (loginHint !== null) {
-      userManager.signinRedirect({ login_hint: loginHint });
-    } else {
-      userManager.signinRedirect();
-    }
-  });
+    let current = true;
+    userManager.removeUser().then(() => {
+      // The page was left meanwhile: no sign-in for an address no longer shown.
+      if (!current) {
+        return;
+      }
+      // Only the target's path: the sign-in returns to this viewer.
+      const pathname =
+        targetLinkUri !== null ? new URL(targetLinkUri, window.location.origin).pathname : '/';
+      sessionStorage.setItem('ohif-redirect-to', JSON.stringify({ pathname }));
+
+      if (loginHint !== null) {
+        userManager.signinRedirect({ login_hint: loginHint });
+      } else {
+        userManager.signinRedirect();
+      }
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [userManager, oidcAuthority, search]);
 
   return null;
 }
 
 function OpenIdConnectRoutes({ oidc, routerBasename, userAuthenticationService }) {
+  const [{ enabled }] = useUserAuthentication();
   const userManager = useMemo(() => initUserManager(oidc, routerBasename), [oidc, routerBasename]);
-
-  const getAuthorizationHeader = () => {
-    const user = userAuthenticationService.getUser();
-
-    // if the user is null return early, next time
-    // we hit this function we will have a user
-    if (!user) {
-      return;
-    }
-
-    return {
-      Authorization: `Bearer ${user.access_token}`,
-    };
-  };
-
-  const handleUnauthenticated = () => {
-    // Note: Don't await the redirect. If you make this component async it
-    // causes a react error before redirect as it returns a promise of a component rather than a component.
-    userManager.signinRedirect();
-
-    // return null because this is used in a react component
-    return null;
-  };
-
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
 
   //for multi-tab logout
+  const followSignout = useEffectEvent(() => {
+    navigate(`/logout?redirect_uri=${encodeURIComponent(window.location.href)}`);
+  });
+
   useEffect(() => {
     localStorage.removeItem('signoutEvent');
-    const storageEventListener = event => {
+    const storageEventListener = () => {
       const signOutEvent = localStorage.getItem('signoutEvent');
       if (signOutEvent) {
-        navigate(`/logout?redirect_uri=${encodeURIComponent(window.location.href)}`);
+        followSignout();
       }
     };
 
@@ -142,14 +137,38 @@ function OpenIdConnectRoutes({ oidc, routerBasename, userAuthenticationService }
     };
   }, []);
 
+  // Lends the service this user manager's request header and sign-in, then
+  // makes private routes need a user. The release gives both back when the
+  // routes unmount or the user manager changes, so the service never keeps an
+  // old user manager. `enabled` stays set: leaving never opens a private route.
   useEffect(() => {
+    const release = userAuthenticationService.setServiceImplementation({
+      getAuthorizationHeader: () => {
+        const user = userAuthenticationService.getUser();
+
+        // if the user is null return early, next time
+        // we hit this function we will have a user
+        if (!user) {
+          return;
+        }
+
+        return {
+          Authorization: `Bearer ${user.access_token}`,
+        };
+      },
+      handleUnauthenticated: () => {
+        // Note: Don't await the redirect. If you make this component async it
+        // causes a react error before redirect as it returns a promise of a component rather than a component.
+        userManager.signinRedirect();
+
+        // return null because this is used in a react component
+        return null;
+      },
+    });
     userAuthenticationService.set({ enabled: true });
 
-    userAuthenticationService.setServiceImplementation({
-      getAuthorizationHeader,
-      handleUnauthenticated,
-    });
-  }, []);
+    return release;
+  }, [userAuthenticationService, userManager]);
 
   useEffect(() => {
     const userLoadedHandler = user => {
@@ -158,89 +177,84 @@ function OpenIdConnectRoutes({ oidc, routerBasename, userAuthenticationService }
 
     userManager.events.addUserLoaded(userLoadedHandler);
 
-    // Cleanup on component unmount.
+    // Cleanup on unmount or for a new user manager.
     return () => {
       userManager.events.removeUserLoaded(userLoadedHandler);
     };
-  }, []);
+  }, [userAuthenticationService, userManager]);
 
   const oidcAuthority = oidc[0].authority;
 
-  const location = useLocation();
-  const { pathname, search } = location;
-
-  const redirectURI = userManager.settings._redirect_uri ?? userManager.settings.redirect_uri;
-  const silentRedirectURI =
-    userManager.settings._silent_redirect_uri ?? userManager.settings.silent_redirect_uri;
+  const settings = userManager.settings;
+  // The legacy manager may expose these under the underscored names.
+  const redirectURI =
+    '_redirect_uri' in settings && typeof settings._redirect_uri === 'string'
+      ? settings._redirect_uri
+      : settings.redirect_uri;
   const postLogoutRedirectURI =
-    userManager.settings._post_logout_redirect_uri ?? userManager.settings.post_logout_redirect_uri;
+    '_post_logout_redirect_uri' in settings &&
+    typeof settings._post_logout_redirect_uri === 'string'
+      ? settings._post_logout_redirect_uri
+      : settings.post_logout_redirect_uri;
 
   const redirect_uri = new URL(redirectURI).pathname.replace(
     routerBasename !== '/' ? routerBasename : '',
     ''
   );
-  const silent_refresh_uri = new URL(silentRedirectURI).pathname; //.replace(routerBasename,'')
-  const post_logout_redirect_uri = new URL(postLogoutRedirectURI).pathname; //.replace(routerBasename,'');
+  const post_logout_redirect_uri = new URL(postLogoutRedirectURI).pathname;
 
-  // const pathnameRelative = pathname.replace(routerBasename,'');
+  // Where a sign-in returns to: every page but the sign-in callback itself.
+  useEffect(() => {
+    if (pathname !== redirect_uri) {
+      sessionStorage.setItem('ohif-redirect-to', JSON.stringify({ pathname, search }));
+    }
+  }, [pathname, search, redirect_uri]);
 
-  if (pathname !== redirect_uri) {
-    sessionStorage.setItem('ohif-redirect-to', JSON.stringify({ pathname, search }));
+  // No child route may start loading a study before the service has installed
+  // the sign-in and header callbacks. The provider publishes enabled after
+  // that binding, so a private route is guarded from its very first render.
+  if (!enabled) {
+    return null;
   }
 
   return (
-    <Routes>
-      <Route
-        path={silent_refresh_uri}
-        onEnter={window.location.reload}
-      />
-      <Route
-        path={post_logout_redirect_uri}
-        element={
-          <SignoutCallbackComponent
-            userManager={userManager}
-            successCallback={() => console.log('Signout successful')}
-            errorCallback={error => {
-              console.warn(error);
-              console.warn('Signout failed');
-            }}
-          />
-        }
-      />
-      <Route
-        path={redirect_uri}
-        element={
-          <CallbackPage
-            userManager={userManager}
-            onRedirectSuccess={user => {
-              const { pathname, search = '' } = JSON.parse(
-                sessionStorage.getItem('ohif-redirect-to')
-              );
-
-              userAuthenticationService.setUser(user);
-
-              navigate({
-                pathname,
-                search,
-              });
-            }}
-          />
-        }
-      />
-      <Route
-        path="/login"
-        element={
-          <LoginComponent
-            userManager={userManager}
-            oidcAuthority={oidcAuthority}
-          />
-        }
-      />
-      <Route
-        path="/logout"
-        element={<LogoutComponent userManager={userManager} />}
-      />
-    </Routes>
+    <>
+      <Routes>
+        <Route
+          path={post_logout_redirect_uri}
+          element={<SignoutCallbackComponent userManager={userManager} />}
+        />
+        <Route
+          path={redirect_uri}
+          element={
+            <CallbackPage
+              userManager={userManager}
+              onRedirectSuccess={user => {
+                const stored = readViewerRedirect();
+                const target =
+                  stored && stored.pathname !== redirect_uri ? stored : { pathname: '/' };
+                userAuthenticationService.setUser(user);
+                navigate(target, { replace: true });
+              }}
+            />
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <LoginComponent
+              userManager={userManager}
+              oidcAuthority={oidcAuthority}
+            />
+          }
+        />
+        <Route
+          path="/logout"
+          element={<LogoutComponent userManager={userManager} />}
+        />
+      </Routes>
+      <Outlet />
+    </>
   );
 }
 

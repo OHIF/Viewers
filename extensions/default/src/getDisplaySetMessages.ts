@@ -1,8 +1,10 @@
-import sortInstancesByPosition from '@ohif/core/src/utils/sortInstancesByPosition';
-import { constructableModalities } from '@ohif/core/src/utils/isDisplaySetReconstructable';
 import { DisplaySetMessage, DisplaySetMessageList } from '@ohif/core';
 import checkMultiFrame from './utils/validations/checkMultiframe';
 import checkSingleFrames from './utils/validations/checkSingleFrames';
+
+/** The modalities whose series are checked, and reported, as volumes. */
+const reconstructableModalities = ['MR', 'CT', 'PT', 'NM'];
+
 /**
  * Checks if a series is reconstructable to a 3D volume.
  *
@@ -21,7 +23,7 @@ export default function getDisplaySetMessages(
 
   if (!instances.length) {
     messages.addMessage(DisplaySetMessage.CODES.NO_VALID_INSTANCES);
-    return;
+    return messages;
   }
 
   const firstInstance = instances[0];
@@ -31,21 +33,15 @@ export default function getDisplaySetMessages(
     return messages;
   }
 
-  if (!constructableModalities.includes(Modality)) {
+  if (!reconstructableModalities.includes(Modality)) {
     return messages;
   }
 
-  const isMultiframe = NumberOfFrames > 1;
-  // Can't reconstruct if all instances don't have the ImagePositionPatient.
-  if (!isMultiframe && !instances.every(instance => instance.ImagePositionPatient)) {
-    messages.addMessage(DisplaySetMessage.CODES.NO_POSITION_INFORMATION);
+  if (NumberOfFrames > 1) {
+    checkMultiFrame(firstInstance, messages);
+  } else {
+    checkSingleFrames(instances, messages);
   }
-
-  const sortedInstances = sortInstancesByPosition(instances);
-
-  isMultiframe
-    ? checkMultiFrame(sortedInstances[0], messages)
-    : checkSingleFrames(sortedInstances, messages);
 
   if (!isReconstructable) {
     messages.addMessage(DisplaySetMessage.CODES.NOT_RECONSTRUCTABLE);

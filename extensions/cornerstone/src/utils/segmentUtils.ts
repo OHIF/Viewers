@@ -1,46 +1,24 @@
-import SegmentationServiceType from '../services/SegmentationService';
+/** Move in presentation order, including sparse segment numbers and measurement UIDs. */
+export function cycle<T>(items: readonly T[], current: T | undefined, step: number): T | undefined {
+  const count = items.length;
+  if (!count) {
+    return;
+  }
+  const index = current === undefined ? -1 : items.indexOf(current);
+  if (index < 0) {
+    return items[step < 0 ? count - 1 : 0];
+  }
+  return items[(((index + step) % count) + count) % count];
+}
 
-export const handleSegmentChange = ({
-  direction,
-  segmentationId,
-  viewportId,
-  selectedSegmentObjectIndex,
-  segmentationService,
+/** Use the order from the segmentation, ignoring background and removed segments. */
+export function segmentIndices({
+  segments,
+  segmentOrder,
 }: {
-  direction: number;
-  segmentationId: string;
-  viewportId: string;
-  selectedSegmentObjectIndex: number;
-  segmentationService: SegmentationServiceType;
-}) => {
-  const segmentation = segmentationService.getSegmentation(segmentationId);
-
-  const { segments } = segmentation;
-
-  const numberOfSegments = Object.keys(segments).length;
-
-  // Get activeSegment each time because the user can select any segment from the list and thus the index should be updated
-  const activeSegment = segmentationService.getActiveSegment(viewportId);
-  if (activeSegment) {
-    // from the activeSegment get the actual object array index to be used
-    selectedSegmentObjectIndex = Object.values(segments).findIndex(
-      segment => segment.segmentIndex === activeSegment.segmentIndex
-    );
-  }
-  let newSelectedSegmentIndex = selectedSegmentObjectIndex + direction;
-
-  // Handle looping through list of segments
-  if (newSelectedSegmentIndex > numberOfSegments - 1) {
-    newSelectedSegmentIndex = 0;
-  } else if (newSelectedSegmentIndex < 0) {
-    newSelectedSegmentIndex = numberOfSegments - 1;
-  }
-
-  // Convert segmentationId from object array index to property value of type Segment
-  // Functions below use the segmentIndex object attribute so we have to do the conversion
-  const segmentIndex = Object.values(segments)[newSelectedSegmentIndex]?.segmentIndex;
-
-  segmentationService.setActiveSegment(segmentationId, segmentIndex);
-  segmentationService.jumpToSegmentNext(segmentationId, segmentIndex, undefined, direction);
-  selectedSegmentObjectIndex = newSelectedSegmentIndex;
-};
+  segments: Record<number, unknown>;
+  segmentOrder?: readonly number[];
+}): number[] {
+  const order = segmentOrder ?? Object.keys(segments).map(Number);
+  return order.filter(index => index > 0 && segments[index] !== undefined);
+}

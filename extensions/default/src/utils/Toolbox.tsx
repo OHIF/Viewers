@@ -57,7 +57,9 @@ export function Toolbox({ buttonSectionId, title }: ToolboxProps) {
     onInteraction?.({ itemId });
   };
 
-  const CustomConfigComponent = customizationService.getCustomization(`${buttonSectionId}.config`);
+  const CustomConfigComponent = customizationService.getCustomization(
+    `${buttonSectionId}.config`
+  ) as React.ComponentType | undefined;
 
   return (
     <PanelSection>
@@ -77,7 +79,7 @@ export function Toolbox({ buttonSectionId, title }: ToolboxProps) {
       </PanelSection.Header>
 
       <PanelSection.Content className="bg-muted flex-shrink-0 border-none">
-        {showConfig && <CustomConfigComponent />}
+        {showConfig && CustomConfigComponent && <CustomConfigComponent />}
         {toolboxSections.map(section => {
           const sectionId = section.componentProps.buttonSection;
           const buttons = toolbarService.getButtonSection(sectionId) as any[];

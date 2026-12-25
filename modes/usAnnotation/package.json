@@ -30,11 +30,6 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/core": "5.29.8",
-    "@cornerstonejs/tools": "5.29.8",
-    "@ohif/core": "workspace:*",
-    "@ohif/extension-cornerstone-dicom-sr": "workspace:*",
-    "@ohif/extension-ultrasound-pleura-bline": "workspace:*",
     "i18next": "19.9.2"
   },
   "devDependencies": {
@@ -58,5 +53,18 @@
   },
   "keywords": [
     "ohif-mode"
-  ]
+  ],
+  "peerDependencies": {
+    "@ohif/core": "workspace:*",
+    "@ohif/extension-cornerstone": "workspace:*",
+    "@ohif/extension-cornerstone-dicom-pmap": "workspace:*",
+    "@ohif/extension-cornerstone-dicom-rt": "workspace:*",
+    "@ohif/extension-cornerstone-dicom-seg": "workspace:*",
+    "@ohif/extension-cornerstone-dicom-sr": "workspace:*",
+    "@ohif/extension-default": "workspace:*",
+    "@ohif/extension-dicom-pdf": "workspace:*",
+    "@ohif/extension-dicom-video": "workspace:*",
+    "@ohif/extension-measurement-tracking": "workspace:*",
+    "@ohif/extension-ultrasound-pleura-bline": "workspace:*"
+  }
 }

@@ -4,7 +4,7 @@ import { Toolbox } from '@ohif/extension-default';
 import PanelTMTV from './Panels/PanelTMTV';
 import i18n from '@ohif/i18n';
 
-function getPanelModule({ commandsManager, extensionManager, servicesManager }) {
+function getPanelModule({ servicesManager }: withAppTypes) {
   const { toolbarService } = servicesManager.services;
 
   const wrappedPanelPetSuv = () => {
@@ -31,10 +31,7 @@ function getPanelModule({ commandsManager, extensionManager, servicesManager }) 
           buttonSectionId={toolbarService.sections.roiThresholdToolbox}
           title={i18n.t('ROIThresholdConfiguration:Threshold Tools')}
         />
-        <PanelTMTV
-          commandsManager={commandsManager}
-          servicesManager={servicesManager}
-        />
+        <PanelTMTV />
       </>
     );
   };

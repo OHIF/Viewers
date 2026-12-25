@@ -21,7 +21,7 @@
   /* Prevents the entire page from getting larger
      when the magnify tool is near the sides/corners of the page */
   overflow: hidden;
-  
+
   /* Prevent text selection on the viewport element */
   user-select: none;
   -webkit-user-select: none;
@@ -43,4 +43,32 @@
   -webkit-user-select: none;
   -moz-user-select: none;
   -ms-user-select: none;
+}
+
+/* The badge shares the right half of the pane with navigation and the scrollbar.
+   Keep the center clear for orientation. The group's accessible name stays intact. */
+@container viewport-actions (max-width: 48rem) {
+  .finding-badge-detail {
+    display: none;
+  }
+}
+
+@container viewport-actions (max-width: 35rem) {
+  .finding-badge-label {
+    display: none;
+  }
+}
+
+@container viewport-actions (max-width: 26rem) {
+  /* Leave the arrows on the right. Fit the badge between the two left
+     tools and the marker, allowing for the 1.5rem scrollbar gutter. */
+  .finding-badge {
+    position: absolute;
+    top: 0;
+    right: calc(50cqw - 0.5rem);
+    width: max-content;
+    max-width: calc(50cqw - 4.25rem);
+    padding-left: 0;
+    gap: 0;
+  }
 }

@@ -34,12 +34,8 @@ import captureViewportModal from '../../../assets/img/captureViewportModal.png';
 import aboutModal from '../../../assets/img/aboutModal.png';
 import promptBeginTrackingContent from '../../../assets/img/promptBeginTrackingContent.png';
 import promptAddSeriesContent from '../../../assets/img/promptAddSeriesContent.png';
-import promptSRTrackingContent from '../../../assets/img/promptSRTrackingContent.png';
-import promptsegmentationContent from '../../../assets/img/promptsegmentationContent.png';
-import promptRtstructContent from '../../../assets/img/promptRtstructContent.png';
 import promptDiscardStudyContent from '../../../assets/img/promptDiscardStudyContent.png';
 import promptDiscardSeriesContent from '../../../assets/img/promptDiscardSeriesContent.png';
-import promptDiscardDirtyContent from '../../../assets/img/promptDiscardDirtyContent.png';
 import promptTrackStudyContent from '../../../assets/img/promptTrackStudyContent.png';
 
 export const viewportOverlayCustomizations = [
@@ -718,12 +714,12 @@ window.config = {
 
       PT: [
         { description: 'Default', window: '5', level: '2.5' },
-        { description: 'SUV', window: '0', level: '3' },
-        { description: 'SUV', window: '0', level: '5' },
-        { description: 'SUV', window: '0', level: '7' },
-        { description: 'SUV', window: '0', level: '8' },
-        { description: 'SUV', window: '0', level: '10' },
-        { description: 'SUV', window: '0', level: '15' },
+        { description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 3 } },
+        { description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 5 } },
+        { description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 7 } },
+        { description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 8 } },
+        { description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 10 } },
+        { description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 15 } },
       ],
     },
     configuration: `
@@ -988,7 +984,8 @@ window.config = {
   },
   {
     id: 'onBeforeSRAddMeasurement',
-    description: 'Customizes the behavior of the SR measurement before it is added to the viewer.',
+    description:
+      'Changes a finding of a loaded SR before it is shown with the report display tool. A finding that is restored as a measurement tool annotation does not pass through it.',
     default: ({ measurement, StudyInstanceUID, SeriesInstanceUID }) => {
       return measurement;
     },
@@ -1074,7 +1071,7 @@ window.config = {
   {
     id: 'customOnDropHandler ',
     description:
-      'CustomOnDropHandler in the viewport grid enables users to handle additional functionalities during the onDrop event in the viewport.',
+      'CustomOnDropHandler in the viewport grid enables users to handle additional functionalities during the onDrop event in the viewport. When it does not resolve { handled: true }, the grid opens the dropped display set with viewportGridService.open.',
     default: props => {
       return Promise.resolve({ handled: false });
     },
@@ -1103,6 +1100,54 @@ window.config = {
     {
       'viewportGrid.emptyViewport': {
         $set: CustomEmptyViewport,
+      },
+    },
+  ],
+};
+  `,
+  },
+  {
+    id: 'viewportGrid.openRoles',
+    description:
+      'Changes how the display sets of a split-rule handler name open in a viewport. A source shows by itself. A layer draws over the images that it references. A collection is a set of segmentations or measurements that shows on those images. The value maps handler names to roles, over the default roles. See the Viewport Grid Service.',
+    default: {
+      segmentation: 'collection',
+      rtStructureSet: 'collection',
+      structuredReport: 'collection',
+      parametricMap: 'layer',
+    },
+    configuration: `
+window.config = {
+  // rest of window config
+  customizationService: [
+    {
+      'viewportGrid.openRoles': {
+        // The display sets of the myScalarMap handler name draw over their images
+        $set: { myScalarMap: 'layer' },
+      },
+    },
+  ],
+};
+  `,
+  },
+  {
+    id: 'viewportGrid.isEligible',
+    description:
+      'Replaces the rule that decides whether a SEG, RTSTRUCT, SR or layer can show on a series. The grid uses it when a display set opens, when a loaded object shows in other viewports, and for the ohifEligible scope. It is a function of { displaySet, sourceDisplaySet, references, servicesManager, isEligibleByMetadata } that returns a boolean, or undefined to keep the default rule (the referenced display sets, or a shared frame of reference when both reconstruct).',
+    default: 'undefined (the default rule)',
+    configuration: `
+window.config = {
+  // rest of window config
+  customizationService: [
+    {
+      'viewportGrid.isEligible': {
+        $set: ({ displaySet, sourceDisplaySet }) => {
+          // Show a SEG only on the series that it references
+          if (displaySet.Modality === 'SEG') {
+            return displaySet.referencedDisplaySetInstanceUID === sourceDisplaySet.displaySetInstanceUID;
+          }
+          return undefined; // keep the default rule
+        },
       },
     },
   ],
@@ -1451,78 +1496,6 @@ window.config = {
     `,
   },
   {
-    id: 'viewportNotification.hydrateSRMessage',
-    description: 'Define the content to be displayed in hydrate SR prompt',
-    default: 'Do you want to continue tracking measurements for this study?',
-    image: [promptSRTrackingContent],
-    configuration: `
-window.config = {
-  // rest of window config
-  customizationService: [
-    {
-      'viewportNotification.hydrateSRMessage': {
-          $set: CustomizedComponent,
-      },
-    },
-  ],
-};
-    `,
-  },
-  {
-    id: 'viewportNotification.hydrateRTMessage',
-    description: 'Define the content to be displayed in hydrate RT prompt',
-    default: 'Do you want to open this Segmentation?',
-    image: [promptRtstructContent],
-    configuration: `
-window.config = {
-  // rest of window config
-  customizationService: [
-    {
-      'viewportNotification.hydrateRTMessage': {
-          $set: CustomizedComponent,
-      },
-    },
-  ],
-};
-    `,
-  },
-  {
-    id: 'viewportNotification.hydrateSEGMessage',
-    description: 'Define the content to be displayed in hydrate SEG prompt',
-    default: 'Do you want to open this Segmentation?',
-    image: [promptsegmentationContent],
-    configuration: `
-window.config = {
-  // rest of window config
-  customizationService: [
-    {
-      'viewportNotification.hydrateSEGMessage': {
-          $set: CustomizedComponent,
-      },
-    },
-  ],
-};
-    `,
-  },
-  {
-    id: 'viewportNotification.discardDirtyMessage',
-    description: 'Define the content to be displayed in hydrate SR prompt',
-    default: 'There are unsaved measurements. Do you want to save it?',
-    image: [promptDiscardDirtyContent],
-    configuration: `
-window.config = {
-  // rest of window config
-  customizationService: [
-    {
-      'viewportNotification.discardDirtyMessage': {
-          $set: CustomizedComponent,
-      },
-    },
-  ],
-};
-    `,
-  },
-  {
     id: 'measurement.promptBeginTracking',
     description:
       'Define the functionality to connect with the measurement tracking machine on begin measurement tracking',
@@ -1533,24 +1506,6 @@ window.config = {
   customizationService: [
     {
       'measurement.promptBeginTracking': {
-          $set: customFunction,
-      },
-    },
-  ],
-};
-    `,
-  },
-  {
-    id: 'measurement.promptHydrateStructuredReport',
-    description:
-      'Define the functionality to connect with the measurement tracking machine on hydrate SR',
-    default: 'promptHydrateStructuredReport',
-    configuration: `
-window.config = {
-  // rest of window config
-  customizationService: [
-    {
-      'measurement.promptHydrateStructuredReport': {
           $set: customFunction,
       },
     },
@@ -1623,24 +1578,6 @@ window.config = {
   customizationService: [
     {
       'measurement.promptSaveReport': {
-          $set: customFunction,
-      },
-    },
-  ],
-};
-    `,
-  },
-  {
-    id: 'measurement.promptHasDirtyAnnotations',
-    description:
-      'Define the functionality to connect with the measurement tracking machine on there are dirty annotations',
-    default: 'promptHasDirtyAnnotations',
-    configuration: `
-window.config = {
-  // rest of window config
-  customizationService: [
-    {
-      'measurement.promptHasDirtyAnnotations': {
           $set: customFunction,
       },
     },
@@ -1745,7 +1682,8 @@ window.config = {
   },
   {
     id: 'panelSegmentation.disableEditing',
-    description: 'Determines whether editing of segmentations in the panel is disabled.',
+    description:
+      'Turns off the editing of segmentations. The panel hides its editing tools, and a SEG or RTSTRUCT stays locked after Load (the loadOpened command).',
     default: false,
     image: [segDisplayEditingTrue, segDisplayEditingFalse],
     configuration: `
@@ -1780,14 +1718,14 @@ window.config = {
   `,
   },
   {
-    id: 'panelSegmentation.jumpToSegmentHighlightAnimationConfig',
+    id: 'panelSegmentation.segmentHighlight',
     description:
-      'Customize the highlight animation when clicking on a segment at the segmentation panel and jumping to it.',
+      'Highlight a segment when the user selects its row. Opacity applies to labelmaps. Contours use an outline.',
     default: {
-      highlightAlpha: 0.9,
-      highlightSegment: true,
-      animationLength: 750,
-      animationFunctionType: 'ease-in-out',
+      opacity: 0.9,
+      enabled: true,
+      durationMs: 750,
+      easing: 'ease-in-out',
     },
     image: [],
     configuration: `
@@ -1795,12 +1733,12 @@ window.config = {
   // rest of window config
   customizationService: [
     {
-      'panelSegmentation.jumpToSegmentHighlightAnimationConfig': {
+      'panelSegmentation.segmentHighlight': {
         $set: {
-          highlightAlpha: 1.0,
-          highlightSegment: true,
-          animationLength: 900,
-          animationFunctionType: 'linear', // one of 'ease-in-out', 'ease-in', 'ease-out', 'ease', 'linear'
+          opacity: 1.0,
+          enabled: true,
+          durationMs: 900,
+          easing: 'linear', // one of 'ease-in-out', 'ease-in', 'ease-out', 'ease', 'linear'
         },
       },
     },
@@ -1814,7 +1752,7 @@ export const measurementsCustomizations = [
   {
     id: 'panelMeasurement.disableEditing',
     description:
-      'Determines whether editing measurements in the viewport is disabled after SR hydration',
+      'Turns off the editing of measurements. A measurement report stays locked after Load (the loadOpened command), and the editStructuredReport command refuses to edit it.',
     default: false,
     configuration: `
 window.config = {
@@ -1832,7 +1770,7 @@ window.config = {
   {
     id: 'cornerstone.measurements',
     description:
-      'Defines configuration for measurement tools, including display text and reporting options.',
+      'Defines the report (CSV export) columns of the PlanarFreehandROI and SplineROI measurements, by result name. The displayText entries are not read: the measurement mappings write the panel text.',
     default: {
       Angle: {
         displayText: [],
@@ -2353,94 +2291,44 @@ window.config = {
     description:
       'Defines the callback function for when the user double clicks a series on the study browser.',
     default: `{
-    callback: ({
-            activeViewportId,
-            servicesManager,
-            isHangingProtocolLayout
-        }) =>
-        async displaySetInstanceUID => {
-            const {
-                hangingProtocolService,
-                viewportGridService,
-                uiNotificationService
-            } =
-            servicesManager.services;
-            let updatedViewports = [];
-            const viewportId = activeViewportId;
-
-            try {
-                updatedViewports = hangingProtocolService.getViewportsRequireUpdate(
-                    viewportId,
-                    displaySetInstanceUID,
-                    isHangingProtocolLayout
-                );
-            } catch (error) {
-                console.warn(error);
-                uiNotificationService.show({
-                    title: 'Thumbnail Double Click',
-                    message: 'The selected display sets could not be added to the viewport.',
-                    type: 'error',
-                    duration: 3000,
-                });
-            }
-
-            commandsManager.run({
-              commandName: 'setDisplaySetsForViewports',
-              commandOptions: { viewportsToUpdate: updatedViewports },
-            });
-        },
+  callbacks: [
+    ({ activeViewportId, servicesManager }) => async displaySetInstanceUID => {
+      const { viewportGridService, uiNotificationService } = servicesManager.services;
+      const result = await viewportGridService.open(activeViewportId, displaySetInstanceUID);
+      if (result.status === 'rejected') {
+        uiNotificationService.show({
+          title: 'Thumbnail Double Click',
+          message: result.reason,
+          type: 'error',
+        });
+      }
+    },
+  ],
 }`,
     configuration: `
 window.config = {
-    // rest of window config
-    customizationService: [{
-        'studyBrowser.thumbnailDoubleClickCallback': {
-            callback: ({
-                    activeViewportId,
-                    commandsManager,
-                    servicesManager,
-                    isHangingProtocolLayout
-                }) =>
-                async displaySetInstanceUID => {
-                    const {
-                        hangingProtocolService,
-                        viewportGridService,
-                        uiNotificationService
-                    } =
-                    servicesManager.services;
-
-                    let updatedViewports = [];
-                    const viewportId = activeViewportId;
-
-                    // Changing original function here:
-                    if (isBlacklistedModality(displaySetInstanceUID)) {
-                        return;
-                    }
-
-                    try {
-                        updatedViewports = hangingProtocolService.getViewportsRequireUpdate(
-                            viewportId,
-                            displaySetInstanceUID,
-                            isHangingProtocolLayout
-                        );
-                    } catch (error) {
-                        console.warn(error);
-                        uiNotificationService.show({
-                            title: 'Thumbnail Double Click',
-                            message: 'The selected display sets could not be added to the viewport.',
-                            type: 'error',
-                            duration: 3000,
-                        });
-                    }
-                  commandsManager.run({
-                    commandName: 'setDisplaySetsForViewports',
-                    commandOptions: { viewportsToUpdate: updatedViewports },
-                  });
-                };
+  customizationService: [
+    {
+      'studyBrowser.thumbnailDoubleClickCallback': {
+        $set: {
+          callbacks: [
+            ({ activeViewportId, servicesManager }) => async displaySetInstanceUID => {
+              const { viewportGridService, uiNotificationService } = servicesManager.services;
+              const result = await viewportGridService.open(activeViewportId, displaySetInstanceUID);
+              if (result.status === 'rejected') {
+                uiNotificationService.show({
+                  title: 'Unable to display series',
+                  message: result.reason,
+                  type: 'error',
+                });
+              }
+            },
+          ],
         },
-    }],
-};
-  `,
+      },
+    },
+  ],
+};`,
   },
   {
     id: 'instanceSortingCriteria',

@@ -56,15 +56,12 @@ import CalibrationLineTool from './tools/CalibrationLineTool';
 import WindowLevelTool from './tools/WindowLevelTool';
 import ImageOverlayViewerTool from './tools/ImageOverlayViewerTool';
 
-export default function initCornerstoneTools(configuration = {}) {
-  CrosshairsTool.isAnnotation = false;
-  LabelmapSlicePropagationTool.isAnnotation = false;
-  MarkerLabelmapTool.isAnnotation = false;
-  ReferenceLinesTool.isAnnotation = false;
-  AdvancedMagnifyTool.isAnnotation = false;
-  PlanarFreehandContourSegmentationTool.isAnnotation = false;
-
+export default function initCornerstoneTools(segmentation) {
   init({
+    segmentation,
+    // A 3D pane needs an explicit conversion request for labelmaps and
+    // contours. Planar panes render the source representation.
+    display: { defaultRepresentation: { planar: 'source', volume3d: 'Surface' } },
     addons: {
       polySeg,
     },
@@ -125,18 +122,9 @@ export default function initCornerstoneTools(configuration = {}) {
   addTool(LabelMapEditWithContourTool);
   addTool(VolumeCroppingTool);
   addTool(VolumeCroppingControlTool);
-  // Modify annotation tools to use dashed lines on SR
-  const annotationStyle = {
+  annotation.setDefaultStyle({
     textBoxFontSize: '15px',
     lineWidth: '1.5',
-  };
-
-  const defaultStyles = annotation.config.style.getDefaultToolStyles();
-  annotation.config.style.setDefaultToolStyles({
-    global: {
-      ...defaultStyles.global,
-      ...annotationStyle,
-    },
   });
 }
 

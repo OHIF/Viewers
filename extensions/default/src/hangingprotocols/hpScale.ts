@@ -53,7 +53,7 @@ const hpScale: Types.HangingProtocol.Protocol = {
   },
   defaultViewport: {
     viewportOptions: {
-      viewportType: 'stack',
+      viewportType: 'planar',
       toolGroupId: 'default',
       displayArea: displayAreaScale1,
       allowUnmatchedView: true,

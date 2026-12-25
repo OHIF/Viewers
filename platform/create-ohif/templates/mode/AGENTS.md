@@ -58,19 +58,31 @@ no CSS — components come from extensions).
 | src/toolbarButtons.ts         | toolbar button definitions registered in `onModeEnter`          |
 | src/__tests__/mode.test.ts    | headless contract smoke test                                     |
 
-`modeFactory` returns: `routeName` (URL segment), `displayName`, `onModeEnter`/`onModeExit`
-(set up and tear down tool groups + toolbar), `isValidMode` (offered per study),
-`routes[].layoutTemplate` (layout module id + panel/viewport namespaces), `extensions`,
-`hangingProtocol`, `sopClassHandlers` (which display sets the mode shows).
+`modeFactory` returns: `routeName` (URL segment), `displayName`, `onModeEnter` (tool groups +
+toolbar), optional `onModeExit` (release mode subscriptions here, services close their own dialogs), `isValidMode` (offered per study), `routes[].layoutTemplate` (layout
+module id + panel/viewport namespaces), `extensions`, `hangingProtocol`, `sopClassHandlers` (the
+handlers of the split-rule handler names the mode shows; the first that declares a name serves it).
 
 ## Adding functionality
 
 - Another panel/viewport: reference its namespaced id in `layoutTemplate` props and make sure
-  the owning extension is in `extensionDependencies`.
+  the owning extension is in `extensionDependencies`. A viewport shows the display sets whose
+  `SOPClassHandlerId` its `displaySetsToDisplay` lists.
+- Another kind of object: list the extension's SOP class handler in `sopClassHandlers`, map it to
+  a viewport, and apply the split rule that names its handler (often a customization module
+  entry of the extension) in `onModeEnter`, before the study loads:
+  `customizationService.setCustomizations(['<extensionId>.customizationModule.<name>'])`.
 - Another tool: add its binding in `onModeEnter`, a button in `src/toolbarButtons.ts`, and list
   the button id in `toolbarService.updateSection`.
 - Strings are plain string literals on purpose — do not add an `i18next` import; a standalone
   mode must not depend on host-internal i18n wiring.
+
+## Types
+
+The default install has no `@ohif/*` package, so `servicesManager` and the services are untyped.
+To type them, follow README.md "Typed OHIF APIs": the host's packages at the host's exact
+versions, and `@types/react`, as devDependencies (never `dependencies`), `src/ohif.d.ts`, and
+`withAppTypes` on `onModeEnter` and `onModeExit`. Import host packages by their bare name only.
 
 ## Testing
 

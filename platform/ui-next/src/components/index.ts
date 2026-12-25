@@ -155,6 +155,15 @@ export { default as LineChart } from './LineChart';
 export { default as InvestigationalUseDialog } from './InvestigationalUseDialog';
 export { default as LabellingFlow } from './Labelling';
 export type { SegmentationTableContextType } from './SegmentationTable';
+export type {
+  StudyBrowserProps,
+  StudyBrowserStudy,
+  StudyBrowserTab,
+  StudyBrowserThumbnail,
+  StudyBrowserViewOptionsProps,
+  StudyBrowserViewPreset,
+  StudyItemProps,
+} from './StudyBrowser';
 
 // Segmentation Context Exports
 export {
@@ -328,3 +337,4 @@ export {
   SmartScrollbarEndpoints,
   useByteArray,
 };
+export { DiscardChanges } from './Dialog/DiscardChanges';

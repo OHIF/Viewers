@@ -1,32 +1,24 @@
-import { DicomMetadataStore } from '../services/DicomMetadataStore';
-// TODO: Use above to inject so dependent datasources don't need to import or
-// depend on @ohif/core?
-
 /**
- * Factory function that creates a new "Web API" data source.
- * A "Web API" data source is any source that fetches data over
- * HTTP. This function serves as an "adapter" to wrap those calls
- * so that all "Web API" data sources have the same interface and can
- * be used interchangeably.
- *
- * It's worth noting that a single implementation of this interface
- * can define different underlying sources for "read" and "write" operations.
+ * Assemble the operations exposed to the viewer for one data source. Keep
+ * the supplied operations together so a proxy can select the appropriate
+ * implementation for every request, including whole-instance retrieval.
  */
 function create({
-  query,
-  retrieve,
-  store,
-  reject,
+  query = undefined,
+  retrieve = undefined,
+  store = undefined,
+  reject = undefined,
   initialize,
   deleteStudyMetadataPromise,
   getImageIdsForDisplaySet,
   getImageIdsForInstance,
-  getConfig,
+  getConfig = undefined,
   getStudyInstanceUIDs,
 }) {
   const defaultQuery = {
     studies: {
       /**
+       * @param {object} params
        * @param {string} params.patientName
        * @param {string} params.mrn
        * @param {object} params.studyDate

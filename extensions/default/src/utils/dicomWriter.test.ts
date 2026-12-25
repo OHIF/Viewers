@@ -161,9 +161,7 @@ function readFileMetaTags(arrayBuffer: ArrayBuffer) {
       p += 8 + length;
     }
 
-    tags.push(
-      `${group.toString(16).padStart(4, '0')}${element.toString(16).padStart(4, '0')}`
-    );
+    tags.push(`${group.toString(16).padStart(4, '0')}${element.toString(16).padStart(4, '0')}`);
   }
 
   // The declared group length covers the meta elements exactly — a garbage
@@ -209,7 +207,7 @@ describe('datasetToDicomPart10Buffer file meta', () => {
   it('honors a plain-string _meta.TransferSyntaxUID that dcmjs alone would default away', () => {
     // dcmjs datasetToDict only reads the object form (_meta.TransferSyntaxUID.Value[0])
     // and silently falls back to Explicit VR LE for a plain string — the hex-key
-    // assignment in applyTransferSyntaxToFileMeta is what preserves it.
+    // content in applyTransferSyntaxToFileMeta is what preserves it.
     const dataset = makeNaturalizedDataset({
       TransferSyntaxUID: IMPLICIT_VR_LITTLE_ENDIAN,
     });

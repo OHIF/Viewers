@@ -1,10 +1,16 @@
-import { volumeLoader } from '@cornerstonejs/core';
 import {
+  volumeLoader,
   cornerstoneStreamingImageVolumeLoader,
   cornerstoneStreamingDynamicImageVolumeLoader,
-} from '@cornerstonejs/core/loaders';
+} from '@cornerstonejs/core';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
-import { errorHandler, utils } from '@ohif/core';
+import {
+  classes,
+  DicomMetadataStore,
+  errorHandler,
+  getDisplaySetDataSource,
+  utils,
+} from '@ohif/core';
 
 const { registerVolumeLoader } = volumeLoader;
 
@@ -22,31 +28,35 @@ export default function initWADOImageLoader(
 
   dicomImageLoader.init({
     maxWebWorkers: Math.min(
-      Math.max(navigator.hardwareConcurrency - 1, 1),
-      appConfig.maxNumberOfWebWorkers
+      Math.max((navigator.hardwareConcurrency || 2) - 1, 1),
+      appConfig.maxNumberOfWebWorkers || 3
     ),
-    beforeSend: function (xhr) {
-      //TODO should be removed in the future and request emitted by DicomWebDataSource
-      const sourceConfig = extensionManager.getActiveDataSource()?.[0].getConfig() ?? {};
-      const headers = userAuthenticationService.getAuthorizationHeader();
-      const acceptHeader = utils.generateAcceptHeader(
-        sourceConfig.acceptHeader,
-        sourceConfig.requestTransferSyntaxUID,
-        sourceConfig.omitQuotationForMultipartRequest
-      );
-
-      const xhrRequestHeaders = {
-        Accept: acceptHeader,
-      };
-
-      if (headers) {
-        Object.assign(xhrRequestHeaders, headers);
+    beforeSend: (_xhr, imageId) => {
+      // For a merged source, use the same server's transfer syntax policy
+      // that supplied the series metadata. Thumbnails may have no series yet.
+      const uids = imageId && classes.MetadataProvider.getUIDsFromImageID(imageId);
+      const series =
+        uids?.StudyInstanceUID && uids.SeriesInstanceUID
+          ? DicomMetadataStore.getSeries(uids.StudyInstanceUID, uids.SeriesInstanceUID)
+          : undefined;
+      const dataSourceName = series?.dataSourceName;
+      const source = getDisplaySetDataSource({ dataSourceName }, extensionManager);
+      if (dataSourceName && !source) {
+        return {};
       }
-
-      return xhrRequestHeaders;
+      const config = source?.getConfig?.() ?? {};
+      const accept = utils.generateAcceptHeader(
+        config.acceptHeader,
+        config.requestTransferSyntaxUID,
+        config.omitQuotationForMultipartRequest
+      );
+      return {
+        Accept: Array.isArray(accept) ? accept.join(', ') : accept,
+        ...userAuthenticationService.getAuthorizationHeader(),
+      };
     },
     errorInterceptor: error => {
-      errorHandler.getHTTPErrorHandler(error);
+      errorHandler.getHTTPErrorHandler()?.(error);
     },
   });
 }

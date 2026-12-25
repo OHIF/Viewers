@@ -47,7 +47,7 @@ async function defaultRouteInit({
         SeriesInstanceUID
       );
 
-      DisplaySetService.makeDisplaySets(seriesMetadata.instances, madeInClient);
+      DisplaySetService.makeDisplaySets(seriesMetadata.instances, { madeInClient });
     }
   );
 

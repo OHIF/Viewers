@@ -4,7 +4,7 @@ import { Toolbox } from '@ohif/extension-default';
 import { PanelSegmentation } from '@ohif/extension-cornerstone';
 import DynamicExport from './panels/DynamicExport';
 
-function getPanelModule({ commandsManager, extensionManager, servicesManager, configuration }) {
+function getPanelModule({ commandsManager, extensionManager, servicesManager }: withAppTypes) {
   const { toolbarService } = servicesManager.services;
 
   const wrappedDynamicDataPanel = () => {
@@ -24,12 +24,7 @@ function getPanelModule({ commandsManager, extensionManager, servicesManager, co
           buttonSectionId={toolbarService.sections.dynamicToolbox}
           title="Buttons:Threshold Tools"
         />
-        <PanelSegmentation
-          servicesManager={servicesManager}
-          commandsManager={commandsManager}
-          extensionManager={extensionManager}
-          configuration={configuration}
-        >
+        <PanelSegmentation>
           <DynamicExport
             servicesManager={servicesManager}
             commandsManager={commandsManager}

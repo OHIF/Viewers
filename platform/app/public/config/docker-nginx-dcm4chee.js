@@ -8,7 +8,7 @@ window.config = {
   showWarningMessageForCrossOrigin: true,
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // Off by default; can lose the WebGL context on some devices. See configurationFiles.md.
   // lossyDownsampling: { final: true, interactive: true, interleavedLoading: true },
   defaultDataSourceName: 'dicomweb',

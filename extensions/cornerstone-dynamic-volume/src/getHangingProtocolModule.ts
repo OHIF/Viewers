@@ -1,8 +1,26 @@
 const DEFAULT_COLORMAP = '2hot';
+
+/** The pane of the Kinetic Analysis stage that shows the chart of the segmentations. */
+export const SEGMENTATIONS_CHART_VIEWPORT_ID = 'seriesChart';
 const toolGroupIds = {
   pt: 'dynamic4D-pt',
   fusion: 'dynamic4D-fusion',
   ct: 'dynamic4D-ct',
+};
+
+/** A point of the opacity of a colormap, by value of the data (an SUV, a Bq/ml). */
+type OpacityMappingPoint = { value: number; opacity: number };
+
+/**
+ * The findings policy of the CT, PT and fusion panes. A standalone annotation
+ * shows in every pane whose source the grid finds eligible for it (the same
+ * frame of reference, both reconstructable) and that shows the same dimension
+ * group: a CT ROI shows on every phase of the PT, and a PT ROI drawn on one
+ * phase only where that phase shows. Segmentations follow the same rule by
+ * default, so they need no sync group.
+ */
+const dynamicPaneDisplay: AppTypes.ViewportGrid.ViewportDisplay = {
+  scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
 };
 
 function getPTOptions({
@@ -11,22 +29,13 @@ function getPTOptions({
 }: {
   colormap?: {
     name: string;
-    opacity:
-      | number
-      | {
-          value: number;
-          opacity: number;
-        }[];
+    opacityMapping?: OpacityMappingPoint[];
   };
   voiInverted?: boolean;
 } = {}) {
   return {
     blendMode: 'MIP',
     colormap,
-    voi: {
-      windowWidth: 5,
-      windowCenter: 2.5,
-    },
     voiInverted,
   };
 }
@@ -35,7 +44,7 @@ function getPTViewports() {
   const ptOptionsParams = {
     colormap: {
       name: DEFAULT_COLORMAP,
-      opacity: [
+      opacityMapping: [
         { value: 0, opacity: 0 },
         { value: 0.1, opacity: 1 },
         { value: 1, opacity: 1 },
@@ -48,9 +57,10 @@ function getPTViewports() {
     {
       viewportOptions: {
         viewportId: 'ptAxial',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'axial',
         toolGroupId: toolGroupIds.pt,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -79,9 +89,10 @@ function getPTViewports() {
     {
       viewportOptions: {
         viewportId: 'ptSagittal',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'sagittal',
         toolGroupId: toolGroupIds.pt,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -110,9 +121,10 @@ function getPTViewports() {
     {
       viewportOptions: {
         viewportId: 'ptCoronal',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'coronal',
         toolGroupId: toolGroupIds.pt,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -145,7 +157,7 @@ function getFusionViewports() {
   const ptOptionsParams = {
     colormap: {
       name: DEFAULT_COLORMAP,
-      opacity: [
+      opacityMapping: [
         { value: 0, opacity: 0 },
         { value: 0.1, opacity: 0.8 },
         { value: 1, opacity: 0.8 },
@@ -157,9 +169,10 @@ function getFusionViewports() {
     {
       viewportOptions: {
         viewportId: 'fusionAxial',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'axial',
         toolGroupId: toolGroupIds.fusion,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -191,15 +204,6 @@ function getFusionViewports() {
               syncInvertState: false,
             },
           },
-          {
-            type: 'hydrateseg',
-            id: 'sameFORId',
-            source: true,
-            target: true,
-            options: {
-              matchingRules: ['sameFOR'],
-            },
-          },
         ],
       },
       displaySets: [
@@ -215,9 +219,10 @@ function getFusionViewports() {
     {
       viewportOptions: {
         viewportId: 'fusionSagittal',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'sagittal',
         toolGroupId: toolGroupIds.fusion,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -249,15 +254,6 @@ function getFusionViewports() {
               syncInvertState: false,
             },
           },
-          {
-            type: 'hydrateseg',
-            id: 'sameFORId',
-            source: true,
-            target: true,
-            options: {
-              matchingRules: ['sameFOR'],
-            },
-          },
         ],
       },
       displaySets: [
@@ -273,9 +269,10 @@ function getFusionViewports() {
     {
       viewportOptions: {
         viewportId: 'fusionCoronal',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'coronal',
         toolGroupId: toolGroupIds.fusion,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -307,15 +304,6 @@ function getFusionViewports() {
               syncInvertState: false,
             },
           },
-          {
-            type: 'hydrateseg',
-            id: 'sameFORId',
-            source: true,
-            target: true,
-            options: {
-              matchingRules: ['sameFOR'],
-            },
-          },
         ],
       },
       displaySets: [
@@ -331,23 +319,17 @@ function getFusionViewports() {
   ];
 }
 
+/**
+ * The pane of the chart of the segmentations. It matches no display set: the
+ * chart is made when the kinetic analysis starts (`showSegmentationsChart`),
+ * after this stage is applied, and the grid shows it in this pane.
+ */
 function getSeriesChartViewport() {
   return {
     viewportOptions: {
-      viewportId: 'seriesChart',
+      viewportId: SEGMENTATIONS_CHART_VIEWPORT_ID,
     },
-    displaySets: [
-      {
-        id: 'chartDisplaySet',
-        options: {
-          // This dataset does not require the download of any instance since it is pre-computed locally,
-          // but interleaveTopToBottom.ts was not loading any series because it consider that all viewports
-          // are a Cornerstone viewport which is not true in this case and it waits for all viewports to
-          // have called interleaveTopToBottom(...).
-          skipLoading: true,
-        },
-      },
-    ],
+    displaySets: [],
   };
 }
 
@@ -356,9 +338,10 @@ function getCTViewports() {
     {
       viewportOptions: {
         viewportId: 'ctAxial',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'axial',
         toolGroupId: toolGroupIds.ct,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle', // 'first', 'last', 'middle'
         },
@@ -386,9 +369,10 @@ function getCTViewports() {
     {
       viewportOptions: {
         viewportId: 'ctSagittal',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'sagittal',
         toolGroupId: toolGroupIds.ct,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle',
         },
@@ -416,9 +400,10 @@ function getCTViewports() {
     {
       viewportOptions: {
         viewportId: 'ctCoronal',
-        viewportType: 'volume',
+        viewportType: 'planar',
         orientation: 'coronal',
         toolGroupId: toolGroupIds.ct,
+        display: dynamicPaneDisplay,
         initialImageOptions: {
           preset: 'middle',
         },
@@ -458,7 +443,6 @@ const defaultProtocol = {
   modifiedDate: '2023-01-01T00:00:00.000Z',
   availableTo: {},
   editableBy: {},
-  imageLoadStrategy: 'default', // "default" , "interleaveTopToBottom",  "interleaveCenter"
   protocolMatchingRules: [
     {
       attribute: 'ModalitiesInStudy',
@@ -558,22 +542,6 @@ const defaultProtocol = {
       ],
       // Can be used to select matching studies
       // studyMatchingRules: [],
-    },
-    chartDisplaySet: {
-      // Unused currently
-      imageMatchingRules: [],
-      // Matches displaysets, NOT series
-      seriesMatchingRules: [
-        {
-          attribute: 'Modality',
-          constraint: {
-            equals: {
-              value: 'CHT',
-            },
-          },
-          required: true,
-        },
-      ],
     },
   },
   stages: [

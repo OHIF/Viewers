@@ -1,330 +1,205 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSystem } from '@ohif/core';
 import { cleanDenaturalizedDataset, dicomWebUtils } from '@ohif/extension-default';
-
+import { useResizeDetector } from 'react-resize-detector';
+import dcmjs from 'dcmjs';
 import './DicomMicroscopyViewport.css';
 import ViewportOverlay from './components/ViewportOverlay';
-import getDicomWebClient from './utils/dicomWebClient';
-import dcmjs from 'dcmjs';
-import { useSystem } from '@ohif/core';
+import getMicroscopySource from './utils/dicomWebClient';
+import type ViewerManager from './tools/viewerManager';
+import { attachSlideOverlay } from './utils/attachSlideOverlay';
 
-// This component is wrapped with React.memo and uses a custom areEqual comparison
-// function to prevent unnecessary re-renders when props are semantically identical
-// (e.g. `displaySets` reference changes, but the content is the same).
-// Note: If this component starts depending on additional props,
-// update `areEqual` accordingly.
-const DicomMicroscopyViewport = React.memo(
-  ({
-    activeViewportId,
-    setViewportActive,
-    displaySets,
-    viewportId,
-    dataSource,
-    resizeRef,
-  }: {
-    activeViewportId: string;
-    setViewportActive: Function;
-    displaySets: any[];
-    viewportId: string;
-    dataSource: any;
-    resizeRef: any;
-  }) => {
-    const { servicesManager, extensionManager } = useSystem();
-    const [isLoaded, setIsLoaded] = useState(false);
-    const [viewer, setViewer] = useState(null);
-    const [managedViewer, setManagedViewer] = useState(null);
-    const overlayElement = useRef(undefined);
-    const container = useRef(undefined);
-    const { microscopyService, customizationService } = servicesManager.services;
+type SlideOverlay = AppTypes.DisplaySet & { overlay: { slideId: string } };
 
-    const overlayData = customizationService.getCustomization('microscopyViewport.overlay');
+function slideImages(source: AppTypes.DisplaySet, metadataUtils, dataSourceConfig) {
+  const volumeImages = [];
+  source.instances.forEach(level => {
+    const m = {
+      ...level,
+      FrameOfReferenceUID: source.FrameOfReferenceUID ?? level.FrameOfReferenceUID,
+    };
+    // Some data sources give ImageType as one backslash-joined value.
+    dicomWebUtils.fixMultiValueKeys(m);
 
-    // install the microscopy renderer into the web page.
-    // you should only do this once.
-    const installOpenLayersRenderer = useCallback(
-      async (container, displaySet) => {
-        const loadViewer = async metadata => {
-          const dicomMicroscopyModule = await microscopyService.importDicomMicroscopyViewer();
-          const { viewer: DicomMicroscopyViewer, metadata: metadataUtils } = dicomMicroscopyModule;
-
-          const microscopyViewer = DicomMicroscopyViewer.VolumeImageViewer;
-
-          const client = getDicomWebClient({
-            extensionManager,
-            servicesManager,
-          });
-
-          // Parse, format, and filter metadata
-          const volumeImages: any[] = [];
-
-          /**
-           * This block of code is the original way of loading DICOM into dicom-microscopy-viewer
-           * as in their documentation.
-           * But we have the metadata already loaded by our loaders.
-           * As the metadata for microscopy DIOM files tends to be big and we don't
-           * want to double load it, below we have the mechanism to reconstruct the
-           * DICOM JSON structure (denaturalized) from naturalized metadata.
-           * (NOTE: Our loaders cache only naturalized metadata, not the denaturalized.)
-           */
-          // {
-          //   const retrieveOptions = {
-          //     studyInstanceUID: metadata[0].StudyInstanceUID,
-          //     seriesInstanceUID: metadata[0].SeriesInstanceUID,
-          //   };
-          //   metadata = await client.retrieveSeriesMetadata(retrieveOptions);
-          //   // Parse, format, and filter metadata
-          //   metadata.forEach(m => {
-          //     if (
-          //       volumeImages.length > 0 &&
-          //       m['00200052'].Value[0] != volumeImages[0].FrameOfReferenceUID
-          //     ) {
-          //       console.warn(
-          //         'Expected FrameOfReferenceUID of difference instances within a series to be the same, found multiple different values',
-          //         m['00200052'].Value[0]
-          //       );
-          //       m['00200052'].Value[0] = volumeImages[0].FrameOfReferenceUID;
-          //     }
-          //     NOTE: depending on different data source, image.ImageType sometimes
-          //     is a string, not a string array.
-          //     m['00080008'] = transformImageTypeUnnaturalized(m['00080008']);
-
-          //     const image = new metadataUtils.VLWholeSlideMicroscopyImage({
-          //       metadata: m,
-          //     });
-          //     const imageFlavor = image.ImageType[2];
-          //     if (imageFlavor === 'VOLUME' || imageFlavor === 'THUMBNAIL') {
-          //       volumeImages.push(image);
-          //     }
-          //   });
-          // }
-
-          metadata.forEach(m => {
-            // Some data sources give ImageType as one backslash-joined value.
-            dicomWebUtils.fixMultiValueKeys(m);
-
-            const inst = cleanDenaturalizedDataset(
-              dcmjs.data.DicomMetaDictionary.denaturalizeDataset(m),
-              {
-                StudyInstanceUID: m.StudyInstanceUID,
-                SeriesInstanceUID: m.SeriesInstanceUID,
-                dataSourceConfig: dataSource.getConfig(),
-              }
-            );
-            if (!inst['00480105']) {
-              // Optical Path Sequence, no OpticalPathIdentifier?
-              // NOTE: this is actually a not-well formatted DICOM VL Whole Slide Microscopy Image.
-              inst['00480105'] = {
-                vr: 'SQ',
-                Value: [
-                  {
-                    '00480106': {
-                      vr: 'SH',
-                      Value: ['1'],
-                    },
-                  },
-                ],
-              };
-            }
-            const image = new metadataUtils.VLWholeSlideMicroscopyImage({
-              metadata: inst,
-            });
-
-            const imageFlavor = image.ImageType[2];
-            if (imageFlavor === 'VOLUME' || imageFlavor === 'THUMBNAIL') {
-              volumeImages.push(image);
-            }
-          });
-
-          // format metadata for microscopy-viewer
-          const options = {
-            client,
-            metadata: volumeImages,
-            retrieveRendered: false,
-            controls: ['overview', 'position'],
-          };
-
-          const viewer = new microscopyViewer(options);
-
-          if (overlayElement && overlayElement.current && viewer.addViewportOverlay) {
-            viewer.addViewportOverlay({
-              element: overlayElement.current,
-              coordinates: [0, 0], // TODO: dicom-microscopy-viewer documentation says this can be false to be automatically, but it is not.
-              navigate: true,
-              className: 'OpenLayersOverlay',
-            });
-          }
-
-          viewer.render({ container });
-
-          const { StudyInstanceUID, SeriesInstanceUID } = displaySet;
-
-          const managedViewer = microscopyService.addViewer(
-            viewer,
-            viewportId,
-            container,
-            StudyInstanceUID,
-            SeriesInstanceUID
-          );
-
-          managedViewer.addContextMenuCallback((event: Event) => {
-            // TODO: refactor this after Bill's changes on ContextMenu feature get merged
-            // const roiAnnotationNearBy = this.getNearbyROI(event);
-          });
-
-          setViewer(viewer);
-          setManagedViewer(managedViewer);
-        };
-
-        microscopyService.clearAnnotations();
-
-        let smDisplaySet = displaySet;
-        if (displaySet.isOverlayDisplaySet) {
-          // for SR displaySet, let's load the actual image displaySet
-          smDisplaySet = displaySet.getSourceDisplaySet();
-        }
-        console.log('Loading viewer metadata', smDisplaySet);
-
-        await loadViewer(smDisplaySet.others);
-
-        if (displaySet.isOverlayDisplaySet && !displaySet.isLoaded && !displaySet.isLoading) {
-          const referencedDisplaySet = displaySet.getSourceDisplaySet();
-          displaySet.load(referencedDisplaySet);
-        }
-      },
-      [dataSource, extensionManager, microscopyService, servicesManager, viewportId]
-    );
-
-    useEffect(() => {
-      if (!viewer) {
-        const displaySet = displaySets[0];
-        installOpenLayersRenderer(container.current, displaySet).then(() => {
-          setIsLoaded(true);
-        });
-      }
-
-      return () => {
-        if (viewer) {
-          microscopyService.removeViewer(viewer);
-        }
+    const inst = cleanDenaturalizedDataset(dcmjs.data.DicomMetaDictionary.denaturalizeDataset(m), {
+      StudyInstanceUID: m.StudyInstanceUID,
+      SeriesInstanceUID: m.SeriesInstanceUID,
+      dataSourceConfig,
+    });
+    if (!inst['00480105']) {
+      // Optical Path Sequence, no OpticalPathIdentifier?
+      // NOTE: this is actually a not-well formatted DICOM VL Whole Slide Microscopy Image.
+      inst['00480105'] = {
+        vr: 'SQ',
+        Value: [
+          {
+            '00480106': {
+              vr: 'SH',
+              Value: ['1'],
+            },
+          },
+        ],
       };
-    }, [viewer]);
-
-    useEffect(() => {
-      const displaySet = displaySets[0];
-
-      microscopyService.clearAnnotations();
-
-      // loading SR - only if not already loaded and not currently loading
-      if (displaySet.isOverlayDisplaySet && !displaySet.isLoaded && !displaySet.isLoading) {
-        const referencedDisplaySet = displaySet.getSourceDisplaySet();
-        displaySet.load(referencedDisplaySet);
-      }
-    }, [managedViewer, displaySets, microscopyService]);
-
-    const style = { width: '100%', height: '100%' };
-    const displaySet = displaySets[0];
-    const firstInstance = displaySet.firstInstance || displaySet.instance;
-    const LoadingIndicatorProgress = customizationService.getCustomization(
-      'ui.loadingIndicatorProgress'
-    );
-
-    return (
-      <div
-        className={'DicomMicroscopyViewer'}
-        style={style}
-        onClick={() => {
-          if (viewportId !== activeViewportId) {
-            setViewportActive(viewportId);
-          }
-        }}
-      >
-        <div style={{ ...style, display: 'none' }}>
-          <div style={{ ...style }} ref={overlayElement}>
-            <div style={{ position: 'relative', height: '100%', width: '100%' }}>
-              {displaySet && firstInstance.imageId && (
-                <ViewportOverlay
-                  overlayData={overlayData}
-                  displaySet={displaySet}
-                  instance={displaySet.instance}
-                  metadata={displaySet.metadata}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-        <div
-          style={style}
-          data-viewportid={viewportId}
-          ref={(ref: any) => {
-            container.current = ref;
-            resizeRef.current = ref;
-          }}
-        />
-        {isLoaded ? null : <LoadingIndicatorProgress className={'h-full w-full bg-black'} />}
-      </div>
-    );
-  },
-  areEqual
-);
-
-// Check if the props are the same
-function areEqual(prevProps, nextProps) {
-  if (prevProps.setViewportActive !== nextProps.setViewportActive) {
-    return false;
-  }
-
-  if (prevProps.resizeRef !== nextProps.resizeRef) {
-    return false;
-  }
-
-  if (prevProps.viewportId !== nextProps.viewportId) {
-    return false;
-  }
-
-  if (prevProps.activeViewportId !== nextProps.activeViewportId) {
-    return false;
-  }
-
-  if (prevProps.dataSource !== nextProps.dataSource) {
-    return false;
-  }
-
-  const prevDisplaySets = prevProps.displaySets;
-  const nextDisplaySets = nextProps.displaySets;
-
-  if (prevDisplaySets.length !== nextDisplaySets.length) {
-    return false;
-  }
-
-  // Check if the displaySets are the same
-  for (let i = 0; i < prevDisplaySets.length; i++) {
-    const prevDisplaySet = prevDisplaySets[i];
-
-    const foundDisplaySet = nextDisplaySets.find(
-      nextDisplaySet =>
-        nextDisplaySet.displaySetInstanceUID === prevDisplaySet.displaySetInstanceUID
-    );
-
-    if (!foundDisplaySet) {
-      return false;
     }
-    // Check if the displaySet's images are the same
-    if (foundDisplaySet.images?.length !== prevDisplaySet.images?.length) {
-      return false;
-    }
+    const image = new metadataUtils.VLWholeSlideMicroscopyImage({
+      metadata: inst,
+    });
 
-    // Check if the displaySet's imageIds are the same
-    if (foundDisplaySet.images?.length) {
-      for (let j = 0; j < foundDisplaySet.images.length; j++) {
-        if (foundDisplaySet.images[j].imageId !== prevDisplaySet.images[j].imageId) {
-          return false;
-        }
-      }
+    const imageFlavor = image.ImageType[2];
+    if (imageFlavor === 'VOLUME' || imageFlavor === 'THUMBNAIL') {
+      volumeImages.push(image);
     }
-  }
+  });
 
-  return true;
+  return volumeImages;
 }
 
-DicomMicroscopyViewport.displayName = 'DicomMicroscopyViewport';
+function DicomMicroscopyViewport({
+  displaySets,
+  viewportId,
+  onViewportReady,
+}: {
+  displaySets: AppTypes.DisplaySet[];
+  viewportId: string;
+  onViewportReady?: () => void;
+}) {
+  const { servicesManager, extensionManager } = useSystem();
+  const { microscopyService, customizationService, displaySetService } = servicesManager.services;
+  const [displaySet] = displaySets;
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const overlayElement = useRef<HTMLDivElement>(null);
+  const managed = useRef<ViewerManager | undefined>(undefined);
+  const { ref: container } = useResizeDetector<HTMLDivElement>({
+    onResize: () => managed.current?.viewer.resize(),
+    refreshMode: 'debounce',
+    refreshRate: 100,
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const element = container.current;
+
+    async function mount() {
+      const [module, loaded] = await Promise.all([
+        microscopyService.importDicomMicroscopyViewer(),
+        displaySet.isOverlayDisplaySet
+          ? displaySetService.load(displaySet.displaySetInstanceUID, { signal })
+          : undefined,
+      ]);
+      if (signal.aborted) {
+        return;
+      }
+      const source = loaded
+        ? displaySetService.getDisplaySetByUID((loaded as SlideOverlay).overlay.slideId)
+        : displaySet;
+      if (!source) {
+        throw new Error('The source slide is no longer available.');
+      }
+      const { client, config } = getMicroscopySource({
+        extensionManager,
+        servicesManager,
+        displaySet: source,
+      });
+      const viewer = new module.viewer.VolumeImageViewer({
+        client,
+        metadata: slideImages(source, module.metadata, config),
+        retrieveRendered: false,
+        controls: ['overview', 'position'],
+      });
+      try {
+        if (overlayElement.current) {
+          viewer.addViewportOverlay({
+            element: overlayElement.current,
+            coordinates: [0, 0],
+            navigate: true,
+            className: 'OpenLayersOverlay',
+          });
+        }
+        viewer.render({ container: element });
+        // The opened row owns its annotations. Different reports on the same
+        // slide and the unannotated slide have independent sets of regions.
+        managed.current = microscopyService.addViewer(viewer, viewportId, element, displaySet);
+      } catch (error) {
+        viewer.cleanup();
+        throw error;
+      }
+      if (loaded) {
+        await attachSlideOverlay(loaded, source, managed.current, microscopyService, signal);
+      }
+      if (!signal.aborted) {
+        setStatus('ready');
+      }
+    }
+    mount().catch(error => {
+      if (!signal.aborted) {
+        console.error('Could not display the microscopy slide', error);
+        setStatus('failed');
+      }
+    });
+    return () => {
+      controller.abort();
+      if (managed.current) {
+        microscopyService.removeViewer(managed.current);
+        managed.current = undefined;
+      }
+    };
+  }, [
+    container,
+    displaySet,
+    displaySetService,
+    extensionManager,
+    microscopyService,
+    servicesManager,
+    viewportId,
+  ]);
+
+  useEffect(() => {
+    if (status !== 'loading') {
+      onViewportReady?.();
+    }
+  }, [status, onViewportReady]);
+
+  const overlayData = customizationService.getCustomization('microscopyViewport.overlay');
+  const LoadingIndicator = customizationService.getCustomization('ui.loadingIndicatorProgress');
+  const instance = displaySet.instance;
+
+  return (
+    <div
+      className="DicomMicroscopyViewer h-full w-full"
+      data-viewport-id={viewportId}
+      onContextMenu={event => event.preventDefault()}
+    >
+      <div className="hidden">
+        <div className="h-full w-full" ref={overlayElement}>
+          <div className="relative h-full w-full">
+            {instance?.imageId && (
+              <ViewportOverlay
+                overlayData={overlayData}
+                displaySet={displaySet}
+                instance={instance}
+                metadata={instance}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="h-full w-full" data-viewportid={viewportId} ref={container} />
+      {status === 'loading' &&
+        LoadingIndicator &&
+        React.createElement(LoadingIndicator as React.ComponentType<{ className: string }>, {
+          className: 'h-full w-full bg-black',
+        })}
+      {status === 'failed' && (
+        <div
+          role="alert"
+          className="absolute inset-0 flex items-center justify-center bg-black text-white"
+        >
+          Could not display this slide or its annotations.
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default DicomMicroscopyViewport;

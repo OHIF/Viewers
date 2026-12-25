@@ -1,20 +1,21 @@
 import React from 'react';
 import getSopClassHandlerModule from './getSopClassHandlerModule';
-import { srProtocol } from './getHangingProtocolModule';
-import onModeEnter from './onModeEnter';
+import onModeEnter, { onModeExit } from './onModeEnter';
 import getCommandsModule from './commandsModule';
 import preRegistration from './init';
 import { id } from './id.js';
 import toolNames from './tools/toolNames';
-import hydrateStructuredReport from './utils/hydrateStructuredReport';
-import createReferencedImageDisplaySet from './utils/createReferencedImageDisplaySet';
 import Enums from './enums';
+import { getStructuredReportSession } from './structuredReport/sessions';
+import { REPORT_COLLECTION_STYLE } from './structuredReport/StructuredReportSession';
+// Import types to ensure they're included in the build
+import './types';
 
 const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './components/OHIFCornerstoneSRViewport');
+  return import(/* webpackPrefetch: true */ './components/OHIFCornerstoneSRTextViewport');
 });
 
-const OHIFCornerstoneSRViewport = props => {
+const ReportContent = props => {
   return (
     <React.Suspense fallback={<div>Loading...</div>}>
       <Component {...props} />
@@ -23,7 +24,11 @@ const OHIFCornerstoneSRViewport = props => {
 };
 
 /**
- *
+ * DICOM SR. A measurement report opens on the images it measures: its
+ * findings load, read-only, into a collection whose id is the display set
+ * id, and the image viewport draws them. Load makes the same findings
+ * editable, and a save stores them as a new report. A text report, a dose report and
+ * the other reports without measurements show in the `dicom-sr` viewport.
  */
 const dicomSRExtension = {
   /**
@@ -32,37 +37,38 @@ const dicomSRExtension = {
   id,
 
   onModeEnter,
+  onModeExit,
 
   preRegistration,
 
-  /**
-   *
-   *
-   * @param {object} [configuration={}]
-   * @param {object|array} [configuration.csToolsConfig] - Passed directly to `initCornerstoneTools`
-   */
-  getViewportModule({ servicesManager, extensionManager }) {
-    const ExtendedOHIFCornerstoneSRViewport = props => {
-      return (
-        <OHIFCornerstoneSRViewport
-          servicesManager={servicesManager}
-          extensionManager={extensionManager}
-          {...props}
-        />
-      );
-    };
-
-    return [{ name: 'dicom-sr', component: ExtendedOHIFCornerstoneSRViewport }];
+  getViewportModule() {
+    return [{ name: 'dicom-sr', component: ReportContent }];
   },
   getCommandsModule,
   getSopClassHandlerModule,
   // Include dynamically computed values such as toolNames not known till instantiation
-  getUtilityModule({ servicesManager }) {
+  getUtilityModule({ servicesManager, extensionManager }) {
+    const session = getStructuredReportSession(servicesManager, extensionManager);
     return [
       {
         name: 'tools',
         exports: {
           toolNames,
+        },
+      },
+      {
+        name: 'structuredReport',
+        exports: {
+          /** The collection of a report's findings; undefined before they are in the viewer. */
+          getCollectionId: (displaySetInstanceUID: string) =>
+            session.getCollectionId(displaySetInstanceUID),
+          /** The display sets a report's findings are on, read from the report itself. */
+          getReferencedDisplaySetIds: (displaySetInstanceUID: string) => {
+            const displaySet =
+              servicesManager.services.displaySetService.getDisplaySetByUID(displaySetInstanceUID);
+            return displaySet ? (session.resolveReferences(displaySet) ?? []) : [];
+          },
+          REPORT_COLLECTION_STYLE,
         },
       },
     ];
@@ -72,5 +78,7 @@ const dicomSRExtension = {
 export default dicomSRExtension;
 
 // Put static exports here so they can be type checked
-export { hydrateStructuredReport, createReferencedImageDisplaySet, srProtocol, Enums, toolNames };
+export { Enums, toolNames };
 export { extensionCornerstoneDicomSrLog } from './log';
+export { parseMeasurementReport } from './structuredReport/parseMeasurementReport';
+export type { StructuredReportFinding, ReportedValue } from './structuredReport/types';

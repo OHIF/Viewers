@@ -2,6 +2,13 @@ import i18n from 'i18next';
 import { ToolbarService } from '@ohif/core';
 import {
   isValidMode,
+  cornerstone,
+  ohif,
+  dicomsr,
+  dicomvideo,
+  dicompdf,
+  dicomSeg,
+  dicomPmap,
   layoutTemplate,
   modeFactory,
   modeInstance as basicModeInstance,
@@ -17,14 +24,6 @@ const { TOOLBAR_SECTIONS } = ToolbarService;
 // Also, SM is not a simple imaging modalities, so exclude it.
 const NON_IMAGE_MODALITIES = ['ECG', 'SR', 'SEG', 'RTSTRUCT'];
 
-const ohif = {
-  layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
-  wsiSopClassHandler:
-    '@ohif/extension-cornerstone.sopClassHandlerModule.DicomMicroscopySopClassHandler',
-  thumbnailList: '@ohif/extension-default.panelModule.seriesList',
-};
-
 const testExtension = {
   measurements: '@ohif/extension-test.panelModule.panelMeasurementSeries',
 };
@@ -32,37 +31,6 @@ const testExtension = {
 const tracked = {
   measurements: '@ohif/extension-measurement-tracking.panelModule.trackedMeasurements',
   thumbnailList: '@ohif/extension-measurement-tracking.panelModule.seriesList',
-  viewport: '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked',
-};
-
-const dicomsr = {
-  sopClassHandler: '@ohif/extension-cornerstone-dicom-sr.sopClassHandlerModule.dicom-sr',
-  sopClassHandler3D: '@ohif/extension-cornerstone-dicom-sr.sopClassHandlerModule.dicom-sr-3d',
-  viewport: '@ohif/extension-cornerstone-dicom-sr.viewportModule.dicom-sr',
-};
-
-const dicomvideo = {
-  sopClassHandler: '@ohif/extension-dicom-video.sopClassHandlerModule.dicom-video',
-};
-
-const dicompdf = {
-  sopClassHandler: '@ohif/extension-dicom-pdf.sopClassHandlerModule.dicom-pdf',
-  viewport: '@ohif/extension-dicom-pdf.viewportModule.dicom-pdf',
-};
-
-const dicomSeg = {
-  sopClassHandler: '@ohif/extension-cornerstone-dicom-seg.sopClassHandlerModule.dicom-seg',
-  viewport: '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg',
-};
-
-const cornerstone = {
-  panel: '@ohif/extension-cornerstone.panelModule.panelSegmentation',
-  measurements: '@ohif/extension-cornerstone.panelModule.panelMeasurement',
-};
-
-const dicomPmap = {
-  sopClassHandler: '@ohif/extension-cornerstone-dicom-pmap.sopClassHandlerModule.dicom-pmap',
-  viewport: '@ohif/extension-cornerstone-dicom-pmap.viewportModule.dicom-pmap',
 };
 
 const extensionDependencies = {
@@ -104,7 +72,7 @@ const toolbarSections = {
   AdvancedRenderingControls: ['voiManualControlMenu', 'Colorbar', 'opacityMenu', 'thresholdMenu'],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.topRight]: [
-    'modalityLoadBadge',
+    'openedBadge',
     'trackingStatus',
     'navigationComponent',
   ],
@@ -152,11 +120,11 @@ export const basicTestLayout = {
     // customization names here.
     leftPanels: [tracked.thumbnailList],
     leftPanelResizable: true,
-    rightPanels: [cornerstone.panel, tracked.measurements, testExtension.measurements],
+    rightPanels: [cornerstone.segmentation, tracked.measurements, testExtension.measurements],
     rightPanelResizable: true,
     viewports: [
       {
-        namespace: tracked.viewport,
+        namespace: cornerstone.viewport,
         displaySetsToDisplay: [
           ohif.sopClassHandler,
           dicomvideo.sopClassHandler,
@@ -170,14 +138,6 @@ export const basicTestLayout = {
       {
         namespace: dicompdf.viewport,
         displaySetsToDisplay: [dicompdf.sopClassHandler],
-      },
-      {
-        namespace: dicomSeg.viewport,
-        displaySetsToDisplay: [dicomSeg.sopClassHandler],
-      },
-      {
-        namespace: dicomPmap.viewport,
-        displaySetsToDisplay: [dicomPmap.sopClassHandler],
       },
     ],
   },
@@ -232,6 +192,7 @@ export const modeInstance = {
   sopClassHandlers: [
     dicomvideo.sopClassHandler,
     dicomSeg.sopClassHandler,
+    dicomPmap.sopClassHandler,
     ohif.wsiSopClassHandler,
     ohif.sopClassHandler,
     dicompdf.sopClassHandler,

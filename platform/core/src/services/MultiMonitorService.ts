@@ -1,3 +1,26 @@
+import type { CommandsManager } from '../classes/CommandsManager';
+
+type ScreenArea = Pick<Screen, 'width' | 'height'> & { availLeft?: number; availTop?: number };
+type ViewerWindow = Window & {
+  getScreenDetails?: () => Promise<{ screens: ScreenArea[]; currentScreen: ScreenArea }>;
+  multimonitor?: {
+    setLaunchWindows: (windows: ViewerWindow[]) => void;
+    launchWindows: ViewerWindow[];
+    commandsManager: CommandsManager;
+  };
+};
+
+async function getScreenArea(index?: number | null): Promise<ScreenArea> {
+  try {
+    const details = await (window as ViewerWindow).getScreenDetails?.();
+    const target = index != null && index >= 0 ? details?.screens[index] : undefined;
+    return target ?? details?.currentScreen ?? window.screen;
+  } catch (_error) {
+    // Split windows can still use the current screen when permission is denied.
+    return window.screen;
+  }
+}
+
 /**
  * This service manages multiple monitors or windows.
  */
@@ -5,7 +28,7 @@ export class MultiMonitorService {
   public readonly numberOfScreens: number;
   private windowsConfig;
   private screenConfig;
-  private launchWindows = [];
+  private launchWindows: ViewerWindow[] = [];
   private basePath: string;
 
   public readonly screenNumber: number;
@@ -39,25 +62,24 @@ export class MultiMonitorService {
     const multimonitor = params.get('multimonitor');
     const testParams = { params, screenNumber, multimonitor };
     this.screenNumber = screenNumber ? Number(screenNumber) : -1;
-    this.commandsManager = commandsManager;
-    const windowAny = window as any;
-    windowAny.multimonitor ||= {
+    this.numberOfScreens = 1;
+    this.isMultimonitor = false;
+    const viewer = window as ViewerWindow;
+    this.launchWindows = viewer.multimonitor?.launchWindows ?? [];
+    viewer.multimonitor = {
       setLaunchWindows: this.setLaunchWindows,
       launchWindows: this.launchWindows,
       commandsManager,
     };
-    windowAny.multimonitor.commandsManager = commandsManager;
-    this.launchWindows = (window as any).multimonitor?.launchWindows || this.launchWindows;
-    if (this.screenNumber !== -1) {
-      this.launchWindows[this.screenNumber] = window;
+    if (this.screenNumber >= 0) {
+      this.launchWindows[this.screenNumber] = viewer;
     }
-    windowAny.commandsManager = (...args) => configuration.commandsManager;
     for (const windowsConfig of Array.isArray(configuration) ? configuration : []) {
-      if (windowsConfig.test(testParams)) {
+      if (windowsConfig.test(testParams) && windowsConfig.screens?.length) {
         this.isMultimonitor = true;
         this.numberOfScreens = windowsConfig.screens.length;
         this.windowsConfig = windowsConfig;
-        if (this.screenNumber === -1 || this.screenNumber === null) {
+        if (this.screenNumber === -1) {
           this.screenConfig = MultiMonitorService.SOURCE_SCREEN;
         } else {
           this.screenConfig = windowsConfig.screens[this.screenNumber];
@@ -68,13 +90,16 @@ export class MultiMonitorService {
         }
         return;
       }
-      this.numberOfScreens = 1;
-      this.isMultimonitor = false;
     }
   }
 
+  private targetScreen(delta: number) {
+    const offset = (this.screenNumber + (delta ?? 1)) % this.numberOfScreens;
+    return (offset + this.numberOfScreens) % this.numberOfScreens;
+  }
+
   public async run(screenDelta = 1, commands, options) {
-    const screenNumber = (this.screenNumber + (screenDelta ?? 1)) % this.numberOfScreens;
+    const screenNumber = this.targetScreen(screenDelta);
     const otherWindow = await this.getWindow(screenNumber);
     if (!otherWindow) {
       console.warn('No multimonitor found for screen', screenNumber, commands);
@@ -84,21 +109,27 @@ export class MultiMonitorService {
       console.warn("Didn't find a commands manager to run in the other window", otherWindow);
       return;
     }
-    otherWindow.multimonitor.commandsManager.runAsync(commands, options);
+    return otherWindow.multimonitor.commandsManager.runAsync(commands, options);
   }
 
   /** Sets the launch windows for later use, shared amongst all windows. */
-  public setLaunchWindows = launchWindows => {
+  public setLaunchWindows = (launchWindows: ViewerWindow[]) => {
     this.launchWindows = launchWindows;
-    (window as any).multimonitor.launchWindows = launchWindows;
+    (window as ViewerWindow).multimonitor.launchWindows = launchWindows;
   };
 
   public async launchWindow(studyUid: string, screenDelta = 1, hashParams = '') {
-    const forScreen = (this.screenNumber + screenDelta) % this.numberOfScreens;
+    const forScreen = this.targetScreen(screenDelta);
     return this.getWindow(forScreen, studyUid ? `StudyInstanceUIDs=${studyUid}${hashParams}` : '');
   }
 
-  public async getWindow(screenNumber, hashParam?: string) {
+  public async getWindow(
+    screenNumber: number,
+    hashParam?: string
+  ): Promise<ViewerWindow | undefined> {
+    if (!this.isMultimonitor) {
+      return;
+    }
     if (screenNumber === this.screenNumber) {
       return window;
     }
@@ -112,18 +143,15 @@ export class MultiMonitorService {
    * Creates a new window showing the given url by default, or gets an existing
    * window.
    */
-  public async createWindow(screenNumber, urlToUse?: string) {
+  public async createWindow(screenNumber: number, urlToUse?: string) {
     if (screenNumber === this.screenNumber) {
       return window;
     }
-    const screenInfo = this.windowsConfig.screens[screenNumber];
-    const screenDetails = await window.getScreenDetails?.();
-    const screen =
-      (screenInfo.screen >= 0 && screenDetails.screens[screenInfo.screen]) ||
-      screenDetails.currentScreen ||
-      window.screen;
-    const { width = 1024, height = 1024, availLeft = 0, availTop = 0 } = screen || {};
-    const newScreen = this.windowsConfig.screens[screenNumber];
+    const newScreen = this.windowsConfig?.screens[screenNumber];
+    if (!newScreen) {
+      return;
+    }
+    const { width, height, availLeft = 0, availTop = 0 } = await getScreenArea(newScreen.screen);
     const {
       width: widthPercent = 1,
       height: heightPercent = 1,
@@ -195,8 +223,8 @@ export class MultiMonitorService {
     this.setBasePath();
 
     if (
-      (this.isMultimonitor && this.screenNumber === -1) ||
-      window.location.href.toLowerCase().indexOf('launchall') !== -1
+      this.isMultimonitor &&
+      (this.screenNumber === -1 || new URLSearchParams(window.location.search).has('launchAll'))
     ) {
       this.launchAll();
     }

@@ -95,8 +95,16 @@ test('rectangle and freehand at identical coordinates should yield comparable ar
   // Remove the rectangle so the freehand can drag through the same coords
   // without grabbing the rectangle's handles.
   await rectRow.actions.delete();
+  await expect(rectRow.locator).toBeHidden();
 
   await mainToolbarPageObject.measurementTools.freehandROI.click();
+  await expect.poll(() => activeViewport.getActiveToolName()).toBe('PlanarFreehandROI');
+  // Wait for the toolbar menu to release pointer events before the first
+  // mouse-down. A drag delivered to the closing menu creates no contour.
+  await activeViewport.pane.hover({
+    position: { x: corners[0].x * viewportBox.width, y: corners[0].y * viewportBox.height },
+    trial: true,
+  });
   await activeViewport.normalizedPathDragAt({
     path: corners,
     config: { steps: 20, delay: 30 },

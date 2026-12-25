@@ -1,100 +1,137 @@
-import OHIF from '@ohif/core';
-import * as cs from '@cornerstonejs/core';
+import { utilities as csUtils, type Types as csTypes } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
 import { asArray } from '@cornerstonejs/utils';
 import { classes } from '@ohif/core';
-import i18n from '@ohif/i18n';
-import getThresholdValues from './utils/getThresholdValue';
-import createAndDownloadTMTVReport from './utils/createAndDownloadTMTVReport';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 
+import { getAssignedSeries } from './utils/getAssignedSeries';
+import getThresholdValues, { type ThresholdConfig } from './utils/getThresholdValue';
+import { getDisplaySetVolume, getPetUnit } from './utils/petVolume';
 import dicomRTAnnotationExport from './utils/dicomRTAnnotationExport/RTStructureSet';
 
-import { Enums } from '@cornerstonejs/tools';
-import { utils } from '@ohif/core';
-import { getViewportFocalPoint } from '@ohif/extension-cornerstone';
-
-const { SegmentationRepresentations } = Enums;
-const { formatPN } = utils;
-
 const metadataProvider = classes.MetadataProvider;
+
+/** The naturalized instance of an image id. */
+const getInstance = (imageId: string) => metadataProvider.get('instance', imageId);
+
+/** The ROIs whose slices a start and an end bound, and the rectangle that thresholds a volume. */
 const ROI_THRESHOLD_MANUAL_TOOL_IDS = [
   'RectangleROIStartEndThreshold',
   'RectangleROIThreshold',
   'CircleROIStartEndThreshold',
 ];
 
+/** The ROIs that `rectangleROIThresholdVolumeByRange` thresholds inside. */
+const RECTANGLE_THRESHOLD_TOOL_IDS = ['RectangleROIStartEndThreshold', 'RectangleROIThreshold'];
+
+const NOTIFICATION_TITLE = 'TMTV';
+
 const commandsModule = ({ servicesManager, commandsManager, extensionManager }: withAppTypes) => {
   const {
     viewportGridService,
     uiNotificationService,
-    displaySetService,
-    hangingProtocolService,
     toolGroupService,
     cornerstoneViewportService,
     segmentationService,
   } = servicesManager.services;
 
-  const utilityModule = extensionManager.getModuleEntry(
-    '@ohif/extension-cornerstone.utilityModule.common'
-  );
+  /**
+   * Tells why a command did nothing. Each of these answers a click, so a repeat has to show too:
+   * it updates the message on display, or brings it back.
+   */
+  const notifyError = (message: string) =>
+    uiNotificationService.show({
+      title: NOTIFICATION_TITLE,
+      message,
+      type: 'error',
+      id: 'tmtv-refused',
+      allowDuplicates: true,
+    });
 
-  const { getEnabledElement } = utilityModule.exports;
-
-  function _getActiveViewportsEnabledElement() {
-    const { activeViewportId } = viewportGridService.getState();
-    const { element } = getEnabledElement(activeViewportId) || {};
-    const enabledElement = cs.getEnabledElement(element);
-    return enabledElement;
+  /** The live Cornerstone viewport of the active pane, or null. */
+  function getActiveViewport(): csTypes.IViewport | null {
+    const viewportId = viewportGridService.getActiveViewportId();
+    return viewportId ? cornerstoneViewportService.getCornerstoneViewport(viewportId) : null;
   }
 
-  function _getAnnotationsSelectedByToolNames(toolNames) {
-    return toolNames.reduce((allAnnotationUIDs, toolName) => {
-      const annotationUIDs =
-        csTools.annotation.selection.getAnnotationsSelectedByToolName(toolName);
+  function getAnnotationsSelectedByToolNames(toolNames: string[]): string[] {
+    return toolNames.flatMap(toolName =>
+      csTools.annotation.selection.getAnnotationsSelectedByToolName(toolName)
+    );
+  }
 
-      return allAnnotationUIDs.concat(annotationUIDs);
-    }, []);
+  /**
+   * Why a threshold cannot read a source volume now; undefined when it can.
+   * A voxel whose image is not in reads as zero, which a range can include,
+   * and a threshold replaces the mask. Of a 4D series only the dimension group
+   * that the pane reads has to be in, with an image of each slice of the ROIs.
+   */
+  function describeUnreadableSource(
+    volume: csTypes.IImageVolume,
+    name: 'PET' | 'CT',
+    annotationUIDs: string[],
+    viewport: csTypes.IViewport
+  ): string | undefined {
+    const group = volume.isDynamicVolume?.()
+      ? csUtils.getViewportDimensionGroup(viewport, volume)
+      : undefined;
+    const state = cornerstoneUtils.getVolumeLoadState(volume, group);
+    if (state === 'incomplete') {
+      return `Some images of the ${name} are not loaded. Select Retry in a viewport that shows it, then run the threshold`;
+    }
+    if (state === 'stopped') {
+      return `Some images of the ${name} are not loaded, because its load was stopped. The threshold needs all of them`;
+    }
+    if (state !== 'complete') {
+      return `The ${name} has not finished loading. Run the threshold when it has`;
+    }
+    if (!cornerstoneUtils.lacksSlices(volume, group)) {
+      return undefined;
+    }
+    const bounds = csTools.utilities.rectangleROITool.getBoundsIJKFromRectangleAnnotations(
+      annotationUIDs
+        .map(annotationUID => csTools.annotation.state.getAnnotation(annotationUID))
+        .filter(Boolean),
+      volume
+    );
+    return !bounds || cornerstoneUtils.lacksSlices(volume, group, bounds[2])
+      ? `The ${name} has no image of a slice of the selected ROI at this time point`
+      : undefined;
+  }
+
+  /** Sets the start or the end slice of the selected threshold ROI to the slice the active pane shows. */
+  function setSliceOfSelectedROI(boundary: 'start' | 'end') {
+    const viewport = getActiveViewport();
+    const focalPoint = viewport?.getViewReference()?.cameraFocalPoint;
+    const [annotationUID] = getAnnotationsSelectedByToolNames(ROI_THRESHOLD_MANUAL_TOOL_IDS);
+    if (!viewport || !focalPoint || !annotationUID) {
+      return false;
+    }
+    const changed = csTools.annotation.state.setSliceRange(
+      annotationUID,
+      { [boundary]: focalPoint },
+      { viewport }
+    );
+    if (changed) {
+      viewport.render();
+    }
+    return changed;
   }
 
   const actions = {
-    getMatchingPTDisplaySet: ({ viewportMatchDetails }) => {
-      // Todo: this is assuming that the hanging protocol has successfully matched
-      // the correct PT. For future, we should have a way to filter out the PTs
-      // that are in the viewer layout (but then we have the problem of the attenuation
-      // corrected PT vs the non-attenuation correct PT)
-
-      let ptDisplaySet = null;
-      for (const [, viewportDetails] of viewportMatchDetails) {
-        const { displaySetsInfo } = viewportDetails;
-        const displaySets = displaySetsInfo.map(({ displaySetInstanceUID }) =>
-          displaySetService.getDisplaySetByUID(displaySetInstanceUID)
-        );
-
-        if (!displaySets || displaySets.length === 0) {
-          continue;
-        }
-
-        ptDisplaySet = displaySets.find(displaySet => displaySet.Modality === 'PT');
-        if (ptDisplaySet) {
-          break;
-        }
-      }
-
-      return ptDisplaySet;
-    },
     getPTMetadata: ({ ptDisplaySet }) => {
-      const dataSource = extensionManager.getDataSources()[0];
-      const imageIds = dataSource.getImageIdsForDisplaySet(ptDisplaySet);
-
-      const firstImageId = imageIds[0];
-      const instance = metadataProvider.get('instance', firstImageId);
-      if (instance.Modality !== 'PT') {
+      const firstImageId =
+        ptDisplaySet.imageIds?.[0] ??
+        extensionManager.getActiveDataSource()[0].getImageIdsForDisplaySet(ptDisplaySet)[0];
+      const instance = firstImageId && getInstance(firstImageId);
+      if (instance?.Modality !== 'PT') {
         return;
       }
 
       // One item object, or a plain object (no [0]) after an SUV panel edit
-      const radiopharmaceuticalInfo = asArray(instance.RadiopharmaceuticalInformationSequence)[0];
-      const metadata = {
+      const radiopharmaceuticalInfo =
+        asArray(instance.RadiopharmaceuticalInformationSequence)[0] ?? {};
+      return {
         SeriesTime: instance.SeriesTime,
         Modality: instance.Modality,
         PatientSex: instance.PatientSex,
@@ -103,312 +140,143 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
           RadionuclideTotalDose: radiopharmaceuticalInfo.RadionuclideTotalDose,
           RadionuclideHalfLife: radiopharmaceuticalInfo.RadionuclideHalfLife,
           RadiopharmaceuticalStartTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartTime,
-          RadiopharmaceuticalStartDateTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
+          RadiopharmaceuticalStartDateTime:
+            radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
         },
       };
-
-      return metadata;
     },
-    createNewLabelmapFromPT: async ({ label }) => {
-      // Create a segmentation of the same resolution as the source data
-      // using volumeLoader.createAndCacheDerivedVolume.
-
-      const { viewportMatchDetails } = hangingProtocolService.getMatchDetails();
-
-      const ptDisplaySet = actions.getMatchingPTDisplaySet({
-        viewportMatchDetails,
-      });
-
-      let withPTViewportId = null;
-
-      for (const [viewportId, { displaySetsInfo }] of viewportMatchDetails.entries()) {
-        const isPT = displaySetsInfo.some(
-          ({ displaySetInstanceUID }) =>
-            displaySetInstanceUID === ptDisplaySet.displaySetInstanceUID
-        );
-
-        if (isPT) {
-          withPTViewportId = viewportId;
-          break;
-        }
-      }
-
+    /**
+     * Creates an empty labelmap over the matched PT, with its first segment,
+     * and makes the active pane edit it. Every pane whose source is eligible
+     * for the PT (the CT, the fusion and the MIP of the study) shows it.
+     */
+    createNewLabelmapFromPT: async ({ label }: { label?: string } = {}) => {
+      const ptDisplaySet = getAssignedSeries(servicesManager.services, 'PT');
       if (!ptDisplaySet) {
-        uiNotificationService.error('No matching PT display set found');
+        notifyError('No matching PT display set found');
         return;
       }
 
-      const currentSegmentations =
-        segmentationService.getSegmentationRepresentations(withPTViewportId);
-
-      const displaySet = displaySetService.getDisplaySetByUID(ptDisplaySet.displaySetInstanceUID);
-
-      const segmentationId = await segmentationService.createLabelmapForDisplaySet(displaySet, {
-        label: `Segmentation ${currentSegmentations.length + 1}`,
-        labelIsGenerated: true,
-        segments: { 1: { label: `${i18n.t('Segment')} 1`, active: true } },
+      return commandsManager.run('createLabelmapForViewport', {
+        viewportId: viewportGridService.getActiveViewportId(),
+        options: {
+          displaySetInstanceUID: ptDisplaySet.displaySetInstanceUID,
+          label,
+        },
       });
-
-      segmentationService.addSegmentationRepresentation(withPTViewportId, {
-        segmentationId,
-      });
-
-      return segmentationId;
     },
-    thresholdSegmentationByRectangleROITool: ({ segmentationId, config, segmentIndex }) => {
-      const segmentation = csTools.segmentation.state.getSegmentation(segmentationId);
-
-      const { representationData } = segmentation;
-      const { displaySetMatchDetails: matchDetails } = hangingProtocolService.getMatchDetails();
-      const ctDisplaySetMatch = matchDetails.get('ctDisplaySet');
-      const ptDisplaySetMatch = matchDetails.get('ptDisplaySet');
-
-      const ctDisplaySet = displaySetService.getDisplaySetByUID(
-        ctDisplaySetMatch.displaySetInstanceUID
-      );
-      const ptDisplaySet = displaySetService.getDisplaySetByUID(
-        ptDisplaySetMatch.displaySetInstanceUID
-      );
-
-      const { volumeId: segVolumeId } = representationData[
-        SegmentationRepresentations.Labelmap
-      ] as csTools.Types.LabelmapToolOperationDataVolume;
-
-      const labelmapVolume = cs.cache.getVolume(segVolumeId);
-
-      const annotationUIDs = _getAnnotationsSelectedByToolNames(ROI_THRESHOLD_MANUAL_TOOL_IDS);
-
+    /**
+     * Fills a segment with the voxels of the selected rectangle ROIs whose PT
+     * and CT values are in the ranges of the configuration, or whose PT value
+     * is at least a fraction of the largest one. It replaces the mask, so it is
+     * refused, with one message, until each source that it reads is all there.
+     */
+    thresholdSegmentationByRectangleROITool: ({
+      segmentationId,
+      config,
+      segmentIndex,
+    }: {
+      segmentationId: string;
+      config: ThresholdConfig;
+      segmentIndex: number;
+    }) => {
+      const annotationUIDs = getAnnotationsSelectedByToolNames(RECTANGLE_THRESHOLD_TOOL_IDS);
       if (annotationUIDs.length === 0) {
-        uiNotificationService.show({
-          title: 'Commands Module',
-          message: 'No ROIThreshold Tool is Selected',
-          type: 'error',
-        });
+        notifyError('No ROIThreshold Tool is Selected');
         return;
       }
 
-      const { ptLower, ptUpper, ctLower, ctUpper } = getThresholdValues(
-        annotationUIDs,
-        ptDisplaySet,
-        config
-      );
-
-      const { imageIds: ptImageIds } = ptDisplaySet;
-
-      const ptVolumeInfo = cs.cache.getVolumeContainingImageId(ptImageIds[0]);
-
-      if (!ptVolumeInfo) {
-        uiNotificationService.error('No PT volume found');
+      // Never fall back to a data-only write when the pane has gone away.
+      const viewportId = viewportGridService.getActiveViewportId();
+      const viewport = getActiveViewport();
+      if (
+        !viewport ||
+        !segmentationService.checkAccess('edit', { segmentationId, segmentIndex }, viewportId)
+          .allowed
+      ) {
+        notifyError('Choose a segment you can edit in the active pane');
+        return;
+      }
+      const labelmapVolume = segmentationService.getLabelmapVolume(segmentationId);
+      if (!labelmapVolume) {
+        notifyError('The segmentation has no labelmap to threshold');
         return;
       }
 
-      const { imageIds: ctImageIds } = ctDisplaySet;
-      const ctVolumeInfo = cs.cache.getVolumeContainingImageId(ctImageIds[0]);
-
-      if (!ctVolumeInfo) {
-        uiNotificationService.error('No CT volume found');
+      const pt = getAssignedSeries(servicesManager.services, 'PT');
+      const mask = segmentationService.getSegmentation(segmentationId);
+      if (!pt || mask?.source?.displaySetId !== pt.displaySetInstanceUID) {
+        notifyError('Select a segmentation drawn on the current PET series');
+        return;
+      }
+      const ptVolume = getDisplaySetVolume(pt);
+      if (!ptVolume) {
+        notifyError('No PT volume found');
+        return;
+      }
+      // Only a range reads the values of the CT. A fraction of the PET maximum takes every one, so
+      // it needs no image of the CT, and no CT. Where there is one, the mask ends with its extent.
+      const readsCT = config.strategy === 'range';
+      const ctVolume = getDisplaySetVolume(getAssignedSeries(servicesManager.services, 'CT'));
+      if (readsCT && !ctVolume) {
+        notifyError('No CT volume found');
         return;
       }
 
-      const ptVolume = ptVolumeInfo.volume;
-      const ctVolume = ctVolumeInfo.volume;
+      const unreadable =
+        describeUnreadableSource(ptVolume, 'PET', annotationUIDs, viewport) ??
+        (readsCT ? describeUnreadableSource(ctVolume, 'CT', annotationUIDs, viewport) : undefined);
+      if (unreadable) {
+        notifyError(unreadable);
+        return;
+      }
+      if (getPetUnit(ptVolume.imageIds, ptVolume) === 'mixed') {
+        notifyError(
+          'The PET images are on different SUV scales. Use Reload Data in the PET SUV panel, then run the threshold'
+        );
+        return;
+      }
+
+      // The pane chooses the dimension group of a 4D PT.
+      const thresholds = getThresholdValues(annotationUIDs, ptVolume, config, viewport);
+      if (!thresholds) {
+        notifyError('Check the selected ROI and enter valid thresholds in the current PET units');
+        return;
+      }
+      const { ptLower, ptUpper, ctLower, ctUpper } = thresholds;
 
       return csTools.utilities.segmentation.rectangleROIThresholdVolumeByRange(
         annotationUIDs,
         labelmapVolume,
         [
           { volume: ptVolume, lower: ptLower, upper: ptUpper },
-          { volume: ctVolume, lower: ctLower, upper: ctUpper },
+          ...(ctVolume ? [{ volume: ctVolume, lower: ctLower, upper: ctUpper }] : []),
         ],
-        { overwrite: true, segmentIndex, segmentationId }
+        { overwrite: true, segmentIndex, segmentationId, viewport }
       );
     },
-    calculateTMTV: async ({ segmentations }) => {
-      const segmentationIds = segmentations.map(segmentation => segmentation.segmentationId);
+    setStartSliceForROIThresholdTool: () => setSliceOfSelectedROI('start'),
+    setEndSliceForROIThresholdTool: () => setSliceOfSelectedROI('end'),
 
-      const stats = await csTools.utilities.segmentation.computeMetabolicStats({
-        segmentationIds,
-        segmentIndex: 1,
-      });
-
-      segmentationService.setSegmentationGroupStats(segmentationIds, stats);
-      return stats;
-    },
-    exportTMTVReportCSV: async ({ segmentations, tmtv, config, options }) => {
-      const segReport = commandsManager.runCommand('getSegmentationCSVReport', {
-        segmentations,
-      });
-
-      let total_tlg = 0;
-      for (const segmentationId in segReport) {
-        const report = segReport[segmentationId];
-        const tlg = report['namedStats_lesionGlycolysis'];
-        total_tlg += tlg.value;
-      }
-      const additionalReportRows = [
-        { key: 'Total Lesion Glycolysis', value: { tlg: total_tlg.toFixed(4) } },
-        { key: 'Threshold Configuration', value: { ...config } },
-      ];
-
-      if (tmtv !== undefined) {
-        additionalReportRows.unshift({
-          key: 'Total Metabolic Tumor Volume',
-          value: { tmtv },
-        });
-      }
-
-      createAndDownloadTMTVReport(segReport, additionalReportRows, options);
-    },
-
-    setStartSliceForROIThresholdTool: () => {
-      const { viewport } = _getActiveViewportsEnabledElement();
-      // Native ("next") viewports have no getCamera; the slice-center focal point
-      // comes from the view reference. Bridged so both lanes work.
-      const focalPoint = getViewportFocalPoint(viewport);
-
-      // Native viewports may not resolve a focal point; writing undefined into the
-      // annotation would invalidate its ROI-threshold coordinates.
-      if (!focalPoint) {
-        return;
-      }
-
-      const selectedAnnotationUIDs = _getAnnotationsSelectedByToolNames(
-        ROI_THRESHOLD_MANUAL_TOOL_IDS
-      );
-
-      const annotationUID = selectedAnnotationUIDs[0];
-
-      const annotation = csTools.annotation.state.getAnnotation(annotationUID);
-
-      // set the current focal point
-      annotation.data.startCoordinate = focalPoint;
-      // IMPORTANT: invalidate the toolData for the cached stat to get updated
-      // and re-calculate the projection points
-      annotation.invalidated = true;
-      viewport.render();
-    },
-    setEndSliceForROIThresholdTool: () => {
-      const { viewport } = _getActiveViewportsEnabledElement();
-
-      const selectedAnnotationUIDs = _getAnnotationsSelectedByToolNames(
-        ROI_THRESHOLD_MANUAL_TOOL_IDS
-      );
-
-      const annotationUID = selectedAnnotationUIDs[0];
-
-      const annotation = csTools.annotation.state.getAnnotation(annotationUID);
-
-      // get the current focal point (bridged: native viewports use the view reference)
-      const focalPointToEnd = getViewportFocalPoint(viewport);
-      if (!focalPointToEnd) {
-        return;
-      }
-      annotation.data.endCoordinate = focalPointToEnd;
-
-      // IMPORTANT: invalidate the toolData for the cached stat to get updated
-      // and re-calculate the projection points
-      annotation.invalidated = true;
-
-      viewport.render();
-    },
     createTMTVRTReport: () => {
-      // get all Rectangle ROI annotation
-      const stateManager = csTools.annotation.state.getAnnotationManager();
-
-      const annotations = [];
-
-      Object.keys(stateManager.annotations).forEach(frameOfReferenceUID => {
-        const forAnnotations = stateManager.annotations[frameOfReferenceUID];
-        const ROIAnnotations = ROI_THRESHOLD_MANUAL_TOOL_IDS.reduce(
-          (annotations, toolName) => [...annotations, ...(forAnnotations[toolName] ?? [])],
-          []
+      const annotations = csTools.annotation.state
+        .getAnnotations()
+        .filter(annotation =>
+          ROI_THRESHOLD_MANUAL_TOOL_IDS.includes(annotation.metadata?.toolName)
         );
-
-        annotations.push(...ROIAnnotations);
-      });
+      if (!annotations.length) {
+        notifyError('No threshold ROI to export');
+        return;
+      }
 
       commandsManager.runCommand('exportRTReportForAnnotations', {
         annotations,
       });
     },
-    getSegmentationCSVReport: ({ segmentations }) => {
-      if (!segmentations || !segmentations.length) {
-        segmentations = segmentationService.getSegmentations();
-      }
-
-      const report = {};
-
-      for (const segmentation of segmentations) {
-        const { label, segmentationId, representationData } =
-          segmentation as csTools.Types.Segmentation;
-        const id = segmentationId;
-
-        const segReport = { id, label };
-
-        if (!representationData) {
-          report[id] = segReport;
-          continue;
-        }
-
-        const { cachedStats } = segmentation.segments[1] || {}; // Assuming we want stats from the first segment
-
-        if (cachedStats) {
-          Object.entries(cachedStats).forEach(([key, value]) => {
-            if (typeof value !== 'object') {
-              segReport[key] = value;
-            } else {
-              Object.entries(value).forEach(([subKey, subValue]) => {
-                const newKey = `${key}_${subKey}`;
-                segReport[newKey] = subValue;
-              });
-            }
-          });
-        }
-
-        const labelmapVolume =
-          segmentation.representationData[SegmentationRepresentations.Labelmap];
-
-        if (!labelmapVolume) {
-          report[id] = segReport;
-          continue;
-        }
-
-        const referencedVolume =
-          csTools.utilities.segmentation.getReferenceVolumeForSegmentation(segmentationId);
-
-        if (!referencedVolume) {
-          report[id] = segReport;
-          continue;
-        }
-
-        if (!referencedVolume.imageIds || !referencedVolume.imageIds.length) {
-          report[id] = segReport;
-          continue;
-        }
-
-        const firstImageId = referencedVolume.imageIds[0];
-        const instance = OHIF.classes.MetadataProvider.get('instance', firstImageId);
-
-        if (!instance) {
-          report[id] = segReport;
-          continue;
-        }
-
-        report[id] = {
-          ...segReport,
-          PatientID: instance.PatientID ?? '000000',
-          PatientName: formatPN(instance.PatientName),
-          StudyInstanceUID: instance.StudyInstanceUID,
-          SeriesInstanceUID: instance.SeriesInstanceUID,
-          StudyDate: instance.StudyDate,
-        };
-      }
-
-      return report;
-    },
     exportRTReportForAnnotations: ({ annotations }) => {
       dicomRTAnnotationExport(annotations);
     },
+    /** Sets the colormap of the PT that each fusion pane of the tool group shows. */
     setFusionPTColormap: ({ toolGroupId, colormap }) => {
       const toolGroup = toolGroupService.getToolGroup(toolGroupId);
 
@@ -416,20 +284,13 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
         return;
       }
 
-      const { viewportMatchDetails } = hangingProtocolService.getMatchDetails();
-
-      const ptDisplaySet = actions.getMatchingPTDisplaySet({
-        viewportMatchDetails,
-      });
-
-      if (!ptDisplaySet) {
-        return;
-      }
-
-      const fusionViewportIds = toolGroup.getViewportIds();
-
-      const viewports = [];
-      fusionViewportIds.forEach(viewportId => {
+      for (const viewportId of toolGroup.getViewportIds()) {
+        const ptDisplaySet = cornerstoneViewportService
+          .getViewportDisplaySets(viewportId)
+          .find(displaySet => displaySet.Modality === 'PT');
+        if (!ptDisplaySet) {
+          continue;
+        }
         commandsManager.runCommand('setViewportColormap', {
           viewportId,
           displaySetInstanceUID: ptDisplaySet.displaySetInstanceUID,
@@ -437,13 +298,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
             name: colormap,
           },
         });
-
-        viewports.push(cornerstoneViewportService.getCornerstoneViewport(viewportId));
-      });
-
-      viewports.forEach(viewport => {
-        viewport.render();
-      });
+        cornerstoneViewportService.getCornerstoneViewport(viewportId)?.render();
+      }
     },
   };
 
@@ -454,9 +310,6 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     setStartSliceForROIThresholdTool: {
       commandFn: actions.setStartSliceForROIThresholdTool,
     },
-    getMatchingPTDisplaySet: {
-      commandFn: actions.getMatchingPTDisplaySet,
-    },
     getPTMetadata: {
       commandFn: actions.getPTMetadata,
     },
@@ -466,17 +319,8 @@ const commandsModule = ({ servicesManager, commandsManager, extensionManager }: 
     thresholdSegmentationByRectangleROITool: {
       commandFn: actions.thresholdSegmentationByRectangleROITool,
     },
-    calculateTMTV: {
-      commandFn: actions.calculateTMTV,
-    },
-    exportTMTVReportCSV: {
-      commandFn: actions.exportTMTVReportCSV,
-    },
     createTMTVRTReport: {
       commandFn: actions.createTMTVRTReport,
-    },
-    getSegmentationCSVReport: {
-      commandFn: actions.getSegmentationCSVReport,
     },
     exportRTReportForAnnotations: {
       commandFn: actions.exportRTReportForAnnotations,

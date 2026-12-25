@@ -22,8 +22,14 @@ import hierarchicalListUtils from './hierarchicalListUtils';
 import progressTrackingUtils from './progressTrackingUtils';
 import isLowPriorityModality from './isLowPriorityModality';
 import { isImage } from './isImage';
-import isDisplaySetReconstructable from './isDisplaySetReconstructable';
-import sortInstancesByPosition from './sortInstancesByPosition';
+import isDisplaySetReconstructable, {
+  getSpacingIssue,
+  hasOrientation,
+  hasPixelMeasurements,
+  hasPosition,
+  reconstructionIssues,
+} from './isDisplaySetReconstructable';
+import sortInstancesByPosition, { hasImagePositions } from './sortInstancesByPosition';
 import imageIdToURI from './imageIdToURI';
 import debounce from './debounce';
 import roundNumber from './roundNumber';
@@ -35,6 +41,7 @@ import {
   sortStudy,
   sortStudySeries,
   sortStudyInstances,
+  sortImageInstances,
   sortDisplaySetsCopy,
   sortingCriteria,
   seriesSortCriteria,
@@ -66,6 +73,7 @@ import {
 } from './resolveBulkDataTags';
 
 import { downloadBlob, downloadUrl, downloadCsv, downloadDicom } from './downloadBlob';
+import { csvCell, csvRow } from './csv';
 
 // Commented out unused functionality.
 // Need to implement new mechanism for derived displaySets using the displaySetManager.
@@ -80,6 +88,7 @@ const utils = {
   sortStudy,
   sortStudySeries,
   sortStudyInstances,
+  sortImageInstances,
   sortDisplaySetsCopy,
   sortingCriteria,
   seriesSortCriteria,
@@ -115,6 +124,14 @@ const utils = {
   isLowPriorityModality,
   isImage,
   isDisplaySetReconstructable,
+  sortInstancesByPosition,
+  hasImagePositions,
+  // The checks isDisplaySetReconstructable applies, for messages that explain its answer.
+  hasPixelMeasurements,
+  hasOrientation,
+  hasPosition,
+  getSpacingIssue,
+  reconstructionIssues,
   debounce,
   roundNumber,
   toNumber,
@@ -132,6 +149,8 @@ const utils = {
   downloadUrl,
   downloadCsv,
   downloadDicom,
+  csvCell,
+  csvRow,
   resolveBulkDataTags,
   registerResolvedBulkDataTags,
   getResolvedBulkDataTags,
@@ -170,6 +189,7 @@ export {
   isImage,
   isDisplaySetReconstructable,
   sortInstancesByPosition,
+  hasImagePositions,
   imageIdToURI,
   debounce,
   roundNumber,
@@ -187,6 +207,8 @@ export {
   downloadUrl,
   downloadCsv,
   downloadDicom,
+  csvCell,
+  csvRow,
   resolveBulkDataTags,
   registerResolvedBulkDataTags,
   getResolvedBulkDataTags,

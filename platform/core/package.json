@@ -23,7 +23,8 @@
   ],
   "publishConfig": {
     "access": "public",
-    "module": "dist/ohif-core.umd.js"
+    "module": "dist/ohif-core.umd.js",
+    "types": "dist/types/index.d.ts"
   },
   "sideEffects": "false",
   "scripts": {
@@ -32,7 +33,8 @@
     "dev": "jest --watchAll",
     "dev:core": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
-    "build:package": "pnpm run build",
+    "build:types": "node ../../scripts/build-declarations.mjs",
+    "build:package": "pnpm run build && pnpm run build:types",
     "start": "pnpm run dev",
     "test:unit": "jest --watchAll",
     "test:unit:ci": "jest --ci --runInBand --collectCoverage"
@@ -42,12 +44,12 @@
     "@cornerstonejs/codec-libjpeg-turbo-8bit": "1.2.8",
     "@cornerstonejs/codec-openjpeg": "1.3.6",
     "@cornerstonejs/codec-openjph": "2.4.12",
-    "@cornerstonejs/core": "5.29.8",
-    "@cornerstonejs/dicom-image-loader": "5.29.8",
-    "@cornerstonejs/metadata": "5.29.8",
-    "@cornerstonejs/utils": "5.29.8",
+    "@cornerstonejs/core": "6.0.0-beta.33",
+    "@cornerstonejs/metadata": "6.0.0-beta.33",
+    "@cornerstonejs/utils": "6.0.0-beta.33",
     "cornerstone-math": "0.1.10",
-    "dicom-parser": "1.8.21"
+    "dicom-parser": "1.8.21",
+    "react": "^19.2.7"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
@@ -55,7 +57,6 @@
     "dicomweb-client": "0.10.4",
     "gl-matrix": "3.4.3",
     "immutability-helper": "3.1.1",
-    "isomorphic-base64": "1.0.2",
     "json5": "2.2.3",
     "lodash.clonedeep": "4.5.0",
     "lodash.isequal": "4.5.0",

@@ -34,7 +34,7 @@ type ExpectAnnotationStatsTextOptions = {
    */
   expectedPanelSecondaryLines?: string[];
   /**
-   * Extra assertions on the raw cachedStats / annotation state.
+   * Extra assertions on the raw measurements / annotation state.
    */
   assertStats?: (stats: TargetStats, annotation: AnnotationStats) => void;
 };
@@ -108,7 +108,7 @@ export async function expectAnnotationLabelText({
 
 /**
  * Asserts computed measurement stat text across the panel detail lines and the
- * viewport SVG text rendered from cachedStats.
+ * viewport SVG text rendered from the measurement results.
  *
  * Caller must open the measurements panel before calling this helper:
  *   await rightPanelPageObject.measurementsPanel.select();
@@ -133,7 +133,10 @@ export async function expectAnnotationStatsText({
   });
 
   const stats = annotation.firstTargetStats;
-  expect(stats, `Expected cachedStats on annotation ${annotation.annotationUID}`).toBeDefined();
+  expect(
+    stats,
+    `Expected measurement results on annotation ${annotation.annotationUID}`
+  ).toBeDefined();
 
   const measurementRow =
     rightPanelPageObject.measurementsPanel.panel.nthMeasurement(measurementIndex);

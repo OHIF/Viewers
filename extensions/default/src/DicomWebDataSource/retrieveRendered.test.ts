@@ -119,16 +119,15 @@ describe('retrieveRendered', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:rendered');
   });
 
-  it('resolves directURL through the datasource retrieve API', async () => {
+  it('returns a caller-provided URL without creating or owning a blob', async () => {
     const renderedURL = getRenderedURL({
       config: { wadoRoot: 'https://example.com/dicomweb' },
       getAuthorizationHeader: () => ({}),
-      retrieve: {
-        directURL: jest.fn().mockResolvedValueOnce('https://example.com/dicomweb/rendered'),
-      },
     });
 
-    await expect(renderedURL({ instance: {} })).resolves.toEqual({
+    await expect(
+      renderedURL({ instance: {}, url: 'https://example.com/dicomweb/rendered' })
+    ).resolves.toEqual({
       url: 'https://example.com/dicomweb/rendered',
     });
   });

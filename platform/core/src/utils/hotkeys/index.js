@@ -11,4 +11,9 @@ pausePlugin(Mousetrap);
 // behaviour should win.
 allowNativeKeysPlugin(Mousetrap);
 
-export default Mousetrap;
+// mousetrap has no types. Exported through a const, its declaration is
+// `any`; exported as the import itself, TypeScript writes a declaration that
+// names the import without importing it.
+const hotkeys = Mousetrap;
+
+export default hotkeys;

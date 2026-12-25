@@ -23,7 +23,8 @@ const GETTER_FILES = {
   viewport: ['src/getViewportModule.tsx', 'src/viewports/ExampleViewport.tsx'],
   panel: ['src/getPanelModule.tsx', 'src/panels/ExamplePanel.tsx'],
   commands: ['src/commandsModule.ts'],
-  sopClassHandler: ['src/getSopClassHandlerModule.ts'],
+  // The handler's split rule ships as a customization module entry.
+  sopClassHandler: ['src/getSopClassHandlerModule.ts', 'src/getCustomizationModule.ts'],
   toolbar: ['src/getToolbarModule.tsx'],
   hangingProtocol: ['src/getHangingProtocolModule.ts'],
 };
@@ -35,6 +36,10 @@ const GETTER_NAMES = {
   sopClassHandler: 'getSopClassHandlerModule',
   toolbar: 'getToolbarModule',
   hangingProtocol: 'getHangingProtocolModule',
+};
+// Getters a module key wires besides its own.
+const EXTRA_GETTERS = {
+  sopClassHandler: ['getCustomizationModule'],
 };
 
 function tmp() {
@@ -159,7 +164,9 @@ test('standalone extension, default module selection (viewport)', () => {
     for (const rel of GETTER_FILES[key]) {
       assert.ok(!exists(dir, rel), `unselected-module file ${rel} must be deleted`);
     }
-    assert.ok(!index.includes(GETTER_NAMES[key]), `index.tsx must not reference ${GETTER_NAMES[key]}`);
+    for (const getter of [GETTER_NAMES[key], ...(EXTRA_GETTERS[key] ?? [])]) {
+      assert.ok(!index.includes(getter), `index.tsx must not reference ${getter}`);
+    }
   }
   assert.ok(!exists(dir, 'src/panels'), 'emptied module dirs are pruned');
   assert.ok(!index.includes('<ohif-module:'), 'marker lines must be stripped');
@@ -183,10 +190,46 @@ test('standalone extension with all six modules keeps every getter', () => {
     for (const rel of GETTER_FILES[key]) {
       assert.ok(exists(dir, rel), `missing ${rel}`);
     }
-    assert.ok(index.includes(GETTER_NAMES[key]), `index.tsx must wire ${GETTER_NAMES[key]}`);
+    for (const getter of [GETTER_NAMES[key], ...(EXTRA_GETTERS[key] ?? [])]) {
+      // Imported, and a property of the extension object.
+      assert.ok(index.includes(`import ${getter} from`), `index.tsx must import ${getter}`);
+      assert.match(index, new RegExp(`^\\s+${getter},$`, 'm'), `index.tsx must wire ${getter}`);
+    }
   }
   assert.ok(!index.includes('<ohif-module:'), 'marker lines must be stripped');
   assertNoTokens(dir);
+});
+
+test('the extension examples target the current viewport and display set contracts', () => {
+  const parent = tmp();
+  scaffold([
+    'contract-ext',
+    '-t',
+    'extension',
+    '--modules',
+    ALL_MODULES.join(','),
+    '-y',
+    '--dir',
+    parent,
+  ]);
+  const dir = path.join(parent, 'contract-ext');
+  const read = rel => fs.readFileSync(path.join(dir, rel), 'utf8');
+
+  // The grid waits for every pane to report that it shows its display sets.
+  assert.match(read('src/viewports/ExampleViewport.tsx'), /onViewportReady\?\.\(\)/);
+
+  // The display set service gives split-rule display sets to the handler that
+  // declares the rule's handler name, and never calls getDisplaySetsFromSeries.
+  const handler = read('src/getSopClassHandlerModule.ts');
+  assert.match(handler, /handlerNames: \[HANDLER_NAME\]/);
+  assert.match(handler, /^\s+extendDisplaySet,$/m);
+  assert.match(handler, /handler: HANDLER_NAME,/);
+  assert.doesNotMatch(handler, /getDisplaySetsFromSeries\s*[(,:=]/);
+  // The rule reaches a mode through a customization module entry, which the
+  // comment names by its substituted id.
+  const customization = read('src/getCustomizationModule.ts');
+  assert.match(customization, /name: 'exampleDisplaySetRule'/);
+  assert.ok(customization.includes("'contract-ext.customizationModule.exampleDisplaySetRule'"));
 });
 
 test('--modules also accepts spaces, as PowerShell passes an unquoted list', () => {
@@ -298,6 +341,11 @@ test('standalone mode scaffold: TS entry, no CSS or Tailwind, no React toolchain
   // extensionDependencies uses the same range as the package.json peers.
   assert.ok(stampedIndex.includes(`'@ohif/extension-default': '${hostRange}'`));
   assert.ok(stampedIndex.includes(`'@ohif/extension-cornerstone': '${hostRange}'`));
+  // The default extension's image handler is `image` (it was `stack`), and the
+  // services tear down their own state after onModeExit.
+  assert.ok(stampedIndex.includes("'@ohif/extension-default.sopClassHandlerModule.image'"));
+  assert.ok(!stampedIndex.includes('sopClassHandlerModule.stack'));
+  assert.ok(!/Service\.destroy\(\)/.test(stampedIndex), 'onModeExit must not destroy services');
 
   // Runtime descriptor guidance: modes have no styles entry.
   assert.ok(stdout.includes('under "modes"'), stdout);

@@ -57,9 +57,11 @@ import StudyMeasurements from '../components/StudyMeasurements';
  *```
  */
 export default function PanelMeasurement(props): React.ReactNode {
-  const { measurementFilter, emptyComponent: EmptyComponent, children } = props;
+  const { measurementFilter, viewportId, emptyComponent: EmptyComponent, children } = props;
 
-  const displayMeasurements = useMeasurements({ measurementFilter });
+  // Without a viewportId: every stored measurement, hidden ones included.
+  // With one: what that pane lists under its collections and scope.
+  const displayMeasurements = useMeasurements({ measurementFilter, viewportId });
 
   if (!displayMeasurements.length) {
     return EmptyComponent ? (

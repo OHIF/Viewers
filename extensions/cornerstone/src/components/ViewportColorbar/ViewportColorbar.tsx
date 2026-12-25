@@ -4,11 +4,9 @@ import { useSystem, useViewportElement, useViewportSize } from '@ohif/core';
 import {
   ColorbarPositionType,
   TickPositionType,
-  ColorbarCustomization,
   TickStyleType,
   ContainerStyleType,
 } from '../../types/Colorbar';
-import { ColorbarRangeTextPosition } from '@cornerstonejs/tools/utilities/voi/colorbar/enums/ColorbarRangeTextPosition';
 
 const { ViewportColorbar: CornerstoneViewportColorbar } = utilities.voi.colorbar;
 
@@ -18,7 +16,6 @@ type ColorbarProps = {
   colormap?: any;
   colormaps: any[];
   activeColormapName: string;
-  volumeId?: string;
   position: ColorbarPositionType;
   tickPosition: TickPositionType;
   tickStyles?: TickStyleType;
@@ -28,6 +25,19 @@ type ColorbarProps = {
 
 export const isHorizontal = (position: ColorbarPositionType): boolean =>
   position === 'top' || position === 'bottom';
+
+// Cornerstone requires tick labels to sit on a long edge of the bar.
+function tickSide(position: ColorbarPositionType, preferred?: TickPositionType) {
+  const { Top, Bottom, Left, Right } = utilities.voi.colorbar.Enums.ColorbarRangeTextPosition;
+  if (isHorizontal(position)) {
+    if (preferred === 'top') return Top;
+    if (preferred === 'bottom') return Bottom;
+    return position === 'top' ? Bottom : Top;
+  }
+  if (preferred === 'left') return Left;
+  if (preferred === 'right') return Right;
+  return position === 'left' ? Right : Left;
+}
 
 /**
  * ViewportColorbar Component
@@ -39,7 +49,6 @@ function ViewportColorbar({
   displaySetInstanceUID,
   colormaps,
   activeColormapName,
-  volumeId,
   position,
   tickPosition,
   tickStyles,
@@ -58,27 +67,13 @@ function ViewportColorbar({
   const { height, width } = useViewportSize(viewportId);
 
   // Memoize colorbar customization to prevent rerenders from unrelated customization changes
-  const colorbarCustomization = customizationService.getCustomization(
-    'cornerstone.colorbar'
-  ) as unknown as ColorbarCustomization;
-
-  let tickPos = tickPosition;
-  if (position === 'left' || position === 'right') {
-    tickPos = position === 'left' ? 'right' : 'left';
-  } else {
-    tickPos = position === 'top' ? 'bottom' : 'top';
-  }
-  const appropriateTickPosition = tickPos;
+  const colorbarCustomization = customizationService.getCustomization('cornerstone.colorbar');
 
   const positionTickStyles = colorbarCustomization?.positionTickStyles?.[position];
 
-  const positionStylesFromConfig = colorbarCustomization?.positionStyles?.[position] || {};
+  const appropriateTickPosition = tickSide(position, positionTickStyles?.position ?? tickPosition);
 
-  const mergedTickStyles = {
-    ...(colorbarCustomization?.tickStyles || {}),
-    ...(positionTickStyles?.style || {}),
-    ...(tickStyles || {}),
-  };
+  const positionStylesFromConfig = colorbarCustomization?.positionStyles?.[position] || {};
 
   const colorbarId = `Colorbar-${viewportId}-${displaySetInstanceUID}`;
 
@@ -91,16 +86,22 @@ function ViewportColorbar({
       return;
     }
 
-    // Using stable references from memoized values
+    const mergedTickStyles = {
+      ...(colorbarCustomization?.tickStyles || {}),
+      ...(positionTickStyles?.style || {}),
+      ...(tickStyles || {}),
+    };
+
     const csColorbar = new CornerstoneViewportColorbar({
       id: colorbarId,
       element: viewportElement,
       container: containerEl,
       colormaps: colormaps,
       activeColormapName: activeColormapName,
-      volumeId,
+      // This widget still names its display-set selector volumeId in 6.0.
+      volumeId: displaySetInstanceUID,
       ticks: {
-        position: appropriateTickPosition as ColorbarRangeTextPosition,
+        position: appropriateTickPosition,
         style: mergedTickStyles,
       },
     });
@@ -115,10 +116,11 @@ function ViewportColorbar({
     displaySetInstanceUID,
     colormaps,
     activeColormapName,
-    volumeId,
     colorbarId,
     appropriateTickPosition,
-    mergedTickStyles,
+    colorbarCustomization,
+    positionTickStyles,
+    tickStyles,
     viewportElement,
     containerEl,
   ]);
@@ -126,6 +128,8 @@ function ViewportColorbar({
   if (!height || !width) {
     return null;
   }
+
+  const horizontal = isHorizontal(position);
 
   return (
     <div
@@ -138,9 +142,20 @@ function ViewportColorbar({
         display: 'flex',
         alignItems: 'center',
         pointerEvents: 'auto',
-        minWidth: isHorizontal(position) ? width / 2.5 : '17px',
-        minHeight: isHorizontal(position) ? '20px' : numColorbars === 1 ? height / 3 : height / 4,
-        height: '1px', // sometimes flex items with min-height need a starting point for its height calculation
+        // A horizontal bar takes two fifths of the pane; a vertical one takes a
+        // third, or a quarter when two share the column. A bar takes less when
+        // the controls around it leave it a smaller slot, as they keep clear of
+        // the scrollbar and the corners of a small pane (see
+        // AdvancedRenderingControls), but never less than 20px: a horizontal bar
+        // is 20px tall and a vertical one 17px wide, and Cornerstone draws a bar
+        // that is narrower than it is tall as a vertical one.
+        width: horizontal ? width / 2.5 : undefined,
+        maxWidth: horizontal ? '100%' : undefined,
+        minWidth: horizontal ? '20px' : '17px',
+        minHeight: '20px',
+        // A horizontal bar takes the height of its min-height: sometimes flex
+        // items with min-height need a starting point for its height calculation.
+        height: horizontal ? '1px' : numColorbars === 1 ? height / 3 : height / 4,
         ...positionStylesFromConfig,
       }}
     ></div>

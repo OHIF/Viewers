@@ -110,6 +110,12 @@ dedupe aliases, no matter what your plugin folder carries:
 - `react-i18next`
 - `loglevel`
 - `@dcmjs-org/core`
+- `@ohif/i18n`
+- `dcmjs`
+- `gl-matrix`
+
+`@ohif/extension-default` and `@ohif/extension-cornerstone` resolve to the
+host's copies through their own `pluginConfig.json` entries.
 
 These aliases are exact-match (a trailing `$` on the specifier), so bare imports
 snap to the host copy while **deep subpath imports** (for example
@@ -118,8 +124,11 @@ package's `exports` map.
 
 Consequences for your plugin:
 
-- **Do not install `react`, `react-dom`, `@ohif/*`, or `@cornerstonejs/*` into
-  your plugin folder.** Declare them as `peerDependencies` instead.
+- **Never put `react`, `react-dom`, `@ohif/*` or `@cornerstonejs/*` in your
+  plugin's `dependencies`.** Declare them as `peerDependencies`. As
+  devDependencies (React for the template's tests, the host's packages for
+  [typed OHIF APIs](#typed-ohif-apis-optional)) they serve tests and types
+  only.
 - Keep `autoInstallPeers: false` in your plugin's `pnpm-workspace.yaml`
   (packages created with [`create-ohif`](./create-ohif.md) include it; pnpm 12
   ignores the older `auto-install-peers` line in `.npmrc`) so a `pnpm install`
@@ -132,9 +141,66 @@ subpath. A plugin-local `react-dom` imported through `react-dom/client` can
 still duplicate React and produce an "Invalid hook call". The same residual
 applies to packages outside the settled list, such as
 `@cornerstonejs/dicom-image-loader` and `@ohif/ui`. `pnpm plugin doctor`
-(below) warns when your checkout's `node_modules` carries any host-singleton
-package.
+(below) names each subpath import in your `src/` that reaches a copy of a
+listed package in your checkout's `node_modules`.
 :::
+
+## Typed OHIF APIs (optional)
+
+A plugin made with [`create-ohif`](./create-ohif.md) type-checks without any
+`@ohif/*` package, so `servicesManager` and the services are untyped. To type
+them, install the host's packages as exact devDependencies, at the versions of
+the OHIF release your checkout is on:
+
+```bash
+OHIF=x.y.z  # the @ohif/core version of that release
+pnpm add -D -E @ohif/core@$OHIF @ohif/ui-next@$OHIF \
+  @ohif/extension-default@$OHIF @ohif/extension-cornerstone@$OHIF
+# Cornerstone3D at the version that @ohif/core pins
+CS=$(node -p "require('@ohif/core/package.json').peerDependencies['@cornerstonejs/core']")
+pnpm add -D -E @cornerstonejs/core@$CS @cornerstonejs/tools@$CS \
+  @cornerstonejs/metadata@$CS @cornerstonejs/utils@$CS
+```
+
+A mode also needs `@types/react@19.2.17`, which the extension template already
+has. Then add `src/ohif.d.ts`, which puts the services of
+`@ohif/extension-cornerstone` on `servicesManager.services` in every file, and
+type the host objects with the global `withAppTypes` (see
+[Global Types](./types.md)):
+
+```ts title="src/ohif.d.ts"
+import type {} from '@ohif/extension-cornerstone/types';
+```
+
+```ts
+export default function getPanelModule({ servicesManager }: withAppTypes) {
+  const { displaySetService, cornerstoneViewportService } = servicesManager.services;
+  // ...
+}
+```
+
+- **Types only.** The plugin's own build still leaves the host's packages
+  external; `dist/index.umd.js` is the same with or without these
+  devDependencies.
+- **The host's exact versions.** Another Cornerstone3D version is a second copy
+  whose types do not match the ones the services return. A checkout between
+  releases has no published packages that match it.
+- **`autoInstallPeers: false` stays.** These packages are what the types need.
+- **Bare imports only.** Bare imports of these packages still reach the host's
+  copy: the list above aliases the `@ohif/core`, `@ohif/ui-next` and
+  Cornerstone3D ones, and the two extensions resolve through their
+  `pluginConfig.json` entries. A subpath import (`@cornerstonejs/core/utilities`,
+  `@ohif/ui-next/lib/utils`) now resolves to your local copy, and a runtime
+  build has no host global for it either, so `pnpm build` stops on one.
+  Type-only imports (`import type`) are erased and stay fine.
+- **`@ohif/i18n` and `gl-matrix` are optional.** Cornerstone3D brings the
+  `gl-matrix` types. For translations, `i18next` is the instance `@ohif/i18n`
+  exports; install it at the version `@ohif/i18n` pins. To import `@ohif/i18n`
+  itself, install it at the same version as the others, together with that
+  `i18next` (without it, its default export is `any`). All of these are in the
+  list above, so bare imports of them reach the host's copies.
+- `pnpm plugin doctor` accepts these local copies. It warns about a subpath
+  import that reaches one, and about a host package in `dependencies`.
 
 ## Styling with Tailwind
 
@@ -186,8 +252,9 @@ pnpm plugin unlink @my-org/my-extension
 ```
 
 `pnpm plugin doctor` re-runs the health check on demand: it verifies each
-declared plugin's `@ohif/core` peer range against the host and warns about the
-plugin-local singleton copies described above.
+declared plugin's `@ohif/core` peer range against the host and, for a
+`directory` plugin, warns about a subpath import that reaches the plugin's own
+copy of a listed package and about a host package in its `dependencies`.
 
 ## Verify your setup
 
@@ -205,10 +272,13 @@ A quick three-step check that the wiring is correct:
 
 ## Troubleshooting
 
-- **"Invalid hook call"** — your plugin folder carries its own `react`/`react-dom`
-  copy (often via `react-dom/client`). Remove the local install and declare
-  React as a `peerDependency`; keep `autoInstallPeers: false` in your plugin's
-  `pnpm-workspace.yaml`.
+- **"Invalid hook call"** — a second React reached the page: usually a subpath
+  import such as `react-dom/client` that loaded your checkout's own `react-dom`
+  (the template installs React as a devDependency for its tests; bare `react`,
+  `react-dom` and `react/jsx-runtime` imports still reach the host's copy).
+  `pnpm plugin doctor` names the import; use the bare entry points instead.
+  Keep React in `peerDependencies` (never `dependencies`) and
+  `autoInstallPeers: false` in your plugin's `pnpm-workspace.yaml`.
 - **Components render unstyled** — your class-bearing files are not under the
   declared `<directory>/src/`, or the `directory` path has a typo. Fix the path
   or move the files under `src/`.

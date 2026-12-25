@@ -79,7 +79,7 @@
   "Opacity": "Test Opacity",
   "Image opacity settings": "Test Image opacity settings",
   "Colorbar": "Test Colorbar",
-  "Enable position synchronization on stack viewports": "Test Enable position synchronization on stack viewports",
+  "Enable position synchronization on planar viewports": "Test Enable position synchronization on planar viewports",
   "Show Reference Lines": "Test Show Reference Lines",
   "Toggle Image Overlay": "Test Toggle Image Overlay",
   "Calibration Line": "Test Calibration Line",

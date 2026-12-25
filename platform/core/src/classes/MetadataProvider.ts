@@ -11,12 +11,19 @@ import toNumber from '../utils/toNumber';
 const { calibratedPixelSpacingMetadataProvider, getPixelSpacingInformation } = utilities;
 const { getUriModule, combineFrameInstance, dicomSplit } = csMetadataUtilities;
 
+// Exported for its type only: the declaration of the public
+// `classes.MetadataProvider` (an instance) names this class.
+export type { MetadataProvider };
+
+// WADO-URI and local image ids already share one metadata key across frame
+// queries. In WADO-RS the frame number is part of the path. Keep any query.
+function allFramesKey(uri: string): string {
+  return uri.replace(/\/frames\/\d+(?=$|[?#])/, '/frames/*');
+}
+
 class MetadataProvider {
   private readonly imageURIToUIDs: Map<string, any> = new Map();
-  // Can be used to store custom metadata for a specific type.
-  // For instance, the scaling metadata for PET can be stored here
-  // as type "scalingModule"
-  private readonly customMetadata: Map<string, any> = new Map();
+  private readonly customMetadata = new Map<string, Map<string, unknown>>();
 
   addImageIdToUIDs(imageId, uids) {
     if (!imageId) {
@@ -30,13 +37,13 @@ class MetadataProvider {
     this.imageURIToUIDs.set(imageURI, uids);
   }
 
-  addCustomMetadata(imageId, type, metadata) {
-    const imageURI = baseImageURIForMetadata(imageId);
+  /** An instance-wide default can be overridden by a frame-specific entry. */
+  addCustomMetadata(imageId: string, type: string, metadata: unknown, { allFrames = false } = {}) {
+    const uri = baseImageURIForMetadata(imageId);
     if (!this.customMetadata.has(type)) {
-      this.customMetadata.set(type, {});
+      this.customMetadata.set(type, new Map());
     }
-
-    this.customMetadata.get(type)[imageURI] = metadata;
+    this.customMetadata.get(type).set(allFrames ? allFramesKey(uri) : uri, metadata);
   }
 
   _getInstance(imageId) {
@@ -93,16 +100,17 @@ class MetadataProvider {
     }
     const instance = this._getInstance(imageId);
 
-    if (query === INSTANCE) {
+    if (query === INSTANCE && instance) {
       return instance;
     }
 
     // check inside custom metadata
-    if (this.customMetadata.has(query)) {
-      const customMetadata = this.customMetadata.get(query);
-      const imageURI = baseImageURIForMetadata(imageId);
-      if (customMetadata[imageURI]) {
-        return customMetadata[imageURI];
+    const entries = this.customMetadata.get(query);
+    if (entries) {
+      const uri = baseImageURIForMetadata(imageId);
+      const value = entries.get(uri) ?? entries.get(allFramesKey(uri));
+      if (value !== undefined) {
+        return value;
       }
     }
 
@@ -490,6 +498,9 @@ class MetadataProvider {
   getUIDsFromImageID(imageId) {
     if (imageId.startsWith('wadors:')) {
       const strippedImageId = imageId.split('/studies/')[1];
+      if (!strippedImageId) {
+        return undefined;
+      }
       const splitImageId = strippedImageId.split('/');
 
       return {
@@ -631,8 +642,8 @@ const WADO_IMAGE_LOADER = {
       isDefaultValueSetForColumnCosine = true;
     }
 
-    const imagePositionPatient =
-      (ImagePositionPatient?.length && toNumber(ImagePositionPatient)) || [0, 0, 0];
+    const imagePositionPatient = (ImagePositionPatient?.length &&
+      toNumber(ImagePositionPatient)) || [0, 0, 0];
     if (!ImagePositionPatient?.length) {
       usingDefaultValues = true;
     }
@@ -655,6 +666,7 @@ const WADO_IMAGE_LOADER = {
       rowPixelSpacing: rowPixelSpacing ? toNumber(rowPixelSpacing) : null,
       columnPixelSpacing: columnPixelSpacing ? toNumber(columnPixelSpacing) : null,
       usingDefaultValues,
+      hasPixelSpacing: !!PixelSpacing?.length,
     };
   },
 };

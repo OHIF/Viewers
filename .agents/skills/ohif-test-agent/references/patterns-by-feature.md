@@ -50,23 +50,27 @@ Panel access: `rightPanelPageObject.toggle()` → `.measurementsPanel.select()` 
 
 Two ways to open: `activeViewport.normalizedClickAt([{...}], 'right')` on an empty area, or `activeViewport.nthAnnotation(0).contextMenu.open()` on a drawn annotation. Then `DOMOverlayPageObject.viewport.annotationContextMenu.addLabel|delete.click()`.
 
-## 6. Labelmap segmentation (SEG) hydration
+## 6. Reviewing and editing SEG
 
-**Seed:** `tests/SEGHydration.spec.ts`, `tests/SEGHydrationThenMPR.spec.ts`
+**Seeds** include `tests/SEGOpensReadOnly.spec.ts`,
+`tests/SEGReadOnlyAcrossLayouts.spec.ts` and
+`tests/SEGEditCopyPaintsOnlyTheCopy.spec.ts`.
 
-Flow: `leftPanelPageObject.loadSeriesByModality('SEG')` → `waitForTimeout(3000)` → `DOMOverlayPageObject.viewport.segmentationHydration.yes.click()`. Often pokes Cornerstone state directly via `page.evaluate(() => window.cornerstone...)` for zoom/render.
+Open the SEG thumbnail. Verify the read-only original and its overlay.
+Use Load on the findings badge, then check that edits leave the original's
+voxel count unchanged.
 
 ## 7. Contour segmentation (RTSTRUCT) + interactions
 
 **Seeds:**
-- Hydration: `tests/RTHydration.spec.ts`
+- Review: `tests/RTOpensReadOnlyContours.spec.ts`
 - Rename: `tests/ContourSegmentRename.spec.ts`
 - Navigation between segments: `tests/ContourSegNavigation.spec.ts`
 - Duplicate: `tests/ContourSegmentDuplicate.spec.ts`
 - Visibility: `tests/ContourSegmentToggleVisibility.spec.ts`
 - Locking: `tests/ContourSegLocking.spec.ts`
 
-Pattern: load RTSTRUCT series → hydrate → use `rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(i)` / `.segmentByText('Small Sphere')` and their `.actions.rename|delete`, or the segment's `.click()` to jump.
+Pattern: open the series with `openEditableContours` from `tests/utils/contourStructureSet`, then use `rightPanelPageObject.contourSegmentationPanel.panel.nthSegment(i)` / `.segmentByText('Small Sphere')` and their `.actions.rename|delete`, or the segment's `.click()` to jump.
 
 ## 8. Labelmap segmentation editing (brush / eraser / threshold)
 
@@ -110,11 +114,12 @@ Open with `mainToolbarPageObject.moreTools.tagBrowser.click()`, then interact vi
 
 These are the rare specs that use `page.goto(...)` directly instead of `visitStudy()` — because they test error states or non-study pages. `notFoundStudyPageObject` gives you `errorMessage`, `returnMessage`, `studyListLink`.
 
-## 15. SR (Structured Report) hydration
+## 15. SR review and revision
 
-**Seeds:** `tests/SRHydration.spec.ts`, `tests/SRHydrationThenReload.spec.ts`
-
-Same shape as SEG hydration but load via `loadSeriesByModality('SR')`.
+Use `tests/SRNavigation.spec.ts` for navigation and `tests/SRReopen.spec.ts`
+for editing and reopening. `openReport` in `tests/utils/structuredReport.ts`
+checks the original collection and returns a `load` action. The badge that it
+returns also has `close`, which returns the pane to what it showed before.
 
 ## Feature area not listed above? (no existing seed)
 
@@ -144,6 +149,6 @@ viewport effect (activate Zoom, drag, screenshot the zoom). Add the Zoom button 
 
 - **`subscribeToMeasurementAdded`** (`tests/FreehandROI.spec.ts`) — for async "was a measurement actually added?" assertions. Always `try { ... } finally { await measurementAdded.unsubscribe() }`.
 - **`attemptAction`** (`tests/3DOnly.spec.ts`) — retry flaky setup (3D render, heavy layout change) without silencing real failures.
-- **`addOHIFConfiguration`** (`tests/RTHydrationDisableConfirmation.spec.ts`) — pre-load config overrides before `visitStudy`.
+- **`addOHIFConfiguration`** (`tests/MeasurementPermissions.spec.ts`) — pre-load config overrides before `visitStudy`.
 - **`page.evaluate(() => window.services...)`** — used in several SEG/SR specs to set customizations or poke viewport state. Treat as an escape hatch, not a default.
 - **`expect.toPass({ timeout })`** — wrap flaky assertions (common for jump-to-measurement tests where rendering settles asynchronously).

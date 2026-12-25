@@ -1,5 +1,5 @@
 import toNumber from './toNumber';
-import sortInstancesByPosition from './sortInstancesByPosition';
+import sortInstancesByPosition, { hasImagePositions } from './sortInstancesByPosition';
 
 // TODO: Is 10% a reasonable spacingTolerance for spacing?
 const spacingTolerance = 0.2;
@@ -32,8 +32,6 @@ export default function isDisplaySetReconstructable(instances, appConfig) {
       return { value: false };
     }
   }
-  // We used to check is reconstructable modalities here, but the logic is removed
-  // in favor of the calculation by metadata (orientation and positions)
 
   // Can't reconstruct if we only have one image.
   if (!isMultiframe && definedInstances.length === 1) {
@@ -41,7 +39,7 @@ export default function isDisplaySetReconstructable(instances, appConfig) {
   }
 
   // Can't reconstruct if all instances don't have the ImagePositionPatient.
-  if (!isMultiframe && !definedInstances.every(instance => instance.ImagePositionPatient?.length)) {
+  if (!isMultiframe && !hasImagePositions(definedInstances)) {
     return { value: false };
   }
 
@@ -197,7 +195,7 @@ function processSingleframe(instances) {
         imagePositionPatient,
         previousImagePositionPatient
       );
-      const spacingIssue = _getSpacingIssue(spacingBetweenFrames, averageSpacingBetweenFrames);
+      const spacingIssue = getSpacingIssue(spacingBetweenFrames, averageSpacingBetweenFrames);
 
       if (spacingIssue) {
         const issue = spacingIssue.issue;
@@ -239,7 +237,7 @@ function _isSameOrientation(iop1, iop2) {
  *
  * @returns {Object} An object containing the issue and extra information if necessary.
  */
-function _getSpacingIssue(spacing, averageSpacing) {
+function getSpacingIssue(spacing, averageSpacing) {
   const equalWithinTolerance =
     Math.abs(spacing - averageSpacing) < averageSpacing * spacingTolerance;
 
@@ -329,7 +327,6 @@ function getPerFramePositions(multiFrameInstance) {
   return new Array(frameCount).fill(sharedPosition);
 }
 
-const constructableModalities = ['MR', 'CT', 'PT', 'NM'];
 const reconstructionIssues = {
   MISSING_FRAMES: 'missingframes',
   IRREGULAR_SPACING: 'irregularspacing',
@@ -341,10 +338,9 @@ export {
   hasPosition,
   isNMReconstructable,
   _isSameOrientation,
-  _getSpacingIssue,
+  getSpacingIssue,
   _getPerpendicularDistance,
   hasSingleSpatialLocation,
   getPerFramePositions,
   reconstructionIssues,
-  constructableModalities,
 };

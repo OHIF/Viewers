@@ -30,6 +30,9 @@
   },
   "peerDependencies": {
     "@ohif/core": "workspace:*",
+    "@ohif/extension-cornerstone": "workspace:*",
+    "@ohif/extension-default": "workspace:*",
+    "@ohif/i18n": "workspace:*",
     "@ohif/ui-next": "workspace:*",
     "dcmjs": "1.1.0",
     "dicom-parser": "1.8.21",
@@ -38,10 +41,14 @@
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
-    "@cornerstonejs/utils": "5.29.8",
+    "@cornerstonejs/adapters": "6.0.0-beta.33",
+    "@cornerstonejs/core": "6.0.0-beta.33",
+    "@cornerstonejs/tools": "6.0.0-beta.33",
+    "@cornerstonejs/utils": "6.0.0-beta.33",
     "classnames": "2.5.1"
   },
   "devDependencies": {
+    "@cornerstonejs/calculate-suv": "1.1.0",
     "cross-env": "7.0.3"
   }
 }

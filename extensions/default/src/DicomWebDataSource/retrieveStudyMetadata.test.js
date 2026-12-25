@@ -1,4 +1,5 @@
 import {
+  retrieveStudyMetadata,
   deleteStudyMetadataPromise,
   _getStudyMetadataPromiseCache,
 } from './retrieveStudyMetadata.js';
@@ -62,6 +63,26 @@ describe('deleteStudyMetadataPromise', () => {
     deleteStudyMetadataPromise(STUDY);
 
     expect(cache.has(STUDY)).toBe(false);
+  });
+
+  it('a late failure of the removed request does not remove the newer one', async () => {
+    let fail = _error => {};
+    const client = {
+      retrieveStudyMetadata: jest
+        .fn()
+        .mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+        .mockResolvedValue([{}]),
+    };
+    const load = () => retrieveStudyMetadata(client, STUDY, false);
+    const removed = load().catch(({ message }) => message);
+    deleteStudyMetadataPromise(STUDY);
+    const newer = load();
+
+    fail(new Error('503'));
+
+    await expect(removed).resolves.toBe('503');
+    expect(load()).toBe(newer);
+    await expect(newer).resolves.toEqual([{}]);
   });
 
   it('does nothing without a study', () => {

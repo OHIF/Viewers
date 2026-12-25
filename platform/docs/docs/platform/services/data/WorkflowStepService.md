@@ -22,9 +22,15 @@ The anatomy of a workflow step refers to the different components or properties 
 - `info` : An optional description or additional information about the current workflow step can be provided. which
 will be displayed as tooltip in the UI.
 
-- Step Callbacks or Commands: Some workflow steps may require specific actions or commands to be executed when the step is entered or exited. These callbacks or commands can be defined within the step configuration and can be used to update the application's state, perform data processing, or trigger other relevant actions. For instance you have access to `onEnter` hook to run a command right after the step is entered.
+- The optional `onExit` and `onEnter` callbacks run in that order before the next step changes panels or applies its hanging protocol. Each accepts a function, a command, or an array of these. Use `ACTIVE_STEP_CHANGED` to run a command that needs the new layout.
 
-For instance, a simplified example of our pre-clinical 4D workflow steps configuration might look like this:
+`workflowStepsService.getState()` returns a stable snapshot with `steps`,
+`activeStep` and `furthestStepIndex`. The last field starts at -1 and records
+the highest step index reached in this mode. A remounted workflow selector
+can show progress without firing step callbacks again. Subscribe to
+`STEPS_CHANGED` and `ACTIVE_STEP_CHANGED` to read the next snapshot.
+
+The preclinical 4D mode uses three of its steps as follows.
 
 ```js
 const dynamicVolume = {
@@ -32,18 +38,9 @@ const dynamicVolume = {
     "@ohif/extension-cornerstone-dynamic-volume.sopClassHandlerModule.dynamic-volume",
   leftPanel:
     "@ohif/extension-cornerstone-dynamic-volume.panelModule.dynamic-volume",
-  toolBox:
-    "@ohif/extension-cornerstone-dynamic-volume.panelModule.dynamic-toolbox",
-  export:
-    "@ohif/extension-cornerstone-dynamic-volume.panelModule.dynamic-export",
-}
-
-const cs3d = {
   segmentation:
-    "@ohif/extension-cornerstone-dicom-seg.panelModule.panelSegmentation",
+    "@ohif/extension-cornerstone-dynamic-volume.panelModule.dynamic-segmentation",
 }
-
-
 
 const steps = [
   {
@@ -71,7 +68,7 @@ const steps = [
       panels: {
         left: [dynamicVolume.leftPanel],
         right: [
-          [dynamicVolume.toolBox, cs3d.segmentation, dynamicVolume.export],
+          [dynamicVolume.segmentation],
         ],
       },
       options: {
@@ -118,12 +115,6 @@ const steps = [
       protocolId: "default4D",
       stageId: "kineticAnalysis",
     },
-    onEnter: [
-      {
-        commandName: "updateSegmentationsChartDisplaySet",
-        options: { servicesManager },
-      },
-    ],
     info: "The Kinetic Analysis step ...",
   },
 ]
@@ -132,23 +123,33 @@ const steps = [
 
 ## Integration
 
-After you have defined your workflow steps, you can integrate them into your application by using the `workflowStepsService`.
-
-These steps should be called on `onSetupRouteComplete` in your mode factory.
-
-
-Note: onModeEnter is too soon to call these steps as the mode is not yet fully initialized.
-
+Declare `const unsubscriptions = []` in the mode factory and register the steps in `onSetupRouteComplete`. The `showSegmentationsChart` command opens a chart in the viewport created by the kinetic analysis stage. Running it from the step's `onEnter` would target the previous layout.
 
 ```js
-onSetupRouteComplete: ({ servicesManager }) => {
-  workflowStepsService.addWorkflowSteps(workflowSettings.steps);
-  workflowStepsService.setActiveWorkflowStep(workflowSettings.steps[0].id);
+// Inside the mode definition. The mode keeps its unsubscribe callbacks.
+onModeEnter({ servicesManager, commandsManager }) {
+  const { workflowStepsService } = servicesManager.services;
+  const subscription = workflowStepsService.subscribe(
+    workflowStepsService.EVENTS.ACTIVE_STEP_CHANGED,
+    () => {
+      if (workflowStepsService.activeWorkflowStep?.id === 'kineticAnalysis') {
+        commandsManager.run('showSegmentationsChart');
+      }
+    }
+  );
+  unsubscriptions.push(subscription.unsubscribe);
+},
+onSetupRouteComplete({ servicesManager }) {
+  const { workflowStepsService } = servicesManager.services;
+  workflowStepsService.addWorkflowSteps(steps);
+  workflowStepsService.setActiveWorkflowStep(steps[0].id);
+},
+onModeExit() {
+  unsubscriptions.splice(0).forEach(unsubscribe => unsubscribe());
 },
 ```
 
-check out the `modes/preclinical-4d/src/index.tsx` for a complete example.
-
+See `modes/preclinical-4d/src/index.tsx` for the complete workflow.
 
 ## User Interface
 

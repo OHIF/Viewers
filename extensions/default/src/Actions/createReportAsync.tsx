@@ -1,45 +1,100 @@
+import type { ReportResult } from './createReportStore';
+import { dataSourceSignal } from '../dataSourceSession';
+
+type CreateReportOptions = {
+  servicesManager: AppTypes.ServicesManager;
+  getReport: () => Promise<ReportResult | undefined>;
+  reportType?: string;
+  successMessage?: string;
+  /**
+   * Names what is saved, and its format. The errors of its earlier attempts
+   * leave the screen when the next one fails or is stored.
+   */
+  saveKey?: string;
+};
+
 /**
- *
- * @param {*} servicesManager
+ * The ids of the errors on display for each `saveKey`: one, or more after attempts that overlapped.
+ * They end with the data source session.
  */
-async function createReportAsync({
+const shownErrors = new WeakMap<AbortSignal, Map<string, Set<string>>>();
+
+/** Return a catalog ID only when the exact stored instance can be opened. */
+export default async function createReportAsync({
   servicesManager,
   getReport,
   reportType = 'Measurements',
   successMessage,
-}: withAppTypes) {
+  saveKey,
+}: CreateReportOptions): Promise<string[] | undefined> {
   const { displaySetService, uiNotificationService, uiDialogService } = servicesManager.services;
+  const signal = dataSourceSignal();
+  const title = 'Create Report';
+  const errors = shownErrors.get(signal) ?? new Map<string, Set<string>>();
+  shownErrors.set(signal, errors);
+  // Attempts can end in another order than they began. Each takes away the errors that were there
+  // at its start, and none that came after it.
+  const earlierErrors = [...(errors.get(saveKey) ?? [])];
+  const hideEarlierErrors = () => {
+    const current = errors.get(saveKey);
+    earlierErrors.filter(id => current?.delete(id)).forEach(id => uiNotificationService.hide(id));
+    if (!current?.size) {
+      errors.delete(saveKey);
+    }
+  };
 
   try {
-    const naturalizedReport = await getReport();
-
-    if (!naturalizedReport) {
+    const result = await getReport();
+    if (!result || signal.aborted) {
+      return;
+    }
+    if (result.kind !== 'stored') {
+      uiNotificationService.show({
+        title,
+        message: result.kind === 'download' ? 'Download started' : 'Copied to clipboard',
+        type: 'info',
+      });
       return;
     }
 
-    // addInstances is called by the store command (storeMeasurements/storeSegmentation),
-    // so the display set should already exist at this point.
-    const displaySet = displaySetService.getMostRecentDisplaySet();
+    const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = result.instance;
+    const displaySet = displaySetService.getDisplaySetForSOPInstanceUID(
+      SOPInstanceUID,
+      SeriesInstanceUID
+    );
+    if (!displaySet || displaySet.StudyInstanceUID !== StudyInstanceUID) {
+      throw new Error('The report was stored, but its instance is unavailable in this viewer.');
+    }
 
-    const displaySetInstanceUID = displaySet.displaySetInstanceUID;
-
+    hideEarlierErrors();
     uiNotificationService.show({
-      title: 'Create Report',
+      title,
       message: successMessage ?? `${reportType} saved successfully`,
       type: 'success',
     });
-
-    return [displaySetInstanceUID];
+    return [displaySet.displaySetInstanceUID];
   } catch (error) {
-    uiNotificationService.show({
-      title: 'Create Report',
+    if (signal.aborted) {
+      return;
+    }
+    hideEarlierErrors();
+    // A notification of its own: one that takes the id of the earlier error could leave too soon.
+    const errorId = uiNotificationService.show({
+      title,
       message: error.message || `Failed to store ${reportType}`,
       type: 'error',
+      duration: 8000,
+      // By default the same error stays hidden for a while. The user saved again and needs an answer.
+      allowDuplicates: true,
     });
-    throw new Error(`Failed to store ${reportType}. Error: ${error.message || 'Unknown error'}`);
+    // The end-to-end build shows nothing, and gives no id. `hide` without one closes everything.
+    if (saveKey && errorId !== undefined && errorId !== null) {
+      errors.set(saveKey, (errors.get(saveKey) ?? new Set<string>()).add(errorId));
+    }
+    throw error;
   } finally {
-    uiDialogService.hide('loading-dialog');
+    if (!signal.aborted) {
+      uiDialogService.hide('loading-dialog');
+    }
   }
 }
-
-export default createReportAsync;

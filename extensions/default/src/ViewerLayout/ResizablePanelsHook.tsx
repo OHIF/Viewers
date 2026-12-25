@@ -1,5 +1,9 @@
-import { useState, useCallback, useLayoutEffect, useRef } from 'react';
-import { getPanelElement, getPanelGroupElement } from 'react-resizable-panels';
+import { useState, useLayoutEffect, useRef } from 'react';
+import {
+  getPanelElement,
+  getPanelGroupElement,
+  type ImperativePanelHandle,
+} from 'react-resizable-panels';
 import { getPanelGroupDefinition } from './constants/panels';
 
 /**
@@ -56,23 +60,25 @@ const useResizablePanels = (
   const [leftResizablePanelCollapsedSize, setLeftResizePanelCollapsedSize] = useState(0);
   const [rightResizePanelCollapsedSize, setRightResizePanelCollapsedSize] = useState(0);
 
-  const resizablePanelGroupElemRef = useRef(null);
-  const resizableLeftPanelElemRef = useRef(null);
-  const resizableRightPanelElemRef = useRef(null);
-  const resizableLeftPanelAPIRef = useRef(null);
-  const resizableRightPanelAPIRef = useRef(null);
+  const resizablePanelGroupElemRef = useRef<HTMLElement>(null);
+  const resizableLeftPanelElemRef = useRef<HTMLElement>(null);
+  const resizableRightPanelElemRef = useRef<HTMLElement>(null);
+  const resizableLeftPanelAPIRef = useRef<ImperativePanelHandle>(null);
+  const resizableRightPanelAPIRef = useRef<ImperativePanelHandle>(null);
   const isResizableHandleDraggingRef = useRef(false);
 
   // The total width of both handles.
-  const resizableHandlesWidth = useRef(null);
+  const resizableHandlesWidth = useRef(0);
 
   /**
    * Gets the percentage size corresponding to the given pixel size.
    * Note that the width attributed to the handles must be taken into account.
    */
   const getPercentageSize = pixelSize => {
-    const { width: panelGroupWidth } = resizablePanelGroupElemRef.current?.getBoundingClientRect();
-    return (pixelSize / (panelGroupWidth - resizableHandlesWidth.current)) * 100;
+    const width =
+      resizablePanelGroupElemRef.current?.getBoundingClientRect().width -
+      resizableHandlesWidth.current;
+    return width > 0 ? (pixelSize / width) * 100 : 0;
   };
 
   /**
@@ -87,47 +93,54 @@ const useResizablePanels = (
     return expandedWidth;
   };
 
-  // This useLayoutEffect is used to...
-  // - Grab a reference to the various resizable panel elements needed for
-  //   converting between percentages and pixels in various callbacks.
-  // - Expand those panels that are initially expanded.
+  // The layout owns the open state. Synchronize the panel library with the
+  // same state on initial mount, workflow changes and panel button clicks.
   useLayoutEffect(() => {
     const panelGroupElem = getPanelGroupElement(panelGroupDefinition.groupId);
     resizablePanelGroupElemRef.current = panelGroupElem;
+    const left = getPanelElement(panelGroupDefinition.left.panelId);
+    const right = getPanelElement(panelGroupDefinition.right.panelId);
+    resizableLeftPanelElemRef.current = left;
+    resizableRightPanelElemRef.current = right;
+    const handles = panelGroupElem.querySelectorAll<HTMLElement>('[data-panel-resize-handle-id]');
+    resizableHandlesWidth.current = Array.from(handles).reduce(
+      (sum, handle) => sum + handle.offsetWidth,
+      0
+    );
 
-    const leftPanelElem = getPanelElement(panelGroupDefinition.left.panelId);
-    resizableLeftPanelElemRef.current = leftPanelElem;
-
-    const rightPanelElem = getPanelElement(panelGroupDefinition.right.panelId);
-    resizableRightPanelElemRef.current = rightPanelElem;
-
-    // Calculate and set the width of both handles combined.
-    const resizeHandles = document.querySelectorAll('[data-panel-resize-handle-id]');
-    resizableHandlesWidth.current = 0;
-    resizeHandles.forEach(resizeHandle => {
-      resizableHandlesWidth.current += resizeHandle.offsetWidth;
-    });
-
-    // Since both resizable panels are collapsed by default (i.e. their default size is zero),
-    // on the very first render check if either/both side panels should be expanded.
-    // we use the initialExpandedOffsetWidth on the first render incase the panel has min width but we want the initial state to be larger than that
-
-    if (!leftPanelClosed) {
-      const leftResizablePanelExpandedSize = getPercentageSize(
-        panelGroupDefinition.left.initialExpandedOffsetWidth
-      );
-      resizableLeftPanelAPIRef?.current?.expand(leftResizablePanelExpandedSize);
-      setMinMaxWidth(leftPanelElem, panelGroupDefinition.left.initialExpandedOffsetWidth);
+    const sync = (
+      api: ImperativePanelHandle,
+      elem: HTMLElement,
+      closed: boolean,
+      expandedWidth: number
+    ) => {
+      if (!api || !elem) {
+        return;
+      }
+      if (closed) {
+        setMinMaxWidth(elem);
+        api.collapse();
+      } else if (api.isCollapsed()) {
+        const width = expandedWidth + panelGroupDefinition.shared.expandedInsideBorderSize;
+        api.expand(getPercentageSize(width));
+        setMinMaxWidth(elem, width);
+      }
+    };
+    if (hasLeftPanels) {
+      sync(resizableLeftPanelAPIRef.current, left, leftPanelClosed, leftPanelExpandedWidth);
     }
-
-    if (!rightPanelClosed) {
-      const rightResizablePanelExpandedSize = getPercentageSize(
-        panelGroupDefinition.right.initialExpandedOffsetWidth
-      );
-      resizableRightPanelAPIRef?.current?.expand(rightResizablePanelExpandedSize);
-      setMinMaxWidth(rightPanelElem, panelGroupDefinition.right.initialExpandedOffsetWidth);
+    if (hasRightPanels) {
+      sync(resizableRightPanelAPIRef.current, right, rightPanelClosed, rightPanelExpandedWidth);
     }
-  }, []); // no dependencies because this useLayoutEffect is only needed on the very first render
+  }, [
+    panelGroupDefinition,
+    leftPanelClosed,
+    rightPanelClosed,
+    hasLeftPanels,
+    hasRightPanels,
+    leftPanelExpandedWidth,
+    rightPanelExpandedWidth,
+  ]);
 
   // This useLayoutEffect follows the pattern prescribed by the react-resizable-panels
   // readme for converting between pixel values and percentages. An example of
@@ -188,6 +201,7 @@ const useResizablePanels = (
       observer.disconnect();
     };
   }, [
+    panelGroupDefinition,
     leftPanelExpandedWidth,
     rightPanelExpandedWidth,
     leftResizablePanelMinimumSize,
@@ -224,19 +238,6 @@ const useResizablePanels = (
     }
   };
 
-  const onLeftPanelClose = useCallback(() => {
-    setLeftPanelClosed(true);
-    setMinMaxWidth(resizableLeftPanelElemRef.current);
-    resizableLeftPanelAPIRef?.current?.collapse();
-  }, [setLeftPanelClosed]);
-
-  const onLeftPanelOpen = () => {
-    resizableLeftPanelAPIRef?.current?.expand(
-      getPercentageSize(panelGroupDefinition.left.initialExpandedOffsetWidth)
-    );
-    setLeftPanelClosed(false);
-  };
-
   const onLeftPanelResize = size => {
     if (!resizablePanelGroupElemRef?.current || resizableLeftPanelAPIRef.current?.isCollapsed()) {
       return;
@@ -246,24 +247,8 @@ const useResizablePanels = (
     setLeftPanelExpandedWidth(newExpandedWidth);
 
     if (!isResizableHandleDraggingRef.current) {
-      // This typically gets executed when the left panel is expanded via one of the UI
-      // buttons. It is done here instead of in the onLeftPanelOpen method
-      // because here we know the size of the expanded panel.
       setMinMaxWidth(resizableLeftPanelElemRef.current, newExpandedWidth);
     }
-  };
-
-  const onRightPanelClose = useCallback(() => {
-    setRightPanelClosed(true);
-    setMinMaxWidth(resizableRightPanelElemRef.current);
-    resizableRightPanelAPIRef?.current?.collapse();
-  }, [setRightPanelClosed]);
-
-  const onRightPanelOpen = () => {
-    resizableRightPanelAPIRef?.current?.expand(
-      getPercentageSize(panelGroupDefinition.right.initialExpandedOffsetWidth)
-    );
-    setRightPanelClosed(false);
   };
 
   const onRightPanelResize = size => {
@@ -275,9 +260,6 @@ const useResizablePanels = (
     setRightPanelExpandedWidth(newExpandedWidth);
 
     if (!isResizableHandleDraggingRef.current) {
-      // This typically gets executed when the right panel is expanded via one of the UI
-      // buttons. It is done here instead of in the onRightPanelOpen method
-      // because here we know the size of the expanded panel.
       setMinMaxWidth(resizableRightPanelElemRef.current, newExpandedWidth);
     }
   };
@@ -289,8 +271,8 @@ const useResizablePanels = (
       collapsedInsideBorderSize: panelGroupDefinition.shared.collapsedInsideBorderSize,
       collapsedOutsideBorderSize: panelGroupDefinition.shared.collapsedOutsideBorderSize,
       expandedInsideBorderSize: panelGroupDefinition.shared.expandedInsideBorderSize,
-      onClose: onLeftPanelClose,
-      onOpen: onLeftPanelOpen,
+      onClose: () => setLeftPanelClosed(true),
+      onOpen: () => setLeftPanelClosed(false),
     },
     {
       expandedWidth: rightPanelExpandedWidth,
@@ -298,8 +280,8 @@ const useResizablePanels = (
       collapsedInsideBorderSize: panelGroupDefinition.shared.collapsedInsideBorderSize,
       collapsedOutsideBorderSize: panelGroupDefinition.shared.collapsedOutsideBorderSize,
       expandedInsideBorderSize: panelGroupDefinition.shared.expandedInsideBorderSize,
-      onClose: onRightPanelClose,
-      onOpen: onRightPanelOpen,
+      onClose: () => setRightPanelClosed(true),
+      onOpen: () => setRightPanelClosed(false),
     },
     { direction: 'horizontal', id: panelGroupDefinition.groupId },
     {
@@ -328,7 +310,7 @@ const useResizablePanels = (
       id: panelGroupDefinition.right.panelId,
     },
     onHandleDragging,
-  ];
+  ] as const;
 };
 
 export default useResizablePanels;

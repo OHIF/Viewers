@@ -6,6 +6,7 @@ import commandsModule from './commandsModule';
 import getToolbarModule from './getToolbarModule';
 import getCustomizationModule from './getCustomizationModule';
 import { toolGroupIds } from './toolGroupIds';
+import { fusionPETMeasurementTargets } from './fusionMeasurementTargets';
 
 /**
  *
@@ -32,5 +33,5 @@ const tmtvExtension = {
 };
 
 export default tmtvExtension;
-export { toolGroupIds };
+export { toolGroupIds, fusionPETMeasurementTargets };
 export { extensionTmtvLog } from './log';

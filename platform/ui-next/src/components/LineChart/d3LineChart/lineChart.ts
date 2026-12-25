@@ -8,45 +8,6 @@ import * as d3Shape from 'd3-shape';
 import chart from './chart';
 import events from './events';
 
-const {
-  external: { resetZoom },
-} = events;
-
-/**
- * @typedef TimecoursePoint It defines a tuple of timecourse value (time X intensity)
- * @type {array}
- * @property {number} 0 indicates x|y value on the pair (x,y)
- * @property {number} 1 indicates x|y value on the pair (x,y)
- */
-
-/**
- * @typedef TimecoursePointDef It defines the shape of a given TimecoursePoint Axis
- * @type {object}
- * @property {string} label label for given TimecoursePoint Axis
- * @property {string} [unit] unit for given TimecoursePoint Axis
- * @property {string} type defines the type of given TimecoursePoint Axis
- * @property {number} indexRef refers the index into given TimecoursePoint for the current Axis Definition
- */
-
-/**
- * It gets max value of an array, considering value of param index
- *
- * @param {TimecoursePoint[]} array array of items to be evaluated
- * @param {number} index index of each array`s item to be evaluated
- * @return {any} max value
- */
-function _getMaxValue(array, index) {
-  return d3Array.max(array, arrayItem => {
-    return arrayItem[index];
-  });
-}
-
-function _getMinValue(array, index) {
-  return d3Array.min(array, arrayItem => {
-    return arrayItem[index];
-  });
-}
-
 const LEGEND = { width: 100, margin: 10 };
 const MARGIN = { top: 20, right: 20, bottom: 50, left: 50 };
 
@@ -126,6 +87,7 @@ const _addLegend = (root, series, chartWidth, chartHeight, legendWidth) => {
  */
 const addLineChartNode = ({
   d3SVGRef,
+  clipId,
   axis,
   series,
   width,
@@ -136,30 +98,22 @@ const addLineChartNode = ({
   showLegend = false,
   transparentChartBackground = false,
 }) => {
-  const marginRight = showLegend ? legendWidth + 2 * LEGEND.margin : MARGIN.right;
-  const _width = width - MARGIN.left - marginRight;
-  const _height = height - MARGIN.top - MARGIN.bottom;
+  // Leave a plot area when the grid narrows the pane.
+  const showKey = showLegend && width > MARGIN.left + legendWidth + 2 * LEGEND.margin + 40;
+  const marginRight = showKey ? legendWidth + 2 * LEGEND.margin : MARGIN.right;
+  const _width = Math.max(1, width - MARGIN.left - marginRight);
+  const _height = Math.max(1, height - MARGIN.top - MARGIN.bottom);
   const { x: XAxis, y: YAxis } = axis;
 
   series = _updateSeriesColors(series);
 
-  let maxX = -Infinity;
-  let minX = Infinity;
-  let maxY = -Infinity;
-  let minY = Infinity;
-
-  series.forEach(currentSeries => {
-    minX = Math.min(minX, _getMinValue(currentSeries.points, XAxis.indexRef));
-    maxX = Math.max(maxX, _getMaxValue(currentSeries.points, XAxis.indexRef));
-    minY = Math.min(minY, _getMinValue(currentSeries.points, YAxis.indexRef));
-    maxY = Math.max(maxY, _getMaxValue(currentSeries.points, YAxis.indexRef));
-  });
-
-  minX = axis?.x?.range?.min ?? minX;
-  maxX = axis?.x?.range?.max ?? maxX;
-  minY = axis?.y?.range?.min ?? minY;
-  maxY = axis?.y?.range?.max ?? maxY;
-
+  const points: [number, number][] = series.flatMap(curve => curve.points);
+  function extent({ indexRef, range }) {
+    const [min, max] = d3Array.extent(points, point => point[indexRef] as number);
+    return [range?.min ?? min ?? 0, range?.max ?? max ?? 1];
+  }
+  const [minX, maxX] = extent(XAxis);
+  const [minY, maxY] = extent(YAxis);
   const xAxisScale = _createAxisScale(minX, maxX, 0, _width);
   const yAxisScale = _createAxisScale(minY, maxY, _height, 0);
 
@@ -177,7 +131,7 @@ const addLineChartNode = ({
   const chartWrapper = chart.container.addNode(d3SVGRef, width, height, MARGIN.left, MARGIN.top);
 
   // add background
-  chart.background.addNode(chartWrapper, _width, _height, transparentChartBackground);
+  chart.background.addNode(chartWrapper, _width, _height, clipId, transparentChartBackground);
 
   // call the x axis in a group tag
   const xAxisGenerator = d3Axis.axisBottom(xAxisScale);
@@ -228,10 +182,11 @@ const addLineChartNode = ({
     const line = d3Shape.line().x(parseXPoint(xAxisScale)).y(parseYPoint(yAxisScale));
 
     const dataset = points.map((point, pointIndex) => {
-      return { x: point[0], y: point[1], seriesIndex, pointIndex };
+      return { x: point[XAxis.indexRef], y: point[YAxis.indexRef], seriesIndex, pointIndex };
     });
 
     const seriesContainer = chart.series.addNode(chartWrapper, seriesIndex, {
+      clipId,
       color: currentSeries.color || '#00ff00',
     });
 
@@ -248,7 +203,7 @@ const addLineChartNode = ({
     datasets.push(dataset);
   });
 
-  if (showLegend) {
+  if (showKey) {
     _addLegend(chartWrapper, series, _width, _height, legendWidth);
   }
 
@@ -269,4 +224,4 @@ const addLineChartNode = ({
   return chartWrapper;
 };
 
-export { addLineChartNode, resetZoom };
+export { addLineChartNode };

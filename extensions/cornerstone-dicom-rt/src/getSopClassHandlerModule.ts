@@ -1,36 +1,51 @@
-import { utils, Types as OhifTypes } from '@ohif/core';
+import { derivedDisplaySets, utils, Types as OhifTypes } from '@ohif/core';
 import i18n from '@ohif/i18n';
-import { segmentation as cstSegmentation } from '@cornerstonejs/tools';
-import { asArray, asArrayFirst } from '@cornerstonejs/utils';
 
-import { SOPClassHandlerId } from './id';
-import loadRTStruct from './loadRTStruct';
+import { SOPClassHandlerId, SOPClassHandlerName } from './id';
+import { isStructureSetImported, loadStructureSet, releaseStructureSet } from './loadStructureSet';
 
 const { sopClassDictionary } = utils;
 
 const sopClassUids = [sopClassDictionary.RTStructureSetStorage];
 
-const loadPromises = {};
+type HandlerContext = {
+  servicesManager: AppTypes.ServicesManager;
+  extensionManager: AppTypes.ExtensionManager;
+};
 
 /**
- * Adds the RTSTRUCT fields to `displaySet`, for the newest of its instances,
- * and finds the referenced display set. Shared by the legacy builder and the
- * split-rule path (the `rtStructureSet` handler).
+ * The `extendDisplaySet` of the `rtStructureSet` handler name.
+ * DisplaySetService keeps a display set per RTSTRUCT instance, so the display
+ * set shows its one instance and never changes it.
  *
- * @returns false when the RTSTRUCT has no ReferencedSeriesSequence.
+ * It gives the display set:
+ * - the RTSTRUCT fields, from the instance metadata;
+ * - `resolveReferences()`: the display sets that hold the images its contours
+ *   are drawn on, from the metadata, and once loaded from the contours too;
+ * - `load({ signal, onProgress })`: the contours as a read-only segmentation
+ *   whose id and collection are the display set UID (see `loadStructureSet`).
+ *   It loads this display set, whatever object it is called on, and only
+ *   while the catalog holds it: a spread copy is no display set of its own,
+ *   and its `load` adds nothing;
+ * - `release()`: closes the contours that this row loaded when the row leaves
+ *   the catalog, unless they have unsaved changes (see `releaseStructureSet`);
+ * - `resolveOpen()`: the id of the loaded RTSTRUCT that was saved as this
+ *   instance, which opens in its place (see `findLoadedRevision`);
+ * - `referencedDisplaySetInstanceUID`, `isReconstructable` and `isLoaded`,
+ *   computed when they are read. `isLoaded` is true only for the row object
+ *   that loaded the contours, edited since or not.
  */
-function _extendDisplaySet(
-  displaySet,
-  {
-    servicesManager,
-    extensionManager,
-  }: { servicesManager: AppTypes.ServicesManager; extensionManager }
+export function extendRTDisplaySet(
+  displaySet: AppTypes.DisplaySet,
+  { servicesManager, extensionManager }: HandlerContext
 ): boolean {
-  const { instances } = displaySet;
-  utils.sortStudyInstances(instances);
-  // Choose the LAST instance in the list as the most recently created one.
-  const instance = instances[instances.length - 1];
-
+  const instances = displaySet.instances ?? [];
+  const instance = displaySet.instance ?? instances[instances.length - 1];
+  if (!instance) {
+    return false;
+  }
+  const { displaySetService, segmentationService } = servicesManager.services;
+  const record = instance as unknown as Record<string, unknown>;
   const {
     StudyInstanceUID,
     SeriesInstanceUID,
@@ -38,220 +53,78 @@ function _extendDisplaySet(
     SeriesDescription = '',
     SeriesNumber,
     SOPClassUID,
-    wadoRoot,
-    wadoUri,
-    wadoUriRoot,
-    imageId: predecessorImageId,
-  } = instance;
+  } = record as Record<string, string>;
 
-  /**
-   * The "SeriesDate" for a display set is really the display set date, which
-   * should be the date of the instance being used - for a structure set that is
-   * usually the structure set date/time, and for one saved into an existing
-   * series only the instance level date/time reflects the save.
-   */
+  // The date/time of a derived display set is the one of the instance it shows.
   const { SeriesDate, SeriesTime } = utils.getLatestInstanceDateTime(instance);
+  const imageId = (instance as { imageId?: string | string[] }).imageId;
+  const FrameOfReferenceUID =
+    derivedDisplaySets.uidOf(record.FrameOfReferenceUID) ??
+    derivedDisplaySets.uidOf(
+      derivedDisplaySets.asArray(record.ReferencedFrameOfReferenceSequence)[0]?.FrameOfReferenceUID
+    );
 
   Object.assign(displaySet, {
     Modality: 'RTSTRUCT',
-    loading: false,
-    isReconstructable: false,
+    SOPClassHandlerId,
+    SOPClassUID,
+    sopClassUids,
+    StudyInstanceUID,
+    SeriesInstanceUID,
+    SOPInstanceUID,
     SeriesDescription,
     SeriesNumber,
     SeriesDate,
     SeriesTime,
-    SOPInstanceUID,
-    SeriesInstanceUID,
-    StudyInstanceUID,
-    SOPClassHandlerId,
-    SOPClassUID,
-    FrameOfReferenceUID: null,
-    referencedImages: null,
-    referencedSeriesInstanceUID: null,
-    referencedDisplaySetInstanceUID: null,
-    isDerivedDisplaySet: true,
-    isLoaded: false,
-    isHydrated: false,
-    structureSet: null,
-    sopClassUids,
+    FrameOfReferenceUID,
     instance,
-    predecessorImageId,
-    wadoRoot,
-    wadoUriRoot,
-    wadoUri,
+    predecessorImageId: Array.isArray(imageId) ? imageId[0] : imageId,
     isOverlayDisplaySet: true,
+    isDerivedDisplaySet: true,
     label: SeriesDescription || `${i18n.t('Series')} ${SeriesNumber} - ${i18n.t('RTSTRUCT')}`,
+    resolveOpen(this: AppTypes.DisplaySet) {
+      return segmentationService.findLoadedRevision(this);
+    },
   });
 
-  let referencedSeriesSequence = instance.ReferencedSeriesSequence;
-  if (
-    instance.ReferencedFrameOfReferenceSequence?.RTReferencedStudySequence &&
-    !instance.ReferencedSeriesSequence
-  ) {
-    instance.ReferencedSeriesSequence = _deriveReferencedSeriesSequenceFromFrameOfReferenceSequence(
-      instance.ReferencedFrameOfReferenceSequence
+  let references: derivedDisplaySets.DerivedReferences =
+    derivedDisplaySets.getStructureSetReferences(record);
+  const getReferences = (loadedSopInstanceUIDs?: Iterable<string>) => {
+    if (loadedSopInstanceUIDs) {
+      references = derivedDisplaySets.getStructureSetReferences(record, loadedSopInstanceUIDs);
+    }
+    return references;
+  };
+  const resolve = () =>
+    derivedDisplaySets.resolveReferencedDisplaySetsCached(
+      displaySet,
+      references,
+      displaySetService.getActiveDisplaySets()
     );
-    referencedSeriesSequence = instance.ReferencedSeriesSequence;
-  }
-
-  if (!referencedSeriesSequence) {
-    console.error('ReferencedSeriesSequence is missing for the RTSTRUCT');
-    return false;
-  }
-
-  const referencedSeries = asArrayFirst(referencedSeriesSequence);
-
-  displaySet.referencedImages = asArray(referencedSeriesSequence).flatMap(series =>
-    asArray(series.ReferencedInstanceSequence ?? [])
-  );
-  displaySet.referencedSeriesInstanceUID = referencedSeries.SeriesInstanceUID;
-
-  displaySet.FrameOfReferenceUID =
-    instance.ReferencedFrameOfReferenceSequence?.[0]?.FrameOfReferenceUID;
-
-  const { displaySetService } = servicesManager.services;
-  const referencedDisplaySets =
-    displaySetService.getDisplaySetsForReferences(referencedSeriesSequence);
-  if (referencedDisplaySets?.length > 1) {
-    console.warn(
-      'Reference applies to more than 1 display set for Contours, applying only to first display set'
-    );
-  }
-
-  if (!referencedDisplaySets || referencedDisplaySets.length === 0) {
-    // Instead of throwing error, subscribe to display sets added
-    const { unsubscribe } = displaySetService.subscribe(
-      displaySetService.EVENTS.DISPLAY_SETS_ADDED,
-      ({ displaySetsAdded }) => {
-        const addedDisplaySet = displaySetsAdded[0];
-        if (addedDisplaySet.SeriesInstanceUID === displaySet.referencedSeriesInstanceUID) {
-          displaySet.referencedDisplaySetInstanceUID = addedDisplaySet.displaySetInstanceUID;
-          displaySet.isReconstructable = addedDisplaySet.isReconstructable;
-          displaySet.FrameOfReferenceUID = addedDisplaySet.FrameOfReferenceUID;
-          unsubscribe();
-        }
-      }
-    );
-  } else {
-    const [referencedDisplaySet] = referencedDisplaySets;
-    displaySet.referencedDisplaySetInstanceUID = referencedDisplaySet.displaySetInstanceUID;
-    displaySet.isReconstructable = referencedDisplaySet.isReconstructable;
-    displaySet.FrameOfReferenceUID = referencedDisplaySet.FrameOfReferenceUID;
-  }
-
-  displaySet.load = ({ headers, createSegmentation = true }) =>
-    _load(displaySet, servicesManager, extensionManager, headers, createSegmentation);
-
+  derivedDisplaySets.defineDerivedFields(displaySet, {
+    resolve,
+    isLoaded: () => isStructureSetImported(segmentationService, displaySet),
+  });
+  displaySet.getInitialView = source => derivedDisplaySets.firstSegmentedView(displaySet, source);
+  displaySet.load = options =>
+    loadStructureSet(displaySet, { servicesManager, extensionManager, getReferences }, options);
+  displaySet.release = function release(this: AppTypes.DisplaySet) {
+    releaseStructureSet(segmentationService, this);
+  };
   return true;
 }
 
-function _getDisplaySetsFromSeries(
-  instances,
-  servicesManager: AppTypes.ServicesManager,
-  extensionManager
-) {
-  const displaySet = { displaySetInstanceUID: utils.guid(), instances };
-  if (!_extendDisplaySet(displaySet, { servicesManager, extensionManager })) {
-    return;
-  }
-  return [displaySet];
-}
-
-function _load(
-  rtDisplaySet,
-  servicesManager: AppTypes.ServicesManager,
+function getSopClassHandlerModule({
+  servicesManager,
   extensionManager,
-  headers,
-  createSegmentation = true
-) {
-  const { SOPInstanceUID } = rtDisplaySet;
-  const { segmentationService } = servicesManager.services;
-
-  if (
-    (rtDisplaySet.loading || rtDisplaySet.isLoaded) &&
-    loadPromises[SOPInstanceUID] &&
-    _segmentationExists(rtDisplaySet)
-  ) {
-    return loadPromises[SOPInstanceUID];
-  }
-
-  rtDisplaySet.loading = true;
-
-  // We don't want to fire multiple loads, so we'll wait for the first to finish
-  // and also return the same promise to any other callers.
-  loadPromises[SOPInstanceUID] = new Promise<void>(async (resolve, reject) => {
-    try {
-      if (!rtDisplaySet.structureSet) {
-        const structureSet = await loadRTStruct(extensionManager, rtDisplaySet, headers);
-        rtDisplaySet.structureSet = structureSet;
-      }
-
-      if (createSegmentation) {
-        await segmentationService.createSegmentationForRTDisplaySet(rtDisplaySet);
-      }
-
-      resolve();
-    } catch (error) {
-      reject(error);
-    } finally {
-      rtDisplaySet.loading = false;
-    }
-  });
-
-  return loadPromises[SOPInstanceUID];
-}
-
-function _deriveReferencedSeriesSequenceFromFrameOfReferenceSequence(
-  ReferencedFrameOfReferenceSequence
-) {
-  const ReferencedSeriesSequence = [];
-
-  asArray(ReferencedFrameOfReferenceSequence).forEach(referencedFrameOfReference => {
-    const { RTReferencedStudySequence } = referencedFrameOfReference;
-
-    asArray(RTReferencedStudySequence ?? []).forEach(rtReferencedStudy => {
-      const { RTReferencedSeriesSequence } = rtReferencedStudy;
-
-      asArray(RTReferencedSeriesSequence ?? []).forEach(rtReferencedSeries => {
-        const ReferencedInstanceSequence = [];
-        const { ContourImageSequence, SeriesInstanceUID } = rtReferencedSeries;
-
-        asArray(ContourImageSequence ?? []).forEach(contourImage => {
-          ReferencedInstanceSequence.push({
-            ReferencedSOPInstanceUID: contourImage.ReferencedSOPInstanceUID,
-            ReferencedSOPClassUID: contourImage.ReferencedSOPClassUID,
-          });
-        });
-
-        const referencedSeries = {
-          SeriesInstanceUID,
-          ReferencedInstanceSequence,
-        };
-
-        ReferencedSeriesSequence.push(referencedSeries);
-      });
-    });
-  });
-
-  return ReferencedSeriesSequence;
-}
-
-function _segmentationExists(segDisplaySet) {
-  return !!cstSegmentation.state.getSegmentation(segDisplaySet.displaySetInstanceUID);
-}
-
-function getSopClassHandlerModule(params: OhifTypes.Extensions.ExtensionParams) {
-  const { servicesManager, extensionManager } = params;
-
+}: OhifTypes.Extensions.ExtensionParams) {
   return [
     {
-      name: 'dicom-rt',
+      name: SOPClassHandlerName,
       sopClassUids,
-      getDisplaySetsFromSeries: instances => {
-        return _getDisplaySetsFromSeries(instances, servicesManager, extensionManager);
-      },
       handlerNames: ['rtStructureSet'],
-      extendDisplaySet: (displaySet, options) => _extendDisplaySet(displaySet, options),
+      extendDisplaySet: (displaySet: AppTypes.DisplaySet) =>
+        extendRTDisplaySet(displaySet, { servicesManager, extensionManager }),
     },
   ];
 }

@@ -1,9 +1,14 @@
 import guid from './guid';
 
+function fillWords(array, value) {
+  expect(array).toBeInstanceOf(Uint16Array);
+  return array.fill(value);
+}
+
 describe('guid', () => {
   const getRandomValues = jest
     .spyOn(crypto, 'getRandomValues')
-    .mockImplementation(array => array.fill(0x77bf));
+    .mockImplementation(array => fillWords(array, 0x77bf));
   const guidValue = guid();
   getRandomValues.mockRestore();
 
@@ -12,7 +17,9 @@ describe('guid', () => {
   });
 
   test('should pad each group of four to four hexadecimal digits', () => {
-    const spy = jest.spyOn(crypto, 'getRandomValues').mockImplementation(array => array.fill(0xa));
+    const spy = jest
+      .spyOn(crypto, 'getRandomValues')
+      .mockImplementation(array => fillWords(array, 0xa));
     const value = guid();
     spy.mockRestore();
     expect(value).toBe('000a000a-000a-000a-000a-000a000a000a');

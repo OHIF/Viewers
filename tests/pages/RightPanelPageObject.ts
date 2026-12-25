@@ -236,8 +236,21 @@ export class RightPanelPageObject {
         .filter({ has: this.page.getByText(label, { exact: true }) })
         .locator(':scope > div:last-child > span');
 
-    // Moves the pointer off the panel and waits for the card to close.
+    // Close the card by leaving it with the pointer. Escape is not enough: each time the
+    // pointer enters the card, a timer starts that opens it, and Escape does not stop that
+    // timer, so the card can come back by itself. Leaving the card stops it. Computing a
+    // measurement replaces the button under the pointer, after which no leave may be sent.
+    // Therefore move over the card first.
     const close = async () => {
+      const [centre] = await locator.evaluateAll(cards =>
+        cards.map(card => {
+          const { x, y, width, height } = card.getBoundingClientRect();
+          return { x: x + width / 2, y: y + height / 2 };
+        })
+      );
+      if (centre) {
+        await this.page.mouse.move(centre.x, centre.y);
+      }
       await this.page.mouse.move(0, 0);
       await locator.waitFor({ state: 'hidden' });
     };
@@ -336,6 +349,9 @@ export class RightPanelPageObject {
 
     return {
       panel: {
+        save: async () => {
+          await page.getByTestId('save-measurements').click();
+        },
         deleteAll: async () => {
           await page.getByRole('button', { name: 'Delete' }).click();
         },
@@ -422,6 +438,22 @@ export class RightPanelPageObject {
       click: async () => {
         await button.click();
       },
+    };
+  }
+
+  get segmentationPanelStatus() {
+    const page = this.page;
+    const readOnly = page.getByTestId('segmentation-read-only');
+    const loadButton = readOnly.getByTestId('segmentation-load');
+    return {
+      readOnly,
+      load: {
+        button: loadButton,
+        click: async () => {
+          await loadButton.click();
+        },
+      },
+      saveState: page.getByTestId('segmentation-save-state'),
     };
   }
 
@@ -523,6 +555,10 @@ export class RightPanelPageObject {
               await page.waitForSelector(
                 '[data-cy="PlanarFreehandContourSegmentationTool"][data-active="true"]'
               );
+            },
+            // Fills the slices between two drawn contours. The option shows while the tool is active.
+            toggleInterpolation: async () => {
+              await page.locator('#planarFreehandInterpolateContours').click();
             },
           };
         },
@@ -698,9 +734,29 @@ export class RightPanelPageObject {
             },
           };
         },
+        /** Marker Guided Labelmap: include and exclude markers for the AI model. */
+        get markers() {
+          const button = page.getByTestId('MarkerLabelmap-btn');
+          return {
+            button,
+            click: async () => {
+              await button.click();
+            },
+          };
+        },
       },
 
       config: this.getSegmentationConfig('Labelmap'),
+
+      get interpolate() {
+        const button = page.getByTestId('InterpolateLabelmap');
+        return {
+          button,
+          click: async () => {
+            await button.click();
+          },
+        };
+      },
 
       get segmentBidirectional() {
         const button = page.getByTestId('SegmentBidirectional');
@@ -762,10 +818,16 @@ export class RightPanelPageObject {
         get rectangleROIThreshold() {
           const button = page.getByTestId('RectangleROIStartEndThreshold-btn');
           const input = page.getByTestId('percentage-of-max-suv-input');
+          const runButton = page.getByTestId('apply-rectangle-threshold');
           return {
             button,
             click: async () => {
               await button.click();
+            },
+            /** Fills the active segment from the selected rectangles. */
+            run: {
+              button: runButton,
+              click: () => runButton.click(),
             },
             getPercentageOfMaxSUV: async () => {
               return await input.inputValue();
@@ -784,20 +846,18 @@ export class RightPanelPageObject {
     const page = this.page;
     const menuButton = page.getByTestId('petSUV-btn');
     const panel = page.getByTestId('petSUV-panel');
-    const reloadDataButton = panel.getByRole('button', { name: 'Reload Data' });
-    // A field's label is not tied to its input, so the input is found through the row they share
-    const getInput = (label: string) =>
-      panel.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
+    const reloadDataButton = panel.getByTestId('pet-reload-data');
 
     return {
       menuButton,
       select: async () => {
         await menuButton.click();
       },
-      patientSexInput: getInput('Patient Sex'),
-      weightInput: getInput('Weight'),
-      totalDoseInput: getInput('Total Dose'),
-      injectionTimeInput: getInput('Injection Time'),
+      nativeUnits: panel.getByTestId('pet-native-units'),
+      patientSexInput: panel.getByTestId('pet-sex-input'),
+      weightInput: panel.getByTestId('weight-input'),
+      totalDoseInput: panel.getByTestId('pet-total-dose-input'),
+      injectionTimeInput: panel.getByTestId('pet-injection-time-input'),
       reloadDataButton,
       /** Applies the edited patient data, which recomputes the SUV of the PT series. */
       reloadData: async () => {

@@ -1,4 +1,7 @@
 {
+  "Load": "Laden",
+  "Read only": "Alleen-lezen",
+  "Segmentation": "Segmentatie",
   "Back to": "Terug naar {{location}}",
   "Close": "Sluiten",
   "Image": "Afbeelding",

@@ -1,7 +1,7 @@
 import dcmjs from 'dcmjs';
 import moment from 'moment';
-import React, { useState, useMemo, useCallback } from 'react';
-import { classes, Types } from '@ohif/core';
+import React, { useState, useMemo } from 'react';
+import type { Types } from '@ohif/core';
 import { InputFilter } from '@ohif/ui-next';
 import {
   Select,
@@ -29,10 +29,6 @@ export type Row = {
   areChildrenVisible?: boolean;
 };
 
-let rowCounter = 0;
-const generateRowId = () => `row_${++rowCounter}`;
-
-const { ImageSet } = classes;
 const { DicomMetaDictionary } = dcmjs.data;
 const { nameMap } = DicomMetaDictionary;
 
@@ -58,8 +54,8 @@ const DicomTagBrowser = ({
   );
 
   const displaySetList = useMemo(() => {
-    displaySets.sort((a, b) => a.SeriesNumber - b.SeriesNumber);
-    return displaySets.map(displaySet => {
+    const byNumber = [...displaySets].sort((a, b) => a.SeriesNumber - b.SeriesNumber);
+    return byNumber.map(displaySet => {
       const {
         displaySetInstanceUID,
         SeriesDate,
@@ -82,30 +78,12 @@ const DicomTagBrowser = ({
     });
   }, [displaySets]);
 
-  const getMetadata = useCallback(
-    isImageStack => {
-      if (isImageStack) {
-        return activeDisplaySet.images[instanceNumber - 1];
-      }
-      return activeDisplaySet.instance || activeDisplaySet;
-    },
-    [activeDisplaySet, instanceNumber]
+  const instanceCount = activeDisplaySet?.instances?.length ?? 0;
+  const metadata = activeDisplaySet?.instances?.[instanceNumber - 1] ?? activeDisplaySet?.instance;
+  const rows = useMemo(
+    () => getFormattedRowsFromTags({ tags: getSortedTags(metadata), metadata }),
+    [metadata]
   );
-
-  // Derived, not state: it is a pure function of the active display set, and
-  // computing it inside the rows memo meant the JSX below read the previous
-  // render's value.
-  const shouldShowInstanceList =
-    activeDisplaySet instanceof ImageSet && activeDisplaySet.images.length > 1;
-
-  const rows = useMemo(() => {
-    const isImageStack = activeDisplaySet instanceof ImageSet;
-    const metadata = getMetadata(isImageStack);
-
-    const tags = getSortedTags(metadata);
-    const rows = getFormattedRowsFromTags({ tags, metadata });
-    return rows;
-  }, [getMetadata, activeDisplaySet]);
 
   const filteredRows = useMemo(() => {
     if (!filterValue) {
@@ -168,12 +146,12 @@ const DicomTagBrowser = ({
               </SelectContent>
             </Select>
           </div>
-          {shouldShowInstanceList && (
+          {instanceCount > 1 && (
             <div className="mx-auto mt-0.5 flex w-1/4 flex-col">
               <span className="text-muted-foreground flex h-6 min-w-0 items-center whitespace-nowrap pb-2 text-base">
                 <span className="truncate">Instance Number</span>
                 <span className="shrink-0">
-                  &nbsp;({instanceNumber} of {activeDisplaySet?.images?.length})
+                  &nbsp;({instanceNumber} of {instanceCount})
                 </span>
               </span>
               <Slider
@@ -182,7 +160,7 @@ const DicomTagBrowser = ({
                   setInstanceNumber(value);
                 }}
                 min={1}
-                max={activeDisplaySet?.images?.length}
+                max={instanceCount}
                 step={1}
                 className="pt-3"
               />
@@ -212,6 +190,8 @@ const DicomTagBrowser = ({
 };
 
 function getFormattedRowsFromTags({ tags, metadata }) {
+  let rowCounter = 0;
+  const generateRowId = () => `row_${++rowCounter}`;
   const rows: Row[] = [];
   const stack = [{ tags, depth: 0, parents: null, index: 0, children: [] }];
   const parentChildMap = new Map();

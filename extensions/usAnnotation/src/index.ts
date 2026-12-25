@@ -1,7 +1,13 @@
 import { id } from './id';
 import getPanelModule from './getPanelModule';
 import getCommandsModule from './getCommandsModule';
-import { showPercentage, setShowPercentage } from './PleuraBlinePercentage';
+import {
+  showPercentage,
+  setShowPercentage,
+  getShowPercentage,
+  subscribeToShowPercentage,
+} from './PleuraBlinePercentage';
+import { pleuraBLinePercentageOverlayItem } from './PleuraBLinePercentageOverlayItem';
 /**
  * You can remove any of the following modules if you don't need them.
  */
@@ -28,5 +34,11 @@ export default {
   getCommandsModule,
 };
 
-export { showPercentage, setShowPercentage };
+export {
+  showPercentage,
+  setShowPercentage,
+  getShowPercentage,
+  subscribeToShowPercentage,
+  pleuraBLinePercentageOverlayItem,
+};
 export { extensionUltrasoundPleuraBlineLog } from './log';

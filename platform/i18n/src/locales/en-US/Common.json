@@ -1,4 +1,7 @@
 {
+  "Load": "Load",
+  "Read only": "Read only",
+  "Segmentation": "Segmentation",
   "Back to": "Back to {{location}}",
   "Close": "Close",
   "Image": "Image",

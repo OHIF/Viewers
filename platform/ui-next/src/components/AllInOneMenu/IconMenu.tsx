@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import OutsideClickHandler from 'react-outside-click-handler';
-import { MenuProps } from './Menu';
+import { HorizontalDirection, MenuProps, VerticalDirection } from './Menu';
 import classNames from 'classnames';
 import { AllInOneMenu } from '..';
 import { Icons } from '@ohif/ui-next';
@@ -8,8 +8,8 @@ import { Icons } from '@ohif/ui-next';
 export interface IconMenuProps extends MenuProps {
   icon: string;
   iconClassName?: string;
-  horizontalDirection?: AllInOneMenu.HorizontalDirection;
-  verticalDirection?: AllInOneMenu.VerticalDirection;
+  horizontalDirection?: HorizontalDirection;
+  verticalDirection?: VerticalDirection;
   menuKey?: number | string;
 }
 
@@ -31,6 +31,8 @@ export default function IconMenu({
   iconClassName,
   horizontalDirection,
   verticalDirection,
+  align: preferredAlign,
+  side: preferredSide,
   children,
   backLabel,
   menuClassName,
@@ -38,6 +40,10 @@ export default function IconMenu({
   onVisibilityChange,
   menuKey,
 }: IconMenuProps) {
+  const align =
+    preferredAlign ?? (horizontalDirection === HorizontalDirection.LeftToRight ? 'start' : 'end');
+  const side =
+    preferredSide ?? (verticalDirection === VerticalDirection.TopToBottom ? 'bottom' : 'top');
   const [isMenuVisible, setIsMenuVisible] = useState(false);
 
   const toggleMenuVisibility = () => setIsMenuVisible(isVisible => !isVisible);
@@ -61,19 +67,16 @@ export default function IconMenu({
           menuClassName={classNames(
             menuClassName,
             'absolute',
-            verticalDirection === AllInOneMenu.VerticalDirection.TopToBottom
-              ? 'top-[100%]'
-              : 'bottom-[100%]',
-            horizontalDirection === AllInOneMenu.HorizontalDirection.LeftToRight
-              ? 'left-0'
-              : 'right-0'
+            side === 'bottom' ? 'top-[100%]' : 'bottom-[100%]',
+            align === 'start' ? 'left-0' : 'right-0'
           )}
           menuStyle={menuStyle}
           onVisibilityChange={isVis => {
             setIsMenuVisible(isVis);
             onVisibilityChange?.(isVis);
           }}
-          horizontalDirection={horizontalDirection}
+          align={align}
+          side={side}
         >
           {children}
         </AllInOneMenu.Menu>

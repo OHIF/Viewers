@@ -289,9 +289,6 @@ importers:
       '@babel/plugin-transform-private-property-in-object':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
-      '@babel/plugin-transform-regenerator':
-        specifier: 7.29.7
-        version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))
       '@babel/plugin-transform-runtime':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
@@ -307,9 +304,6 @@ importers:
       '@babel/preset-typescript':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
-      '@istanbuljs/nyc-config-typescript':
-        specifier: 1.0.2
-        version: 1.0.2(nyc@17.1.0(supports-color@8.1.1))
       '@rsbuild/core':
         specifier: 2.1.6
         version: 2.1.6(core-js@3.45.1)
@@ -334,15 +328,21 @@ importers:
       '@rspack/plugin-react-refresh':
         specifier: 2.0.2
         version: 2.0.2(@rspack/core@2.1.10(@swc/helpers@0.5.23))(react-refresh@0.18.0)
+      '@swc/core':
+        specifier: 1.15.13
+        version: 1.15.13(@swc/helpers@0.5.23)
       '@testing-library/dom':
         specifier: 10.4.1
         version: 10.4.1
       '@testing-library/react':
         specifier: 16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@types/jest':
+        specifier: 29.5.14
+        version: 29.5.14
       '@typescript-eslint/parser':
         specifier: 8.64.0
-        version: 8.64.0(eslint@10.7.0(jiti@1.21.7)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.5.4)
+        version: 8.64.0(eslint@10.7.0(jiti@1.21.7)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       babel-jest:
         specifier: 29.7.0
         version: 29.7.0(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
@@ -384,7 +384,7 @@ importers:
         version: 3.0.0
       jest:
         specifier: 29.7.0
-        version: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+        version: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       jest-environment-jsdom:
         specifier: 29.7.0
         version: 29.7.0(supports-color@8.1.1)
@@ -423,7 +423,10 @@ importers:
         version: 1.3.0(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
       ts-node:
         specifier: 10.9.2
-        version: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)
+        version: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
       worker-loader:
         specifier: 3.0.8
         version: 3.0.8(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
@@ -437,12 +440,9 @@ importers:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
-      '@cornerstonejs/adapters':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/ai':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))
       '@cornerstonejs/codec-charls':
         specifier: 1.2.7
         version: 1.2.7
@@ -456,41 +456,41 @@ importers:
         specifier: 2.4.12
         version: 2.4.12
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
       '@cornerstonejs/labelmap-interpolation':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@cornerstonejs/metadata':
-        specifier: 5.29.8
-        version: 5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/polymorphic-segmentation':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))
       '@cornerstonejs/tools':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
-      '@icr/polyseg-wasm':
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
       '@itk-wasm/morphological-contour-interpolation':
         specifier: 1.1.0
         version: 1.1.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@kitware/vtk.js':
-        specifier: 36.4.1
-        version: 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 38.2.20
+        version: 38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
       '@ohif/extension-default':
         specifier: workspace:*
         version: link:../default
+      '@ohif/i18n':
+        specifier: workspace:*
+        version: link:../../platform/i18n
       '@ohif/ui-next':
         specifier: workspace:*
         version: link:../../platform/ui-next
@@ -500,6 +500,9 @@ importers:
       dicom-parser:
         specifier: 1.8.21
         version: 1.8.21
+      gl-matrix:
+        specifier: 3.4.3
+        version: 3.4.3
       hammerjs:
         specifier: 2.0.8
         version: 2.0.8
@@ -536,6 +539,9 @@ importers:
       worker-loader:
         specifier: 3.0.8
         version: 3.0.8(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
+      zustand:
+        specifier: 4.5.5
+        version: 4.5.5(@types/react@19.2.17)(immer@9.0.21)(react@19.2.7)
     devDependencies:
       cross-env:
         specifier: 7.0.3
@@ -546,58 +552,9 @@ importers:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
-      '@cornerstonejs/adapters':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@kitware/vtk.js':
-        specifier: 36.4.1
-        version: 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@ohif/core':
-        specifier: workspace:*
-        version: link:../../platform/core
-      '@ohif/extension-cornerstone':
-        specifier: workspace:*
-        version: link:../cornerstone
-      '@ohif/extension-default':
-        specifier: workspace:*
-        version: link:../default
-      '@ohif/i18n':
-        specifier: workspace:*
-        version: link:../../platform/i18n
-      '@ohif/ui-next':
-        specifier: workspace:*
-        version: link:../../platform/ui-next
-      react:
-        specifier: 19.2.7
-        version: 19.2.7
-      react-dom:
-        specifier: 19.2.7
-        version: 19.2.7(react@19.2.7)
-      react-i18next:
-        specifier: 12.3.1
-        version: 12.3.1(i18next@19.9.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      react-router:
-        specifier: 7.18.7
-        version: 7.18.7(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      react-router-dom:
-        specifier: 7.18.7
-        version: 7.18.7(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-    devDependencies:
-      cross-env:
-        specifier: 7.0.3
-        version: 7.0.3
-
-  extensions/cornerstone-dicom-rt:
-    dependencies:
-      '@babel/runtime':
-        specifier: 7.29.7
-        version: 7.29.7
-      '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -636,20 +593,72 @@ importers:
         specifier: 7.0.3
         version: 7.0.3
 
+  extensions/cornerstone-dicom-rt:
+    dependencies:
+      '@babel/runtime':
+        specifier: 7.29.7
+        version: 7.29.7
+      '@cornerstonejs/utils':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
+      '@ohif/core':
+        specifier: workspace:*
+        version: link:../../platform/core
+      '@ohif/extension-cornerstone':
+        specifier: workspace:*
+        version: link:../cornerstone
+      '@ohif/extension-default':
+        specifier: workspace:*
+        version: link:../default
+      '@ohif/i18n':
+        specifier: workspace:*
+        version: link:../../platform/i18n
+      '@ohif/ui-next':
+        specifier: workspace:*
+        version: link:../../platform/ui-next
+      dcmjs:
+        specifier: 1.1.0
+        version: 1.1.0
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
+      react-i18next:
+        specifier: 12.3.1
+        version: 12.3.1(i18next@19.9.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      react-router:
+        specifier: 7.18.7
+        version: 7.18.7(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      react-router-dom:
+        specifier: 7.18.7
+        version: 7.18.7(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+    devDependencies:
+      '@cornerstonejs/core':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
+      cross-env:
+        specifier: 7.0.3
+        version: 7.0.3
+
   extensions/cornerstone-dicom-seg:
     dependencies:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/adapters':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@kitware/vtk.js':
-        specifier: 36.4.1
-        version: 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -694,23 +703,26 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/adapters':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
       '@ohif/extension-cornerstone':
         specifier: workspace:*
         version: link:../cornerstone
+      '@ohif/i18n':
+        specifier: workspace:*
+        version: link:../../platform/i18n
       '@ohif/ui-next':
         specifier: workspace:*
         version: link:../../platform/ui-next
@@ -740,11 +752,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -785,12 +797,21 @@ importers:
       '@cornerstonejs/calculate-suv':
         specifier: 1.1.0
         version: 1.1.0
+      '@cornerstonejs/core':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/dicom-image-loader':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
       '@cornerstonejs/metadata':
-        specifier: 5.29.8
-        version: 5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/tools':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -800,12 +821,18 @@ importers:
       '@ohif/ui-next':
         specifier: workspace:*
         version: link:../../platform/ui-next
+      '@tanstack/table-core':
+        specifier: 9.1.2
+        version: 9.1.2
       dcmjs:
         specifier: 1.1.0
         version: 1.1.0
       dicomweb-client:
         specifier: 0.10.4
         version: 0.10.4
+      gl-matrix:
+        specifier: 3.4.3
+        version: 3.4.3
       lodash.get:
         specifier: 4.4.2
         version: 4.4.2
@@ -827,9 +854,15 @@ importers:
       react-i18next:
         specifier: 12.3.1
         version: 12.3.1(i18next@19.9.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      react-resizable-panels:
+        specifier: 2.1.9
+        version: 2.1.9(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       react-window:
         specifier: 1.8.11
         version: 1.8.11(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      zustand:
+        specifier: 4.5.5
+        version: 4.5.5(@types/react@19.2.17)(immer@9.0.21)(react@19.2.7)
     devDependencies:
       cross-env:
         specifier: 7.0.3
@@ -852,6 +885,9 @@ importers:
       '@cornerstonejs/codec-openjpeg':
         specifier: 1.3.6
         version: 1.3.6
+      '@cornerstonejs/core':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -873,12 +909,6 @@ importers:
       dicom-microscopy-viewer:
         specifier: 0.52.2
         version: 0.52.2
-      lodash.debounce:
-        specifier: 4.0.8
-        version: 4.0.8
-      mathjs:
-        specifier: 12.4.3
-        version: 12.4.3
       react:
         specifier: 19.2.7
         version: 19.2.7
@@ -910,6 +940,9 @@ importers:
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/i18n':
+        specifier: workspace:*
+        version: link:../../platform/i18n
       classnames:
         specifier: 2.5.1
         version: 2.5.1
@@ -935,12 +968,15 @@ importers:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
-      '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
+      '@cornerstonejs/core':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/i18n':
+        specifier: workspace:*
+        version: link:../../platform/i18n
       classnames:
         specifier: 2.5.1
         version: 2.5.1
@@ -954,6 +990,9 @@ importers:
         specifier: 19.2.7
         version: 19.2.7
     devDependencies:
+      '@cornerstonejs/metadata':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       cross-env:
         specifier: 7.0.3
         version: 7.0.3
@@ -963,15 +1002,15 @@ importers:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
-      '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/extension-cornerstone':
+        specifier: workspace:*
+        version: link:../cornerstone
       '@ohif/extension-cornerstone-dicom-sr':
         specifier: workspace:*
         version: link:../cornerstone-dicom-sr
@@ -1015,6 +1054,9 @@ importers:
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/extension-cornerstone':
+        specifier: workspace:*
+        version: link:../cornerstone
       classnames:
         specifier: 2.5.1
         version: 2.5.1
@@ -1037,12 +1079,30 @@ importers:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
+      '@cornerstonejs/adapters':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/core':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/extension-cornerstone':
+        specifier: workspace:*
+        version: link:../cornerstone
+      '@ohif/extension-default':
+        specifier: workspace:*
+        version: link:../default
+      '@ohif/i18n':
+        specifier: workspace:*
+        version: link:../../platform/i18n
       '@ohif/ui-next':
         specifier: workspace:*
         version: link:../../platform/ui-next
@@ -1062,6 +1122,9 @@ importers:
         specifier: 19.2.7
         version: 19.2.7
     devDependencies:
+      '@cornerstonejs/calculate-suv':
+        specifier: 1.1.0
+        version: 1.1.0
       cross-env:
         specifier: 7.0.3
         version: 7.0.3
@@ -1072,11 +1135,11 @@ importers:
         specifier: 7.29.7
         version: 7.29.7
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/tools':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
@@ -1149,7 +1212,7 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@svgr/webpack':
         specifier: 8.1.0
-        version: 8.1.0(supports-color@8.1.1)(typescript@5.5.4)
+        version: 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
       babel-loader:
         specifier: 8.4.1
         version: 8.4.1(@babel/core@7.29.7(supports-color@8.1.1))(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
@@ -1174,6 +1237,9 @@ importers:
       '@ohif/extension-cornerstone':
         specifier: workspace:*
         version: link:../../extensions/cornerstone
+      '@ohif/extension-cornerstone-dicom-pmap':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-pmap
       '@ohif/extension-cornerstone-dicom-rt':
         specifier: workspace:*
         version: link:../../extensions/cornerstone-dicom-rt
@@ -1245,6 +1311,12 @@ importers:
       '@ohif/extension-cornerstone':
         specifier: workspace:*
         version: link:../../extensions/cornerstone
+      '@ohif/extension-cornerstone-dicom-pmap':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-pmap
+      '@ohif/extension-cornerstone-dicom-seg':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-seg
       '@ohif/extension-cornerstone-dicom-sr':
         specifier: workspace:*
         version: link:../../extensions/cornerstone-dicom-sr
@@ -1288,6 +1360,9 @@ importers:
       '@ohif/extension-cornerstone':
         specifier: workspace:*
         version: link:../../extensions/cornerstone
+      '@ohif/extension-cornerstone-dicom-pmap':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-pmap
       '@ohif/extension-cornerstone-dicom-rt':
         specifier: workspace:*
         version: link:../../extensions/cornerstone-dicom-rt
@@ -1331,9 +1406,24 @@ importers:
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/extension-cornerstone':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone
+      '@ohif/extension-cornerstone-dicom-sr':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-sr
+      '@ohif/extension-default':
+        specifier: workspace:*
+        version: link:../../extensions/default
       '@ohif/extension-dicom-microscopy':
         specifier: workspace:*
         version: link:../../extensions/dicom-microscopy
+      '@ohif/extension-dicom-pdf':
+        specifier: workspace:*
+        version: link:../../extensions/dicom-pdf
+      '@ohif/extension-dicom-video':
+        specifier: workspace:*
+        version: link:../../extensions/dicom-video
       i18next:
         specifier: 19.9.2
         version: 19.9.2
@@ -1387,6 +1477,9 @@ importers:
       '@ohif/extension-cornerstone':
         specifier: workspace:*
         version: link:../../extensions/cornerstone
+      '@ohif/extension-cornerstone-dicom-pmap':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-pmap
       '@ohif/extension-cornerstone-dicom-rt':
         specifier: workspace:*
         version: link:../../extensions/cornerstone-dicom-rt
@@ -1450,7 +1543,7 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@svgr/webpack':
         specifier: 8.1.0
-        version: 8.1.0(supports-color@8.1.1)(typescript@5.5.4)
+        version: 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
       babel-loader:
         specifier: 8.4.1
         version: 8.4.1(@babel/core@7.29.7(supports-color@8.1.1))(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
@@ -1475,21 +1568,12 @@ importers:
       '@ohif/extension-cornerstone':
         specifier: workspace:*
         version: link:../../extensions/cornerstone
-      '@ohif/extension-cornerstone-dicom-sr':
+      '@ohif/extension-cornerstone-dicom-seg':
         specifier: workspace:*
-        version: link:../../extensions/cornerstone-dicom-sr
+        version: link:../../extensions/cornerstone-dicom-seg
       '@ohif/extension-default':
         specifier: workspace:*
         version: link:../../extensions/default
-      '@ohif/extension-dicom-pdf':
-        specifier: workspace:*
-        version: link:../../extensions/dicom-pdf
-      '@ohif/extension-dicom-video':
-        specifier: workspace:*
-        version: link:../../extensions/dicom-video
-      '@ohif/extension-measurement-tracking':
-        specifier: workspace:*
-        version: link:../../extensions/measurement-tracking
       '@ohif/extension-tmtv':
         specifier: workspace:*
         version: link:../../extensions/tmtv
@@ -1512,18 +1596,36 @@ importers:
       '@babel/runtime':
         specifier: 7.29.7
         version: 7.29.7
-      '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
       '@ohif/core':
         specifier: workspace:*
         version: link:../../platform/core
+      '@ohif/extension-cornerstone':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone
+      '@ohif/extension-cornerstone-dicom-pmap':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-pmap
+      '@ohif/extension-cornerstone-dicom-rt':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-rt
+      '@ohif/extension-cornerstone-dicom-seg':
+        specifier: workspace:*
+        version: link:../../extensions/cornerstone-dicom-seg
       '@ohif/extension-cornerstone-dicom-sr':
         specifier: workspace:*
         version: link:../../extensions/cornerstone-dicom-sr
+      '@ohif/extension-default':
+        specifier: workspace:*
+        version: link:../../extensions/default
+      '@ohif/extension-dicom-pdf':
+        specifier: workspace:*
+        version: link:../../extensions/dicom-pdf
+      '@ohif/extension-dicom-video':
+        specifier: workspace:*
+        version: link:../../extensions/dicom-video
+      '@ohif/extension-measurement-tracking':
+        specifier: workspace:*
+        version: link:../../extensions/measurement-tracking
       '@ohif/extension-ultrasound-pleura-bline':
         specifier: workspace:*
         version: link:../../extensions/usAnnotation
@@ -1569,7 +1671,7 @@ importers:
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       '@svgr/webpack':
         specifier: 8.1.0
-        version: 8.1.0(supports-color@8.1.1)(typescript@5.5.4)
+        version: 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
       babel-loader:
         specifier: 8.4.1
         version: 8.4.1(@babel/core@7.29.7(supports-color@8.1.1))(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
@@ -1600,9 +1702,21 @@ importers:
       '@cornerstonejs/codec-openjph':
         specifier: 2.4.12
         version: 2.4.12
+      '@cornerstonejs/core':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/dicom-image-loader':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
+      '@cornerstonejs/metadata':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/tools':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
+      '@cornerstonejs/utils':
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
       '@emotion/serialize':
         specifier: 1.3.3
         version: 1.3.3
@@ -1617,7 +1731,7 @@ importers:
         version: link:../ui-next
       '@svgr/webpack':
         specifier: 8.1.0
-        version: 8.1.0(supports-color@8.1.1)(typescript@5.5.4)
+        version: 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
       classnames:
         specifier: 2.5.1
         version: 2.5.1
@@ -1639,6 +1753,9 @@ importers:
       file-loader:
         specifier: 6.2.0
         version: 6.2.0(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23)))
+      gl-matrix:
+        specifier: 3.4.3
+        version: 3.4.3
       hammerjs:
         specifier: 2.0.8
         version: 2.0.8
@@ -1741,7 +1858,7 @@ importers:
         version: 0.3.4
       tailwindcss:
         specifier: 3.2.4
-        version: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.5.4))
+        version: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.9.3))
 
   platform/core:
     dependencies:
@@ -1761,17 +1878,14 @@ importers:
         specifier: 2.4.12
         version: 2.4.12
       '@cornerstonejs/core':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/dicom-image-loader':
-        specifier: 5.29.8
-        version: 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/metadata':
-        specifier: 5.29.8
-        version: 5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       '@cornerstonejs/utils':
-        specifier: 5.29.8
-        version: 5.29.8(loglevel@1.9.2)
+        specifier: 6.0.0-beta.33
+        version: 6.0.0-beta.33(loglevel@1.9.2)
       cornerstone-math:
         specifier: 0.1.10
         version: 0.1.10
@@ -1790,9 +1904,6 @@ importers:
       immutability-helper:
         specifier: 3.1.1
         version: 3.1.1
-      isomorphic-base64:
-        specifier: 1.0.2
-        version: 1.0.2
       json5:
         specifier: 2.2.3
         version: 2.2.3
@@ -1814,6 +1925,9 @@ importers:
       query-string:
         specifier: 10.0.0
         version: 10.0.0
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
       shepherd.js:
         specifier: 15.3.0
         version: 15.3.0
@@ -1833,6 +1947,9 @@ importers:
 
   platform/create-ohif:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.7
+        version: 7.29.7
       '@clack/prompts':
         specifier: 0.11.0
         version: 0.11.0
@@ -2168,10 +2285,13 @@ importers:
         version: 3.0.1(supports-color@8.1.1)
       tailwindcss:
         specifier: 3.2.4
-        version: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+        version: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
 
   platform/ui-next:
     dependencies:
+      '@floating-ui/dom':
+        specifier: 1.7.5
+        version: 1.7.5
       '@radix-ui/react-accordion':
         specifier: 1.2.11
         version: 1.2.11(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -2232,6 +2352,9 @@ importers:
       '@tanstack/react-table':
         specifier: 9.1.2
         version: 9.1.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@tanstack/table-core':
+        specifier: 9.1.2
+        version: 9.1.2
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1
@@ -2256,6 +2379,15 @@ importers:
       react-day-picker:
         specifier: 9.12.0
         version: 9.12.0(react@19.2.7)
+      react-dnd:
+        specifier: 14.0.2
+        version: 14.0.2(@types/node@25.9.1)(@types/react@19.2.17)(react@19.2.7)
+      react-dnd-html5-backend:
+        specifier: 14.0.0
+        version: 14.0.0
+      react-error-boundary:
+        specifier: 3.1.4
+        version: 3.1.4(react@19.2.7)
       react-resizable-panels:
         specifier: 2.1.9
         version: 2.1.9(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -2270,14 +2402,17 @@ importers:
         version: 2.6.0
       tailwindcss:
         specifier: 3.2.4
-        version: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+        version: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       tailwindcss-animate:
         specifier: 1.0.7
-        version: 1.0.7(tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)))
+        version: 1.0.7(tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)))
     devDependencies:
       '@babel/plugin-transform-private-property-in-object':
         specifier: 7.29.7
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
+      '@ohif/core':
+        specifier: workspace:*
+        version: link:../core
       '@testing-library/dom':
         specifier: 10.4.1
         version: 10.4.1
@@ -3110,6 +3245,10 @@ packages:
     resolution: {integrity: sha512-Lc94FOD5+0aXhdb0Tdg3RUtqT6yWbI/BbFWvlaSJ3gAb9Ks+99nHRDKADVqC37er4eCB0fHyWT+y+K3QOvJKbw==}
     engines: {node: '>=6.9.0'}
 
+  '@babel/runtime@7.26.10':
+    resolution: {integrity: sha512-2WJMeRQPHKSPemqk/awGrAiuFfzBmOIPXKizAsVhWH9YJqLZ0H+HS4c8loHGgW6utJ3E/ejXQUsiGaQy2NZ9Fw==}
+    engines: {node: '>=6.9.0'}
+
   '@babel/runtime@7.29.2':
     resolution: {integrity: sha512-JiDShH45zKHWyGe4ZNVRrCjBz8Nh9TMmZG1kh4QTK8hCBTWBi8Da+i7s1fJw7/lYpM4ccepSNfqzZ/QvABBi5g==}
     engines: {node: '>=6.9.0'}
@@ -3151,21 +3290,21 @@ packages:
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
     engines: {node: '>=0.1.90'}
 
-  '@cornerstonejs/adapters@5.29.8':
-    resolution: {integrity: sha512-TBkhV90cuN0FUABPHsYi/Hkr+IO5rt0mBjVyMczVULFs8F1PV6z5YSZHmzqkN1O7zzePOSQu8fqUIHzs0lRt1Q==}
+  '@cornerstonejs/adapters@6.0.0-beta.33':
+    resolution: {integrity: sha512-tqTt8Y/5whQlXewobtL32XpKy8SSbZFc9aNSeFUcYoO/S5JS9wfUHaauXdashS0PV/RCjsG5XpgjdWwGc96kyA==}
     peerDependencies:
-      '@cornerstonejs/core': 5.29.8
-      '@cornerstonejs/metadata': 5.29.8
-      '@cornerstonejs/tools': 5.29.8
+      '@cornerstonejs/core': 6.0.0-beta.33
+      '@cornerstonejs/metadata': 6.0.0-beta.33
+      '@cornerstonejs/tools': 6.0.0-beta.33
       '@dcmjs-org/core': ^1.1.0
       '@dcmjs-org/dcmjs': ^1.1.0
       '@dcmjs-org/legacy': ^1.1.0
 
-  '@cornerstonejs/ai@5.29.8':
-    resolution: {integrity: sha512-eUXByAW6X+SPUpgajjto6R+S1Uc+EXIKYcYmnxGkwHdR05r4+mg1LTY1oqfEFNxaInbngG29NfdXfCmiAJ9QMw==}
+  '@cornerstonejs/ai@6.0.0-beta.33':
+    resolution: {integrity: sha512-y0jK6gxzUePIx72UA7cRltq7QuDBwZJrdAR3Z5mzXonhar3NI71FfJx0SsFWVGMiDfOTmVDVYpQm3fcQA0V2lQ==}
     peerDependencies:
-      '@cornerstonejs/core': 5.29.8
-      '@cornerstonejs/tools': 5.29.8
+      '@cornerstonejs/core': 6.0.0-beta.33
+      '@cornerstonejs/tools': 6.0.0-beta.33
 
   '@cornerstonejs/calculate-suv@1.0.3':
     resolution: {integrity: sha512-2SwVJKzC1DzyxdxJtCht9dhTND2GFjLwhhkDyyC7vJq5tIgbhxgPk1CSwovO1pxmoybAXzjOxnaubllxLgoT+w==}
@@ -3195,55 +3334,56 @@ packages:
     resolution: {integrity: sha512-CS+iceDg+BrzfWanLmjHQCIfZlu4KXr3zVEmOLW4eRV9QmW5I3ht3ZgHATVLfymNjp5mgrS3fD0DptTb9hOgMQ==}
     engines: {node: '>=0.14'}
 
-  '@cornerstonejs/core@5.29.8':
-    resolution: {integrity: sha512-tnsT7q8THNr9spXYkBclu270yxx7TRWtASDyyuCtjr++v/6Vzf9NMDAn8Qy8Sl6tUegANkDjFqvTZN38LGF6dA==}
+  '@cornerstonejs/core@6.0.0-beta.33':
+    resolution: {integrity: sha512-jOSO7S70ZBKGiBgtdWu32Ie531fhWvYch1o+bs6sHPAcA743oRm1Y37nrLlxppi59EW/kjAwD5CXyAxgZ4LWUw==}
     peerDependencies:
-      '@cornerstonejs/metadata': 5.29.8
-      '@cornerstonejs/utils': 5.29.8
+      '@cornerstonejs/metadata': 6.0.0-beta.33
+      '@cornerstonejs/utils': 6.0.0-beta.33
 
-  '@cornerstonejs/dicom-image-loader@5.29.8':
-    resolution: {integrity: sha512-mhszPv4mEIvph8vbBFySq4B/REDBWmcaTPoPs/wN8qQtnUC8k95kzeHT4ZfLZxWBLXm2xQ88uQrx03OJPquBuw==}
+  '@cornerstonejs/dicom-image-loader@6.0.0-beta.33':
+    resolution: {integrity: sha512-GohtCbc9NPSZmTAxF1JhTEBOmD34Cmncs2tnmAWS61ue7KtxfxxLU4b8dp7QaPa9l6CAA/9s29BbCmtZsb45rg==}
     peerDependencies:
-      '@cornerstonejs/core': 5.29.8
-      '@cornerstonejs/metadata': 5.29.8
+      '@cornerstonejs/core': 6.0.0-beta.33
+      '@cornerstonejs/metadata': 6.0.0-beta.33
       dicom-parser: 1.8.21
 
   '@cornerstonejs/jpeg-lossless-decoder-js@2.2.1':
     resolution: {integrity: sha512-cDCv7dm3qw9kbxCydvj0UGbNQcsPmTwcyd9SQXkBt34CDgSBeb8Xvj0Gz9HlJ+7DIKOFMTazF1oDJSu0pcCKmg==}
 
-  '@cornerstonejs/labelmap-interpolation@5.29.8':
-    resolution: {integrity: sha512-YAbrq/BgDzVYFkoH3GGeZOlMU2sJ0PLYS8qU8qiID6VVu1A6UAUED8ggrmxRe9id2YxdP0wr6DuQmrRz4DjENg==}
+  '@cornerstonejs/labelmap-interpolation@6.0.0-beta.33':
+    resolution: {integrity: sha512-B7QqHuXr1+NbyAoiiBOeW57fkcSUejz6oXmaSXnk3n3lsnG+RtgrLGeuvZaRqJapopa9rPJPqSnLqglmnUiIDQ==}
     peerDependencies:
-      '@cornerstonejs/core': 5.29.8
-      '@cornerstonejs/tools': 5.29.8
-      '@kitware/vtk.js': 36.4.1
+      '@cornerstonejs/core': 6.0.0-beta.33
+      '@cornerstonejs/tools': 6.0.0-beta.33
+      '@kitware/vtk.js': 38.2.20
 
-  '@cornerstonejs/metadata@5.29.8':
-    resolution: {integrity: sha512-P2yFqI0Sok+exy2GaL+dl/+br4lp6fIMS9B9LAL+G82xbcJg7xR1ehZy4owV/vPnALM63sc9GWeuvSrF/D5cRw==}
+  '@cornerstonejs/metadata@6.0.0-beta.33':
+    resolution: {integrity: sha512-tEHPkFrJX/K4eDNP7a20Ry9sGATyaNlRQc0CWXMxoy60EkfdnSlxY8Ah2LCi83oGF6RC5+PRRHXVApBo/iKHHA==}
     peerDependencies:
       '@dcmjs-org/core': ^1.1.0
       '@dcmjs-org/legacy': ^1.1.0
 
-  '@cornerstonejs/polymorphic-segmentation@5.29.8':
-    resolution: {integrity: sha512-aQMPHOX0oPkLExVsXX8TPGInczbJycK0r7gk9yjggg/fm46/xuQq2dqjzuhPj8V7WPqw1xVPH8kSvx2dya8h5g==}
+  '@cornerstonejs/polymorphic-segmentation@6.0.0-beta.33':
+    resolution: {integrity: sha512-9MTaKfI80KNJJwqFJ9HaKIFruDjEDlk0/oPURDHbEHRu/EFIRTqOJETMrJmexts3DaHcQyrvD6s4ouAiG2z0Sg==}
     peerDependencies:
-      '@cornerstonejs/core': 5.29.8
-      '@cornerstonejs/tools': 5.29.8
-      '@kitware/vtk.js': 36.4.1
+      '@cornerstonejs/core': 6.0.0-beta.33
+      '@cornerstonejs/tools': 6.0.0-beta.33
+      '@kitware/vtk.js': 38.2.20
 
-  '@cornerstonejs/tools@5.29.8':
-    resolution: {integrity: sha512-iUSpxwTxoDDp2CnVNec+Oqe5lZ8dLoFfIbc+hXoHgqNx22o0Qm4QcJgkGrZZQa67UpBGe6AP2OIUV8JjF1aKiw==}
+  '@cornerstonejs/polyseg-wasm@6.0.0-beta.33':
+    resolution: {integrity: sha512-q8KJ8ruPI1BJKhO/9Gvr0NojsD57/NKnLEuNhZfzEViytr5Ctv5mJKsRS1QDV0H18e+IVUX6+3WY5bebENGylA==}
+
+  '@cornerstonejs/tools@6.0.0-beta.33':
+    resolution: {integrity: sha512-GCPb+6kO0GyF6ikUSWNrP17lgYKvC7oTEObVO/TPF0NNKreb1sS1OQGE/sz4T3tmY/yQ+FBLr9ah5LnZke7FYw==}
     peerDependencies:
-      '@cornerstonejs/core': 5.29.8
-      '@kitware/vtk.js': 36.4.1
+      '@cornerstonejs/core': 6.0.0-beta.33
+      '@kitware/vtk.js': 38.2.20
       '@types/d3-array': 3.2.1
       '@types/d3-interpolate': 3.0.4
-      d3-array: 3.2.4
-      d3-interpolate: 3.0.1
       gl-matrix: 3.4.3
 
-  '@cornerstonejs/utils@5.29.8':
-    resolution: {integrity: sha512-bE1xPQDiLf8sudYlpUerFzI29dWj7NLDrYkZ6kw+WvN7ZTWKOdih/uLKkbwbPF5h67zwjiLP72eVcEyEpYg1NQ==}
+  '@cornerstonejs/utils@6.0.0-beta.33':
+    resolution: {integrity: sha512-LkGUYfIoe1DkDAOSaligVWOP5jL//0XmNGwl4oOl1KsKByQ3eLzCUFOC9/00c8ljWlRoBFdtiKQjwXUS0cRa/g==}
     peerDependencies:
       loglevel: 1.9.2
 
@@ -4076,10 +4216,6 @@ packages:
     peerDependencies:
       react: 19.2.7
 
-  '@icr/polyseg-wasm@0.4.0':
-    resolution: {integrity: sha512-3sZmiwG8I0NaqPle0L7+V/ZexiR7IjIUFkUsaOoFI9rNuBGyyMMmxAxnCmqcDFtBDk9h+JEYJf6e3NnqlHi/HQ==}
-    engines: {node: '>=0.14'}
-
   '@imagingdatacommons/dicomicc@0.2.3':
     resolution: {integrity: sha512-gHRHIct+5kyTqONASiuGgjlZVEaawpwqSxfBbltLwhTVYedcA7hs0TPYJk3uR1P5RvvC2fC1lPJ0c8jhkGxtNA==}
     engines: {node: '>=0.14'}
@@ -4276,12 +4412,6 @@ packages:
   '@istanbuljs/load-nyc-config@1.1.0':
     resolution: {integrity: sha512-VjeHSlIzpv/NyD3N0YuHfXOPDIixcA1q2ZV98wsMqcYlPmv2n3Yb2lYP9XMElnaFVXg5A7YLTeLu6V84uQDjmQ==}
     engines: {node: '>=8'}
-
-  '@istanbuljs/nyc-config-typescript@1.0.2':
-    resolution: {integrity: sha512-iKGIyMoyJuFnJRSVTZ78POIRvNnwZaWIf8vG4ZS3rQq58MMDrqEX2nnzx0R28V2X8JvmKYiqY9FP2hlJsm8A0w==}
-    engines: {node: '>=8'}
-    peerDependencies:
-      nyc: '>=15'
 
   '@istanbuljs/schema@0.1.6':
     resolution: {integrity: sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw==}
@@ -4506,12 +4636,12 @@ packages:
     peerDependencies:
       tslib: 2.8.1
 
-  '@kitware/vtk.js@36.4.1':
-    resolution: {integrity: sha512-vHgiOZTHS7wgEw6Cbuv6vS+zlTx8HgepPqq0UMTWx6T+OcmP2qJCGRpHI1eTPqKcN2SaEHIK7DSsVatTHZ9OPw==}
+  '@kitware/vtk.js@38.2.20':
+    resolution: {integrity: sha512-ZSPeD+qdNzSZNDAbQ3+x+cBUY0q1O8EgZ6pNev0yPMw/O+zeGXo7yn6xShqX2gYF6S/Dzy54QHt4u97RxIrvGw==}
     hasBin: true
     peerDependencies:
       autoprefixer: ^10.4.7
-      wslink: '>=1.1.0 || ^2.0.0'
+      wslink: '>=2.0.0'
 
   '@leichtgewicht/ip-codec@2.0.5':
     resolution: {integrity: sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw==}
@@ -4588,20 +4718,20 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@oozcitak/dom@2.0.2':
-    resolution: {integrity: sha512-GjpKhkSYC3Mj4+lfwEyI1dqnsKTgwGy48ytZEhm4A/xnH/8z9M3ZVXKr/YGQi3uCLs1AEBS+x5T2JPiueEDW8w==}
+  '@oozcitak/dom@3.0.1':
+    resolution: {integrity: sha512-ycdCiL6+/vHdf8RD1JuWuPdIVzOiWXsWL/KUiBsadfxURZZAa3iIplYc4AXryDnzl3WCRm1z+ulfJ+PgdTcOXQ==}
     engines: {node: '>=20.0'}
 
-  '@oozcitak/infra@2.0.2':
-    resolution: {integrity: sha512-2g+E7hoE2dgCz/APPOEK5s3rMhJvNxSMBrP+U+j1OWsIbtSpWxxlUjq1lU8RIsFJNYv7NMlnVsCuHcUzJW+8vA==}
+  '@oozcitak/infra@3.0.1':
+    resolution: {integrity: sha512-HymARIbg4MB3TZKmeT+DX3x4n6lPwAd6gjm1P0u3w05gteaaZCROk8N6hq7efW/jwfT33PDsWqi4oALw7WCaxQ==}
     engines: {node: '>=20.0'}
 
-  '@oozcitak/url@3.0.0':
-    resolution: {integrity: sha512-ZKfET8Ak1wsLAiLWNfFkZc/BraDccuTJKR6svTYc7sVjbR+Iu0vtXdiDMY4o6jaFl5TW2TlS7jbLl4VovtAJWQ==}
+  '@oozcitak/url@4.0.2':
+    resolution: {integrity: sha512-txD1d7ploZEAvuJHY9u4bvBq4Lncf/DJzhgJZJ+bc1YeyhVjE5CK/TjXiw9hSXDgqXT/WkMt/7Cv6FmazlYMjQ==}
     engines: {node: '>=20.0'}
 
-  '@oozcitak/util@10.0.0':
-    resolution: {integrity: sha512-hAX0pT/73190NLqBPPWSdBVGtbY6VOhWYK3qqHqtXQ1gK7kS2yz4+ivsN07hpJ6I3aeMtKP6J6npsEKOAzuTLA==}
+  '@oozcitak/util@11.0.3':
+    resolution: {integrity: sha512-nxY0IuSe1WK4Ag5wGx1+fZBQyV2auhuL6ffac97QezSsGHe72T17d84mCXtxguu2eKRR9B8xXt2wp9uiziZMVw==}
     engines: {node: '>=20.0'}
 
   '@peculiar/asn1-cms@2.8.0':
@@ -6077,6 +6207,9 @@ packages:
   '@types/istanbul-reports@3.0.4':
     resolution: {integrity: sha512-pk2B1NWalF9toCRu6gjBzR69syFjP4Od8WRAX+0mmf9lAjCRicLOWc+ZrxZHx/0XRjotgkF9t6iaMJ+aXcOdZQ==}
 
+  '@types/jest@29.5.14':
+    resolution: {integrity: sha512-ZN+4sdnLUbo8EVvVc2ao0GFW6oVrQRPn4K2lglySj7APvSrgzxHiNNK99us4WDMi57xxA2yggblIAMNhXOotLQ==}
+
   '@types/jsdom@20.0.1':
     resolution: {integrity: sha512-d0r18sZPmMQr1eG35u12FZfhIXNrnsPU/g5wvRKCUf/tOGilKKwYMYGqh33BNR6ba+2gkHw1EUiHoN3mn7E5IQ==}
 
@@ -6307,6 +6440,9 @@ packages:
 
   '@webassemblyjs/wast-printer@1.14.1':
     resolution: {integrity: sha512-kPSSXE6De1XOR820C90RIo2ogvZG+c3KiHzqUoO/F34Y2shGzesfqv7o57xrxovZJH/MetF5UjroJ/R/3isoiw==}
+
+  '@webgpu/types@0.1.72':
+    resolution: {integrity: sha512-0cF7RFM2edNoiIS1ODJp0/Gzv4/xSXhwoR0YCza+OWpJWtn4wmo9DvK91aLlH9+uUnwIriP7ZiC3WitmyhuzBw==}
 
   '@xstate/react@3.2.2':
     resolution: {integrity: sha512-feghXWLedyq8JeL13yda3XnHPZKwYDN5HPBLykpLeuNpr9178tQd2/3d0NrH6gSd0sG5mLuLeuD+ck830fgzLQ==}
@@ -8310,8 +8446,8 @@ packages:
     resolution: {integrity: sha512-u5/sxGfiMfZNtJ3OvQpXcvotFpYkL0n9u9mM2vkui2nGo8b4wvDkJ8gAkYqbA8QpGyFCv3RK0Z+Iv+9veCS9bQ==}
     engines: {node: '>=0.4.0'}
 
-  fflate@0.7.3:
-    resolution: {integrity: sha512-0Zz1jOzJWERhyhsimS54VTqOteCNwRtIlh8isdL0AXLo0g7xNTfTL7oWrkmCnPhZGocKIkWHBistBrrpoNH3aw==}
+  fflate@0.7.5:
+    resolution: {integrity: sha512-QieYf//cis6ywHNi5qW1+PXPQ4bC+XVJAtS4AXIML8P76GroEiOxm/oQtn1f02UkJY1+KsXMJcC+R2v/Eg4G3g==}
 
   fflate@0.8.3:
     resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
@@ -9291,9 +9427,6 @@ packages:
     resolution: {integrity: sha512-WhB9zCku7EGTj/HQQRz5aUQEUeoQZH2bWcltRErOpymJ4boYE6wL9Tbr23krRPSZ+C5zqNSrSw+Cc7sZZ4b7vg==}
     engines: {node: '>=0.10.0'}
 
-  isomorphic-base64@1.0.2:
-    resolution: {integrity: sha512-pQFyLwShVPA1Qr0dE1ZPguJkbOsFGDfSq6Wzz6XaO33v74X6/iQjgYPozwkeKGQxOI1/H3Fz7+ROtnV1veyKEg==}
-
   isstream@0.1.2:
     resolution: {integrity: sha512-Yljz7ffyPbrLpLngrMtZ7NduUgVvi6wG9RJ9IUcyCd59YQ911PBJphODUcbOVbqYfxe1wuYf/LJ8PauMRwsM/g==}
 
@@ -9935,11 +10068,6 @@ packages:
   mathjs@11.12.0:
     resolution: {integrity: sha512-UGhVw8rS1AyedyI55DGz9q1qZ0p98kyKPyc9vherBkoueLntPfKtPBh14x+V4cdUWK0NZV2TBwqRFlvadscSuw==}
     engines: {node: '>= 14'}
-    hasBin: true
-
-  mathjs@12.4.3:
-    resolution: {integrity: sha512-oHdGPDbp7gO873xxG90RLq36IuicuKvbpr/bBG5g9c8Obm/VsKVrK9uoRZZHUodohzlnmCEqfDzbR3LH6m+aAQ==}
-    engines: {node: '>= 18'}
     hasBin: true
 
   md5.js@1.3.5:
@@ -13136,6 +13264,11 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
   uint8-varint@2.0.4:
     resolution: {integrity: sha512-FwpTa7ZGA/f/EssWAb5/YV6pHgVF1fViKdW8cWaEarjB8t7NyofSWBdOTyFPaGuUG4gx3v1O3PQ8etsiOs3lcw==}
 
@@ -13704,8 +13837,8 @@ packages:
   xml@1.0.1:
     resolution: {integrity: sha512-huCv9IH9Tcf95zuYCsQraZtWnJvBtLVE0QHMOs8bWyZAFZNDcYjsPq1nEx8jKA9y+Beo9v+7OBPRisQTjinQMw==}
 
-  xmlbuilder2@4.0.3:
-    resolution: {integrity: sha512-bx8Q1STctnNaaDymWnkfQLKofs0mGNN7rLLapJlGuV3VlvegD7Ls4ggMjE3aUSWItCCzU0PEv45lI87iSigiCA==}
+  xmlbuilder2@4.1.0:
+    resolution: {integrity: sha512-WnISm7eVpHIEssC9zcuY95mFCReeYARaT3Y0kvhyWaJXtTQzcQaOoCQeM4egqabkAPMWnxyCtiidMIaZubBLzQ==}
     engines: {node: '>=20.0'}
 
   xmlchars@2.2.0:
@@ -14833,6 +14966,10 @@ snapshots:
     dependencies:
       core-js-pure: 3.49.0
 
+  '@babel/runtime@7.26.10':
+    dependencies:
+      regenerator-runtime: 0.14.1
+
   '@babel/runtime@7.29.2': {}
 
   '@babel/runtime@7.29.7': {}
@@ -14894,12 +15031,12 @@ snapshots:
   '@colors/colors@1.5.0':
     optional: true
 
-  '@cornerstonejs/adapters@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)':
+  '@cornerstonejs/adapters@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@dcmjs-org/core@1.1.0)(@dcmjs-org/dcmjs@1.1.0)(@dcmjs-org/legacy@1.1.0)':
     dependencies:
-      '@babel/runtime-corejs2': 7.26.10
-      '@cornerstonejs/core': 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/metadata': 5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
-      '@cornerstonejs/tools': 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@babel/runtime': 7.26.10
+      '@cornerstonejs/core': 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/metadata': 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/tools': 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@dcmjs-org/core': 1.1.0
       '@dcmjs-org/dcmjs': 1.1.0
       '@dcmjs-org/legacy': 1.1.0
@@ -14907,11 +15044,11 @@ snapshots:
       gl-matrix: 3.4.3
       ndarray: 1.0.19
 
-  '@cornerstonejs/ai@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))':
+  '@cornerstonejs/ai@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))':
     dependencies:
       '@babel/runtime-corejs2': 7.26.10
-      '@cornerstonejs/core': 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools': 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@cornerstonejs/core': 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools': 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       buffer: 6.0.3
       gl-matrix: 3.4.3
       lodash.clonedeep: 4.5.0
@@ -14933,11 +15070,11 @@ snapshots:
 
   '@cornerstonejs/codec-openjph@2.4.12': {}
 
-  '@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
+  '@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
     dependencies:
-      '@cornerstonejs/metadata': 5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
-      '@cornerstonejs/utils': 5.29.8(loglevel@1.9.2)
-      '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/metadata': 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/utils': 6.0.0-beta.33(loglevel@1.9.2)
+      '@kitware/vtk.js': 38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       comlink: 4.4.2
       gl-matrix: 3.4.3
       loglevel: 1.9.2
@@ -14945,16 +15082,16 @@ snapshots:
       - autoprefixer
       - wslink
 
-  '@cornerstonejs/dicom-image-loader@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)':
+  '@cornerstonejs/dicom-image-loader@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(dicom-parser@1.8.21)':
     dependencies:
       '@cornerstonejs/codec-charls': 1.2.7
       '@cornerstonejs/codec-libjpeg-turbo-8bit': 1.2.8
       '@cornerstonejs/codec-libjxl': 1.2.1
       '@cornerstonejs/codec-openjpeg': 1.3.6
       '@cornerstonejs/codec-openjph': 2.4.12
-      '@cornerstonejs/core': 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/core': 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@cornerstonejs/jpeg-lossless-decoder-js': 2.2.1
-      '@cornerstonejs/metadata': 5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
+      '@cornerstonejs/metadata': 6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)
       comlink: 4.4.2
       dicom-parser: 1.8.21
       pako: 2.1.0
@@ -14962,48 +15099,54 @@ snapshots:
 
   '@cornerstonejs/jpeg-lossless-decoder-js@2.2.1': {}
 
-  '@cornerstonejs/labelmap-interpolation@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@cornerstonejs/labelmap-interpolation@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
-      '@cornerstonejs/core': 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools': 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
+      '@cornerstonejs/core': 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/tools': 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
       '@itk-wasm/morphological-contour-interpolation': 1.1.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@kitware/vtk.js': 38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      comlink: 4.4.2
       itk-wasm: 1.0.0-b.165(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  '@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)':
+  '@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0)':
     dependencies:
       '@cornerstonejs/calculate-suv': 1.0.3
-      '@cornerstonejs/utils': 5.29.8(loglevel@1.9.2)
+      '@cornerstonejs/utils': 6.0.0-beta.33(loglevel@1.9.2)
       '@dcmjs-org/core': 1.1.0
       '@dcmjs-org/legacy': 1.1.0
       gl-matrix: 3.4.3
       loglevel: 1.9.2
 
-  '@cornerstonejs/polymorphic-segmentation@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))':
+  '@cornerstonejs/polymorphic-segmentation@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))':
     dependencies:
-      '@cornerstonejs/core': 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@cornerstonejs/tools': 5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)
-      '@icr/polyseg-wasm': 0.4.0
-      '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/core': 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/polyseg-wasm': 6.0.0-beta.33
+      '@cornerstonejs/tools': 6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)
+      '@kitware/vtk.js': 38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      comlink: 4.4.2
+      gl-matrix: 3.4.3
 
-  '@cornerstonejs/tools@5.29.8(@cornerstonejs/core@5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(d3-array@3.2.4)(d3-interpolate@3.0.1)(gl-matrix@3.4.3)':
+  '@cornerstonejs/polyseg-wasm@6.0.0-beta.33': {}
+
+  '@cornerstonejs/tools@6.0.0-beta.33(@cornerstonejs/core@6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0))(@types/d3-array@3.2.1)(@types/d3-interpolate@3.0.4)(gl-matrix@3.4.3)':
     dependencies:
-      '@cornerstonejs/core': 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
-      '@kitware/vtk.js': 36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@cornerstonejs/core': 6.0.0-beta.33(@cornerstonejs/metadata@6.0.0-beta.33(@dcmjs-org/core@1.1.0)(@dcmjs-org/legacy@1.1.0))(@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2))(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
+      '@kitware/vtk.js': 38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)
       '@types/d3-array': 3.2.1
       '@types/d3-interpolate': 3.0.4
       '@types/offscreencanvas': 2019.7.3
       clipper2-ts: 2.0.1
       comlink: 4.4.2
       d3-array: 3.2.4
+      d3-color: 3.1.0
       d3-interpolate: 3.0.1
       gl-matrix: 3.4.3
       lodash.get: 4.4.2
 
-  '@cornerstonejs/utils@5.29.8(loglevel@1.9.2)':
+  '@cornerstonejs/utils@6.0.0-beta.33(loglevel@1.9.2)':
     dependencies:
       loglevel: 1.9.2
 
@@ -16615,8 +16758,6 @@ snapshots:
     dependencies:
       react: 19.2.7
 
-  '@icr/polyseg-wasm@0.4.0': {}
-
   '@imagingdatacommons/dicomicc@0.2.3': {}
 
   '@img/colour@1.1.0': {}
@@ -16775,11 +16916,6 @@ snapshots:
       js-yaml: 3.15.2
       resolve-from: 5.0.0
 
-  '@istanbuljs/nyc-config-typescript@1.0.2(nyc@17.1.0(supports-color@8.1.1))':
-    dependencies:
-      '@istanbuljs/schema': 0.1.6
-      nyc: 17.1.0(supports-color@8.1.1)
-
   '@istanbuljs/schema@0.1.6': {}
 
   '@itk-wasm/dam@1.1.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
@@ -16810,7 +16946,7 @@ snapshots:
       jest-util: 29.7.0
       slash: 3.0.0
 
-  '@jest/core@29.7.0(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))':
+  '@jest/core@29.7.0(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))':
     dependencies:
       '@jest/console': 29.7.0
       '@jest/reporters': 29.7.0(supports-color@8.1.1)
@@ -16824,7 +16960,7 @@ snapshots:
       exit: 0.1.2
       graceful-fs: 4.2.11
       jest-changed-files: 29.7.0
-      jest-config: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      jest-config: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       jest-haste-map: 29.7.0
       jest-message-util: 29.7.0
       jest-regex-util: 29.6.3
@@ -17125,14 +17261,15 @@ snapshots:
       '@jsonjoy.com/codegen': 17.67.0(tslib@2.8.1)
       tslib: 2.8.1
 
-  '@kitware/vtk.js@36.4.1(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
+  '@kitware/vtk.js@38.2.20(autoprefixer@10.4.27(postcss@8.5.26))(wslink@2.5.0)':
     dependencies:
       '@types/webxr': 0.5.5
+      '@webgpu/types': 0.1.72
       autoprefixer: 10.4.27(postcss@8.5.26)
       commander: 8.3.0
       d3-scale: 4.0.2
       fast-deep-equal: 3.1.3
-      fflate: 0.7.3
+      fflate: 0.7.5
       gl-matrix: 3.4.3
       seedrandom: 3.0.5
       shelljs: 0.8.5
@@ -17140,7 +17277,7 @@ snapshots:
       utif: 3.1.0
       webworker-promise: 0.5.0
       wslink: 2.5.0
-      xmlbuilder2: 4.0.3
+      xmlbuilder2: 4.1.0
 
   '@leichtgewicht/ip-codec@2.0.5': {}
 
@@ -17256,22 +17393,22 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
 
-  '@oozcitak/dom@2.0.2':
+  '@oozcitak/dom@3.0.1':
     dependencies:
-      '@oozcitak/infra': 2.0.2
-      '@oozcitak/url': 3.0.0
-      '@oozcitak/util': 10.0.0
+      '@oozcitak/infra': 3.0.1
+      '@oozcitak/url': 4.0.2
+      '@oozcitak/util': 11.0.3
 
-  '@oozcitak/infra@2.0.2':
+  '@oozcitak/infra@3.0.1':
     dependencies:
-      '@oozcitak/util': 10.0.0
+      '@oozcitak/util': 11.0.3
 
-  '@oozcitak/url@3.0.0':
+  '@oozcitak/url@4.0.2':
     dependencies:
-      '@oozcitak/infra': 2.0.2
-      '@oozcitak/util': 10.0.0
+      '@oozcitak/infra': 3.0.1
+      '@oozcitak/util': 11.0.3
 
-  '@oozcitak/util@10.0.0': {}
+  '@oozcitak/util@11.0.3': {}
 
   '@peculiar/asn1-cms@2.8.0':
     dependencies:
@@ -18524,6 +18661,17 @@ snapshots:
       - supports-color
       - typescript
 
+  '@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.9.3)':
+    dependencies:
+      '@babel/core': 7.29.7(supports-color@8.1.1)
+      '@svgr/babel-preset': 8.1.0(@babel/core@7.29.7(supports-color@8.1.1))
+      camelcase: 6.3.0
+      cosmiconfig: 8.3.6(typescript@5.9.3)
+      snake-case: 3.0.4
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
+
   '@svgr/hast-util-to-babel-ast@8.0.0':
     dependencies:
       '@babel/types': 7.29.7
@@ -18539,10 +18687,29 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@svgr/plugin-jsx@8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.9.3))(supports-color@8.1.1)':
+    dependencies:
+      '@babel/core': 7.29.7(supports-color@8.1.1)
+      '@svgr/babel-preset': 8.1.0(@babel/core@7.29.7(supports-color@8.1.1))
+      '@svgr/core': 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
+      '@svgr/hast-util-to-babel-ast': 8.0.0
+      svg-parser: 2.0.4
+    transitivePeerDependencies:
+      - supports-color
+
   '@svgr/plugin-svgo@8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.5.4))(typescript@5.5.4)':
     dependencies:
       '@svgr/core': 8.1.0(supports-color@8.1.1)(typescript@5.5.4)
       cosmiconfig: 8.3.6(typescript@5.5.4)
+      deepmerge: 4.3.1
+      svgo: 3.3.5
+    transitivePeerDependencies:
+      - typescript
+
+  '@svgr/plugin-svgo@8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.9.3))(typescript@5.9.3)':
+    dependencies:
+      '@svgr/core': 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
+      cosmiconfig: 8.3.6(typescript@5.9.3)
       deepmerge: 4.3.1
       svgo: 3.3.5
     transitivePeerDependencies:
@@ -18558,6 +18725,20 @@ snapshots:
       '@svgr/core': 8.1.0(supports-color@8.1.1)(typescript@5.5.4)
       '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.5.4))(supports-color@8.1.1)
       '@svgr/plugin-svgo': 8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.5.4))(typescript@5.5.4)
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
+
+  '@svgr/webpack@8.1.0(supports-color@8.1.1)(typescript@5.9.3)':
+    dependencies:
+      '@babel/core': 7.29.7(supports-color@8.1.1)
+      '@babel/plugin-transform-react-constant-elements': 7.27.1(@babel/core@7.29.7(supports-color@8.1.1))
+      '@babel/preset-env': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/preset-react': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
+      '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
+      '@svgr/core': 8.1.0(supports-color@8.1.1)(typescript@5.9.3)
+      '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.9.3))(supports-color@8.1.1)
+      '@svgr/plugin-svgo': 8.1.0(@svgr/core@8.1.0(supports-color@8.1.1)(typescript@5.9.3))(typescript@5.9.3)
     transitivePeerDependencies:
       - supports-color
       - typescript
@@ -18864,6 +19045,11 @@ snapshots:
     dependencies:
       '@types/istanbul-lib-report': 3.0.3
 
+  '@types/jest@29.5.14':
+    dependencies:
+      expect: 29.7.0
+      pretty-format: 29.7.0
+
   '@types/jsdom@20.0.1':
     dependencies:
       '@types/node': 25.9.0
@@ -19013,24 +19199,24 @@ snapshots:
       '@types/node': 20.19.9
     optional: true
 
-  '@typescript-eslint/parser@8.64.0(eslint@10.7.0(jiti@1.21.7)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.5.4)':
+  '@typescript-eslint/parser@8.64.0(eslint@10.7.0(jiti@1.21.7)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.64.0
       '@typescript-eslint/types': 8.64.0
-      '@typescript-eslint/typescript-estree': 8.64.0(supports-color@8.1.1)(typescript@5.5.4)
+      '@typescript-eslint/typescript-estree': 8.64.0(supports-color@8.1.1)(typescript@5.9.3)
       '@typescript-eslint/visitor-keys': 8.64.0
       debug: 4.4.3(supports-color@8.1.1)
       eslint: 10.7.0(jiti@1.21.7)(supports-color@8.1.1)
-      typescript: 5.5.4
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/project-service@8.64.0(supports-color@8.1.1)(typescript@5.5.4)':
+  '@typescript-eslint/project-service@8.64.0(supports-color@8.1.1)(typescript@5.9.3)':
     dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.64.0(typescript@5.5.4)
+      '@typescript-eslint/tsconfig-utils': 8.64.0(typescript@5.9.3)
       '@typescript-eslint/types': 8.64.0
       debug: 4.4.3(supports-color@8.1.1)
-      typescript: 5.5.4
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
@@ -19039,24 +19225,24 @@ snapshots:
       '@typescript-eslint/types': 8.64.0
       '@typescript-eslint/visitor-keys': 8.64.0
 
-  '@typescript-eslint/tsconfig-utils@8.64.0(typescript@5.5.4)':
+  '@typescript-eslint/tsconfig-utils@8.64.0(typescript@5.9.3)':
     dependencies:
-      typescript: 5.5.4
+      typescript: 5.9.3
 
   '@typescript-eslint/types@8.64.0': {}
 
-  '@typescript-eslint/typescript-estree@8.64.0(supports-color@8.1.1)(typescript@5.5.4)':
+  '@typescript-eslint/typescript-estree@8.64.0(supports-color@8.1.1)(typescript@5.9.3)':
     dependencies:
-      '@typescript-eslint/project-service': 8.64.0(supports-color@8.1.1)(typescript@5.5.4)
-      '@typescript-eslint/tsconfig-utils': 8.64.0(typescript@5.5.4)
+      '@typescript-eslint/project-service': 8.64.0(supports-color@8.1.1)(typescript@5.9.3)
+      '@typescript-eslint/tsconfig-utils': 8.64.0(typescript@5.9.3)
       '@typescript-eslint/types': 8.64.0
       '@typescript-eslint/visitor-keys': 8.64.0
       debug: 4.4.3(supports-color@8.1.1)
       minimatch: 10.2.5
       semver: 7.8.5
       tinyglobby: 0.2.15
-      ts-api-utils: 2.5.0(typescript@5.5.4)
-      typescript: 5.5.4
+      ts-api-utils: 2.5.0(typescript@5.9.3)
+      typescript: 5.9.3
     transitivePeerDependencies:
       - supports-color
 
@@ -19150,6 +19336,8 @@ snapshots:
     dependencies:
       '@webassemblyjs/ast': 1.14.1
       '@xtuc/long': 4.2.2
+
+  '@webgpu/types@0.1.72': {}
 
   '@xstate/react@3.2.2(@types/react@19.2.17)(react@19.2.7)(xstate@4.38.3)':
     dependencies:
@@ -20212,6 +20400,15 @@ snapshots:
     optionalDependencies:
       typescript: 5.5.4
 
+  cosmiconfig@8.3.6(typescript@5.9.3):
+    dependencies:
+      import-fresh: 3.3.1
+      js-yaml: 4.3.2
+      parse-json: 5.2.0
+      path-type: 4.0.0
+    optionalDependencies:
+      typescript: 5.9.3
+
   create-ecdh@4.0.4:
     dependencies:
       bn.js: 4.12.3
@@ -20234,13 +20431,13 @@ snapshots:
       safe-buffer: 5.2.1
       sha.js: 2.4.12
 
-  create-jest@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)):
+  create-jest@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)):
     dependencies:
       '@jest/types': 29.6.3
       chalk: 4.1.2
       exit: 0.1.2
       graceful-fs: 4.2.11
-      jest-config: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      jest-config: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       jest-util: 29.7.0
       prompts: 2.4.2
     transitivePeerDependencies:
@@ -21504,7 +21701,7 @@ snapshots:
     dependencies:
       xml-js: 1.6.11
 
-  fflate@0.7.3: {}
+  fflate@0.7.5: {}
 
   fflate@0.8.3: {}
 
@@ -22573,8 +22770,6 @@ snapshots:
 
   isobject@3.0.1: {}
 
-  isomorphic-base64@1.0.2: {}
-
   isstream@0.1.2: {}
 
   istanbul-lib-coverage@3.2.2: {}
@@ -22754,16 +22949,16 @@ snapshots:
       - babel-plugin-macros
       - supports-color
 
-  jest-cli@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)):
+  jest-cli@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)):
     dependencies:
-      '@jest/core': 29.7.0(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      '@jest/core': 29.7.0(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       '@jest/test-result': 29.7.0
       '@jest/types': 29.6.3
       chalk: 4.1.2
-      create-jest: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      create-jest: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       exit: 0.1.2
       import-local: 3.2.0
-      jest-config: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      jest-config: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       jest-util: 29.7.0
       jest-validate: 29.7.0
       yargs: 17.7.2
@@ -22773,7 +22968,7 @@ snapshots:
       - supports-color
       - ts-node
 
-  jest-config@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)):
+  jest-config@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)):
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@jest/test-sequencer': 29.7.0
@@ -22799,7 +22994,7 @@ snapshots:
       strip-json-comments: 3.1.1
     optionalDependencies:
       '@types/node': 25.9.1
-      ts-node: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)
+      ts-node: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)
     transitivePeerDependencies:
       - babel-plugin-macros
       - supports-color
@@ -23058,12 +23253,12 @@ snapshots:
       merge-stream: 2.0.0
       supports-color: 8.1.1
 
-  jest@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)):
+  jest@29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)):
     dependencies:
-      '@jest/core': 29.7.0(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      '@jest/core': 29.7.0(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       '@jest/types': 29.6.3
       import-local: 3.2.0
-      jest-cli: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      jest-cli: 29.7.0(@types/node@25.9.1)(babel-plugin-macros@3.1.0)(supports-color@8.1.1)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
     transitivePeerDependencies:
       - '@types/node'
       - babel-plugin-macros
@@ -23412,18 +23607,6 @@ snapshots:
   math-intrinsics@1.1.0: {}
 
   mathjs@11.12.0:
-    dependencies:
-      '@babel/runtime': 7.29.7
-      complex.js: 2.4.3
-      decimal.js: 10.6.0
-      escape-latex: 1.2.0
-      fraction.js: 4.3.4
-      javascript-natural-sort: 0.7.1
-      seedrandom: 3.0.5
-      tiny-emitter: 2.1.0
-      typed-function: 4.2.2
-
-  mathjs@12.4.3:
     dependencies:
       '@babel/runtime': 7.29.7
       complex.js: 2.4.3
@@ -25071,13 +25254,13 @@ snapshots:
       '@csstools/utilities': 2.0.0(postcss@8.5.26)
       postcss: 8.5.26
 
-  postcss-load-config@3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.5.4)):
+  postcss-load-config@3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.9.3)):
     dependencies:
       lilconfig: 2.1.0
       yaml: 1.10.3
     optionalDependencies:
       postcss: 8.5.26
-      ts-node: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.5.4)
+      ts-node: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.9.3)
 
   postcss-load-config@3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)):
     dependencies:
@@ -25086,6 +25269,14 @@ snapshots:
     optionalDependencies:
       postcss: 8.5.26
       ts-node: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4)
+
+  postcss-load-config@3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)):
+    dependencies:
+      lilconfig: 2.1.0
+      yaml: 1.10.3
+    optionalDependencies:
+      postcss: 8.5.26
+      ts-node: 10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)
 
   postcss-loader@6.2.1(postcss@8.5.26)(webpack@5.105.0(@swc/core@1.15.13(@swc/helpers@0.5.23))):
     dependencies:
@@ -27116,12 +27307,16 @@ snapshots:
     dependencies:
       tailwindcss: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
 
+  tailwindcss-animate@1.0.7(tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))):
+    dependencies:
+      tailwindcss: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
+
   tailwindcss-scoped-preflight@3.5.9(postcss@8.5.26)(tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))):
     dependencies:
       postcss: 8.5.26
       tailwindcss: 3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
 
-  tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.5.4)):
+  tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.9.3)):
     dependencies:
       arg: 5.0.2
       chokidar: 3.6.0
@@ -27140,7 +27335,7 @@ snapshots:
       postcss: 8.5.26
       postcss-import: 14.1.0(postcss@8.5.26)
       postcss-js: 4.1.0(postcss@8.5.26)
-      postcss-load-config: 3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.5.4))
+      postcss-load-config: 3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.9.3))
       postcss-nested: 6.0.0(postcss@8.5.26)
       postcss-selector-parser: 6.1.2
       postcss-value-parser: 4.2.0
@@ -27169,6 +27364,34 @@ snapshots:
       postcss-import: 14.1.0(postcss@8.5.26)
       postcss-js: 4.1.0(postcss@8.5.26)
       postcss-load-config: 3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.5.4))
+      postcss-nested: 6.0.0(postcss@8.5.26)
+      postcss-selector-parser: 6.1.2
+      postcss-value-parser: 4.2.0
+      quick-lru: 5.1.1
+      resolve: 1.22.11
+    transitivePeerDependencies:
+      - ts-node
+
+  tailwindcss@3.2.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3)):
+    dependencies:
+      arg: 5.0.2
+      chokidar: 3.6.0
+      color-name: 1.1.4
+      detective: 5.2.1
+      didyoumean: 1.2.2
+      dlv: 1.1.3
+      fast-glob: 3.3.3
+      glob-parent: 6.0.2
+      is-glob: 4.0.3
+      lilconfig: 2.1.0
+      micromatch: 4.0.8
+      normalize-path: 3.0.0
+      object-hash: 3.0.0
+      picocolors: 1.1.1
+      postcss: 8.5.26
+      postcss-import: 14.1.0(postcss@8.5.26)
+      postcss-js: 4.1.0(postcss@8.5.26)
+      postcss-load-config: 3.1.4(postcss@8.5.26)(ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3))
       postcss-nested: 6.0.0(postcss@8.5.26)
       postcss-selector-parser: 6.1.2
       postcss-value-parser: 4.2.0
@@ -27318,13 +27541,13 @@ snapshots:
 
   trough@2.2.0: {}
 
-  ts-api-utils@2.5.0(typescript@5.5.4):
+  ts-api-utils@2.5.0(typescript@5.9.3):
     dependencies:
-      typescript: 5.5.4
+      typescript: 5.9.3
 
   ts-interface-checker@0.1.13: {}
 
-  ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.5.4):
+  ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@20.19.9)(typescript@5.9.3):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.12
@@ -27338,7 +27561,7 @@ snapshots:
       create-require: 1.1.1
       diff: 5.2.2
       make-error: 1.3.6
-      typescript: 5.5.4
+      typescript: 5.9.3
       v8-compile-cache-lib: 3.0.1
       yn: 3.1.1
     optionalDependencies:
@@ -27360,6 +27583,27 @@ snapshots:
       diff: 5.2.2
       make-error: 1.3.6
       typescript: 5.5.4
+      v8-compile-cache-lib: 3.0.1
+      yn: 3.1.1
+    optionalDependencies:
+      '@swc/core': 1.15.13(@swc/helpers@0.5.23)
+    optional: true
+
+  ts-node@10.9.2(@swc/core@1.15.13(@swc/helpers@0.5.23))(@types/node@25.9.1)(typescript@5.9.3):
+    dependencies:
+      '@cspotcode/source-map-support': 0.8.1
+      '@tsconfig/node10': 1.0.12
+      '@tsconfig/node12': 1.0.11
+      '@tsconfig/node14': 1.0.3
+      '@tsconfig/node16': 1.0.4
+      '@types/node': 25.9.1
+      acorn: 8.16.0
+      acorn-walk: 8.3.5
+      arg: 4.1.3
+      create-require: 1.1.1
+      diff: 5.2.2
+      make-error: 1.3.6
+      typescript: 5.9.3
       v8-compile-cache-lib: 3.0.1
       yn: 3.1.1
     optionalDependencies:
@@ -27440,6 +27684,8 @@ snapshots:
       is-typedarray: 1.0.0
 
   typescript@5.5.4: {}
+
+  typescript@5.9.3: {}
 
   uint8-varint@2.0.4:
     dependencies:
@@ -28159,11 +28405,12 @@ snapshots:
 
   xml@1.0.1: {}
 
-  xmlbuilder2@4.0.3:
+  xmlbuilder2@4.1.0:
     dependencies:
-      '@oozcitak/dom': 2.0.2
-      '@oozcitak/infra': 2.0.2
-      '@oozcitak/util': 10.0.0
+      '@oozcitak/dom': 3.0.1
+      '@oozcitak/infra': 3.0.1
+      '@oozcitak/url': 4.0.2
+      '@oozcitak/util': 11.0.3
       js-yaml: 4.3.2
 
   xmlchars@2.2.0: {}

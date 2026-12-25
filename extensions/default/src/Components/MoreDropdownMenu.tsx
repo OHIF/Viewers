@@ -9,39 +9,31 @@ import {
 } from '@ohif/ui-next';
 import { useSystem } from '@ohif/core';
 
-/**
- * The default sub-menu appearance and setup is defined here, but this can be
- * replaced by
- */
-const getMenuItemsDefault = ({ commandsManager, items, ...props }: withAppTypes) => {
-  const { servicesManager } = useSystem();
-  const { customizationService } = servicesManager.services;
+type MenuItem = {
+  id: string;
+  label: string;
+  iconName?: string;
+  onClick: (props: Record<string, unknown>) => void;
+};
 
-  // This allows replacing the default child item for menus, whereas the entire
-  // getMenuItems can also be replaced by providing it to the MoreDropdownMenu
-  const menuContent = customizationService.getCustomization('ohif.menuContent');
-
-  // Default menu item component if none is provided through customization
-
-  const DefaultMenuItem = ({
-    item,
-  }: {
-    item: {
-      id: string;
-      label: string;
-      iconName: string;
-      onClick: ({ commandsManager, ...props }: withAppTypes) => () => void;
-    };
-  }) => (
-    <DropdownMenuItem onClick={() => item.onClick({ commandsManager, servicesManager, ...props })}>
+function DefaultMenuItem({ item, ...props }: { item: MenuItem }) {
+  return (
+    <DropdownMenuItem onClick={() => item.onClick(props)}>
       <div className="flex items-center gap-2">
         {item.iconName && <Icons.ByName name={item.iconName} />}
         <span>{item.label}</span>
       </div>
     </DropdownMenuItem>
   );
+}
 
-  const MenuItemComponent = menuContent ?? DefaultMenuItem;
+function MenuItems({ items, ...props }: { items: MenuItem[] }) {
+  const { servicesManager } = useSystem();
+  const { customizationService } = servicesManager.services;
+  const MenuItemComponent =
+    (customizationService.getCustomization('ohif.menuContent') as React.ComponentType<{
+      item: MenuItem;
+    }>) ?? DefaultMenuItem;
 
   return (
     <DropdownMenuContent
@@ -52,61 +44,59 @@ const getMenuItemsDefault = ({ commandsManager, items, ...props }: withAppTypes)
         e.preventDefault();
       }}
     >
-      {items?.map((item, index) => (
-        <MenuItemComponent
-          key={item.id || `menu-item-${index}`}
-          item={item}
-          commandsManager={commandsManager}
-          servicesManager={servicesManager}
-          {...props}
-        />
-      ))}
+      {items.map((item, index) =>
+        React.createElement(MenuItemComponent, {
+          key: item.id || index,
+          item,
+          ...props,
+        })
+      )}
     </DropdownMenuContent>
   );
-};
+}
 
 /**
- * The component provides a ... sub-menu for various components which appears
- * on hover over the main component.
- *
- * @param bindProps - properties to define the sub-menu
- * @returns Component bound to the bindProps
+ * Render the menu as a component. Calling a factory from a cached render
+ * expression would make its useSystem hook conditional.
  */
-export default function MoreDropdownMenu(bindProps) {
-  const { menuItemsKey, getMenuItems = getMenuItemsDefault, commandsManager } = bindProps;
-  const { servicesManager } = useSystem();
-  const { customizationService } = servicesManager.services;
-
-  const items = customizationService.getCustomization(menuItemsKey);
-
-  if (!items?.length) {
+export default function MoreDropdownMenu({
+  menuItemsKey,
+  getMenuItems: Items = MenuItems,
+  ...props
+}: {
+  menuItemsKey: string;
+  getMenuItems?: React.ComponentType<{
+    items: MenuItem[];
+    commandsManager: AppTypes.CommandsManager;
+    servicesManager: AppTypes.ServicesManager;
+  }>;
+}) {
+  const { servicesManager, commandsManager } = useSystem();
+  const items = servicesManager.services.customizationService.getCustomization(menuItemsKey);
+  if (!Array.isArray(items) || !items.length) {
     return null;
   }
-
-  function BoundMoreDropdownMenu(props) {
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden group-hover:inline-flex data-[state=open]:inline-flex"
-            onClick={e => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-          >
-            <Icons.More />
-          </Button>
-        </DropdownMenuTrigger>
-        {getMenuItems({
-          ...props,
-          commandsManager: commandsManager,
-          servicesManager: servicesManager,
-          items,
-        })}
-      </DropdownMenu>
-    );
-  }
-  return BoundMoreDropdownMenu;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden group-hover:inline-flex data-[state=open]:inline-flex"
+          onClick={e => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <Icons.More />
+        </Button>
+      </DropdownMenuTrigger>
+      <Items
+        {...props}
+        commandsManager={commandsManager}
+        servicesManager={servicesManager}
+        items={items}
+      />
+    </DropdownMenu>
+  );
 }

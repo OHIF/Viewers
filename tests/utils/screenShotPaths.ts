@@ -63,7 +63,6 @@ const screenShotPaths = {
   },
   mpr2: {
     mprDisplayedCorrectly: 'mprDisplayedCorrectly.png',
-    mprDisplayedCorrectlyZoomed: 'mprDisplayedCorrectlyZoomed.png',
   },
   threeDFourUp: {
     threeDFourUpDisplayedCorrectly: 'threeDFourUpDisplayedCorrectly.png',
@@ -86,17 +85,64 @@ const screenShotPaths = {
   rectangle: {
     rectangleDisplayedCorrectly: 'rectangleDisplayedCorrectly.png',
   },
-  scoord3dProbe: {
-    scoord3dProbeDisplayedCorrectly: 'scoord3dProbeDisplayedCorrectly.png',
-    scoord3dProbePreHydration: 'scoord3dProbePreHydration.png',
-    scoord3dProbePostHydration: 'scoord3dProbePostHydration.png',
-    scoord3dProbeJumpToMeasurement: 'scoord3dProbeJumpToMeasurement.png',
+  rtLoadKeepsTheView: {
+    beforeLoad: 'rtLoadKeepsTheView-beforeLoad.png',
+    loaded: 'rtLoadKeepsTheView-loaded.png',
+  },
+  rtOpensReadOnlyContours: {
+    openedReadOnly: 'rtOpensReadOnlyContours-openedReadOnly.png',
+    jumpToStructure: 'rtOpensReadOnlyContours-jumpToStructure.png',
+  },
+  rtOverlayMenuAddsReadOnlyContours: {
+    beforeMPR: 'rtOverlayMenuAddsReadOnlyContours-beforeMPR.png',
+    afterMPR: 'rtOverlayMenuAddsReadOnlyContours-afterMPR.png',
+    beforeOverlay: 'rtOverlayMenuAddsReadOnlyContours-beforeOverlay.png',
+    overlayFirstImage: 'rtOverlayMenuAddsReadOnlyContours-overlayFirstImage.png',
+    overlayMiddleImage: 'rtOverlayMenuAddsReadOnlyContours-overlayMiddleImage.png',
+  },
+  rtReadOnlyAcrossLayouts: {
+    mprBeforeRT: 'rtReadOnlyAcrossLayouts-mprBeforeRT.png',
+    beforeMPR: 'rtReadOnlyAcrossLayouts-beforeMPR.png',
+  },
+  rtRemoveFromViewportThenReopen: {
+    opened: 'rtRemoveFromViewportThenReopen-opened.png',
+    removed: 'rtRemoveFromViewportThenReopen-removed.png',
+    reopened: 'rtRemoveFromViewportThenReopen-reopened.png',
+    removedAgain: 'rtRemoveFromViewportThenReopen-removedAgain.png',
+  },
+  segOpensReadOnly: {
+    zoomedReadOnly: 'segOpensReadOnly-zoomedReadOnly.png',
+    openedReadOnly: 'segOpensReadOnly-openedReadOnly.png',
+  },
+  segOverlayMenuAddsReadOnlyFindings: {
+    beforeMPR: 'segOverlayMenuAddsReadOnlyFindings-beforeMPR.png',
+    beforeOverlay: 'segOverlayMenuAddsReadOnlyFindings-beforeOverlay.png',
+  },
+  segReadOnlyAcrossLayouts: {
+    beforeMPR: 'segReadOnlyAcrossLayouts-beforeMPR.png',
+    mprBeforeSEG: 'segReadOnlyAcrossLayouts-mprBeforeSEG.png',
+  },
+  segReadOnlyIn3DFourUp: {
+    beforeSEG: 'segReadOnlyIn3DFourUp-beforeSEG.png',
+  },
+  segRemoveFromViewportThenReopen: {
+    reopened: 'segRemoveFromViewportThenReopen-reopened.png',
+    removedAgain: 'segRemoveFromViewportThenReopen-removedAgain.png',
+  },
+  srReviewAndEdit: {
+    openedReadOnly: 'srReviewAndEdit-openedReadOnly.png',
+    loaded: 'srReviewAndEdit-loaded.png',
+    jumpToMeasurement: 'srReviewAndEdit-jumpToMeasurement.png',
   },
   scoordRectangle: {
-    scoordRectangleDisplayedCorrectly: 'scoordRectangleDisplayedCorrectly.png',
-    scoordRectanglePreHydration: 'scoordRectanglePreHydration.png',
-    scoordRectanglePostHydration: 'scoordRectanglePostHydration.png',
-    scoordRectangleJumpToMeasurement: 'scoordRectangleJumpToMeasurement.png',
+    loaded: 'scoordRectangle-loaded.png',
+    openedReadOnly: 'scoordRectangle-openedReadOnly.png',
+    jumpToMeasurement: 'scoordRectangle-jumpToMeasurement.png',
+  },
+  segAcrossViewportTypes: {
+    acquisitionBeforeMPR: 'segAcrossViewportTypes-acquisitionBeforeMPR.png',
+    oneUpAfterMPR: 'segAcrossViewportTypes-oneUpAfterMPR.png',
+    acquisitionAfterColorChange: 'segAcrossViewportTypes-acquisitionAfterColorChange.png',
   },
   spline: {
     splineDisplayedCorrectly: 'splineDisplayedCorrectly.png',
@@ -129,113 +175,12 @@ const screenShotPaths = {
   zoomIn: {
     magnifyViewportDisplayedCorrectly: 'magnifyViewportDisplayedCorrectly.png',
   },
-  rtDataOverlayForUnreferencedDisplaySetNoHydration: {
-    overlayFirstImage: 'overlayFirstImage.png',
-    overlayMiddleImage: 'overlayMiddleImage.png',
-  },
-  rtDataOverlayNoHydrationThenMPR: {
-    rtDataOverlayNoHydrationPreMPR: 'rtDataOverlayNoHydrationPreMpr.png',
-    rtDataOverlayNoHydrationPostMPR: 'rtDataOverlayNoHydrationPostMpr.png',
-  },
-  rtHydrationFromMPR: {
-    mprBeforeRT: 'mprBeforeRT.png',
-    mprAfterRT: 'mprAfterRT.png',
-    mprAfterRTHydrated: 'mprAfterRTHydrated.png',
-    mprAfterRTHydratedAfterLayoutChange: 'mprAfterRTHydratedAfterLayoutChange.png',
-  },
-  rtHydrationThenMPR: {
-    rtPostHydration: 'rtPostHydration.png',
-    rtPostHydrationMPRAxialPrimary: 'rtPostHydrationMPRAxialPrimary.png',
-  },
-  rtNoHydrationThenMPR: {
-    rtNoHydrationPreMPR: 'rtNoHydrationPreMpr.png',
-    rtNoHydrationPostMPR: 'rtNoHydrationPostMpr.png',
-  },
-  rtNonHydratedDelete: {
-    viewportAfterDelete: 'viewportAfterDelete.png',
-  },
-  srHydration: {
-    srPostHydration: 'srPostHydration.png',
-    srPreHydration: 'srPreHydration.png',
-    srJumpToMeasurement: 'srJumpToMeasurement.png',
-  },
-  segAcrossViewportTypes: {
-    stackBeforeMPR: 'segAcrossViewportTypes-stackBeforeMPR.png',
-    mprFromStack: 'segAcrossViewportTypes-mprFromStack.png',
-    oneUpAfterMPR: 'segAcrossViewportTypes-oneUpAfterMPR.png',
-    mprAfter3D: 'segAcrossViewportTypes-mprAfter3D.png',
-    stackAfterColorChange: 'segAcrossViewportTypes-stackAfterColorChange.png',
-    mprAfterColorChange: 'segAcrossViewportTypes-mprAfterColorChange.png',
-  },
-  segHydration: {
-    segPostHydration: 'segPostHydration.png',
-    segPreHydration: 'segPreHydration.png',
-    segJumpToSegment: 'segJumpToSegment.png',
-  },
-  segHydrationDeleteAndReload: {
-    viewportAfterSecondHydration: 'viewportAfterSecondHydration.png',
-    viewportAfterSecondDelete: 'viewportAfterSecondDelete.png',
-  },
-  segHydrationThenMPR: {
-    segPostHydration: 'segPostHydration.png',
-    segPostHydrationMPRAxialPrimary: 'segPostHydrationMPRAxialPrimary.png',
-  },
-  segHydrationFromMPR: {
-    mprBeforeSEG: 'mprBeforeSEG.png',
-    mprAfterSEG: 'mprAfterSEG.png',
-    mprAfterSegHydrated: 'mprAfterSegHydrated.png',
-    mprAfterSegHydratedAfterLayoutChange: 'mprAfterSegHydratedAfterLayoutChange.png',
-  },
-  segHydrationFrom3DFourUp: {
-    threeDFourUpBeforeSEG: 'threeDFourUpBeforeSEG.png',
-    threeDFourUpAfterSEG: 'threeDFourUpAfterSEG.png',
-    threeDFourUpAfterSegHydrated: 'threeDFourUpAfterSegHydrated.png',
-  },
-  segHydrationAfterLayoutSwitchTo3By2: {
-    afterSEGHydrated: 'afterSEGHydrated.png',
-    backTo3DFourUp: 'backTo3DFourUp.png',
-  },
-  segNoHydrationThenMPR: {
-    segNoHydrationPreMPR: 'segNoHydrationPreMpr.png',
-    segNoHydrationPostMPR: 'segNoHydrationPostMpr.png',
-  },
-  segDataOverlayForUnreferencedDisplaySetNoHydration: {
-    overlayFirstImage: 'overlayFirstImage.png',
-    overlayMiddleImage: 'overlayMiddleImage.png',
-  },
-  segDataOverlayNoHydrationThenMPR: {
-    segDataOverlayNoHydrationPreMPR: 'segDataOverlayNoHydrationPreMpr.png',
-    segDataOverlayNoHydrationPostMPR: 'segDataOverlayNoHydrationPostMpr.png',
-  },
   segDrawingToolsResizing: {
     brushTool: 'brushTool.png',
     eraserTool: 'eraserTool.png',
   },
   thresholdRange: {
     expandedRangePaint: 'expandedRangePaint.png',
-  },
-  mprThenRTOverlayNoHydration: {
-    mprPreRTOverlayNoHydration: 'mprPreRTOverlayNoHydration.png',
-    mprPostRTOverlayNoHydration: 'mprPostRTOverlayNoHydration.png',
-  },
-  mprThenSEGOverlayNoHydration: {
-    mprPreSEGOverlayNoHydration: 'mprPreSEGOverlayNoHydration.png',
-    mprPostSEGOverlayNoHydration: 'mprPostSEGOverlayNoHydration.png',
-  },
-  rtHydration: {
-    rtPostHydration: 'rtPostHydration.png',
-    rtPreHydration: 'rtPreHydration.png',
-    rtJumpToStructure: 'rtJumpToStructure.png',
-  },
-  rtHydration2: {
-    rtPostHydration: 'rtPostHydration.png',
-    rtPreHydration: 'rtPreHydration.png',
-  },
-  rtHydrationDisableConfirmation: {
-    firstLoadPostHydration: 'firstLoadPostHydration.png',
-    viewportAfterFirstDelete: 'viewportAfterFirstDelete.png',
-    secondLoadPostHydration: 'secondLoadPostHydration.png',
-    viewportAfterSecondDelete: 'viewportAfterSecondDelete.png',
   },
   tmtvRendering: {
     tmtvDisplayedCorrectly: 'tmtvDisplayedCorrectly.png',
@@ -249,15 +194,6 @@ const screenShotPaths = {
     changeSeriesInMPR: 'jumpToMeasurementMPR-changeSeriesInMPR.png',
     jumpToMeasurementAfterSeriesChange:
       'jumpToMeasurementMPR-jumpToMeasurementAfterSeriesChange.png',
-  },
-  dataOverlayMenu: {
-    overlayMenuWithSegmentationSelected: 'overlayMenuWithSegmentationSelected.png',
-    overlayMenuWith2d_tta_nnU_Net_SegmentationSelected:
-      'overlayMenuWith2d_tta_nnU_Net_SegmentationSelected.png',
-    overlayMenuWithSegmentationOverlaysRemoved: 'overlayMenuWithSegmentationOverlaysRemoved.png',
-    overlay2d_tta_nnU_Net_Segmentation: 'overlay2d_tta_nnU_Net_Segmentation.png',
-    overlaySegmentation: 'overlaySegmentation.png',
-    noOverlay: 'noOverlay.png',
   },
   multipleSegmentationDataOverlays: {
     overlaysDisplayed: 'overlaysDisplayed.png',

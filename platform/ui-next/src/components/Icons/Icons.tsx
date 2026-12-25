@@ -836,7 +836,7 @@ export const Icons = {
     Icons[name] = icon;
   },
 
-  ByName: ({ name, className, ...props }: { name: string; className?: string }) => {
+  ByName: ({ name, className, ...props }: IconProps & { name: string }) => {
     const IconComponent = Icons[name];
 
     if (!IconComponent) {

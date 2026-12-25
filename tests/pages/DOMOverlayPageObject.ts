@@ -1,4 +1,5 @@
 import { Locator, Page } from '@playwright/test';
+import { readWhenSettled } from '../utils/readWhenSettled';
 import { DicomTagBrowserPageObject } from './DicomTagBrowserPageObject';
 
 export class DOMOverlayPageObject {
@@ -63,8 +64,12 @@ export class DOMOverlayPageObject {
       get captureViewport() {
         const includeAnnotations = page.getByTestId('capture-include-annotations');
         const cancelButton = page.getByTestId('capture-cancel-btn');
+        const saveButton = page.getByTestId('capture-save-btn');
         return {
           includeAnnotations,
+          width: page.getByPlaceholder('Width', { exact: true }),
+          height: page.getByPlaceholder('Height', { exact: true }),
+          saveButton,
           cancelButton,
           toggleAnnotations: async () => {
             await includeAnnotations.click();
@@ -137,6 +142,12 @@ export class DOMOverlayPageObject {
             };
           },
           open: async (annotation: Locator) => {
+            // A side panel that opens resizes the pane, and the annotation moves with it.
+            await readWhenSettled({
+              read: () => annotation.boundingBox(),
+              interval: 200,
+              message: 'Expected the annotation to stand still before the right click',
+            });
             await annotation.click({ button: 'right', force: true });
           },
         };
@@ -169,30 +180,39 @@ export class DOMOverlayPageObject {
           },
         };
       },
-      get segmentationHydration() {
-        const noButton = page.getByTestId('no-hydrate-btn');
-        const yesButton = page.getByTestId('yes-hydrate-btn');
+      get openedBadges() {
+        return page.locator('css=div[data-cy^="OpenedBadge-"]');
+      },
+      /**
+       * Every prompt shown over a viewport. Opening a SEG, RTSTRUCT or SR shows
+       * its findings read-only with no prompt, so a spec expects none.
+       */
+      get notifications() {
+        return page.getByTestId('viewport-notification');
+      },
+      /**
+       * The badge of the findings that a pane reviews ("SEG · Read only"), with
+       * Load and Close. Either ends the review, and the badge goes with it.
+       */
+      openedBadge(viewportId: string) {
+        const locator = page.getByTestId(`OpenedBadge-${viewportId}`);
+        const loadButton = locator.getByRole('button', { name: 'Load' });
+        const closeButton = locator.getByRole('button', { name: 'Close' });
         return {
-          locator: page.getByTestId('viewport-notification'),
-          no: {
-            button: noButton,
+          locator,
+          load: {
+            button: loadButton,
             click: async () => {
-              await noButton.click();
+              await loadButton.click();
             },
           },
-          yes: {
-            button: yesButton,
+          close: {
+            button: closeButton,
             click: async () => {
-              await yesButton.click();
+              await closeButton.click();
             },
           },
         };
-      },
-      get modalityLoadBadges() {
-        return page.locator('css=div[data-cy^="ModalityLoadBadge-"]');
-      },
-      async getModalityLoadBadgeCount() {
-        return await this.modalityLoadBadges.count();
       },
     };
   }

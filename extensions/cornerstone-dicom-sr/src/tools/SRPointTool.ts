@@ -1,20 +1,20 @@
 import type { Types } from '@cornerstonejs/core';
-import { ProbeTool, drawing, annotation } from '@cornerstonejs/tools';
+import { ProbeTool, drawing, annotation as csAnnotation } from '@cornerstonejs/tools';
 
-import type { SVGDrawingHelper } from '@cornerstonejs/tools';
-import type { StyleSpecifier } from '@cornerstonejs/tools';
-import type { ProbeAnnotation } from '@cornerstonejs/tools';
+import type { Types as ToolTypes } from '@cornerstonejs/tools';
+
+type SVGDrawingHelper = ToolTypes.SVGDrawingHelper;
+type StyleSpecifier = ToolTypes.AnnotationStyle.StyleSpecifier;
+type ProbeAnnotation = ToolTypes.ToolSpecificAnnotationTypes.ProbeAnnotation;
 
 import { getSRPointTextLines } from '../utils/srToolGetTextLines';
 
 const { drawPath, drawTextBox } = drawing;
-const { getAnnotations } = annotation.state;
-const { isAnnotationVisible } = annotation.visibility;
 
 const CROSS_SIZE = 6;
 
 /**
- * SRPoint: sub-type of Probe for hydrated DICOM SR SCOORD/SCOORD3D points.
+ * SRPoint: sub-type of Probe for DICOM SR SCOORD/SCOORD3D points.
  * Renders a cross (plus) marker per medical imaging convention;
  * shows label only, no intensity/coordinates.
  */
@@ -40,16 +40,22 @@ class SRPointTool extends ProbeTool {
     let renderStatus = false;
     const { viewport } = enabledElement;
     const { element } = viewport;
+    const FrameOfReferenceUID = viewport.getFrameOfReferenceUID?.();
 
-    const annotations = getAnnotations(this.getToolName(), element) as ProbeAnnotation[];
+    const annotations = csAnnotation.state.getAnnotations(
+      FrameOfReferenceUID
+        ? { toolName: this.getToolName(), FrameOfReferenceUID }
+        : { toolName: this.getToolName() }
+    ) as ProbeAnnotation[];
     if (!annotations?.length) {
       return renderStatus;
     }
 
+    // The scope, the collections and the eyes of the viewport decide what it draws.
     const filteredAnnotations = this.filterInteractableAnnotationsForElement(
       element,
       annotations
-    );
+    ) as ProbeAnnotation[];
     if (!filteredAnnotations?.length) {
       return renderStatus;
     }
@@ -58,17 +64,14 @@ class SRPointTool extends ProbeTool {
       toolGroupId: this.toolGroupId,
       toolName: this.getToolName(),
       viewportId: enabledElement.viewport.id,
-    };
+      viewport: enabledElement.viewport,
+    } as StyleSpecifier;
 
     for (const annotation of filteredAnnotations) {
       const annotationUID = annotation.annotationUID;
       const data = annotation.data;
       const point = data.handles.points[0];
       const [canvasX, canvasY] = viewport.worldToCanvas(point);
-
-      if (!isAnnotationVisible(annotationUID)) {
-        continue;
-      }
 
       styleSpecifier.annotationUID = annotationUID;
       const { color, lineWidth, lineDash } = this.getAnnotationStyle({
@@ -80,13 +83,19 @@ class SRPointTool extends ProbeTool {
       const cx = Number(canvasX);
       const cy = Number(canvasY);
       const crossPaths: [number, number][][] = [
-        [[cx, cy - size], [cx, cy + size]],
-        [[cx - size, cy], [cx + size, cy]],
+        [
+          [cx, cy - size],
+          [cx, cy + size],
+        ],
+        [
+          [cx - size, cy],
+          [cx + size, cy],
+        ],
       ];
       drawPath(svgDrawingHelper, annotationUID, 'cross', crossPaths, {
-        color,
-        lineWidth: lineWidth || 2,
-        lineDash,
+        color: color as string,
+        lineWidth: Number(lineWidth) || 2,
+        lineDash: lineDash as string,
       });
 
       renderStatus = true;

@@ -11,25 +11,29 @@ summary: Documentation for OHIF's SyncGroupService, which manages synchronizatio
 
 The `SyncGroupService` is responsible for managing synchronization groups in the OHIF Viewer. Synchronization groups allow multiple viewports to be synchronized based on various criteria, such as camera position, window level, zoom/pan, and image slice position. This service provides a centralized way to create, update, and manage synchronization groups.
 
-Right now, synchronization groups can be defined in the hanging protocols or manually assigning buttons.
-
-
-
+The grid keeps the groups of each viewport in `viewportOptions.syncGroups`. They
+come from the hanging protocol, from `addViewportToSyncGroup`, or from
+[`viewportGridService.update`](../ui/viewport-grid-service.md#change-how-it-is-shown).
+A viewport stays in its groups when it shows another series, after a layout change
+and after a one-up toggle. The Cornerstone viewport service connects a viewport to
+its groups when it mounts, and disconnects it when it goes.
 
 ## API
 
 - `getSyncCreatorForType(type)`: Returns the synchronizer creator function for the specified type.
 - `addSynchronizerType(type, creator)`: Adds a new synchronizer type with a custom creator function.
 - `getSynchronizer(id)`: Retrieves a synchronizer by its ID.
+- `registerCustomSynchronizer(id, createFunction)`: Adds a synchronizer type with a custom creator function.
 - `getSynchronizersOfType(type)`: Retrieves an array of synchronizers of the specified type.
-- `addViewportToSyncGroup(viewportId, renderingEngineId, syncGroups)`: Adds a viewport to one or more synchronization groups.
+- `addViewportToSyncGroup(viewportId, renderingEngineId, syncGroups)`: Adds a viewport to one or more synchronization groups, and keeps its other groups. The change lasts. A viewport that is not in the grid stays in the group until it is disabled.
 - `destroy()`: Destroys all synchronizers.
 - `getSynchronizersForViewport(viewportId)`: Retrieves an array of synchronizers associated with the specified viewport.
-- `removeViewportFromSyncGroup(viewportId, renderingEngineId, syncGroupId?)`: Removes a viewport from a specific synchronization group or all synchronization groups if no group ID is provided.
+- `getSynchronizerType(synchronizer)`: The type of a synchronizer that the service created.
+- `removeViewportFromSyncGroup(viewportId, renderingEngineId, syncGroupId?)`: Removes a viewport from one synchronization group, or from all of them when no group ID is given. The change lasts.
 
 ## Usage
 ### Via hanging protocols
-You can set up different types of synchronization groups for your viewports. For example, in the TMTV hanging protocol (`extensions/tmtv/src/getHangingProtocolModule.js`), we can see how different synchronization groups are defined for various viewports:
+You can set up different types of synchronization groups for your viewports. For example, in the TMTV hanging protocol (`extensions/tmtv/src/utils/hpViewports.ts`), we can see how different synchronization groups are defined for various viewports:
 
 ```javascript
 const ptAXIAL = {
@@ -65,7 +69,7 @@ const ptAXIAL = {
 
 
 
-In this example, the `ptAXIAL` viewport is part of three synchronization groups:
+In this example, the `ptAXIAL` viewport is part of three synchronization groups.
 
 1. `cameraPosition` group with the ID `'axialSync'`: This group synchronizes the camera position across viewports that are both source and target.
 2. `voi` (Window Level) group with the ID `'ptWLSync'`: This group synchronizes the window level settings across viewports that are both source and target.
@@ -73,74 +77,80 @@ In this example, the `ptAXIAL` viewport is part of three synchronization groups:
 
 
 :::tip
-You can control the state of the synchronizer via a toolbar button after you define the synchronization group in the hanging protocol.
+A sync group entry can set `groupBy: 'modality'`, so that the group keeps its
+membership when the viewport shows another series, and never shares the VOI
+between viewports of different modalities.
+:::
+
+### From an extension
+
+Add a viewport to a group with one call.
+
+```ts
+const { syncGroupService, cornerstoneViewportService } = servicesManager.services;
+
+syncGroupService.addViewportToSyncGroup(
+  viewportId,
+  cornerstoneViewportService.getRenderingEngine().id,
+  { type: 'voi', id: 'ctWindow' }
+);
+```
+
+`viewportGridService.update(viewportId, { syncGroups })` sets the whole list of a
+viewport instead, and needs no rendering engine.
+
+### Manually through a button
+The `toggleSynchronizer` command of the Cornerstone extension takes
+`{ type, syncId?, viewportIds? }`, with `type` `imageSlice` or `voi`. It adds
+the group to the planar viewports of the grid (or to `viewportIds`), and removes
+it when they have it already.
+
+:::note
+Without `viewportIds`, the group applies to all applicable viewports.
+:::
+
+The `ImageSliceSync` button of the Cornerstone extension
+(`extensions/cornerstone/src/customizations/toolbarButtonsCustomization.ts`) runs
+this command.
 
 ```js
 {
-  id: 'SyncToggle',
-  uiType: 'ohif.radioGroup',
-  props: {
-    icon: 'tool-info',
-    label: 'toggle',
-    commands: {
-      commandName: 'toggleSynchronizer',
-      commandOptions: {
-        syncId: 'axialSync'
-      }
-    }
-  },
-},
-```
-
-as you can see by using the `toggleSynchronizer` command you can toggle the state of the synchronizer for the specified syncId.
-
-:::
-
-### Manually through a button
-You can create a button on the toolbar that you provice the synchronization group type,
-and it applys it to all viewports.
-
-:::note
-Currently we don't have a proper way to select viewports to apply the synchronization group to. It is applied to all applicable viewports
-:::
-
-For instance look at `imageSliceSync` button in the longitudinal mode (`modes/longitudinal/src/moreTools.ts`) and how it runs a command
-
-```js
-ToolbarService.createButton({
   id: 'ImageSliceSync',
-  icon: 'link',
-  label: 'Image Slice Sync',
-  tooltip: 'Enable position synchronization on stack viewports',
-  commands: [
-    {
+  uiType: 'ohif.toolButton',
+  props: {
+    icon: 'link',
+    label: 'Image Slice Sync',
+    tooltip: 'Synchronize slice position across parallel views',
+    commands: {
       commandName: 'toggleSynchronizer',
       commandOptions: {
         type: 'imageSlice',
       },
     },
-  ],
-})
+  },
+}
 ```
 
-You can create another button to toggle 'voi' synchronization. Currently we group
-viewports by modality and apply the voi synchronization to all viewports of the same modality.
+You can create another button to toggle 'voi' synchronization. The command
+groups the viewports by modality (`groupBy: 'modality'`), so the VOI is shared only
+between viewports of the same modality.
 
 ```js
-ToolbarService.createButton({
+{
   id: 'VoiSync',
-  icon: 'link',
-  label: 'VOI Sync',
-  tooltip: 'Enable VOI synchronization on viewports',
-  commands: [
-    {
+  uiType: 'ohif.toolButton',
+  props: {
+    icon: 'link',
+    label: 'VOI Sync',
+    tooltip: 'Enable VOI synchronization on viewports',
+    commands: {
       commandName: 'toggleSynchronizer',
       commandOptions: {
         type: 'voi',
       },
     },
-  ],
-})
+  },
+}
 ```
 
 :::tip

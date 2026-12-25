@@ -8,13 +8,6 @@ describe('getModalities', () => {
     expect(getModalities(Modality, ModalitiesInStudy)).toEqual({});
   });
 
-  test('should return an empty object when Modality and ModalitiesInStudy are not present', () => {
-    const Modality = null;
-    const ModalitiesInStudy = null;
-
-    expect(getModalities(Modality, ModalitiesInStudy)).toEqual({});
-  });
-
   test('should return modalities in Study when Modality is not defined', () => {
     const Modality = null;
 

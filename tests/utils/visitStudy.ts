@@ -1,8 +1,12 @@
 import type { Page } from '@playwright/test';
+import { waitForViewportsRendered } from './waitForViewportsRendered';
 
 type VisitStudyOptions = {
   mode?: string;
+  /** Any value but 0 waits until the first layout has drawn. It is not a time to wait. */
   delay?: number;
+  /** Use a visible app signal when the viewer streams frames continuously. */
+  waitForNetworkIdle?: boolean;
   datasources?: string;
   customization?: string;
 };
@@ -12,7 +16,7 @@ type VisitStudyOptions = {
  * @param page - The page to interact with
  * @param title - The study instance UID of the study to visit
  * @param mode - The mode to visit the study in
- * @param delay - The delay to wait after visiting the study
+ * @param delay - Any value but 0 waits until the first layout has drawn. It is not a time to wait
  * @param datasources - the data source to load the study from
  */
 export async function visitStudyOptions(
@@ -39,8 +43,30 @@ export async function visitStudyOptions(
 
   await page.goto(url);
   await page.waitForLoadState('domcontentloaded');
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(resolvedDelay);
+  if (options.waitForNetworkIdle !== false) {
+    await page.waitForLoadState('networkidle');
+  }
+  if (resolvedDelay) {
+    await waitForFirstLayout(page);
+  }
+}
+
+/** Waits until the panes of the first layout show their images, also on a busy computer. */
+async function waitForFirstLayout(page: Page) {
+  await page.waitForFunction(
+    () => (window as any).services?.viewportGridService?.getGridViewportsReady(),
+    undefined,
+    { timeout: 30_000 }
+  );
+  // Only Cornerstone panes report their renders. A slide or a PDF is ready here.
+  const hasCornerstonePane = await page.evaluate(() =>
+    (window as any).cornerstone
+      .getRenderingEngines()
+      .some(engine => engine.getViewports().length > 0)
+  );
+  if (hasCornerstonePane) {
+    await waitForViewportsRendered(page, { timeout: 30_000 });
+  }
 }
 
 export async function visitStudy(
@@ -55,4 +81,10 @@ export async function visitStudy(
     delay,
     datasources,
   });
+}
+
+/** Open an image study and wait for the first layout to render, even if prefetch is still running. */
+export async function visitRenderedStudy(page: Page, studyInstanceUID: string, mode = 'viewer') {
+  await visitStudyOptions(page, studyInstanceUID, { mode, waitForNetworkIdle: false });
+  await waitForViewportsRendered(page, { settle: false, timeout: 30_000 });
 }

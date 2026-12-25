@@ -1,4 +1,5 @@
 import { Types } from '@ohif/core';
+import { endDataSourceSession } from './dataSourceSession';
 
 import getDataSourcesModule from './getDataSourcesModule';
 import getLayoutTemplateModule from './getLayoutTemplateModule';
@@ -17,15 +18,10 @@ import { createReportDialogPrompt } from './Panels';
 import { ContextMenuController, CustomizableContextMenuTypes } from './CustomizableContextMenu';
 import * as dicomWebUtils from './DicomWebDataSource/utils';
 import createReportAsync from './Actions/createReportAsync';
+export type { ReportResult } from './Actions/createReportStore';
 import StaticWadoClient from './DicomWebDataSource/utils/StaticWadoClient';
 import { cleanDenaturalizedDataset } from './DicomWebDataSource/utils';
-import { useViewportsByPositionStore } from './stores/useViewportsByPositionStore';
-import { useViewportGridStore } from './stores/useViewportGridStore';
 import { useUIStateStore } from './stores/useUIStateStore';
-import { useDisplaySetSelectorStore } from './stores/useDisplaySetSelectorStore';
-import { useHangingProtocolStageIndexStore } from './stores/useHangingProtocolStageIndexStore';
-import { useToggleHangingProtocolStore } from './stores/useToggleHangingProtocolStore';
-import { useToggleOneUpViewportGridStore } from './stores/useToggleOneUpViewportGridStore';
 import { callInputDialogAutoComplete, callInputDialog } from './utils/callInputDialog';
 import { releaseLocalWadouriRegistrations } from './utils/registerNaturalizedDatasetForLocalWadouri';
 import colorPickerDialog from './utils/colorPickerDialog';
@@ -33,6 +29,7 @@ import colorPickerDialog from './utils/colorPickerDialog';
 import promptSaveReport from './utils/promptSaveReport';
 import promptLabelAnnotation from './utils/promptLabelAnnotation';
 import usePatientInfo from './hooks/usePatientInfo';
+import { PanelStudyBrowser } from './Panels';
 import { PanelStudyBrowserHeader } from './Panels/StudyBrowser/PanelStudyBrowserHeader';
 import * as utils from './utils';
 import { Toolbox } from './utils';
@@ -47,12 +44,8 @@ const defaultExtension: Types.Extensions.Extension = {
   id,
   preRegistration,
   onModeExit() {
-    useViewportGridStore.getState().clearViewportGridState();
+    endDataSourceSession();
     useUIStateStore.getState().clearUIState();
-    useDisplaySetSelectorStore.getState().clearDisplaySetSelectorMap();
-    useHangingProtocolStageIndexStore.getState().clearHangingProtocolStageIndexMap();
-    useToggleHangingProtocolStore.getState().clearToggleHangingProtocol();
-    useViewportsByPositionStore.getState().clearViewportsByPosition();
     // Free the Part 10 Blobs (and any parsed copies) retained for locally
     // generated instances (SEG etc.) registered with the wadouri loader.
     releaseLocalWadouriRegistrations();
@@ -89,19 +82,13 @@ export {
   createReportAsync,
   StaticWadoClient,
   cleanDenaturalizedDataset,
-  // Export all stores
-  useDisplaySetSelectorStore,
-  useHangingProtocolStageIndexStore,
-  useToggleHangingProtocolStore,
-  useToggleOneUpViewportGridStore,
   useUIStateStore,
-  useViewportGridStore,
-  useViewportsByPositionStore,
   callInputDialogAutoComplete,
   promptSaveReport,
   promptLabelAnnotation,
   colorPickerDialog,
   usePatientInfo,
+  PanelStudyBrowser,
   PanelStudyBrowserHeader,
   utils,
   Toolbox,
@@ -112,3 +99,6 @@ export {
   Toolbar,
 };
 export { extensionDefaultLog } from './log';
+// Keeps the AppTypes customizations of this extension (types/AppTypes.ts) in
+// the declarations of the package. Type-only: nothing runs.
+export type * from './types/AppTypes';

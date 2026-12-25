@@ -24,6 +24,7 @@ jest.mock('@ohif/core', () => ({
   utils: {
     generateAcceptHeader: jest.fn(() => 'application/dicom+json'),
     formatDate: date => date,
+    sortStudySeries: jest.fn(),
   },
   errorHandler: { getHTTPErrorHandler: jest.fn(() => jest.fn()) },
   classes: { MetadataProvider: { addImageIdToUIDs: jest.fn() } },

@@ -1,6 +1,6 @@
 import type { RightPanelPageObject } from '../pages';
 
-// Hide all segments, to show only the nth one and makes it the active segment
+// Opening one segment while its parent is hidden reveals that segment alone.
 export async function contourShowOnlyNthSegment({
   segmentationPanel,
   index = 0,
@@ -8,7 +8,10 @@ export async function contourShowOnlyNthSegment({
   segmentationPanel: RightPanelPageObject['contourSegmentationPanel'];
   index?: number;
 }) {
-  await segmentationPanel.segmentsVisibilityToggle.click();
+  const parent = segmentationPanel.segmentsVisibilityToggle;
+  if ((await parent.button.getAttribute('aria-pressed')) === 'true') {
+    await parent.click();
+  }
   const segment = segmentationPanel.panel.nthSegment(index);
   await segment.toggleVisibility();
   await segment.click();

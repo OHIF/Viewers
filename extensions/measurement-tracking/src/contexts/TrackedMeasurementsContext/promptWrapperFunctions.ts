@@ -1,3 +1,17 @@
+import { hasUnsavedDrawings, trackedEditableFilter } from './structuredReports';
+
+/**
+ * A prompt that can drop the tracked drawings reads `isDirty` to offer a save
+ * first. The drawings answer when the prompt asks: a flag kept by the machine
+ * would miss an undo, which restores the tracked series before their drawings.
+ */
+const withUnsavedDrawings = ({ measurementService }, ctx) => ({
+  ...ctx,
+  get isDirty() {
+    return hasUnsavedDrawings(measurementService, ctx);
+  },
+});
+
 const promptBeginTrackingWrapper = ({ servicesManager, extensionManager }, ctx, evt) => {
   const { customizationService } = servicesManager.services;
   const promptBeginTracking = customizationService.getCustomization(
@@ -6,28 +20,16 @@ const promptBeginTrackingWrapper = ({ servicesManager, extensionManager }, ctx, 
   return promptBeginTracking({ servicesManager, extensionManager }, ctx, evt);
 };
 
-const promptHydrateStructuredReportWrapper = (
-  { servicesManager, extensionManager, commandsManager, appConfig },
-  ctx,
-  evt
-) => {
-  const { customizationService } = servicesManager.services;
-  const promptHydrateStructuredReport = customizationService.getCustomization(
-    'measurement.promptHydrateStructuredReport'
-  );
-  return promptHydrateStructuredReport(
-    { servicesManager, extensionManager, commandsManager, appConfig },
-    ctx,
-    evt
-  );
-};
-
 const promptTrackNewSeriesWrapper = ({ servicesManager, extensionManager }, ctx, evt) => {
   const { customizationService } = servicesManager.services;
   const promptTrackNewSeries = customizationService.getCustomization(
     'measurement.promptTrackNewSeries'
   );
-  return promptTrackNewSeries({ servicesManager, extensionManager }, ctx, evt);
+  return promptTrackNewSeries(
+    { servicesManager, extensionManager },
+    withUnsavedDrawings(servicesManager.services, ctx),
+    evt
+  );
 };
 
 const promptTrackNewStudyWrapper = ({ servicesManager, extensionManager }, ctx, evt) => {
@@ -35,7 +37,11 @@ const promptTrackNewStudyWrapper = ({ servicesManager, extensionManager }, ctx, 
   const promptTrackNewStudy = customizationService.getCustomization(
     'measurement.promptTrackNewStudy'
   );
-  return promptTrackNewStudy({ servicesManager, extensionManager }, ctx, evt);
+  return promptTrackNewStudy(
+    { servicesManager, extensionManager },
+    withUnsavedDrawings(servicesManager.services, ctx),
+    evt
+  );
 };
 
 const promptLabelAnnotationWrapper = ({ servicesManager }, ctx, evt) => {
@@ -46,6 +52,11 @@ const promptLabelAnnotationWrapper = ({ servicesManager }, ctx, evt) => {
   return promptLabelAnnotation({ servicesManager }, ctx, evt);
 };
 
+/**
+ * Saves the tracked report. What it saves is the editable measurements of the
+ * tracked study and series: a report open for review is read-only and is not
+ * saved again.
+ */
 const promptSaveReportWrapper = (
   { servicesManager, commandsManager, extensionManager },
   ctx,
@@ -53,31 +64,17 @@ const promptSaveReportWrapper = (
 ) => {
   const { customizationService } = servicesManager.services;
   const promptSaveReport = customizationService.getCustomization('measurement.promptSaveReport');
-  return promptSaveReport({ servicesManager, commandsManager, extensionManager }, ctx, evt);
-};
-
-const promptHasDirtyAnnotationsWrapper = (
-  { servicesManager, commandsManager, extensionManager },
-  ctx,
-  evt
-) => {
-  const { customizationService } = servicesManager.services;
-  const promptHasDirtyAnnotations = customizationService.getCustomization(
-    'measurement.promptHasDirtyAnnotations'
-  );
-  return promptHasDirtyAnnotations(
+  return promptSaveReport(
     { servicesManager, commandsManager, extensionManager },
-    ctx,
+    { ...ctx, measurementFilter: ctx.measurementFilter ?? trackedEditableFilter(ctx) },
     evt
   );
 };
 
 export {
   promptBeginTrackingWrapper,
-  promptHydrateStructuredReportWrapper,
   promptTrackNewSeriesWrapper,
   promptTrackNewStudyWrapper,
   promptLabelAnnotationWrapper,
   promptSaveReportWrapper,
-  promptHasDirtyAnnotationsWrapper,
 };

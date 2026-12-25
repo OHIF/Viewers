@@ -1,17 +1,6 @@
-import { metaData, utilities, Enums, Types } from '@cornerstonejs/core';
-import { getViewportAdapter } from '../services/ViewportService/adapter';
+import { metaData, utilities, Enums } from '@cornerstonejs/core';
 
 type VOIRange = { lower: number; upper: number };
-
-/**
- * The VOI LUT Function in effect for a viewport binding (the application value,
- * else the file value), or undefined when the viewport does not report it.
- * Undefined converts as LINEAR. Pass it to `toWindowLevel` / `toLowHighRange`
- * so that a range -> window -> range round trip is exact for LINEAR_EXACT.
- */
-export function getVOILUTFunction(viewport: Types.IViewport, dataId?: string): string | undefined {
-  return getViewportAdapter(viewport).getVOILUTState(dataId).VOILUTFunction;
-}
 
 /** The W/L readout of a VOI range, or null values when there is no range. */
 export function getWindowLevelReadout(

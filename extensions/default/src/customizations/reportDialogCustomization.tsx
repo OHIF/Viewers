@@ -151,10 +151,7 @@ function ReportDialog({
 
   /** Every loaded display set of the stored modality. */
   const modalityDisplaySets = useMemo(
-    () =>
-      Array.from(displaySetService.getDisplaySetCache().values()).filter(
-        ds => ds.Modality === modality
-      ),
+    () => displaySetService.getDisplaySetsBy(ds => ds.Modality === modality),
     [displaySetService, modality]
   );
 

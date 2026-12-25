@@ -38,6 +38,20 @@ export class MainToolbarPageObject {
       },
     };
 
+    // After a click Playwright also waits for a page that the click may open, and the time limit
+    // of the click counts that wait. A layout opens no page, but its first 3D frames can keep the
+    // viewer busy for seconds without a graphics card. The callers wait for the panes themselves.
+    const layout3D = (name: string) => {
+      const button = page.getByTestId(name);
+      return {
+        button,
+        async click() {
+          await layoutSelection.click();
+          await button.click({ noWaitAfter: true });
+        },
+      };
+    };
+
     return {
       ...layoutSelection,
       grid(cols: number, rows: number) {
@@ -71,44 +85,16 @@ export class MainToolbarPageObject {
         };
       },
       get threeDFourUp() {
-        const button = page.getByTestId('3D four up');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return layout3D('3D four up');
       },
       get threeDMain() {
-        const button = page.getByTestId('3D main');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return layout3D('3D main');
       },
       get threeDOnly() {
-        const button = page.getByTestId('3D only');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return layout3D('3D only');
       },
       get threeDPrimary() {
-        const button = page.getByTestId('3D primary');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return layout3D('3D primary');
       },
     };
   }

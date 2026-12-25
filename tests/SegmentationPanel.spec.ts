@@ -39,7 +39,7 @@ test('checks basic add, rename, delete segments from panel', async ({ rightPanel
   await expect(panel.rows).toHaveCount(0);
 });
 
-test('checks saved segmentations loads and jumps to slices', async ({
+test('loads saved segmentations read-only and jumps to their slices', async ({
   page,
   DOMOverlayPageObject,
   leftPanelPageObject,
@@ -54,11 +54,9 @@ test('checks saved segmentations loads and jumps to slices', async ({
   // Add Segmentations
   await leftPanelPageObject.loadSeriesByModality('SEG');
 
-  await page.waitForTimeout(3000);
-
-  // Confirm open segmentation
-  await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
+  await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
 
   // Segmentation Panel should already be open
   const segmentationPanel = rightPanelPageObject.labelMapSegmentationPanel.menuButton;

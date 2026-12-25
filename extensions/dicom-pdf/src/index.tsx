@@ -3,10 +3,10 @@ import getSopClassHandlerModule from './getSopClassHandlerModule';
 import { id } from './id.js';
 
 const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './viewports/OHIFCornerstonePdfViewport');
+  return import(/* webpackPrefetch: true */ './viewports/EncapsulatedDocumentViewport');
 });
 
-const OHIFCornerstonePdfViewport = props => {
+const DocumentViewport = props => {
   return (
     <React.Suspense fallback={<div>Loading...</div>}>
       <Component {...props} />
@@ -14,26 +14,10 @@ const OHIFCornerstonePdfViewport = props => {
   );
 };
 
-/**
- *
- */
 const dicomPDFExtension = {
-  /**
-   * Only required property. Should be a unique value across all extensions.
-   */
   id,
-  /**
-   *
-   *
-   * @param {object} [configuration={}]
-   * @param {object|array} [configuration.csToolsConfig] - Passed directly to `initCornerstoneTools`
-   */
   getViewportModule() {
-    const ExtendedOHIFCornerstonePdfViewport = props => {
-      return <OHIFCornerstonePdfViewport {...props} />;
-    };
-
-    return [{ name: 'dicom-pdf', component: ExtendedOHIFCornerstonePdfViewport }];
+    return [{ name: 'dicom-pdf', component: DocumentViewport }];
   },
   getSopClassHandlerModule,
 };

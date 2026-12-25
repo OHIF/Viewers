@@ -1,4 +1,21 @@
+import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+
+// The spec files that show a 3D pane. Without a graphics card one frame of a 3D
+// pane keeps its page busy for seconds, and longer when many draw at once.
+const DRAWS_3D = new RegExp(
+  '[\\\\/](' +
+    [
+      '3D\\w*',
+      'FidelityIndicatorPlacement',
+      'PlanarLayerControls',
+      'SEGReadOnlyAcrossLayouts',
+      'SEGReadOnlyIn3DFourUp',
+      'SegAcrossViewportTypes',
+      'VolumeCropping',
+    ].join('|') +
+    ')\\.spec\\.ts$'
+);
 
 export default defineConfig({
   testDir: './tests',
@@ -27,8 +44,24 @@ export default defineConfig({
   },
 
   projects: [
+    // Test files start in the order of their names, so without this limit the 3D
+    // files all draw in the first seconds, and clicks run into their time limit.
+    // This project comes first: the tests of a later one start only when those of
+    // the earlier ones have started, and the slow 3D tests would end up alone.
+    {
+      name: 'chromium-3d',
+      testMatch: DRAWS_3D,
+      workers: 4,
+      // The pictures of all projects are in one folder.
+      snapshotPathTemplate: path.join(
+        __dirname,
+        'tests/screenshots/chromium/{testFilePath}/{arg}{ext}'
+      ),
+      use: { ...devices['Desktop Chrome'], deviceScaleFactor: 1 },
+    },
     {
       name: 'chromium',
+      testIgnore: DRAWS_3D,
       use: { ...devices['Desktop Chrome'], deviceScaleFactor: 1 },
     },
     // TODO: Fix firefox tests

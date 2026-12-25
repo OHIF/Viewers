@@ -2,8 +2,6 @@ const rspack = require('@rspack/core');
 const { merge } = require('webpack-merge');
 const path = require('path');
 const MiniCssExtractPlugin = rspack.CssExtractRspackPlugin;
-const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin;
-
 const pkg = require('./../package.json');
 const rspackBase = require('./../../../.rspack/rspack.base.js');
 const pluginExternals = require('./../../../.rspack/pluginExternals.js');
@@ -48,7 +46,6 @@ module.exports = (env, argv) => {
       new rspack.optimize.LimitChunkCountPlugin({
         maxChunks: 1,
       }),
-      // new BundleAnalyzerPlugin(),
     ],
   });
 };

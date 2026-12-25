@@ -4,8 +4,12 @@ import {
   waitForViewportRenderCycle,
   checkForViewportScreenshot,
   screenShotPaths,
-  visitStudyAndHydrate,
 } from './utils';
+import {
+  loadRTStructureSet,
+  getStoredContours,
+  openRTStructureSet,
+} from './utils/contourStructureSet';
 
 const segments = {
   bigSphere: 'Big Sphere',
@@ -13,19 +17,32 @@ const segments = {
   result: 'Segment 5',
 } as const;
 
+let originalId: string;
+let originalContours: Awaited<ReturnType<typeof getStoredContours>>;
+
+// Each test starts with the stored structures.
 test.beforeEach(
   async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
-    const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
-
-    await visitStudyAndHydrate({
+    await openRTStructureSet({
       page,
       leftPanelPageObject,
       DOMOverlayPageObject,
-      studyInstanceUID,
-      modality: 'RTSTRUCT',
+      rightPanelPageObject,
     });
+    originalId = await loadRTStructureSet({
+      page,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+    originalContours = await getStoredContours(page, originalId);
   }
 );
+
+// Combining adds a segment to this RTSTRUCT and preserves all four input structures.
+test.afterEach(async ({ page }) => {
+  const current = await getStoredContours(page, originalId);
+  expect(current).toMatchObject(originalContours);
+});
 
 test.describe('Intersect operation', () => {
   test('intersect Big Sphere with Small Sphere (nested, no edge crossing) produces Small Sphere', async ({

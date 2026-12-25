@@ -6,7 +6,6 @@ import i18n from '@ohif/i18n';
 const EVENTS = {
   LABEL_UPDATED: 'labelUpdated',
   GRAPHIC_UPDATED: 'graphicUpdated',
-  VIEW_UPDATED: 'viewUpdated',
   REMOVED: 'removed',
 };
 
@@ -14,34 +13,16 @@ const EVENTS = {
  * Represents a single annotation for the Microscopy Viewer
  */
 class RoiAnnotation extends PubSubService {
-  constructor(roiGraphic, studyInstanceUID, seriesInstanceUID, label = '', viewState = null) {
+  constructor(roiGraphic, owner, label = '') {
     super(EVENTS);
     this.uid = roiGraphic.uid;
     this.roiGraphic = roiGraphic;
-    this.studyInstanceUID = studyInstanceUID;
-    this.seriesInstanceUID = seriesInstanceUID;
+    this.displaySetId = owner.displaySetId;
+    this.readOnly = owner.readOnly;
+    this.studyInstanceUID = owner.studyInstanceUID;
+    this.seriesInstanceUID = owner.seriesInstanceUID;
     this.label = label;
-    this.viewState = viewState;
-    this.setMeasurements(roiGraphic);
-  }
-
-  getScoord3d() {
-    const roiGraphic = this.roiGraphic;
-
-    const roiGraphicSymbols = Object.getOwnPropertySymbols(roiGraphic);
-    const _scoord3d = roiGraphicSymbols.find(s => String(s) === 'Symbol(scoord3d)');
-
-    return roiGraphic[_scoord3d];
-  }
-
-  getCoordinates() {
-    const scoord3d = this.getScoord3d();
-    const scoord3dSymbols = Object.getOwnPropertySymbols(scoord3d);
-
-    const _coordinates = scoord3dSymbols.find(s => String(s) === 'Symbol(coordinates)');
-
-    const coordinates = scoord3d[_coordinates];
-    return coordinates;
+    this.setMeasurements();
   }
 
   /**
@@ -74,21 +55,11 @@ class RoiAnnotation extends PubSubService {
 
     switch (type) {
       case 'ELLIPSE':
-        // This is a circle so only need one side
-        const point1 = coordinates[0];
-        const point2 = coordinates[1];
-
-        let xLength2 = point2[0] - point1[0];
-        let yLength2 = point2[1] - point1[1];
-
-        xLength2 *= xLength2;
-        yLength2 *= yLength2;
-
-        const length = Math.sqrt(xLength2 + yLength2);
-        const radius = length / 2;
-
-        const areaEllipse = Math.PI * radius * radius;
-        this._area = areaEllipse;
+        // The two diameters may differ for an ellipse imported from SR.
+        const diameter = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const major = diameter(coordinates[0], coordinates[1]);
+        const minor = coordinates.length === 4 ? diameter(coordinates[2], coordinates[3]) : major;
+        this._area = (Math.PI * major * minor) / 4;
         this._length = undefined;
         break;
 
@@ -121,17 +92,6 @@ class RoiAnnotation extends PubSubService {
         this._length = len;
         break;
     }
-  }
-
-  /**
-   * Update the OpenLayer Map's view state for the annotation and triggers the
-   * VIEW_UPDATED event
-   *
-   * @param {Object} viewState The new view state for the annotation
-   */
-  setViewState(viewState) {
-    this.viewState = viewState;
-    this._broadcastEvent(EVENTS.VIEW_UPDATED, this);
   }
 
   /**

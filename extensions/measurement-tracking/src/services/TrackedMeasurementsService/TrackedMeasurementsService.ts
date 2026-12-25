@@ -1,4 +1,9 @@
 import { PubSubService } from '@ohif/core';
+import {
+  type DrawingSelection,
+  hasUnsavedDrawings,
+} from '../../contexts/TrackedMeasurementsContext/structuredReports';
+import { id } from '../../id';
 
 const EVENTS = {
   TRACKED_SERIES_CHANGED: 'event::trackedmeasurements:trackedserieschanged',
@@ -17,15 +22,43 @@ export class TrackedMeasurementsService extends PubSubService {
   public static readonly REGISTRATION = {
     name: 'trackedMeasurementsService',
     altName: 'TrackedMeasurementsService',
-    create: ({ configuration = {} }) => {
-      return new TrackedMeasurementsService();
+    create: ({ servicesManager }: withAppTypes) => {
+      return new TrackedMeasurementsService(servicesManager);
     },
   };
 
   private _trackedSeries: string[] = [];
+  private _trackedDrawings: DrawingSelection = {};
 
-  constructor() {
+  constructor(private readonly _servicesManager: AppTypes.ServicesManager) {
     super(EVENTS);
+  }
+
+  /**
+   * Updates the study and the series whose drawings the user tracks. The tracked
+   * series can come from a loaded report instead; these never do.
+   */
+  public updateTrackedDrawings(drawings: DrawingSelection): void {
+    this._trackedDrawings = drawings;
+  }
+
+  /**
+   * Whether leaving the viewer would lose a tracked drawing. The SR extension
+   * answers for the findings of a loaded report.
+   */
+  public hasUnsavedChanges(): boolean {
+    const { measurementService, panelService } = this._servicesManager.services;
+    // The tracking context runs in every mode once this extension has loaded. Only
+    // a mode that shows its panels lets users see and save what they track.
+    const isTrackingMode = Object.values(panelService.PanelPosition).some(position =>
+      panelService.getPanels(position).some(panel => panel.id.startsWith(`${id}.`))
+    );
+    return isTrackingMode && hasUnsavedDrawings(measurementService, this._trackedDrawings);
+  }
+
+  public onModeExit(): void {
+    this._trackedDrawings = {};
+    this._trackedSeries = [];
   }
 
   /**
@@ -140,6 +173,7 @@ export class TrackedMeasurementsService extends PubSubService {
    * Resets the service state
    */
   public reset(): void {
+    this._trackedDrawings = {};
     const wasTracking = this._trackedSeries.length > 0;
     this._trackedSeries = [];
 

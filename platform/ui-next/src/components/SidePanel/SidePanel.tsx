@@ -1,5 +1,5 @@
 import classnames from 'classnames';
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import { Icons } from '../Icons';
 import { TooltipTrigger, TooltipContent, Tooltip } from '../Tooltip';
 import { Separator } from '../Separator';
@@ -16,18 +16,25 @@ import { Separator } from '../Separator';
  */
 type SidePanelProps = {
   side: 'left' | 'right';
-  className: string;
+  className?: string;
   activeTabIndex: number;
   onOpen: () => void;
   onClose: () => void;
-  onActiveTabIndexChange: () => void;
+  onActiveTabIndexChange: (event: { activeTabIndex: number }) => void;
   isExpanded: boolean;
-  expandedWidth: number;
-  collapsedWidth: number;
-  expandedInsideBorderSize: number;
-  collapsedInsideBorderSize: number;
-  collapsedOutsideBorderSize: number;
-  tabs: any;
+  expandedWidth?: number;
+  collapsedWidth?: number;
+  expandedInsideBorderSize?: number;
+  collapsedInsideBorderSize?: number;
+  collapsedOutsideBorderSize?: number;
+  tabs: {
+    id: string;
+    name: string;
+    iconName: string;
+    label: string;
+    disabled?: boolean;
+    content: React.ComponentType;
+  }[];
 };
 
 type StyleMap = {
@@ -169,7 +176,7 @@ const getToolTipContent = (label: string, disabled: boolean) => {
   );
 };
 
-const createBaseStyle = (expandedWidth: number) => {
+const createBaseStyle = (expandedWidth: number): React.CSSProperties => {
   return {
     maxWidth: `${expandedWidth}px`,
     width: `${expandedWidth}px`,
@@ -184,8 +191,8 @@ const createBaseStyle = (expandedWidth: number) => {
 const SidePanel = ({
   side,
   className,
-  activeTabIndex: activeTabIndexProp,
-  isExpanded,
+  activeTabIndex = 0,
+  isExpanded: panelOpen,
   tabs,
   onOpen,
   onClose,
@@ -196,90 +203,28 @@ const SidePanel = ({
   collapsedInsideBorderSize = 8,
   collapsedOutsideBorderSize = 4,
 }: SidePanelProps) => {
-  const [panelOpen, setPanelOpen] = useState(isExpanded);
-  const [activeTabIndex, setActiveTabIndex] = useState(activeTabIndexProp ?? 0);
-
-  const [styleMap, setStyleMap] = useState(
-    createStyleMap(
-      expandedWidth,
-      expandedInsideBorderSize,
-      collapsedWidth,
-      collapsedInsideBorderSize,
-      collapsedOutsideBorderSize
-    )
-  );
-
-  const [baseStyle, setBaseStyle] = useState(createBaseStyle(expandedWidth));
-
-  const [gridAvailableWidth, setGridAvailableWidth] = useState(
-    expandedWidth - closeIconWidth - gridHorizontalPadding
-  );
-
-  const [gridWidth, setGridWidth] = useState(getGridWidth(tabs.length, gridAvailableWidth));
-  const openStatus = panelOpen ? 'open' : 'closed';
-  const style = Object.assign({}, styleMap[openStatus][side], baseStyle);
-
-  const updatePanelOpen = useCallback(
-    (isOpen: boolean) => {
-      setPanelOpen(isOpen);
-      if (isOpen !== panelOpen) {
-        // only fire events for changes
-        if (isOpen && onOpen) {
-          onOpen();
-        } else if (onClose && !isOpen) {
-          onClose();
-        }
-      }
-    },
-    [panelOpen, onOpen, onClose]
-  );
-
-  const updateActiveTabIndex = useCallback(
-    (activeTabIndex: number, forceOpen: boolean = false) => {
-      if (forceOpen) {
-        updatePanelOpen(true);
-      }
-
-      setActiveTabIndex(activeTabIndex);
-
-      if (onActiveTabIndexChange) {
-        onActiveTabIndexChange({ activeTabIndex });
-      }
-    },
-    [onActiveTabIndexChange, updatePanelOpen]
-  );
-
-  useEffect(() => {
-    updatePanelOpen(isExpanded);
-  }, [isExpanded, updatePanelOpen]);
-
-  useEffect(() => {
-    setStyleMap(
-      createStyleMap(
-        expandedWidth,
-        expandedInsideBorderSize,
-        collapsedWidth,
-        collapsedInsideBorderSize,
-        collapsedOutsideBorderSize
-      )
-    );
-    setBaseStyle(createBaseStyle(expandedWidth));
-
-    const gridAvailableWidth = expandedWidth - closeIconWidth - gridHorizontalPadding;
-    setGridAvailableWidth(gridAvailableWidth);
-    setGridWidth(getGridWidth(tabs.length, gridAvailableWidth));
-  }, [
-    collapsedInsideBorderSize,
-    collapsedWidth,
+  const styleMap = createStyleMap(
     expandedWidth,
     expandedInsideBorderSize,
+    collapsedWidth,
+    collapsedInsideBorderSize,
+    collapsedOutsideBorderSize
+  );
+  const gridWidth = getGridWidth(
     tabs.length,
-    collapsedOutsideBorderSize,
-  ]);
+    expandedWidth - closeIconWidth - gridHorizontalPadding
+  );
+  const style = {
+    ...styleMap[panelOpen ? 'open' : 'closed'][side],
+    ...createBaseStyle(expandedWidth),
+  };
 
-  useEffect(() => {
-    updateActiveTabIndex(activeTabIndexProp ?? 0);
-  }, [activeTabIndexProp, updateActiveTabIndex]);
+  const updateActiveTabIndex = (activeTabIndex: number, forceOpen = false) => {
+    if (forceOpen && !panelOpen) {
+      onOpen();
+    }
+    onActiveTabIndexChange({ activeTabIndex });
+  };
 
   const getCloseStateComponent = () => {
     const _childComponents = Array.isArray(tabs) ? tabs : [tabs];
@@ -291,7 +236,7 @@ const SidePanel = ({
             side === 'left' ? 'justify-end pr-2' : 'justify-start pl-2'
           )}
           onClick={() => {
-            updatePanelOpen(!panelOpen);
+            panelOpen ? onClose() : onOpen();
           }}
           data-cy={`side-panel-header-${side}`}
         >
@@ -349,7 +294,7 @@ const SidePanel = ({
         )}
         style={{ width: `${closeIconWidth}px` }}
         onClick={() => {
-          updatePanelOpen(!panelOpen);
+          panelOpen ? onClose() : onOpen();
         }}
         data-cy={`side-panel-header-${side}`}
       >
@@ -431,7 +376,7 @@ const SidePanel = ({
           'text-primary flex grow cursor-pointer select-none justify-center self-center text-[13px]'
         )}
         data-cy={`${tabs[0].name}-btn`}
-        onClick={() => updatePanelOpen(!panelOpen)}
+        onClick={() => (panelOpen ? onClose() : onOpen())}
       >
         {getCloseIcon()}
         <span>{tabs[0].label}</span>
@@ -464,7 +409,7 @@ const SidePanel = ({
           {getOpenStateComponent()}
           {tabs.map((tab, tabIndex) => {
             if (tabIndex === activeTabIndex) {
-              return <tab.content key={tabIndex} />;
+              return <tab.content key={tab.id} />;
             }
             return null;
           })}

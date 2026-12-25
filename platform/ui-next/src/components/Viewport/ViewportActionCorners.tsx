@@ -83,6 +83,7 @@ function Container({ children }: { children: ReactNode }) {
       {children}
       <div
         className="pointer-events-none absolute h-full w-full select-none"
+        style={{ container: 'viewport-actions / inline-size' }}
         onDoubleClick={event => {
           event.preventDefault();
           event.stopPropagation();

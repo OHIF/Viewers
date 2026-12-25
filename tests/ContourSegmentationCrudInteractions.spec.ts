@@ -1,4 +1,5 @@
-import { expect, test, visitStudy, visitStudyAndHydrate, waitForViewportsRendered } from './utils';
+import { openEditableContours } from './utils/contourStructureSet';
+import { expect, test, visitStudy, waitForViewportsRendered } from './utils';
 import {
   expectRowSelected,
   expectRowNotSelected,
@@ -35,15 +36,16 @@ test.describe('Contour Segmentation from an empty panel', () => {
 });
 
 test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
-  test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
-    await visitStudyAndHydrate({
-      page,
-      leftPanelPageObject,
-      DOMOverlayPageObject,
-      studyInstanceUID,
-      modality: 'RTSTRUCT',
-    });
-  });
+  test.beforeEach(
+    async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+      await openEditableContours({
+        page,
+        leftPanelPageObject,
+        DOMOverlayPageObject,
+        rightPanelPageObject,
+      });
+    }
+  );
 
   test('should create a new contour segmentation seeded with a default active segment', async ({
     rightPanelPageObject,
@@ -88,7 +90,7 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
   }) => {
     const { panel, segmentationSelect } = rightPanelPageObject.contourSegmentationPanel;
 
-    // Only the hydrated RTSTRUCT segmentation exists at first.
+    // Only the loaded RTSTRUCT segmentation exists at first.
     await expectSegmentationLabels(segmentationSelect, ['Contours on PET']);
 
     await panel.moreMenu.createNewSegmentation();
@@ -107,7 +109,7 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
   }) => {
     const { panel, segmentationSelect } = rightPanelPageObject.contourSegmentationPanel;
 
-    // Create two more segmentations alongside the hydrated RTSTRUCT one, so the
+    // Create two more segmentations alongside the loaded RTSTRUCT, so the
     // selector lists: [0] Contours on PET, [1] Segmentation 2, [2] Segmentation 3.
     await panel.moreMenu.createNewSegmentation();
     await panel.moreMenu.createNewSegmentation();
@@ -186,15 +188,16 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
     await expectSegmentationLabels(segmentationSelect, ['Contours on PET']);
   });
 
-  test('should delete every segmentation until none remain', async ({ rightPanelPageObject }) => {
+  test('deletes new and loaded segmentations through the same menu', async ({
+    rightPanelPageObject,
+  }) => {
     const { panel, addSegmentationButton, segmentationSelect } =
       rightPanelPageObject.contourSegmentationPanel;
 
-    // Start with the hydrated RTSTRUCT plus two created segmentations.
+    // Start with the loaded RTSTRUCT plus two created segmentations.
     await panel.moreMenu.createNewSegmentation();
     await panel.moreMenu.createNewSegmentation();
 
-    // Delete each of the three segmentations one by one.
     await panel.moreMenu.delete();
     await expect(segmentationSelect.selectedValue).toHaveText('Contours on PET');
     await panel.moreMenu.delete();
@@ -228,7 +231,7 @@ test.describe('Contour Segmentation interactions on RTSTRUCT panel', () => {
   test('should remove every segmentation from the viewport', async ({ rightPanelPageObject }) => {
     const { panel, addSegmentationButton } = rightPanelPageObject.contourSegmentationPanel;
 
-    // Start with the hydrated RTSTRUCT plus two created segmentations.
+    // Start with the loaded RTSTRUCT plus two created segmentations.
     await panel.moreMenu.createNewSegmentation();
     await panel.moreMenu.createNewSegmentation();
 

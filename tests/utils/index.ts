@@ -1,4 +1,4 @@
-import { visitStudy, visitStudyOptions } from './visitStudy';
+import { visitRenderedStudy, visitStudy, visitStudyOptions } from './visitStudy';
 import { addOHIFConfiguration, addOHIFGlobalCustomizations } from './OHIFConfiguration';
 import { checkForScreenshot } from './checkForScreenshot';
 import { checkForGridScreenshot } from './checkForGridScreenshot';
@@ -27,7 +27,7 @@ import {
 } from './expectAnnotationText';
 import { clearAllAnnotations } from './clearAllAnnotations';
 import { drawFreehandContour } from './drawFreehandContour';
-import { scrollVolumeViewport } from './scrollVolumeViewport';
+import { scrollViewport } from './scrollViewport';
 import { attemptAction } from './attemptAction';
 import { addLengthMeasurement } from './addLengthMeasurement';
 import { getSvgAttribute } from './getSvgAttribute';
@@ -39,7 +39,6 @@ import {
 import { getViewportCanvasStats } from './getViewportCanvasStats';
 import { navigateWithViewportArrow } from './navigateWithViewportArrow';
 import { contourShowOnlyNthSegment } from './contourShowOnlyNthSegment';
-import { visitStudyAndHydrate } from './visitStudyAndHydrate';
 import { forceViewportFidelity } from './forceViewportFidelity';
 import { test, expect } from './fixture';
 import { press, withKeyHeld } from './keyboardUtils';
@@ -56,6 +55,7 @@ import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
 import { readWhenSettled } from './readWhenSettled';
 
 export {
+  visitRenderedStudy,
   visitStudy,
   visitStudyOptions,
   addOHIFConfiguration,
@@ -83,7 +83,7 @@ export {
   measurementTextFormatters,
   clearAllAnnotations,
   drawFreehandContour,
-  scrollVolumeViewport,
+  scrollViewport,
   attemptAction,
   addLengthMeasurement,
   subscribeToMeasurementAdded,
@@ -94,7 +94,6 @@ export {
   getViewportCanvasStats,
   navigateWithViewportArrow,
   contourShowOnlyNthSegment,
-  visitStudyAndHydrate,
   forceViewportFidelity,
   waitForAnyViewportNeedsRender,
   waitForViewportsRendered,

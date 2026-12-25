@@ -5,7 +5,7 @@ import toolbarButtons from './toolbarButtons';
 // Format: <extensionId>.<moduleType>.<entryName>.
 const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   thumbnailList: '@ohif/extension-default.panelModule.seriesList',
   measurements: '@ohif/extension-cornerstone.panelModule.panelMeasurement',
 };
@@ -70,16 +70,6 @@ function modeFactory({ modeConfiguration }) {
       toolbarService.updateSection('primary', ['WindowLevel', 'Pan', 'Zoom']);
     },
 
-    /**
-     * Runs when the route unmounts: tear down everything onModeEnter created.
-     */
-    onModeExit: ({ servicesManager }) => {
-      const { toolGroupService, uiDialogService, uiModalService } = servicesManager.services;
-      uiDialogService.hideAll();
-      uiModalService.hide();
-      toolGroupService.destroy();
-    },
-
     validationTags: {
       study: [],
       series: [],
@@ -101,6 +91,8 @@ function modeFactory({ modeConfiguration }) {
             leftPanelResizable: true,
             rightPanels: [ohif.measurements],
             rightPanelResizable: true,
+            // A pane's source display set opens in the viewport whose
+            // displaySetsToDisplay lists its SOPClassHandlerId.
             viewports: [
               {
                 namespace: cs3d.viewport,
@@ -113,6 +105,8 @@ function modeFactory({ modeConfiguration }) {
     ],
     extensions: extensionDependencies,
     hangingProtocol: 'default',
+    // The display set handlers of the mode, by split-rule handler name: the
+    // first handler here that declares a name serves its display sets.
     sopClassHandlers: [ohif.sopClassHandler],
   };
 }
