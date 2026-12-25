@@ -46,8 +46,9 @@ const send = (type: string, progress: number, more: { id?: number; error?: strin
 /** In steps: a toast sets the timer of its removal when React has rendered it. */
 const wait = async (ms: number) => {
   for (let left = ms; left > 0; left -= 50) {
-    await act(() => jest.advanceTimersByTimeAsync(Math.min(left, 50)));
+    act(() => jest.advanceTimersByTime(Math.min(left, 50)));
   }
+  await act(async () => undefined);
 };
 /** Longer than a toast takes to appear or to go. */
 const settle = () => wait(1000);

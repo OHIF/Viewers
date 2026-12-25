@@ -52,7 +52,10 @@ const mockSystem = {
   },
 };
 jest.mock('@ohif/core', () => ({
-  ...jest.requireActual('@ohif/core'),
+  // From its own file: the index loads every service of the platform.
+  ButtonLocation: jest.requireActual(
+    '../../../../../platform/core/src/services/ToolBarService/ToolbarService'
+  ).ButtonLocation,
   useSystem: () => mockSystem,
 }));
 

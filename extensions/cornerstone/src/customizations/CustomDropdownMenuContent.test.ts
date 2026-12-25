@@ -9,8 +9,10 @@ import createReportAsync from '../../../default/src/Actions/createReportAsync';
 import { CustomDropdownMenuContent } from './CustomDropdownMenuContent';
 
 const mockSystem = { commandsManager: undefined as CommandsManager | undefined };
+// Each from its own file: the index loads every service of the platform, and Cornerstone.
 jest.mock('@ohif/core', () => ({
-  ...jest.requireActual('@ohif/core'),
+  ...jest.requireActual('../../../../platform/core/src/classes/CommandsManager'),
+  ...jest.requireActual('../../../../platform/core/src/services/DicomMetadataStore'),
   useSystem: () => mockSystem,
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

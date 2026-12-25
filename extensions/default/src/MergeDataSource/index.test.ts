@@ -9,7 +9,16 @@ import {
   createMergeDataSourceApi,
 } from './index';
 
-jest.mock('@ohif/core');
+// By hand: Jest would load the whole package, with Cornerstone3D and vtk.js, to make these mocks.
+jest.mock('@ohif/core', () => ({
+  DicomMetadataStore: {
+    getSeries: jest.fn(),
+    addSeriesMetadata: jest.fn(),
+    endSession: jest.fn(),
+  },
+  IWebApiDataSource: { create: jest.fn() },
+  derivedDisplaySets: { throwIfAborted: jest.fn() },
+}));
 
 /** Those types aren't exported by their respective modules, thus defined here */
 type DataSourceDefinition = {

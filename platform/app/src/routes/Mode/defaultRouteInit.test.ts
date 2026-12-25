@@ -2,7 +2,10 @@ import { DicomMetadataStore } from '@ohif/core';
 import { defaultRouteInit } from './defaultRouteInit';
 
 jest.mock('@ohif/core', () => ({
-  derivedDisplaySets: jest.requireActual('@ohif/core').derivedDisplaySets,
+  // Only this module: the root of the package loads Cornerstone3D and vtk.js too.
+  derivedDisplaySets: jest.requireActual(
+    '../../../../core/src/services/DisplaySetService/derivedDisplaySets'
+  ),
   DicomMetadataStore: {
     EVENTS: { INSTANCES_ADDED: 'instancesAdded' },
     subscribe: jest.fn(() => ({ unsubscribe: jest.fn() })),

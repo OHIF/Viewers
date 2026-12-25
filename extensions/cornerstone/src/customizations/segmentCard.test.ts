@@ -42,9 +42,43 @@ const mockSystem = {
   commandsManager: { run: jest.fn() },
 };
 jest.mock('@ohif/core', () => ({
-  ...jest.requireActual('@ohif/core'),
   useSystem: () => mockSystem,
+  utils: {
+    roundNumber: jest.requireActual('../../../../platform/core/src/utils/roundNumber').default,
+  },
 }));
+/**
+ * The real components of the table and the header, each from its own file. The index of ui-next
+ * loads every other component too, with a calendar: 2,000 more files, which take seconds.
+ */
+function mockUiNext() {
+  const files = {
+    Button: 'Button',
+    DataRow: 'DataRow',
+    DropdownMenu: 'DropdownMenu',
+    DropdownMenuTrigger: 'DropdownMenu',
+    Icons: 'Icons',
+    ScrollArea: 'ScrollArea',
+    SegmentationTable: 'SegmentationTable',
+    Select: 'Select',
+    SelectContent: 'Select',
+    SelectItem: 'Select',
+    SelectTrigger: 'Select',
+    SelectValue: 'Select',
+    Separator: 'Separator',
+    Tooltip: 'Tooltip',
+    TooltipContent: 'Tooltip',
+    TooltipProvider: 'Tooltip',
+    TooltipTrigger: 'Tooltip',
+  };
+  // Read on use: the files import one another.
+  const read = (name: string) => () =>
+    jest.requireActual(`../../../../platform/ui-next/src/components/${files[name]}`)[name];
+  const parts = Object.keys(files).map(name => [name, { enumerable: true, get: read(name) }]);
+  return Object.defineProperties({ __esModule: true }, Object.fromEntries(parts));
+}
+jest.mock('@ohif/ui-next', () => mockUiNext());
+jest.mock('../../../../platform/ui-next/src/components', () => mockUiNext());
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
   useTranslation: () => ({ t: (key: string) => key }),

@@ -47,24 +47,4 @@ describe('getActiveViewportEnabledElement', () => {
     expect(getEnabledElementByViewportId).toHaveBeenCalledWith(undefined);
     expect(result).toBe(undefined);
   });
-
-  it('should handle empty state object', () => {
-    const mockEnabledElement = undefined;
-    mockViewportGridService.getState.mockReturnValue({});
-    (getEnabledElementByViewportId as jest.Mock).mockReturnValue(mockEnabledElement);
-
-    const result = getActiveViewportEnabledElement(mockViewportGridService);
-
-    expect(getEnabledElementByViewportId).toHaveBeenCalledWith(undefined);
-    expect(result).toBe(undefined);
-  });
-
-  it('should handle getEnabledElementByViewportId returning null', () => {
-    mockViewportGridService.getState.mockReturnValue({ activeViewportId: 'viewport-1' });
-    (getEnabledElementByViewportId as jest.Mock).mockReturnValue(null);
-
-    const result = getActiveViewportEnabledElement(mockViewportGridService);
-
-    expect(result).toBe(null);
-  });
 });

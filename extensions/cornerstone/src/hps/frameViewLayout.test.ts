@@ -160,12 +160,11 @@ const singleViewport = (id: string, viewportId: string, orientation?: string) =>
 
 const study = { StudyInstanceUID: 'study' };
 
-/** Lets every image load, every scroll arrive and every volume get ready. */
-const settle = async () => {
-  for (let round = 0; round < 12; round++) {
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-};
+/**
+ * Lets every image load, every scroll arrive and every volume get ready. Only the clock is a
+ * stand-in, so the wait takes no time.
+ */
+const settle = () => jest.advanceTimersByTimeAsync(100);
 
 let destroy: () => void;
 
@@ -336,7 +335,9 @@ beforeAll(async () => {
     'cornerstoneStreamingDynamicImageVolume',
     cornerstoneStreamingDynamicImageVolumeLoader as never
   );
+  jest.useFakeTimers();
 });
+afterAll(() => jest.useRealTimers());
 
 beforeEach(() => {
   // It loads the neighbours of an image ahead, which no test here is about.

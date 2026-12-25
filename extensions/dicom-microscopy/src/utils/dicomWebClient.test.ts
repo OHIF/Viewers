@@ -3,7 +3,10 @@ import { DicomMetadataStore } from '@ohif/core';
 import getMicroscopySource from './dicomWebClient';
 
 jest.mock('@ohif/core', () => ({
-  getDisplaySetDataSource: jest.requireActual('@ohif/core').getDisplaySetDataSource,
+  // From its own file: the index of the package loads Cornerstone3D and vtk.js too.
+  getDisplaySetDataSource: jest.requireActual(
+    '@ohif/core/src/services/DisplaySetService/getDisplaySetDataSource'
+  ).getDisplaySetDataSource,
   errorHandler: { getHTTPErrorHandler: jest.fn() },
   DicomMetadataStore: { getInstance: jest.fn() },
   ohifLog: { getLogger: () => ({ debug: jest.fn() }) },

@@ -181,7 +181,8 @@ function setup(layers: Layer[]) {
   return { viewport, services, cornerstoneViewportService, observe };
 }
 
-const nextFrame = () => new Promise(resolve => setTimeout(resolve, 50));
+/** Only the clock is a stand-in, so the wait takes no time. */
+const nextFrame = () => jest.advanceTimersByTimeAsync(50);
 const pt: Layer = {
   displaySetId: 'pt',
   drawn: 'images',
@@ -217,6 +218,8 @@ const ct: Layer = {
   voiRange: { lower: -160, upper: 240 },
 };
 
+beforeAll(() => jest.useFakeTimers());
+afterAll(() => jest.useRealTimers());
 afterEach(() => {
   subscriptions.forEach(stop => stop());
   subscriptions.clear();

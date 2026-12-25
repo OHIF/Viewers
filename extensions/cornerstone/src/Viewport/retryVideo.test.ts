@@ -107,6 +107,7 @@ const endSeek = (element: HTMLMediaElement) => {
 };
 
 beforeAll(() => {
+  jest.useFakeTimers();
   // Each failed video is logged.
   utilities.logger.coreLog.getLogger('RenderingEngine', 'VideoViewport').setLevel('silent');
   const read = (key: keyof Media) => ({
@@ -168,6 +169,8 @@ beforeAll(() => {
   });
 });
 
+afterAll(() => jest.useRealTimers());
+
 /** What the metadata of the videos says. A test can change it, as a reload can. */
 let info: { numberOfFrames: number; url: string };
 const provider = (type: string, imageId: string) => {
@@ -186,7 +189,15 @@ const provider = (type: string, imageId: string) => {
 
 type Service = InstanceType<typeof CornerstoneViewportService>;
 const sources = ['video', 'other video', 'video 1', 'video 2', 'video 3'];
-const wait = (ms = 0) => act(async () => void (await new Promise(done => setTimeout(done, ms))));
+/** Only the clock is a stand-in, for `waitFor` too, so a wait takes no time. */
+const wait = (ms = 0) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+/** Lets the viewport finish what it was asked for, such as a seek. */
+const finish = (work: () => Promise<unknown>) =>
+  act(async () => {
+    const done = work();
+    await jest.advanceTimersByTimeAsync(50);
+    await done;
+  });
 
 beforeEach(() => {
   info = { numberOfFrames: FRAMES, url: 'https://test/video/rendered' };
@@ -265,12 +276,12 @@ async function setup() {
     await waitFor(() => expect(service.getRenderState(id).status).toBe('failed'));
   };
   const goTo = async (id: string, frame: number) => {
-    await act(async () => void (await viewport(id).setFrameNumber(frame)));
+    await finish(() => viewport(id).setFrameNumber(frame));
     expect(shown(id)).toBe(frame);
   };
   const playAt = async (id: string, frame: number) => {
     await goTo(id, frame);
-    await act(async () => void (await viewport(id).play()));
+    await finish(() => viewport(id).play());
     expect(viewport(id).isPlaying()).toBe(true);
   };
   /** The browser gives up on the video of a pane while it seeks another frame. */

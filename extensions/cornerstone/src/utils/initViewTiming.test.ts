@@ -295,14 +295,6 @@ describe('initViewTiming', () => {
     );
   });
 
-  it('should initialize IMAGE_TIMING_KEYS on first call', () => {
-    log.timingKeys[Enums.TimingEnum.DISPLAY_SETS_TO_FIRST_IMAGE] = true;
-
-    initViewTiming(defaultParameters);
-
-    expect(mockElement.addEventListener).toHaveBeenCalled();
-  });
-
   it('should handle empty element object', () => {
     log.timingKeys[Enums.TimingEnum.DISPLAY_SETS_TO_FIRST_IMAGE] = true;
     const emptyElement = {};

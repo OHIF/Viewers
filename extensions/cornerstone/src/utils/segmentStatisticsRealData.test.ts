@@ -227,11 +227,8 @@ function addBidirectional(
 }
 const isThere = (uid: string) => !!annotation.state.getAnnotation(uid);
 
-const settle = async () => {
-  for (let i = 0; i < 6; i++) {
-    await new Promise(resolve => setTimeout(resolve, 2));
-  }
-};
+/** Only the clock is a stand-in, so the wait takes no time. */
+const settle = () => jest.advanceTimersByTimeAsync(20);
 
 /** The handlers over the stores, for one segmentation whose source is `displaySet`. */
 function start(
@@ -341,8 +338,12 @@ const hasGivenUp = () => warn.mock.calls.some(([text]) => String(text).includes(
 beforeAll(() => {
   addTool(SegmentBidirectionalTool);
   metaData.addProvider(metadataProvider, 100000);
+  jest.useFakeTimers();
 });
-afterAll(() => metaData.removeProvider(metadataProvider));
+afterAll(() => {
+  jest.useRealTimers();
+  metaData.removeProvider(metadataProvider);
+});
 beforeEach(() => {
   const manager = getWebWorkerManager();
   jest.spyOn(manager, 'registerWorker').mockImplementation(() => undefined);

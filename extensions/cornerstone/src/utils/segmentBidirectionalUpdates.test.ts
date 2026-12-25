@@ -179,11 +179,8 @@ const block = (x: number, y: number, width: number, height: number) =>
     return row * SIZE + x + (i % width);
   });
 
-const settle = async () => {
-  for (let i = 0; i < 12; i++) {
-    await new Promise(resolve => setTimeout(resolve, 1));
-  }
-};
+/** Only the clock is a stand-in, so the wait takes no time. */
+const settle = () => jest.advanceTimersByTimeAsync(20);
 
 type DisplaySet = { volumeId: string; imageIds: string[]; isDynamicVolume?: boolean };
 type Pane = {
@@ -416,8 +413,12 @@ let warn: jest.SpyInstance;
 beforeAll(() => {
   addTool(SegmentBidirectionalTool);
   metaData.addProvider(metadataProvider, 100000);
+  jest.useFakeTimers();
 });
-afterAll(() => metaData.removeProvider(metadataProvider));
+afterAll(() => {
+  jest.useRealTimers();
+  metaData.removeProvider(metadataProvider);
+});
 beforeEach(() => {
   const manager = getWebWorkerManager();
   jest.spyOn(manager, 'registerWorker').mockImplementation(() => undefined);

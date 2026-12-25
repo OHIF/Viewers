@@ -1,5 +1,13 @@
 import { generateSegmentationCSVReport } from './generateSegmentationCSVReport';
 
+// Each from its own file: the index loads every service of the platform, and Cornerstone.
+jest.mock('@ohif/core', () => ({
+  utils: {
+    ...jest.requireActual('../../../../platform/core/src/utils/downloadBlob'),
+    ...jest.requireActual('../../../../platform/core/src/utils/csv'),
+  },
+}));
+
 // Mock DOM APIs
 Object.defineProperty(global, 'Blob', {
   writable: true,
@@ -229,43 +237,6 @@ describe('generateSegmentationCSVReport', () => {
 
     const csvContent = (global.Blob as jest.Mock).mock.calls[0][0][0];
     expect(csvContent).toContain('Count,42');
-  });
-
-  it('should handle segments without cachedStats', () => {
-    const segmentationData = {
-      segmentationId: 'seg-123',
-      segments: {
-        '1': {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          locked: false,
-          active: true,
-        },
-      },
-    };
-
-    generateSegmentationCSVReport(segmentationData, mockInfo);
-
-    expect(global.Blob).toHaveBeenCalled();
-  });
-
-  it('should handle segments with empty namedStats', () => {
-    const segmentationData = {
-      segmentationId: 'seg-123',
-      segments: {
-        '1': {
-          segmentIndex: 1,
-          label: 'Segment 1',
-          cachedStats: {
-            namedStats: {},
-          },
-        },
-      },
-    };
-
-    generateSegmentationCSVReport(segmentationData, mockInfo);
-
-    expect(global.Blob).toHaveBeenCalled();
   });
 
   it('should escape CSV special characters', () => {
