@@ -39,6 +39,16 @@ export default function toggleImageSliceSync({
     if (!viewport) {
       return;
     }
+
+    // Frame View already scrolls its viewports together, one image apart. This sync
+    // would move them all to the same image, and the two would keep undoing each other.
+    const isInFrameView = syncGroupService
+      .getSynchronizersForViewport(viewportId)
+      .some(sync => syncGroupService.getSynchronizerType(sync)?.toLowerCase() === 'frameview');
+    if (isInFrameView) {
+      return;
+    }
+
     syncGroupService.addViewportToSyncGroup(viewportId, viewport.getRenderingEngine().id, {
       type: 'imageSlice',
       id: syncId,
