@@ -404,6 +404,10 @@ or, for v1, please cite:
 > _Cancer Research_, November 1 2017 (77) (21) e119-e122 DOI:
 > [10.1158/0008-5472.CAN-17-0334](https://www.doi.org/10.1158/0008-5472.CAN-17-0334)
 
+A machine-readable `CITATION.cff` file is also provided in this
+repository, so you can use the "Cite this repository" button on GitHub
+to export the citation above in BibTeX or APA format.
+
 **Note:** If you use or find this repository helpful, please take the time to
 star this repository on GitHub. This is an easy way for us to assess adoption
 and it can help us obtain future funding for the project.
