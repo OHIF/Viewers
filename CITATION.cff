@@ -1,0 +1,71 @@
+cff-version: 1.2.0
+message: "To acknowledge the OHIF Viewer in an academic publication, please cite the paper below."
+title: "OHIF Viewer"
+type: software
+authors:
+  - name: "OHIF Contributors"
+abstract: "OHIF zero-footprint DICOM viewer and oncology specific Lesion Tracker, plus shared extension packages"
+keywords:
+  - dicom
+  - dicom-viewer
+  - medical-imaging
+  - healthcare-imaging
+  - imaging-informatics
+  - quantitative-imaging
+  - cancer-imaging-research
+  - medical-image-processing
+license: MIT
+version: "3.15.0-beta.1"
+date-released: "2026-12-21"
+repository-code: "https://github.com/OHIF/Viewers"
+url: "https://docs.ohif.org/"
+preferred-citation:
+  type: article
+  authors:
+    - given-names: "Erik"
+      family-names: "Ziegler"
+    - given-names: "Trinity"
+      family-names: "Urban"
+    - given-names: "Danny"
+      family-names: "Brown"
+    - given-names: "James"
+      family-names: "Petts"
+    - given-names: "Steve D."
+      family-names: "Pieper"
+    - given-names: "Rob"
+      family-names: "Lewis"
+    - given-names: "Chris"
+      family-names: "Hafey"
+    - given-names: "Gordon J."
+      family-names: "Harris"
+  title: "Open Health Imaging Foundation Viewer: An Extensible Open-Source Framework for Building Web-Based Imaging Applications to Support Cancer Research"
+  journal: "JCO Clinical Cancer Informatics"
+  year: 2020
+  start: 336
+  end: 345
+  doi: "10.1200/CCI.19.00131"
+references:
+  - type: article
+    authors:
+      - given-names: "Trinity"
+        family-names: "Urban"
+      - given-names: "Erik"
+        family-names: "Ziegler"
+      - given-names: "Rob"
+        family-names: "Lewis"
+      - given-names: "Chris"
+        family-names: "Hafey"
+      - given-names: "Cheryl"
+        family-names: "Sadow"
+      - given-names: "Annick D."
+        family-names: "Van den Abbeele"
+      - given-names: "Gordon J."
+        family-names: "Harris"
+    title: "LesionTracker: Extensible Open-Source Zero-Footprint Web Viewer for Cancer Imaging Research and Clinical Trials"
+    journal: "Cancer Research"
+    year: 2017
+    volume: 77
+    issue: 21
+    start: "e119"
+    end: "e122"
+    doi: "10.1158/0008-5472.CAN-17-0334"
