@@ -1,3 +1,5 @@
+import i18n from '@ohif/i18n';
+
 export type HydrationCallback = (params: any) => Promise<boolean>;
 
 export const HydrationType = {
@@ -159,13 +161,13 @@ function _askHydrate(
       {
         id: 'no-hydrate',
         type: 'secondary',
-        text: 'No',
+        text: i18n.t('Common:No'),
         value: RESPONSE.CANCEL,
       },
       {
         id: 'yes-hydrate',
         type: 'primary',
-        text: 'Yes',
+        text: i18n.t('Common:Yes'),
         value: RESPONSE.HYDRATE,
       },
     ];

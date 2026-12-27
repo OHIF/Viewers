@@ -11,5 +11,16 @@
   "NonTargets": "NonTargets",
   "Relabel": "Relabel",
   "Targets": "Targets",
-  "Track measurements for this series?": "Test Track measurements for this series?"
+  "Track measurements for this series?": "Test Track measurements for this series?",
+  "Do you want to add this measurement to the existing report?": "Test Do you want to add this measurement to the existing report?",
+  "You have existing tracked measurements. What would you like to do with your existing tracked measurements?": "Test You have existing tracked measurements. What would you like to do with your existing tracked measurements?",
+  "Measurements cannot span across multiple studies. Do you want to save your tracked measurements?": "Test Measurements cannot span across multiple studies. Do you want to save your tracked measurements?",
+  "Do you want to continue tracking measurements for this study?": "Test Do you want to continue tracking measurements for this study?",
+  "Do you want to open this Segmentation?": "Test Do you want to open this Segmentation?",
+  "There are unsaved measurements. Do you want to save it?": "Test There are unsaved measurements. Do you want to save it?",
+  "Create new report": "Test Create new report",
+  "Add to existing report": "Test Add to existing report",
+  "Discard": "Test Discard",
+  "No, discard previously tracked series & measurements": "Test No, discard previously tracked series & measurements",
+  "No, discard existing": "Test No, discard existing"
 }

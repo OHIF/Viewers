@@ -1,3 +1,5 @@
+import i18n from 'i18next';
+
 const RESPONSE = {
   NO_NEVER: -1,
   CANCEL: 0,
@@ -38,17 +40,17 @@ function _askSaveDiscardOrCancel(
       'viewportNotification.discardDirtyMessage'
     );
     const actions = [
-      { id: 'cancel', type: 'cancel', text: 'Cancel', value: RESPONSE.CANCEL },
+      { id: 'cancel', type: 'cancel', text: i18n.t('Common:Cancel'), value: RESPONSE.CANCEL },
       {
         id: 'discard-existing',
         type: 'secondary',
-        text: 'No, discard existing',
+        text: i18n.t('MeasurementTable:No, discard existing'),
         value: RESPONSE.SET_STUDY_AND_SERIES,
       },
       {
         id: 'save-existing',
         type: 'primary',
-        text: 'Yes',
+        text: i18n.t('Common:Yes'),
         value: RESPONSE.CREATE_REPORT,
       },
     ];
