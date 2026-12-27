@@ -1,0 +1,12 @@
+{
+  "Context": "Környezet",
+  "Error Message": "Hibaüzenet",
+  "Something went wrong": "Hiba történt",
+  "in": "itt:",
+  "Sorry, something went wrong there. Try again.": "Sajnos hiba történt. Próbálja újra.",
+  "Stack Trace": "Hívási verem",
+  "Success": "Sikeres",
+  "Error copied to clipboard": "A hiba a vágólapra került",
+  "Show Details": "Részletek",
+  "Copy error": "Hiba másolása"
+}

@@ -1,0 +1,8 @@
+{
+  "Next image": "Következő kép",
+  "Play / Stop": "$t(Common:Play) / $t(Common:Stop)",
+  "Previous image": "Előző kép",
+  "Skip to first image": "Ugrás az első képre",
+  "Skip to last image": "Ugrás az utolsó képre",
+  "fps": "kép/s"
+}

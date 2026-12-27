@@ -1,0 +1,20 @@
+{
+  "About OHIF Viewer": "Az OHIF Viewer névjegye",
+  "Browser": "Böngésző",
+  "Build number": "Build száma",
+  "Commit hash": "Commit hash",
+  "Commit Hash": "Commit hash",
+  "Current Browser & OS": "Jelenlegi böngésző és operációs rendszer",
+  "Data citation": "Hivatkozás az adatokra",
+  "Important links": "Fontos hivatkozások",
+  "Last master commits": "Legutóbbi commitok a master ágon",
+  "More details": "További részletek",
+  "Name": "Név",
+  "OS": "Operációs rendszer",
+  "Report an issue": "Hiba bejelentése",
+  "Repository URL": "Repository URL-je",
+  "Value": "Érték",
+  "Version information": "Verzióinformációk",
+  "Version number": "Verziószám",
+  "Visit the forum": "Fórum megnyitása"
+}

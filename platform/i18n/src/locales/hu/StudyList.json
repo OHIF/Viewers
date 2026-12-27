@@ -1,0 +1,22 @@
+{
+  "AccessionNumber": "Kérésazonosító",
+  "ClearFilters": "Szűrők törlése",
+  "Description": "Leírás",
+  "Empty": "Üres",
+  "Filter list to 100 studies or less to enable sorting": "A rendezéshez szűkítse a listát legfeljebb 100 vizsgálatra",
+  "Instances": "Egyedi képek",
+  "Modality": "Modalitás",
+  "MRN": "Betegazonosító",
+  "Next": "Következő >",
+  "No studies available": "Nincs elérhető vizsgálat",
+  "Number of studies": "Vizsgálatok száma",
+  "Page": "Oldal",
+  "PatientName": "Beteg neve",
+  "Previous": "< Vissza",
+  "Results per page": "Találatok oldalanként",
+  "Studies": "Vizsgálatok",
+  "StudyDate": "Vizsgálat dátuma",
+  "StudyList": "Vizsgálatok listája",
+  "Upload": "Feltöltés",
+  "Series": "Sorozatok"
+}

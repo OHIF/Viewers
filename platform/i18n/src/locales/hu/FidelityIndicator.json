@@ -1,0 +1,23 @@
+{
+  "LowFidelity": "Csökkentett képhűség",
+  "TransientLowFidelity": "Átmenetileg csökkentett képhűség",
+  "FullFidelity": "Teljes képhűség",
+  "AriaTransient": "Képhűség: átmenetileg csökkentett",
+  "AriaStanding": "Képhűség: csökkentett",
+  "AriaRecovered": "Képhűség: teljes felbontás",
+  "AriaIdle": "Képhűség",
+  "CauseDeviceLimit": "A megjelenítő készülék korlátai miatt csökkentve",
+  "CauseMemoryBudget": "A rendelkezésre álló memória miatt csökkentve",
+  "CausePerformance": "Használat közben átmenetileg csökkentve",
+  "CauseIncompleteLoad": "A részletesebb kép még töltődik",
+  "CauseMissingFrames": "Néhány kép hiányzik",
+  "CauseLossyDecode": "Csökkentett minőségben dekódolva",
+  "CauseDisplayIssue": "A kép nem a metaadatainak megfelelően jelenik meg",
+  "CauseUnknown": "Csökkentett képhűséggel megjelenítve",
+  "LoadCopyAdjacent": "Betöltés folyamatban: egyes szeletek helyén a szomszédos szelet másolata látható",
+  "LoadCopyDistance": "Betöltés folyamatban: egyes szeletek helyén egy legfeljebb {{distance}} szelet távolságra lévő szelet másolata látható",
+  "LoadCopiedSlices": "Betöltés folyamatban: egyes szeletek helyén a legközelebbi már megérkezett szelet másolata látható",
+  "ReducedSlices": "Szeletszám csökkentve, csökkentési tényező: {{z}}",
+  "ReducedImage": "Képméret csökkentve, csökkentési tényező: {{size}}",
+  "ReducedColumnsRows": "Képméret csökkentve, csökkentési tényező: {{x}} × {{y}} (oszlopok × sorok)"
+}
