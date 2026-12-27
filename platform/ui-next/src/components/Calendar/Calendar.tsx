@@ -8,6 +8,7 @@ import {
   ca as caLocale,
   de as deLocale,
   enUS,
+  es as esLocale,
   fr as frLocale,
   ja as jaLocale,
   nl as nlLocale,
@@ -24,6 +25,7 @@ import { Button, buttonVariants } from '../Button';
 const LOCALE_MAP: Record<string, Locale> = {
   en: enUS,
   'en-US': enUS,
+  es: esLocale,
   fr: frLocale,
   'fr-FR': frLocale,
   ar: arLocale,
@@ -67,8 +69,10 @@ function Calendar({
   const { i18n } = useTranslation('DatePicker');
   const defaultClassNames = getDefaultClassNames();
 
+  // A regional code without its own entry (e.g. `de-DE` from the browser) uses
+  // its base language, as i18next does for the translations.
   const lang = i18n.language || 'en';
-  const locale = localeProp || (LOCALE_MAP[lang] ?? enUS);
+  const locale = localeProp || (LOCALE_MAP[lang] ?? LOCALE_MAP[lang.split('-')[0]] ?? enUS);
 
   return (
     <DayPicker
@@ -82,7 +86,9 @@ function Calendar({
       )}
       captionLayout={captionLayout}
       formatters={{
-        formatMonthDropdown: date => date.toLocaleString('default', { month: 'short' }),
+        // `dateLib` uses the locale of the calendar, `toLocaleString('default')`
+        // that of the browser.
+        formatMonthDropdown: (date, dateLib) => dateLib.format(date, 'LLL'),
         ...formatters,
       }}
       classNames={{
