@@ -1,0 +1,10 @@
+{
+  "Patient Information": "Betegadatok",
+  "Patient Sex": "Beteg neme",
+  "Weight": "Testtömeg",
+  "Total Dose": "Beadott aktivitás",
+  "Half Life": "Felezési idő",
+  "Injection Time": "Beadás időpontja",
+  "Acquisition Time": "Felvétel időpontja",
+  "Reload Data": "Adatok újratöltése"
+}

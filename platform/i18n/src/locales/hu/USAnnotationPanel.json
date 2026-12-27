@@ -1,0 +1,17 @@
+{
+  "Workflow": "Munkafolyamat",
+  "Depth guide toggle": "Mélységi segédvonal be- és kikapcsolása",
+  "Show pleura percentage": "Pleura százalékának megjelenítése",
+  "Sector Annotations": "Szektorannotációk",
+  "Pleura line": "Pleuravonal",
+  "B-line": "B-vonal",
+  "B-line annotation": "B-vonal-annotáció",
+  "Pleura annotation": "Pleuraannotáció",
+  "Show Overlay": "Fedvény megjelenítése",
+  "Annotated Frames": "Annotált képkockák",
+  "Frame": "Képkocka",
+  "Pleura lines": "Pleuravonalak",
+  "B-lines": "B-vonalak",
+  "JSON": "JSON",
+  "Annotations": "Annotációk"
+}

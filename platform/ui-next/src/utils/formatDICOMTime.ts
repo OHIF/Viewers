@@ -9,8 +9,7 @@ export interface FormatDICOMTimeOptions {
   strFormat?: string;
   /**
    * Output format used when the active locale does not define
-   * `Common:localTimeFormat` (none of the shipped locales do today, so in
-   * practice this is what renders). Defaults to `hh:mm A`.
+   * `Common:localTimeFormat` (of the shipped locales, only `hu` does). Defaults to `hh:mm A`.
    */
   fallbackFormat?: string;
   /** Returned when `time` is empty or cannot be parsed. Defaults to `''`. */

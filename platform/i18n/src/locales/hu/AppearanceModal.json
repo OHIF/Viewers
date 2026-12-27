@@ -1,0 +1,12 @@
+{
+  "Appearance": "Megjelenés",
+  "Theme": "Téma",
+  "Default Theme": "Tónusos: OHIF-kék",
+  "Custom": "Egyéni",
+  "Custom Theme": "Egyéni téma",
+  "Hide": "Elrejtés",
+  "Apply": "Alkalmaz",
+  "Clear": "Törlés",
+  "No valid theme tokens found": "Nem található érvényes témaváltozó. Ilyen sorokra van szükség: --primary: 220 90% 60%",
+  "Paste your custom theme color tokens here": "Illessze be ide az egyéni téma színváltozóit"
+}

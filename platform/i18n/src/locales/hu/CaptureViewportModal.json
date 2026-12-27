@@ -1,0 +1,13 @@
+{
+  "Copy to Clipboard": "Kép másolása",
+  "File name": "Fájlnév",
+  "Image size": "Képméret",
+  "Image size in pixels": "Képméret képpontban",
+  "Include annotations": "Annotációkkal együtt",
+  "Include warning message": "Figyelmeztető szöveggel együtt",
+  "Width": "Szélesség",
+  "Height": "Magasság",
+  "Save Image": "Kép mentése",
+  "Image copied to clipboard": "A kép a vágólapra került",
+  "Failed to copy image to clipboard": "A képet nem sikerült a vágólapra másolni"
+}

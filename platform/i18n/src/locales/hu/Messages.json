@@ -1,0 +1,19 @@
+{
+  "Display Set Messages": "A képsorozat üzenetei",
+  "1": "A sorozatban nem található érvényes példány.",
+  "2": "A képsorozatból hiányoznak a pozícióadatok.",
+  "3": "A képsorozatból nem állítható elő 3D térfogat.",
+  "4": "A többkockás képsorozat nem tartalmaz képpontméret-adatokat.",
+  "5": "A többkockás képsorozat nem tartalmaz orientációs adatokat.",
+  "6": "A többkockás képsorozat nem tartalmaz pozícióadatokat.",
+  "7": "A képsorozatból képkockák hiányoznak.",
+  "8": "A képsorozat szelettávolsága egyenetlen.",
+  "9": "A képsorozat képkockáinak mérete eltérő.",
+  "10": "A képsorozat képkockáinak komponensszáma eltérő.",
+  "11": "A képsorozat képkockáinak orientációja eltérő.",
+  "12": "A képsorozat pozícióadatai ellentmondásosak.",
+  "13": "Nem támogatott képsorozat.",
+  "14": "A(z) {{ sopClassUid }} SOP Class UID nem támogatott.",
+  "15": "A képsorozatból hiányzik a SOP Class UID. Ellenőrizze a fájlt.",
+  "16": "A jelentésnek nincs megjeleníthető tartalma."
+}

@@ -1,0 +1,14 @@
+{
+  "emptyFilenameError": "A fájlnév nem lehet üres.",
+  "fileType": "Fájltípus",
+  "filename": "Fájlnév",
+  "formTitle": "Adja meg a kimeneti kép méretét, fájlnevét és típusát.",
+  "imageHeight": "Kép magassága (px)",
+  "imagePreview": "Kép előnézete",
+  "imageWidth": "Kép szélessége (px)",
+  "keepAspectRatio": "Képarány megtartása",
+  "loadingPreview": "Kép előnézetének betöltése...",
+  "minHeightError": "A legkisebb megengedett magasság 100 px.",
+  "minWidthError": "A legkisebb megengedett szélesség 100 px.",
+  "showAnnotations": "Annotációk megjelenítése"
+}

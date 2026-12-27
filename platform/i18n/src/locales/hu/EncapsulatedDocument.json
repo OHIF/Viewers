@@ -1,0 +1,8 @@
+{
+  "Loading document...": "Dokumentum betöltése...",
+  "This document type cannot be displayed": "Ez a dokumentumtípus nem jeleníthető meg",
+  "Document content does not match its declared type": "A dokumentum tartalma nem felel meg a megadott típusnak",
+  "Unable to retrieve this document": "A dokumentumot nem sikerült lekérni",
+  "No viewer installed for {{mimeType}}": "Nincs telepített megjelenítő ehhez a típushoz: {{mimeType}}",
+  "Encapsulated document": "Beágyazott dokumentum"
+}

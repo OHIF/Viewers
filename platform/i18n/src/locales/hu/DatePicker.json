@@ -1,0 +1,15 @@
+{
+  "Clear dates": "Dátumok törlése",
+  "Close": "$t(Common:Close)",
+  "End Date": "Záró dátum",
+  "Last 7 days": "Elmúlt 7 nap",
+  "Last 30 days": "Elmúlt 30 nap",
+  "Start Date": "Kezdő dátum",
+  "Today": "Ma",
+  "Previous Month": "Előző hónap",
+  "Next Month": "Következő hónap",
+  "Select Month": "Hónap kiválasztása",
+  "Select Year": "Év kiválasztása",
+  "Start": "Kezdet",
+  "End": "Vég"
+}

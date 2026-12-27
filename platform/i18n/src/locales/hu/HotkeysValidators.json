@@ -1,0 +1,6 @@
+{
+  "Field can't be empty": "A mező nem lehet üres",
+  "Hotkey is already in use": "A(z) „{{pressedKeys}}” billentyűparancsot már a(z) „{{action}}” művelet használja.",
+  "It's not possible to define only modifier keys (ctrl, alt and shift) as a shortcut": "Csak módosító billentyűkből (ctrl, alt és shift) nem állítható össze billentyűparancs",
+  "Shortcut combination is not allowed": "A(z) {{pressedKeys}} billentyűkombináció nem engedélyezett"
+}

@@ -1,0 +1,23 @@
+{
+  "Segmentation": "Szegmentáció",
+  "Segment": "Szegmens",
+  "Download High Quality Image": "Kép letöltése kiváló minőségben",
+  "Edit Segment Label": "Szegmenscímke szerkesztése",
+  "Enter new label": "Adjon meg új címkét",
+  "Segment Color": "Szegmens színe",
+  "Edit Measurement Label": "Mérés címkéjének szerkesztése",
+  "Edit Arrow Text": "Nyíl szövegének szerkesztése",
+  "Enter new text": "Adjon meg új szöveget",
+  "Download Image": "Kép letöltése",
+  "Image cannot be downloaded": "A kép nem tölthető le",
+  "Measurement Color": "Mérés színe",
+  "Edit Segmentation Label": "Szegmentáció címkéjének szerkesztése",
+  "This series has multiple time points.": "Ez a sorozat több időpontot tartalmaz.",
+  "Create a segmentation for each time point": "Külön szegmentáció létrehozása minden időponthoz",
+  "Changes apply only to the time point shown.": "A módosítások csak a látható időpontra vonatkoznak.",
+  "Each time point": "Időpontonként",
+  "Create one segmentation, shown on every time point": "Egy szegmentáció létrehozása, amely minden időpontnál látható",
+  "Changes apply to every time point.": "A módosítások minden időpontra vonatkoznak.",
+  "All time points": "Minden időpont",
+  "Segmentation time points": "Szegmentáció időpontjai"
+}

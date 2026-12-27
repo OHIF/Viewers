@@ -1,0 +1,15 @@
+{
+  "Grayscale": "Szürkeárnyalatos",
+  "X Ray": "Röntgen",
+  "Isodose": "Izodózis",
+  "hsv": "HSV",
+  "hot_iron": "Hot Iron",
+  "red_hot": "Red Hot",
+  "s_pet": "PET",
+  "perfusion": "Perfúzió",
+  "rainbow_2": "Szivárvány 2",
+  "suv": "SUV",
+  "ge_256": "GE 256",
+  "ge": "GE",
+  "siemens": "Siemens"
+}
