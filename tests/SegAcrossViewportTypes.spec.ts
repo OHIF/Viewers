@@ -156,13 +156,25 @@ test('keeps every segment when switching from 3D to MPR', async ({
     .poll(async () => (await viewportPageObject.active).getViewportType(), { timeout: 60_000 })
     .toBe('volume3d');
   await expect(rows).toHaveCount(SEGMENT_COUNT);
-  await reduce3DViewportSize(page);
   const [viewportId] = await getPaneIds(page);
   await expect
     .poll(async () => (await getPaneFindings(page, viewportId))?.segmentations[0], {
       timeout: 60_000,
     })
     .toMatchObject({ representation: 'Surface', visible: true, wouldDraw: true });
+
+  // The CT can render while Cornerstone is still building the surfaces. Mounting
+  // them resets the camera, so wait for every segment before zooming and switching.
+  const mountedSurfaces = () =>
+    page.evaluate(viewportId => {
+      const { cornerstoneViewportService } = (window as any).services;
+      const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+      return viewport
+        .getDisplaySets({ includeSegmentations: true })
+        .filter(({ options }) => options?.segmentationOverlay).length;
+    }, viewportId);
+  await expect.poll(mountedSurfaces, { timeout: 60_000 }).toBe(SEGMENT_COUNT);
+  await reduce3DViewportSize(page);
   await waitForViewportsRendered(page, { timeout: 60_000 });
 
   await switchLayout(page, () => mainToolbarPageObject.layoutSelection.MPR.click());
