@@ -51,13 +51,18 @@ export async function visitStudyOptions(
   }
 }
 
-/** Waits until the panes of the first layout show their images, also on a busy computer. */
-async function waitForFirstLayout(page: Page) {
+// Cornerstone can finish rendering a series thumbnail before the first viewer pane exists.
+async function waitForGridReady(page: Page) {
   await page.waitForFunction(
     () => (window as any).services?.viewportGridService?.getGridViewportsReady(),
     undefined,
     { timeout: 30_000 }
   );
+}
+
+/** Waits until the panes of the first layout show their images, also on a busy computer. */
+async function waitForFirstLayout(page: Page) {
+  await waitForGridReady(page);
   // Only Cornerstone panes report their renders. A slide or a PDF is ready here.
   const hasCornerstonePane = await page.evaluate(() =>
     (window as any).cornerstone
@@ -86,5 +91,6 @@ export async function visitStudy(
 /** Open an image study and wait for the first layout to render, even if prefetch is still running. */
 export async function visitRenderedStudy(page: Page, studyInstanceUID: string, mode = 'viewer') {
   await visitStudyOptions(page, studyInstanceUID, { mode, waitForNetworkIdle: false });
+  await waitForGridReady(page);
   await waitForViewportsRendered(page, { settle: false, timeout: 30_000 });
 }
