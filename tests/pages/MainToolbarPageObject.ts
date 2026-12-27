@@ -38,10 +38,9 @@ export class MainToolbarPageObject {
       },
     };
 
-    // After a click Playwright also waits for a page that the click may open, and the time limit
-    // of the click counts that wait. A layout opens no page, but its first 3D frames can keep the
-    // viewer busy for seconds without a graphics card. The callers wait for the panes themselves.
-    const layout3D = (name: string) => {
+    // MPR and 3D change panes in place. Rendering can keep Chromium busy past the
+    // click timeout, so skip the navigation wait. Callers wait for the panes to render.
+    const volumeLayout = (name: string) => {
       const button = page.getByTestId(name);
       return {
         button,
@@ -75,26 +74,19 @@ export class MainToolbarPageObject {
         };
       },
       get MPR() {
-        const button = page.getByTestId('MPR');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return volumeLayout('MPR');
       },
       get threeDFourUp() {
-        return layout3D('3D four up');
+        return volumeLayout('3D four up');
       },
       get threeDMain() {
-        return layout3D('3D main');
+        return volumeLayout('3D main');
       },
       get threeDOnly() {
-        return layout3D('3D only');
+        return volumeLayout('3D only');
       },
       get threeDPrimary() {
-        return layout3D('3D primary');
+        return volumeLayout('3D primary');
       },
     };
   }
