@@ -22,5 +22,12 @@
   "Export": "Exporter",
   "Create Report": "Créer un rapport",
   "Do you want to add this measurement to the existing report?": "Souhaitez-vous ajouter cette mesure au rapport existant ?",
-  "Track measurements for this series?": "Suivre les mesures pour cette série ?"
+  "Track measurements for this series?": "Suivre les mesures pour cette série ?",
+  "You have existing tracked measurements. What would you like to do with your existing tracked measurements?": "Des mesures suivies existent déjà. Que souhaitez-vous en faire ?",
+  "Measurements cannot span across multiple studies. Do you want to save your tracked measurements?": "Les mesures ne peuvent pas couvrir plusieurs études. Voulez-vous enregistrer vos mesures suivies ?",
+  "Do you want to continue tracking measurements for this study?": "Souhaitez-vous continuer à suivre les mesures pour cette étude ?",
+  "Create new report": "Créer un nouveau rapport",
+  "Add to existing report": "Ajouter au rapport existant",
+  "Discard": "Abandonner",
+  "No, discard previously tracked series & measurements": "Non, abandonner les séries et mesures suivies précédemment"
 }

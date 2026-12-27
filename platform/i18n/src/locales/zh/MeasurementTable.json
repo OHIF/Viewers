@@ -12,5 +12,12 @@
   "Export": "导出",
   "Create Report": "新建报告",
   "Do you want to add this measurement to the existing report?": "将测量添加到报告中？",
-  "Track measurements for this series?": "要对个序列进行跟踪吗？"
+  "Track measurements for this series?": "要对个序列进行跟踪吗？",
+  "You have existing tracked measurements. What would you like to do with your existing tracked measurements?": "已经存在跟踪的测量，如何处理这些测量数据？",
+  "Measurements cannot span across multiple studies. Do you want to save your tracked measurements?": "测量不能跨多个检查，是否要保存跟踪的测量值？",
+  "Do you want to continue tracking measurements for this study?": "继续对该检查进行测量跟踪吗？",
+  "Create new report": "创建新报告",
+  "Add to existing report": "添加",
+  "Discard": "放弃",
+  "No, discard previously tracked series & measurements": "否，放弃之前跟踪的序列和测量值。"
 }

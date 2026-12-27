@@ -1,3 +1,4 @@
+import i18n from '@ohif/i18n';
 import promptHydrationDialog, { HydrationType } from './promptHydrationDialog';
 
 describe('promptHydrationDialog', () => {
@@ -294,6 +295,16 @@ describe('promptHydrationDialog', () => {
 
     expect(mockPreHydrateCallback).toHaveBeenCalled();
     expect(mockPreHydrateCallback2).toHaveBeenCalled();
+  });
+
+  it('should translate the buttons', async () => {
+    await i18n.changeLanguage('test-LNG');
+    mockExtensionManager.appConfig.disableConfirmationPrompts = false;
+    promptHydrationDialog(defaultParameters);
+    await i18n.changeLanguage('en-US');
+
+    const { actions } = mockUIViewportDialogService.show.mock.calls[0][0];
+    expect(actions.map(({ text }) => text)).toEqual(['Test No', 'Test Yes']);
   });
 
   it('should get correct customization message key for SEG type', async () => {

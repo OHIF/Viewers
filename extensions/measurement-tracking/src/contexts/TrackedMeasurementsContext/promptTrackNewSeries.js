@@ -1,3 +1,4 @@
+import i18n from 'i18next';
 import { measurementTrackingMode } from './promptBeginTracking';
 
 const RESPONSE = {
@@ -47,17 +48,17 @@ function _askShouldAddMeasurements(uiViewportDialogService, customizationService
     const actions = [
       {
         type: 'secondary',
-        text: 'Cancel',
+        text: i18n.t('Common:Cancel'),
         value: RESPONSE.CANCEL,
       },
       {
         type: 'primary',
-        text: 'Create new report',
+        text: i18n.t('MeasurementTable:Create new report'),
         value: RESPONSE.CREATE_REPORT,
       },
       {
         type: 'primary',
-        text: 'Add to existing report',
+        text: i18n.t('MeasurementTable:Add to existing report'),
         value: RESPONSE.ADD_SERIES,
       },
     ];
@@ -87,15 +88,15 @@ function _askSaveDiscardOrCancel(UIViewportDialogService, customizationService, 
     );
 
     const actions = [
-      { type: 'secondary', text: 'Cancel', value: RESPONSE.CANCEL },
+      { type: 'secondary', text: i18n.t('Common:Cancel'), value: RESPONSE.CANCEL },
       {
         type: 'secondary',
-        text: 'Save',
+        text: i18n.t('Common:Save'),
         value: RESPONSE.CREATE_REPORT,
       },
       {
         type: 'primary',
-        text: 'Discard',
+        text: i18n.t('MeasurementTable:Discard'),
         value: RESPONSE.SET_STUDY_AND_SERIES,
       },
     ];

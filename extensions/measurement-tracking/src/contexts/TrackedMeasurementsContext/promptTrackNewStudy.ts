@@ -53,7 +53,7 @@ function _askTrackMeasurements(
       'viewportNotification.trackNewStudyMessage'
     );
     const actions = [
-      { type: 'cancel', text: i18n.t('MeasurementTable:No'), value: RESPONSE.CANCEL },
+      { type: 'cancel', text: i18n.t('Common:No'), value: RESPONSE.CANCEL },
       {
         type: 'secondary',
         text: i18n.t('MeasurementTable:No, do not ask again'),
@@ -61,7 +61,7 @@ function _askTrackMeasurements(
       },
       {
         type: 'primary',
-        text: i18n.t('MeasurementTable:Yes'),
+        text: i18n.t('Common:Yes'),
         value: RESPONSE.SET_STUDY_AND_SERIES,
       },
     ];
@@ -100,15 +100,15 @@ function _askSaveDiscardOrCancel(
       'viewportNotification.discardStudyMessage'
     );
     const actions = [
-      { type: 'cancel', text: 'Cancel', value: RESPONSE.CANCEL },
+      { type: 'cancel', text: i18n.t('Common:Cancel'), value: RESPONSE.CANCEL },
       {
         type: 'secondary',
-        text: 'No, discard previously tracked series & measurements',
+        text: i18n.t('MeasurementTable:No, discard previously tracked series & measurements'),
         value: RESPONSE.SET_STUDY_AND_SERIES,
       },
       {
         type: 'primary',
-        text: 'Yes',
+        text: i18n.t('Common:Yes'),
         value: RESPONSE.CREATE_REPORT,
       },
     ];
