@@ -99,7 +99,7 @@ const commandsModule = (props: withAppTypes) => {
 
         return naturalizedReport;
       } catch (error) {
-        console.warn(error);
+        OHIF.log.warn(error);
         log.error(`[DICOMSR] Error while saving the measurements: ${error.message}`);
         throw new Error(error.message || 'Error while saving the measurements.');
       }

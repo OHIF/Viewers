@@ -1,4 +1,4 @@
-import { DicomMetadataStore, classes } from '@ohif/core';
+import OHIF, { DicomMetadataStore, classes } from '@ohif/core';
 import { calculateSUVScalingFactors } from '@cornerstonejs/calculate-suv';
 import { ActiveThemeProvider } from '@ohif/ui-next';
 
@@ -164,6 +164,6 @@ const handleScalingModules = ({ SeriesInstanceUID, StudyInstanceUID }) => {
       );
     });
   } catch (error) {
-    console.log(error);
+    OHIF.log.info(error);
   }
 };

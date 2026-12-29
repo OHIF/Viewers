@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback, useRef } from 'react';
-import { Types } from '@ohif/core';
+import OHIF, { Types } from '@ohif/core';
 import { ViewportGrid, ViewportPane } from '@ohif/ui-next';
 import { useViewportGrid } from '@ohif/ui-next';
 import EmptyViewport from './EmptyViewport';
@@ -110,7 +110,7 @@ function ViewerViewportGrid(props: withAppTypes) {
           isHangingProtocolLayout
         );
       } catch (error) {
-        console.warn(error);
+        OHIF.log.warn(error);
         uiNotificationService.show({
           title: 'Drag and Drop',
           message:

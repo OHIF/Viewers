@@ -1,4 +1,4 @@
-import { Types, DicomMetadataStore, utils } from '@ohif/core';
+import OHIF, { Types, DicomMetadataStore, utils } from '@ohif/core';
 import { datasetToDicomBlob, setNonEnumerableInstanceProperty } from './utils/dicomWriter';
 import { registerNaturalizedDatasetsForLocalWadouri } from './utils/registerNaturalizedDatasetForLocalWadouri';
 import { registerStoredInstanceImageIds } from './utils/registerStoredInstanceImageId';
@@ -477,7 +477,7 @@ const commandsModule = ({
         useToggleOneUpViewportGridStore.getState().clearToggleOneUpViewportGridStore();
         return true;
       } catch (e) {
-        console.error(e);
+        OHIF.log.error(e);
         uiNotificationService.show({
           title: 'Apply Hanging Protocol',
           message: 'The hanging protocol could not be applied.',
@@ -812,7 +812,7 @@ const commandsModule = ({
           isHangingProtocolLayout
         );
       } catch (error) {
-        console.warn(error);
+        OHIF.log.warn(error);
         uiNotificationService.show({
           title: 'Navigate Viewport Display Set',
           message:

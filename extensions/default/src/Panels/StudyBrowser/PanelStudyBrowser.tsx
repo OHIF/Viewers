@@ -15,7 +15,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useImageViewer } from '@ohif/ui-next';
-import { useSystem, utils } from '@ohif/core';
+import OHIF, { useSystem, utils } from '@ohif/core';
 import { useNavigate } from 'react-router-dom';
 import { useViewportGrid, StudyBrowser, Separator } from '@ohif/ui-next';
 import { PanelStudyBrowserHeader } from './PanelStudyBrowserHeader';
@@ -178,7 +178,7 @@ function PanelStudyBrowser({
       try {
         qidoStudiesForPatient = await getStudiesForPatientByMRN(qidoForStudyUID);
       } catch (error) {
-        console.warn(error);
+        OHIF.log.warn(error);
       }
 
       const mappedStudies = _mapDataSourceStudies(qidoStudiesForPatient);

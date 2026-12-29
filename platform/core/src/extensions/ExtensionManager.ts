@@ -4,6 +4,7 @@ import { PubSubService, ServiceProvidersManager } from '../services';
 import { HotkeysManager, CommandsManager } from '../classes';
 import type { DataSourceDefinition } from '../types';
 import type AppTypes from '../types/AppTypes';
+import OHIF from '..';
 
 /**
  * This is the arguments given to create the extension.
@@ -237,7 +238,7 @@ export default class ExtensionManager extends PubSubService {
           await this.registerExtension(extension, {}, dataSources);
         }
       } catch (error) {
-        console.error(error);
+        OHIF.log.error(error);
       }
     }
   };

@@ -6,6 +6,7 @@ import SignoutCallbackComponent from '../routes/SignoutCallbackComponent';
 import LegacyClient from './legacyOIDCClient';
 import NextClient from './nextOIDCClient';
 import { sanitizeSameOriginRedirect } from './sanitizeRedirect';
+import OHIF from '@ohif/core';
 
 function _isAbsoluteUrl(url) {
   return url.includes('http://') || url.includes('https://');
@@ -201,7 +202,7 @@ function OpenIdConnectRoutes({ oidc, routerBasename, userAuthenticationService }
             userManager={userManager}
             successCallback={() => console.log('Signout successful')}
             errorCallback={error => {
-              console.warn(error);
+              OHIF.log.warn(error);
               console.warn('Signout failed');
             }}
           />

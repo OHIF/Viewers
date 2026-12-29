@@ -1,5 +1,5 @@
 import { vec3 } from 'gl-matrix';
-import { PubSubService } from '@ohif/core';
+import OHIF, { PubSubService } from '@ohif/core';
 import { Types as OhifTypes } from '@ohif/core';
 import {
   RenderingEngine,
@@ -272,7 +272,7 @@ class CornerstoneViewportService
     try {
       this.renderingEngine?.destroy?.();
     } catch (e) {
-      console.warn('Rendering engine not destroyed', e);
+      OHIF.log.warn('Rendering engine not destroyed:', e);
     }
     this.viewportsDisplaySets.clear();
     this.renderingEngine = null;
@@ -606,7 +606,7 @@ class CornerstoneViewportService
           viewportId,
         });
       },
-      error => console.error('[CornerstoneViewportService] Failed to set the viewport data', error)
+      error => OHIF.log.error('[CornerstoneViewportService] Failed to set the viewport data', error)
     );
   }
 
@@ -1388,8 +1388,9 @@ class CornerstoneViewportService
 
     const applyRepresentation = () => {
       const { predecessorImageId } = displaySet;
-      const segmentationRepresentationPromise =
-        segmentationService.addSegmentationRepresentation(viewport.id, {
+      const segmentationRepresentationPromise = segmentationService.addSegmentationRepresentation(
+        viewport.id,
+        {
           segmentationId,
           predecessorImageId,
           type: representationType,
@@ -1399,7 +1400,8 @@ class CornerstoneViewportService
                 ? BlendModes.LABELMAP_EDGE_PROJECTION_BLEND
                 : undefined,
           },
-        });
+        }
+      );
       this.storePresentation({ viewportId: viewport.id });
       return segmentationRepresentationPromise;
     };
@@ -1455,7 +1457,7 @@ class CornerstoneViewportService
             try {
               await applyRepresentation();
             } catch (error) {
-              console.warn(
+              OHIF.log.warn(
                 `Failed to apply segmentation representation for "${segmentationId}":`,
                 error
               );
@@ -1467,14 +1469,13 @@ class CornerstoneViewportService
 
         // Stop waiting immediately if the SEG load itself fails — otherwise the
         // loading-complete event never fires and we would idle until the timeout.
-        const loadingPromise = (displaySet as { loadingPromise?: Promise<unknown> })
-          .loadingPromise;
+        const loadingPromise = (displaySet as { loadingPromise?: Promise<unknown> }).loadingPromise;
         loadingPromise?.catch(error => {
           if (settled) {
             return;
           }
 
-          console.warn(
+          OHIF.log.warn(
             `Segmentation "${segmentationId}" failed to load; skipping representation setup.`,
             error
           );
@@ -1547,7 +1548,7 @@ class CornerstoneViewportService
           viewportId,
         });
       },
-      error => console.error('[CornerstoneViewportService] Failed to update the viewport', error)
+      error => OHIF.log.error('[CornerstoneViewportService] Failed to update the viewport', error)
     );
   }
 
@@ -1681,7 +1682,7 @@ class CornerstoneViewportService
       renderingEngine.render();
     } catch (e) {
       // This can happen if the resize is too close to navigation or shutdown
-      console.warn('Caught resize exception', e);
+      OHIF.log.warn('Caught resize exception:', e);
     }
   }
 

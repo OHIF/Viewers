@@ -1,3 +1,4 @@
+import OHIF from '@ohif/core';
 import { measurementTrackingMode } from '../contexts/TrackedMeasurementsContext/promptBeginTracking';
 
 type CheckHasDirtyAndSimplifiedModeProps = {
@@ -30,7 +31,7 @@ const onDoubleClickHandler = {
             viewportGridService.setDisplaySetsForViewports(updatedViewports);
           }
         } catch (error) {
-          console.warn(error);
+          OHIF.log.warn(error);
           uiNotificationService.show({
             title: 'Thumbnail Double Click',
             message: 'The selected display sets could not be added to the viewport.',

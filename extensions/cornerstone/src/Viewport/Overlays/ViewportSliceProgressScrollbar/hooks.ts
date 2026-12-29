@@ -11,6 +11,7 @@ import { isVolume3DViewportType } from '../../../utils/getLegacyViewportType';
 import { getSliceEventName, getViewportSliceCount } from '../../../utils/viewportDataShape';
 import { getImageIdFromCacheEvent, getImageIndexFromEvent, isProgressFullMode } from './helpers';
 import { ImageSliceData, ViewportData } from './types';
+import OHIF from '@ohif/core';
 
 export function useProgressScrollbarMode({
   viewportData,
@@ -125,7 +126,7 @@ export function useViewportSliceSync({
 
         pushSliceData(currentImageIndex, currentNumberOfSlices);
       } catch (error) {
-        console.warn(error);
+        OHIF.log.warn(error);
       }
     };
 

@@ -1,5 +1,6 @@
 import dcmjs from 'dcmjs';
 import { asArray } from '@cornerstonejs/utils';
+import OHIF from '@ohif/core';
 const { DicomMessage, DicomMetaDictionary } = dcmjs.data;
 const dicomlab2RGB = dcmjs.data.Colors.dicomlab2RGB;
 
@@ -147,7 +148,7 @@ async function checkAndLoadContourData({
         });
       }
     } catch (error) {
-      console.error(error);
+      OHIF.log.error(error);
     }
   });
 
