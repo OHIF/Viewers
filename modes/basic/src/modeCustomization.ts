@@ -30,12 +30,17 @@ type ToolbarSectionAddition = {
 
 /** Returns a copy of a section's button ids with the additions it does not already have. */
 function addToSection(section: string[], additions: ToolbarSectionAddition[]): string[] {
+  /** Last id inserted per `after`, so that additions sharing one keep their listed order. */
+  const lastInserted = new Map<string, string>();
   return additions.reduce((buttonIds, { id, after }) => {
     if (buttonIds.includes(id)) {
       return buttonIds;
     }
-    const afterIndex = after ? buttonIds.indexOf(after) : -1;
+    const afterIndex = after ? buttonIds.indexOf(lastInserted.get(after) ?? after) : -1;
     const insertAt = afterIndex === -1 ? buttonIds.length : afterIndex + 1;
+    if (after) {
+      lastInserted.set(after, id);
+    }
     return [...buttonIds.slice(0, insertAt), id, ...buttonIds.slice(insertAt)];
   }, section);
 }

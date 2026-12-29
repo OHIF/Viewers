@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import {
   addLoadedModalities,
   fetchStudyEnvelope,
+  getDataSourcePathSegment,
   hasUsableModalities,
   isSamePath,
   modalitiesStringFromSet,
@@ -277,6 +278,24 @@ describe('modeSelectorUtils', () => {
       expect(isSamePath('/basic/', '/basic')).toBe(true);
       expect(isSamePath('/', '/')).toBe(true);
       expect(isSamePath('/basic', '/basic/ohif')).toBe(false);
+    });
+  });
+
+  describe('getDataSourcePathSegment', () => {
+    const modes = [{ routeName: 'viewer' }, { routeName: 'segmentation' }];
+    const withDataSources = (...names: string[]) =>
+      ({ getDataSources: name => (names.includes(name) ? [{}] : undefined) }) as any;
+
+    it('returns a data source that shares its name with a mode', () => {
+      expect(
+        getDataSourcePathSegment('/segmentation/viewer', modes, withDataSources('viewer'))
+      ).toBe('viewer');
+    });
+
+    it('ignores a segment that is not a registered data source', () => {
+      expect(
+        getDataSourcePathSegment('/segmentation/viewer', modes, withDataSources('dicomweb'))
+      ).toBeUndefined();
     });
   });
 

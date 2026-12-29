@@ -92,11 +92,14 @@ function ToolbarModeSelector({
     }
 
     let cancelled = false;
-    fetchStudyEnvelope(primaryUid, dataSource).then(envelope => {
-      if (!cancelled) {
-        setLoaded({ primaryUid, dataSource, envelope });
-      }
-    });
+    fetchStudyEnvelope(primaryUid, dataSource)
+      /** Without this, a failure would leave the disabled loading button in place. */
+      .catch(() => null)
+      .then(envelope => {
+        if (!cancelled) {
+          setLoaded({ primaryUid, dataSource, envelope });
+        }
+      });
 
     return () => {
       cancelled = true;

@@ -69,6 +69,32 @@ describe('tools/modeSelector customization', () => {
     expect(primary).toEqual(['Zoom', 'Capture', 'Layout']);
   });
 
+  it('keeps the listed order of additions that share an anchor', () => {
+    const sections: Record<string, string[]> = {};
+    registerModeToolbar(
+      {
+        toolbarService: {
+          register: () => {},
+          updateSection: (key, buttonIds) => {
+            sections[key] = buttonIds;
+          },
+        },
+      },
+      {
+        toolbarButtons: [],
+        toolbarSections: { primary: ['Zoom', 'Capture', 'Layout'] },
+        toolbarSectionAdditions: {
+          primary: [
+            { id: 'A', after: 'Capture' },
+            { id: 'B', after: 'Capture' },
+          ],
+        },
+      } as any
+    );
+
+    expect(sections.primary).toEqual(['Zoom', 'Capture', 'A', 'B', 'Layout']);
+  });
+
   it('adds it last in a mode without a Capture button', () => {
     expect(enterMode(modeSelectorModule, ['Zoom', 'Pan']).sections.primary).toEqual([
       'Zoom',

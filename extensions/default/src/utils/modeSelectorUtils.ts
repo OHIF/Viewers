@@ -351,11 +351,8 @@ export function getDataSourcePathSegment(
   }
 
   const candidate = segs[modeSegmentIndex + 1];
-  if (
-    candidate &&
-    !routeNames.has(candidate) &&
-    extensionManager?.getDataSources?.(candidate)?.length
-  ) {
+  /** A data source may share its name with a mode, so only ask whether it is registered. */
+  if (candidate && extensionManager?.getDataSources?.(candidate)?.length) {
     return candidate;
   }
   return undefined;
