@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 import { type ExtensionManager, DicomMetadataStore, utils } from '@ohif/core';
 import { preserveQueryParameters } from '@ohif/app';
@@ -15,7 +15,9 @@ type SeriesSearchRow = { modality?: string };
 export type DataSourceWithStudySearch = {
   query?: {
     studies?: {
-      search?: (params: { studyInstanceUid: string }) => Promise<StudySearchRow[]> | StudySearchRow[];
+      search?: (params: {
+        studyInstanceUid: string;
+      }) => Promise<StudySearchRow[]> | StudySearchRow[];
     };
     series?: {
       search?: (studyInstanceUid: string) => Promise<SeriesSearchRow[]> | SeriesSearchRow[];
@@ -186,7 +188,8 @@ export async function fetchStudyEnvelope(
     /** Call as a method on query.studies so `this` inside search is bound (do not extract the function). */
     if (dataSource?.query?.studies?.search) {
       const rows = await dataSource.query.studies.search({ studyInstanceUid: StudyInstanceUID });
-      const row = rows?.[0];
+      /** Some data sources (e.g. dicomlocal) ignore the filter and return every study. */
+      const row = rows?.find(({ studyInstanceUid }) => studyInstanceUid === StudyInstanceUID);
       if (row) {
         const modalitiesToCheck = await resolveStudyModalities(
           StudyInstanceUID,
@@ -223,10 +226,69 @@ export async function fetchStudyEnvelope(
 }
 
 /**
+ * Adds the modalities of the loaded series to an envelope. The search results can miss some, e.g.
+ * when the server returns neither ModalitiesInStudy nor a series list, or returns a single
+ * Modality for the whole study.
+ */
+export function addLoadedModalities(
+  studyInstanceUID: string,
+  envelope: StudyEnvelope | null,
+  loadedModalities: string
+): StudyEnvelope | null {
+  if (!loadedModalities) {
+    return envelope;
+  }
+
+  const known = (envelope?.modalitiesToCheck ?? '').split('\\').filter(Boolean);
+  const missing = loadedModalities.split('\\').filter(modality => !known.includes(modality));
+  if (envelope && !missing.length) {
+    return envelope;
+  }
+
+  const modalitiesToCheck = [...known, ...missing].join('\\');
+  return {
+    modalitiesToCheck,
+    study: {
+      ...(envelope?.study ?? studyFromMetadataStore(studyInstanceUID)),
+      modalities: modalitiesToCheck,
+    },
+  };
+}
+
+/** Subscribes to the events that add series or instances to `DicomMetadataStore`. */
+function subscribeToLoadedMetadata(onChange: () => void): () => void {
+  const { EVENTS } = DicomMetadataStore;
+  const subscriptions = [EVENTS.SERIES_ADDED, EVENTS.INSTANCES_ADDED].map(eventName =>
+    DicomMetadataStore.subscribe(eventName, onChange)
+  );
+  return () => subscriptions.forEach(({ unsubscribe }) => unsubscribe());
+}
+
+/**
+ * React hook: the modalities of the study's loaded series, updated as more series load.
+ */
+export function useLoadedModalities(studyInstanceUID?: string): string {
+  return useSyncExternalStore(subscribeToLoadedMetadata, () =>
+    studyInstanceUID ? modalitiesStringFromSet(modalitiesFromMetadataStore(studyInstanceUID)) : ''
+  );
+}
+
+/**
+ * Whether two paths lead to the same route, ignoring trailing slashes.
+ */
+export function isSamePath(pathA: string, pathB: string): boolean {
+  const trim = (path: string) => path.replace(/\/+$/, '');
+  return trim(pathA) === trim(pathB);
+}
+
+/**
  * Whether a mode should be included when ordering/sorting mode options, using `isValidMode` when present.
  * Returns true if the mode has no checker or if the checker reports valid.
  */
-export function modeIsValidForOrdering(mode: ModeWithValidityChecker, studyEnvelope: StudyEnvelope): boolean {
+export function modeIsValidForOrdering(
+  mode: ModeWithValidityChecker,
+  studyEnvelope: StudyEnvelope
+): boolean {
   if (typeof mode.isValidMode !== 'function') {
     return true;
   }
@@ -275,7 +337,12 @@ export function getDataSourcePathSegment(
   loadedModes: ReadonlyArray<LoadedModeRouteHint | null | undefined> | undefined,
   extensionManager: ExtensionManagerDataSources | null | undefined
 ): string | undefined {
-  const routeNames = new Set((loadedModes || []).filter(Boolean).map(m => m?.routeName).filter(Boolean));
+  const routeNames = new Set(
+    (loadedModes || [])
+      .filter(Boolean)
+      .map(m => m?.routeName)
+      .filter(Boolean)
+  );
   const segs = locationPathname.split('/').filter(Boolean);
 
   const modeSegmentIndex = segs.findIndex(seg => routeNames.has(seg));

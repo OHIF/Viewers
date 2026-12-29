@@ -1,17 +1,22 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 
 import {
+  addLoadedModalities,
   fetchStudyEnvelope,
   hasUsableModalities,
+  isSamePath,
   modalitiesStringFromSet,
   normalizeModalitiesString,
   resolveStudyModalities,
+  useLoadedModalities,
   usePreservedViewerSearch,
 } from './modeSelectorUtils';
 
 jest.mock('@ohif/core', () => ({
   DicomMetadataStore: {
+    EVENTS: { SERIES_ADDED: 'seriesAdded', INSTANCES_ADDED: 'instancesAdded' },
     getStudy: jest.fn(),
+    subscribe: jest.fn(),
   },
   utils: {
     formatPN: jest.fn(name => `${name}`),
@@ -34,7 +39,9 @@ function makeDataSource(
   return {
     query: {
       studies: {
-        search: jest.fn().mockResolvedValue(studyRow ? [studyRow] : []),
+        search: jest
+          .fn()
+          .mockResolvedValue(studyRow ? [{ studyInstanceUid: '1.2.3', ...studyRow }] : []),
       },
       series: {
         search: jest.fn().mockResolvedValue(seriesRows),
@@ -164,7 +171,7 @@ describe('modeSelectorUtils', () => {
 
       expect(envelope).toEqual({
         modalitiesToCheck: 'CT\\PT',
-        study: { modalities: 'CT\\PT', description: 'PET/CT' },
+        study: { studyInstanceUid: '1.2.3', modalities: 'CT\\PT', description: 'PET/CT' },
       });
       expect(dataSource.query.series.search).not.toHaveBeenCalled();
     });
@@ -180,7 +187,7 @@ describe('modeSelectorUtils', () => {
 
       expect(envelope).toEqual({
         modalitiesToCheck: 'CT\\PT\\SEG',
-        study: { modalities: 'CT\\PT\\SEG', description: 'PET/CT' },
+        study: { studyInstanceUid: '1.2.3', modalities: 'CT\\PT\\SEG', description: 'PET/CT' },
       });
     });
 
@@ -208,7 +215,83 @@ describe('modeSelectorUtils', () => {
     });
   });
 
+  describe('fetchStudyEnvelope with a data source that ignores the study filter', () => {
+    it('uses the row of the requested study', async () => {
+      const dataSource = makeDataSource(null, []);
+      dataSource.query.studies.search.mockResolvedValue([
+        { studyInstanceUid: '9.9.9', modalities: 'MR' },
+        { studyInstanceUid: '1.2.3', modalities: 'CT' },
+      ]);
+
+      const envelope = await fetchStudyEnvelope('1.2.3', dataSource);
+
+      expect(envelope?.modalitiesToCheck).toBe('CT');
+    });
+  });
+
+  describe('addLoadedModalities', () => {
+    const envelope = { modalitiesToCheck: 'CT', study: { mrn: 'P1', modalities: 'CT' } };
+
+    it('adds only the modalities the envelope lacks', () => {
+      expect(addLoadedModalities('1.2.3', envelope, 'CT\\PT')).toEqual({
+        modalitiesToCheck: 'CT\\PT',
+        study: { mrn: 'P1', modalities: 'CT\\PT' },
+      });
+      expect(addLoadedModalities('1.2.3', envelope, 'CT')).toBe(envelope);
+      expect(addLoadedModalities('1.2.3', envelope, '')).toBe(envelope);
+    });
+
+    it('builds an envelope from the loaded series when the searches returned nothing', () => {
+      DicomMetadataStore.getStudy.mockReturnValue(loadedStudy(['SM']));
+
+      const result = addLoadedModalities('1.2.3', null, 'SM');
+
+      expect(result?.modalitiesToCheck).toBe('SM');
+      expect(result?.study).toMatchObject({ StudyInstanceUID: '1.2.3', mrn: 'P1' });
+      expect(addLoadedModalities('1.2.3', null, '')).toBeNull();
+    });
+  });
+
+  describe('useLoadedModalities', () => {
+    it('updates as series load and unsubscribes on unmount', () => {
+      const listeners = new Set<() => void>();
+      DicomMetadataStore.subscribe.mockImplementation((_event, listener) => {
+        listeners.add(listener);
+        return { unsubscribe: () => listeners.delete(listener) };
+      });
+
+      const { result, unmount } = renderHook(() => useLoadedModalities('1.2.3'));
+      expect(result.current).toBe('');
+
+      DicomMetadataStore.getStudy.mockReturnValue(loadedStudy(['PT', 'CT']));
+      act(() => listeners.forEach(listener => listener()));
+      expect(result.current).toBe('CT\\PT');
+
+      unmount();
+      expect(listeners.size).toBe(0);
+    });
+  });
+
+  describe('isSamePath', () => {
+    it('ignores trailing slashes only', () => {
+      expect(isSamePath('/basic/', '/basic')).toBe(true);
+      expect(isSamePath('/', '/')).toBe(true);
+      expect(isSamePath('/basic', '/basic/ohif')).toBe(false);
+    });
+  });
+
   describe('usePreservedViewerSearch', () => {
+    it('does not repeat a value when a configured key is also a built-in one', () => {
+      const customizationService = { getValue: jest.fn().mockReturnValue(['theme']) };
+
+      const search = preservedSearch(
+        '?theme=dark',
+        customizationService as unknown as Parameters<typeof usePreservedViewerSearch>[1]
+      );
+
+      expect(new URLSearchParams(search).getAll('theme')).toEqual(['dark']);
+    });
+
     it('keeps preserved params once and leaves other params alone', () => {
       const search = preservedSearch('?StudyInstanceUIDs=1.2.3&configUrl=a.json&theme=dark');
       const params = new URLSearchParams(search);

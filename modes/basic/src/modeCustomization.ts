@@ -2,7 +2,7 @@
  * Helpers for applying a mode's toolbar / tool-group composition.
  *
  * The composition values (`toolbarButtons`, `toolbarSections`,
- * `toolGroupAdditions`) are ordinary customizations resolved through the
+ * `toolbarSectionAdditions`, `toolGroupAdditions`) are ordinary customizations resolved through the
  * customization service. A mode lists the capability packs it uses with
  * `{ $reference: '<name>' }` markers; the service expands those at read time
  * (packs that are arrays are flattened into the surrounding list), and a site
@@ -20,6 +20,26 @@ function toArray(value: unknown): any[] {
   return Array.isArray(value) ? value : [value];
 }
 
+/** One button to insert in a toolbar section. */
+type ToolbarSectionAddition = {
+  /** Id of a registered toolbar button. */
+  id: string;
+  /** Id of the button to insert it after. Without it, or when the section lacks it, it goes last. */
+  after?: string;
+};
+
+/** Returns a copy of a section's button ids with the additions it does not already have. */
+function addToSection(section: string[], additions: ToolbarSectionAddition[]): string[] {
+  return additions.reduce((buttonIds, { id, after }) => {
+    if (buttonIds.includes(id)) {
+      return buttonIds;
+    }
+    const afterIndex = after ? buttonIds.indexOf(after) : -1;
+    const insertAt = afterIndex === -1 ? buttonIds.length : afterIndex + 1;
+    return [...buttonIds.slice(0, insertAt), id, ...buttonIds.slice(insertAt)];
+  }, section);
+}
+
 /**
  * Registers a mode's toolbar from its resolved composition.
  *
@@ -27,11 +47,30 @@ function toArray(value: unknown): any[] {
  * toolbar service.  `toolbarSections` is one or more
  * `{ sectionKey: buttonIds[] }` objects shallow-merged in order (later values
  * win per section) and applied with `updateSection`.
+ *
+ * `toolbarSectionAdditions` maps a section key to single buttons to insert in
+ * it, so a customization can add a button without restating the section.
  */
-export function registerModeToolbar({ toolbarService }, { toolbarButtons, toolbarSections }): void {
+export function registerModeToolbar(
+  { toolbarService },
+  {
+    toolbarButtons,
+    toolbarSections,
+    toolbarSectionAdditions,
+  }: {
+    toolbarButtons?: unknown;
+    toolbarSections?: unknown;
+    toolbarSectionAdditions?: Record<string, ToolbarSectionAddition[]>;
+  }
+): void {
   toolbarService.register(toArray(toolbarButtons));
 
   const sections: Record<string, string[]> = Object.assign({}, ...toArray(toolbarSections));
+  for (const [key, additions] of Object.entries(toolbarSectionAdditions ?? {})) {
+    if (additions?.length) {
+      sections[key] = addToSection(sections[key] ?? [], additions);
+    }
+  }
   for (const [key, section] of Object.entries(sections)) {
     toolbarService.updateSection(key, section);
   }

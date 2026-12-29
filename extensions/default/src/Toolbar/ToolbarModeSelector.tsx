@@ -17,11 +17,14 @@ import { useAppConfig } from '@state';
 import { useTranslation } from 'react-i18next';
 
 import {
+  addLoadedModalities,
   evaluateModeValidity,
   fetchStudyEnvelope,
   getDataSourcePathSegment,
+  isSamePath,
   modeIsValidForOrdering,
   type StudyEnvelope,
+  useLoadedModalities,
   usePreservedViewerSearch,
   type LoadedModeRouteHint,
 } from '../utils/modeSelectorUtils';
@@ -37,6 +40,8 @@ type ToolbarMenuRow = {
 
 type ToolbarModeSelectorProps = {
   servicesManager: AppTypes.ServicesManager;
+  /** Icon of the toolbar button, from the button's `props`. */
+  icon?: string;
 };
 
 /** Study envelope together with the study and data source it was loaded for. */
@@ -46,7 +51,10 @@ type LoadedEnvelope = {
   envelope: StudyEnvelope | null;
 };
 
-function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
+function ToolbarModeSelector({
+  servicesManager,
+  icon = 'icon-list-view',
+}: ToolbarModeSelectorProps) {
   const { customizationService } = servicesManager.services;
   const extensionManager = customizationService.extensionManager;
   const { t } = useTranslation('ToolbarModeSelector');
@@ -72,6 +80,7 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
   const primaryUid = Array.isArray(StudyInstanceUIDs) ? StudyInstanceUIDs[0] : undefined;
 
   const [loaded, setLoaded] = useState<LoadedEnvelope | null>(null);
+  const loadedModalities = useLoadedModalities(primaryUid);
   const [open, setOpen] = useState(false);
 
   const dataSource =
@@ -100,7 +109,9 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
    */
   const isLoadedForCurrentStudy =
     !!loaded && loaded.primaryUid === primaryUid && loaded.dataSource === dataSource;
-  const studyEnvelope = isLoadedForCurrentStudy ? loaded.envelope : null;
+  const studyEnvelope = isLoadedForCurrentStudy
+    ? addLoadedModalities(primaryUid, loaded.envelope, loadedModalities)
+    : null;
   const metadataLoadFinished = !dataSource || isLoadedForCurrentStudy;
 
   const modesForToolbar = loadedModes.filter(m => !m.hide);
@@ -135,7 +146,7 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
         pathname: `/${routeName}${dsSuffix ? `/${dsSuffix}` : ''}`,
         search: preservedSearch,
       };
-      const isCurrentRoute = location.pathname === modeHref.pathname;
+      const isCurrentRoute = isSamePath(location.pathname, modeHref.pathname);
       const isDisabled = validity.valid !== true || isCurrentRoute;
       const label = mode.displayName || routeName;
       modeMenuRows.push({ mode, validity, modeHref, isCurrentRoute, isDisabled, label });
@@ -168,7 +179,7 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
               data-cy="mode-selector-trigger"
             >
               <Icons.ByName
-                name="icon-list-view"
+                name={icon}
                 className="text-muted-foreground h-7 w-7"
               />
             </Button>
@@ -210,7 +221,7 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
               data-cy="mode-selector-trigger"
             >
               <Icons.ByName
-                name="icon-list-view"
+                name={icon}
                 className="h-7 w-7"
               />
             </Button>
@@ -226,6 +237,14 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
       <PopoverContent
         align="center"
         sideOffset={10}
+        onOpenAutoFocus={event => {
+          /**
+           * By default focus goes to the first item that is not a link, which is a disabled mode,
+           * and its tooltip opens over the other modes. Focus the popover itself instead.
+           */
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
         className={cn(
           'bg-popover/98 text-popover-foreground border-border/80 dark:border-border/55 dark:bg-popover dark:shadow-black/35 z-[100] flex w-[min(100vw-1.75rem,17.5rem)] max-w-none flex-col overflow-visible rounded-lg border p-0 shadow-xl shadow-black/10 backdrop-blur-md',
           'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95'
@@ -314,8 +333,8 @@ function ToolbarModeSelector({ servicesManager }: ToolbarModeSelectorProps) {
                         </div>
                       </TooltipTrigger>
                       <TooltipContent
-                        align="start"
-                        side="top"
+                        align="center"
+                        side="right"
                         sideOffset={6}
                         className="z-[220] max-w-[236px]"
                       >

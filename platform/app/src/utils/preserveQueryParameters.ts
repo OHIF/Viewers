@@ -32,7 +32,8 @@ function getPreserveKeys(customizationService?: CustomizationService): string[] 
     return preserveKeys;
   }
 
-  return [...preserveKeys, ...customKeys];
+  /** A configured key can repeat a built-in one; preserving it twice would duplicate its values. */
+  return [...new Set([...preserveKeys, ...customKeys])];
 }
 
 export function preserveQueryParameters(

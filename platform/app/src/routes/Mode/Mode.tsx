@@ -343,7 +343,8 @@ export default function ModeRoute({
       //   1. the mode's own values — its layout panel lists, seeded as the
       //      standard `leftPanels` / `rightPanels` customizations;
       //      its toolbar/tool-group composition, seeded as the plain
-      //      `toolbarButtons` / `toolbarSections` / `toolGroupAdditions`
+      //      `toolbarButtons` / `toolbarSections` / `toolbarSectionAdditions` /
+      //      `toolGroupAdditions`
       //      customizations (resolved to concrete definitions later, when the
       //      mode's `onModeEnter` registers the toolbar); and its
       //      `modeCustomizations` block (declared as data on the mode
@@ -358,6 +359,8 @@ export default function ModeRoute({
         rightPanels,
         toolbarButtons: mode.toolbarButtons ?? [],
         toolbarSections: mode.toolbarSections ?? [],
+        // The primary list always exists, so a customization can `$push` onto it.
+        toolbarSectionAdditions: { primary: [], ...mode.toolbarSectionAdditions },
         toolGroupAdditions: mode.toolGroupAdditions ?? {},
       });
 
