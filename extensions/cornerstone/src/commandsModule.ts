@@ -470,11 +470,12 @@ function commandsModule({
         if (referencedDisplaySets.length) {
           /**
            * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
-           * series the SR refers to (same frame of reference).
+           * series the SR refers to (same frame of reference). The viewport is the one the SR was
+           * hydrated from, whose position is stored, even if another became active meanwhile.
            */
-          const activeViewportId = viewportGridService.getActiveViewportId();
+          const targetViewportId = viewportId ?? viewportGridService.getActiveViewportId();
           const viewportUpdate = getViewportUpdateKeepingDerivedOverlays({
-            viewportId: activeViewportId,
+            viewportId: targetViewportId,
             backgroundDisplaySetInstanceUID: referencedDisplaySets[0].displaySetInstanceUID,
             servicesManager,
           });
@@ -504,7 +505,7 @@ function commandsModule({
                   referenceSeriesUID === SeriesInstanceUIDs[0] && !measurementUIDsBefore.has(uid)
               );
           if (firstMeasurement) {
-            measurementService.jumpToMeasurement(activeViewportId, firstMeasurement.uid);
+            measurementService.jumpToMeasurement(targetViewportId, firstMeasurement.uid);
           }
         }
         return results;
