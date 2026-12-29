@@ -56,3 +56,4 @@ const measurementTrackingExtension = {
 export default measurementTrackingExtension;
 
 export { measurementTrackingMode };
+export { extensionMeasurementTrackingLog } from './log';

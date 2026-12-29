@@ -11,9 +11,10 @@ import {
 const NEW_LABELMAP_SEGMENT_HEX = '#FF5722';
 const NEW_LABELMAP_SEGMENT_HEX_CSS_RGB = 'rgb(255, 87, 34)';
 
-// Default color of segment 0 in the labelmap SEG study.
-const LABELMAP_SEGMENT_0_DEFAULT_HEX = '#9D6CA2';
-const LABELMAP_SEGMENT_0_DEFAULT_CSS_RGB = 'rgb(157, 108, 162)';
+// Default color of segment 0 in the labelmap SEG study. dcmjs 1.x converts the
+// DICOM CIELab value relative to D50 (dcmjs-org/dcmjs#655); 0.x gave #9D6CA2.
+const LABELMAP_SEGMENT_0_DEFAULT_HEX = '#A06BA2';
+const LABELMAP_SEGMENT_0_DEFAULT_CSS_RGB = 'rgb(160, 107, 162)';
 
 const STUDY_UID = '1.3.6.1.4.1.14519.5.2.1.256467663913010332776401703474716742458';
 

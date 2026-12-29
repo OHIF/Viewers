@@ -7,6 +7,8 @@ import {
   simulateNormalizedDoubleClickOnElement,
   simulateNormalizedDragOnElement,
   simulateNormalizedPathDragOnElement,
+  waitForViewportsRendered,
+  type MouseButton,
 } from '../utils';
 import { DataOverlayPageObject } from './DataOverlayPageObject';
 import { DOMOverlayPageObject } from './DOMOverlayPageObject';
@@ -17,7 +19,7 @@ export type SvgInnerElement = 'circle' | 'path' | 'line' | 'polyline' | 'g';
 type NormalizedDragParams = {
   start: { x: number; y: number };
   end: { x: number; y: number };
-  config?: { button?: 'left' | 'right' | 'middle'; delay?: number; steps?: number };
+  config?: { button?: MouseButton; delay?: number; steps?: number };
 };
 
 type NormalizedPathClickParams = {
@@ -27,13 +29,14 @@ type NormalizedPathClickParams = {
 
 type NormalizedPathDragParams = {
   path: { x: number; y: number }[];
-  config?: { button?: 'left' | 'right' | 'middle'; delay?: number; steps?: number };
+  config?: { button?: MouseButton; delay?: number; steps?: number };
 };
 
 export interface IOverlayText {
   locator: Locator;
   get windowLevel(): Locator;
   get instanceNumber(): Locator;
+  get seriesDescription(): Locator;
 }
 function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
   const locator = viewport.getByTestId(id);
@@ -44,6 +47,9 @@ function overlayTextFactory(viewport: Locator, id: string): IOverlayText {
     },
     get instanceNumber() {
       return locator.getByTitle('Instance Number');
+    },
+    get seriesDescription() {
+      return locator.getByTitle('Series description');
     },
   };
 }
@@ -60,14 +66,11 @@ export interface IViewportPageObject {
       click: () => Promise<void>;
     };
   };
-  clickAt: (
-    points: { x: number; y: number }[],
-    button?: 'left' | 'right' | 'middle'
-  ) => Promise<void>;
+  clickAt: (points: { x: number; y: number }[], button?: MouseButton) => Promise<void>;
   doubleClickAt: (point: { x: number; y: number }) => Promise<void>;
   normalizedClickAt: (
     normalizedPoints: { x: number; y: number }[],
-    button?: 'left' | 'right' | 'middle'
+    button?: MouseButton
   ) => Promise<void>;
   normalizedDoubleClickAt: (normalizedPoint: { x: number; y: number }) => Promise<void>;
   normalizedDragAt: (params: NormalizedDragParams) => Promise<void>;
@@ -89,16 +92,32 @@ export interface IViewportPageObject {
     dataOverlay: DataOverlayPageObject;
     orientation: {
       button: Locator;
+      /** The view directions of the 3D compass of this viewport, in the open menu. */
+      getCompass: () => Promise<Locator>;
       click: () => Promise<void>;
     };
     windowLevel: {
       button: Locator;
       click: () => Promise<void>;
     };
+    volumeCropping: {
+      button: Locator;
+      click: () => Promise<void>;
+    };
   };
   pane: Locator;
+  /** The Cornerstone viewport type, e.g. 'stack', 'orthographic' or 'volume3d'. */
+  getViewportType: () => Promise<string | undefined>;
+  /** The tool the primary mouse button uses in this viewport, e.g. 'Length'. */
+  getActiveToolName: () => Promise<string | undefined>;
   svg: (innerElement?: SvgInnerElement) => Locator;
   getSvgAnnotationStatTextLines: (uid: string) => Locator;
+  /** The text box of each annotation drawn in the viewport. */
+  annotationTextBoxes: Locator;
+  /** Every shape drawn for annotations in the viewport: outlines, handles, lines and text boxes. */
+  annotationShapes: Locator;
+  /** The two axes of each bidirectional measurement drawn in the viewport. */
+  bidirectionalAxes: Locator;
   navigationArrows: {
     locator: Locator;
     prev: {
@@ -290,10 +309,28 @@ export class ViewportPageObject {
   }
 
   private async getOverlayMenu(viewport: Locator) {
+    const { page } = this;
     return {
       dataOverlay: new DataOverlayPageObject(this.page, await this.getViewportId(viewport)),
       get orientation() {
-        const button = viewport.locator('[data-cy^="orientationMenu"]');
+        const button = viewport.getByTestId('orientationMenu-btn');
+        // The compass renders in a portal, outside the viewport. The trigger names its popover.
+        const trigger = viewport.locator('[aria-controls]', {
+          has: page.getByTestId('orientationMenu-btn'),
+        });
+        return {
+          button,
+          async getCompass() {
+            const popoverId = await trigger.getAttribute('aria-controls');
+            return page.locator(`[id="${popoverId}"]`).getByTestId('volume3d-compass');
+          },
+          async click() {
+            await button.click();
+          },
+        };
+      },
+      get windowLevel() {
+        const button = viewport.getByTestId('windowLevelMenu-btn');
         return {
           button,
           async click() {
@@ -301,8 +338,8 @@ export class ViewportPageObject {
           },
         };
       },
-      get windowLevel() {
-        const button = viewport.locator('[data-cy^="windowLevelMenu"]');
+      get volumeCropping() {
+        const button = viewport.getByTestId('volumeCroppingMenu-btn');
         return {
           button,
           async click() {
@@ -339,9 +376,8 @@ export class ViewportPageObject {
   }
 
   /**
-   * Note: awaiting the returned methods (toSlice, toFirstSlice, toLastSlice, scrollBy)
-   * does not guarantee the viewport has finished rendering. Follow up with
-   * `waitForViewportsRendered` if you need pixel-stable state.
+   * toSlice, toFirstSlice, toLastSlice and scrollBy wait until the viewport is on the slice and has
+   * rendered it.
    */
   private getSliceNavigation(viewport: Locator) {
     const page = this.page;
@@ -365,15 +401,20 @@ export class ViewportPageObject {
 
     const scrollBy = async (delta: number) => {
       const viewportId = await this.getViewportId(viewport);
-      await page.evaluate(
+      // Returns the slice the scroll is headed to. A stack viewport may load it after a short
+      // delay, so its target is read from getTargetImageIdIndex; a volume viewport is already on it.
+      const targetSliceIndex = await page.evaluate(
         ({ services, viewportId, delta }) => {
           const cornerstoneViewport = (
             services as any
           ).cornerstoneViewportService.getCornerstoneViewport(viewportId);
           if (!cornerstoneViewport) {
-            return;
+            throw new Error(`No Cornerstone viewport found for ${viewportId}`);
           }
-          return cornerstoneViewport.scroll(delta);
+          cornerstoneViewport.scroll(delta);
+          return (
+            cornerstoneViewport.getTargetImageIdIndex?.() ?? cornerstoneViewport.getSliceIndex()
+          );
         },
         {
           viewportId,
@@ -381,12 +422,39 @@ export class ViewportPageObject {
           services: await page.evaluateHandle('window.services'),
         }
       );
+      await waitForSliceIndex(targetSliceIndex);
+      await waitForViewportsRendered(page);
+    };
+
+    // A negative index counts back from the last slice, as it does for jumpToImage.
+    const waitForSliceIndex = async (imageIndex: number) => {
+      const viewportId = await this.getViewportId(viewport);
+      await page.waitForFunction(
+        ({ viewportId, imageIndex }) => {
+          const cornerstoneViewport = (
+            window as any
+          ).services.cornerstoneViewportService.getCornerstoneViewport(viewportId);
+          if (!cornerstoneViewport) {
+            return false;
+          }
+          const sliceIndex =
+            imageIndex < 0 ? cornerstoneViewport.getNumberOfSlices() + imageIndex : imageIndex;
+          return cornerstoneViewport.getSliceIndex() === sliceIndex;
+        },
+        { viewportId, imageIndex }
+      );
+    };
+
+    const toSlice = async (imageIndex: number) => {
+      await jumpToImage(imageIndex);
+      await waitForSliceIndex(imageIndex);
+      await waitForViewportsRendered(page);
     };
 
     return {
-      toSlice: jumpToImage,
-      toFirstSlice: () => jumpToImage(0),
-      toLastSlice: () => jumpToImage(-1),
+      toSlice,
+      toFirstSlice: () => toSlice(0),
+      toLastSlice: () => toSlice(-1),
       scrollBy,
     };
   }
@@ -400,7 +468,7 @@ export class ViewportPageObject {
           point,
         });
       },
-      clickAt: async (points: { x: number; y: number }[], button?: 'left' | 'right' | 'middle') => {
+      clickAt: async (points: { x: number; y: number }[], button?: MouseButton) => {
         await simulateClicksOnElement({
           locator: viewport,
           points,
@@ -409,7 +477,7 @@ export class ViewportPageObject {
       },
       normalizedClickAt: async (
         normalizedPoints: { x: number; y: number }[],
-        button?: 'left' | 'right' | 'middle'
+        button?: MouseButton
       ) => {
         await simulateNormalizedClicksOnElement({
           locator: viewport,
@@ -461,12 +529,35 @@ export class ViewportPageObject {
       overlayText: this.getOverlayText(viewport),
       overlayMenu: await this.getOverlayMenu(viewport),
       pane: viewport,
+      getViewportType: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          ({ services, viewportId }) =>
+            (services as any).cornerstoneViewportService.getCornerstoneViewport(viewportId)?.type,
+          { viewportId, services: await this.page.evaluateHandle('window.services') }
+        );
+      },
+      getActiveToolName: async () => {
+        const viewportId = await this.getViewportId(viewport);
+        return this.page.evaluate(
+          ({ services, viewportId }) =>
+            (services as any).toolGroupService.getActiveToolForViewport(viewportId),
+          { viewportId, services: await this.page.evaluateHandle('window.services') }
+        );
+      },
       svg: (innerElement?: SvgInnerElement) => {
         return this.getSvg(viewport, innerElement);
       },
       getSvgAnnotationStatTextLines: (uid: string) => {
         return this.getSvg(viewport).locator(`g[data-annotation-uid="${uid}"]`).locator('tspan');
       },
+      annotationTextBoxes: this.getSvg(viewport).locator('g[data-annotation-uid] > text'),
+      annotationShapes: this.getSvg(viewport).locator(
+        ':is(circle, ellipse, rect, line, polyline, path, text):not(defs *)'
+      ),
+      bidirectionalAxes: this.getSvg(viewport).locator(
+        'line[data-id$="-line-1"], line[data-id$="-line-2"]'
+      ),
       navigationArrows: this.getNavigationArrows(viewport),
       sliceNavigation: this.getSliceNavigation(viewport),
       magnifyGlass: new MagnifyGlassPageObject(this.page, viewport),
@@ -477,6 +568,31 @@ export class ViewportPageObject {
   get active(): Promise<IViewportPageObject> {
     const viewport = this.page.locator('[data-cy="viewport-pane"][data-is-active="true"]');
     return this.viewportPageObjectFactory(viewport);
+  }
+
+  /**
+   * Waits until the active viewport has a display set with image ids.
+   *
+   * A display set does not get `imageIds` when it is made: `makeImageSetDisplaySet`
+   * computes the ids but does not store them. `CornerstoneCacheService` sets
+   * `displaySet.imageIds` only when the viewport component mounts and builds its
+   * viewport data. The order is:
+   *
+   * 1. The hanging protocol puts the display set UID in the viewport grid state.
+   * 2. The viewport component mounts and calls `createViewportData` (async).
+   * 3. `CornerstoneCacheService` sets `displaySet.imageIds`.
+   *
+   * Between steps 1 and 3, "Add segmentation" throws in `createAndCacheDerivedImages`,
+   * because `_createSegmentationForDisplaySet` reads the undefined `imageIds`. A wait on
+   * the UID alone stops at step 1, so this wait also checks `imageIds`.
+   */
+  async waitForActiveDisplaySet(): Promise<void> {
+    await this.page.waitForFunction(() => {
+      const services = (window as any).services;
+      const state = services?.viewportGridService?.getState();
+      const uid = state?.viewports.get(state.activeViewportId)?.displaySetInstanceUIDs?.[0];
+      return !!uid && !!services.displaySetService.getDisplaySetByUID(uid)?.imageIds?.length;
+    });
   }
 
   get crosshairs() {
@@ -576,7 +692,7 @@ export class ViewportPageObject {
   }
 
   async getAll(): Promise<IViewportPageObject[]> {
-    const viewports = await this.page.getByTestId('viewport-pane').all();
+    const viewports = await this.panes.all();
     return await Promise.all(viewports.map(viewport => this.viewportPageObjectFactory(viewport)));
   }
 
@@ -586,7 +702,12 @@ export class ViewportPageObject {
   }
 
   getNthLocator(index: number): Locator {
-    return this.page.getByTestId('viewport-pane').nth(index);
+    return this.panes.nth(index);
+  }
+
+  // Every viewport pane in the grid
+  get panes(): Locator {
+    return this.page.getByTestId('viewport-pane');
   }
 
   getById(viewportId: string): Promise<IViewportPageObject> {

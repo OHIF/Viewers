@@ -33,3 +33,4 @@ const tmtvExtension = {
 
 export default tmtvExtension;
 export { toolGroupIds };
+export { extensionTmtvLog } from './log';
