@@ -14,6 +14,7 @@ import { createSegmentationForViewport } from './createSegmentationForViewport';
 import { getSingleLayerExportSource } from './segmentationExportUtils';
 import {
   getViewportUpdateKeepingDerivedOverlays,
+  getDisplaySetInstanceUIDsForStoredPosition,
   shouldAddDerivedDisplaySetAsLayer,
 } from './hydrationUtils';
 
@@ -28,6 +29,7 @@ const utils = {
   getSingleLayerExportSource,
   shouldAddDerivedDisplaySetAsLayer,
   getViewportUpdateKeepingDerivedOverlays,
+  getDisplaySetInstanceUIDsForStoredPosition,
 };
 
 export type { HydrationDialogProps, HydrationCallback, HydrationSRResult };

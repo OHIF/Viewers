@@ -137,15 +137,6 @@ function TrackedMeasurementsContextProvider(
       const trackedMeasurement = trackedMeasurements[trackedMeasurements.length - 1];
       const referencedDisplaySetUID = trackedMeasurement.displaySetInstanceUID;
 
-      // update the previously stored positionPresentation with the new viewportId
-      // presentation so that when we put the referencedDisplaySet back in the viewport
-      // it will be in the correct position zoom and pan
-      commandsManager.runCommand('updateStoredPositionPresentation', {
-        viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
-        referencedImageId: trackedMeasurement.referencedImageId,
-      });
-
       /**
        * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
        * tracked series (same frame of reference).
@@ -154,6 +145,17 @@ function TrackedMeasurementsContextProvider(
         viewportId: activeViewportId,
         backgroundDisplaySetInstanceUID: referencedDisplaySetUID,
         servicesManager,
+      });
+
+      // update the previously stored positionPresentation with the new viewportId
+      // presentation so that when we put the referencedDisplaySet back in the viewport
+      // it will be in the correct position zoom and pan
+      commandsManager.runCommand('updateStoredPositionPresentation', {
+        viewportId: activeViewportId,
+        displaySetInstanceUIDs:
+          cornerstoneUtils.getDisplaySetInstanceUIDsForStoredPosition(viewportUpdate),
+        referencedImageId: trackedMeasurement.referencedImageId,
+        viewportOptions: viewportUpdate.viewportOptions,
       });
 
       viewportGridService.setDisplaySetsForViewport(viewportUpdate);

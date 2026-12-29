@@ -366,8 +366,27 @@ function getViewportUpdateKeepingDerivedOverlays({
   };
 }
 
+/**
+ * The display sets to store a stack position under, so that the viewport reads it back after
+ * `viewportUpdate`. Positions are looked up by all the display sets a viewport shows, so a stack
+ * that keeps an overlay does not read the position stored for its background alone. A volume does
+ * not take a stack position; it keeps being stored for the background.
+ */
+function getDisplaySetInstanceUIDsForStoredPosition({
+  displaySetInstanceUIDs,
+  viewportOptions,
+}: {
+  displaySetInstanceUIDs: string[];
+  viewportOptions?: { viewportType?: string };
+}): string[] {
+  return viewportOptions?.viewportType === 'volume'
+    ? displaySetInstanceUIDs.slice(0, 1)
+    : displaySetInstanceUIDs;
+}
+
 export {
   getUpdatedViewportsForSegmentation,
   shouldAddDerivedDisplaySetAsLayer,
   getViewportUpdateKeepingDerivedOverlays,
+  getDisplaySetInstanceUIDsForStoredPosition,
 };

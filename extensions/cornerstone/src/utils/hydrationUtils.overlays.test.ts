@@ -1,4 +1,5 @@
 import {
+  getDisplaySetInstanceUIDsForStoredPosition,
   getViewportUpdateKeepingDerivedOverlays,
   shouldAddDerivedDisplaySetAsLayer,
 } from './hydrationUtils';
@@ -238,5 +239,28 @@ describe('getViewportUpdateKeepingDerivedOverlays', () => {
         servicesManager,
       })
     ).toEqual({ viewportId: 'default', displaySetInstanceUIDs: ['standard'] });
+  });
+});
+
+describe('getDisplaySetInstanceUIDsForStoredPosition', () => {
+  const positionUIDs = (
+    viewportDisplaySetUIDs: string[],
+    backgroundDisplaySetInstanceUID: string
+  ) =>
+    getDisplaySetInstanceUIDsForStoredPosition(
+      getViewportUpdateKeepingDerivedOverlays({
+        viewportId: 'default',
+        backgroundDisplaySetInstanceUID,
+        servicesManager: makeServicesManager({ viewportDisplaySetUIDs }),
+      })
+    );
+
+  it('includes the overlay a stack keeps', () => {
+    expect(positionUIDs(['standard', 'seg'], 'standard')).toEqual(['standard', 'seg']);
+  });
+
+  it('is the background alone for a plain update and for a volume', () => {
+    expect(positionUIDs(['sr'], 'bone')).toEqual(['bone']);
+    expect(positionUIDs(['standard', 'seg'], 'bone')).toEqual(['bone']);
   });
 });

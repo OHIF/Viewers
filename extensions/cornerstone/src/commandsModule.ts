@@ -66,6 +66,7 @@ import CornerstoneViewportDownloadForm from './utils/CornerstoneViewportDownload
 import { updateSegmentBidirectionalStats } from './utils/updateSegmentationStats';
 import { generateSegmentationCSVReport } from './utils/generateSegmentationCSVReport';
 import {
+  getDisplaySetInstanceUIDsForStoredPosition,
   getUpdatedViewportsForSegmentation,
   getViewportUpdateKeepingDerivedOverlays,
 } from './utils/hydrationUtils';
@@ -478,6 +479,16 @@ function commandsModule({
             servicesManager,
           });
 
+          /** A stack that keeps its overlay reads its position from its own entry. */
+          const positionUIDs = getDisplaySetInstanceUIDsForStoredPosition(viewportUpdate);
+          if (positionUIDs.length > 1) {
+            commandsManager.runCommand('updateStoredPositionPresentation', {
+              viewportId,
+              displaySetInstanceUIDs: positionUIDs,
+              viewportOptions: viewportUpdate.viewportOptions,
+            });
+          }
+
           actions.setDisplaySetsForViewports({ viewportsToUpdate: [viewportUpdate] });
 
           /**
@@ -685,6 +696,7 @@ function commandsModule({
       displaySetInstanceUIDs,
       referencedImageId,
       options,
+      viewportOptions,
     }) => {
       const presentations = cornerstoneViewportService.getPresentations(viewportId);
       const { positionPresentationStore, setPositionPresentation, getPositionPresentationId } =
@@ -740,6 +752,7 @@ function commandsModule({
       const positionPresentationId = getPositionPresentationId({
         displaySetInstanceUIDs,
         viewportId,
+        viewportOptions,
       });
 
       setPositionPresentation(positionPresentationId, presentationData);
