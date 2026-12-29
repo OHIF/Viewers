@@ -432,13 +432,7 @@ function applyViewportUpdateAndJumpToMeasurement({
 
   const isMounted = () => {
     const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-    if (!viewport) {
-      return false;
-    }
-    const adapter = getViewportAdapter(viewport);
-    return (
-      adapter.isVolumeRendering() && !!adapter.getDataIdForDisplaySet(displaySetInstanceUIDs[0])
-    );
+    return !!viewport && getViewportAdapter(viewport).isVolumeMounted(displaySetInstanceUIDs[0]);
   };
 
   /** While another update is waiting for its volume, this one has to wait for it too. */

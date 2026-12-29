@@ -168,6 +168,12 @@ export interface IViewportAdapter {
   getDataIdForDisplaySet(displaySetInstanceUID: string): string | undefined;
 
   /**
+   * True when the viewport renders the volume of this display set. Reads the
+   * mounted content, so it is false until a requested volume is in place.
+   */
+  isVolumeMounted(displaySetInstanceUID: string): boolean;
+
+  /**
    * The legacy volumeIds bound to this viewport ([] on native and on legacy
    * stack viewports). For legacy-only features such as per-volume histograms.
    */

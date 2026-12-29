@@ -7,8 +7,7 @@ import {
 
 jest.mock('../services/ViewportService/adapter', () => ({
   getViewportAdapter: ({ mountedUID }) => ({
-    isVolumeRendering: () => !!mountedUID,
-    getDataIdForDisplaySet: uid => (uid === mountedUID ? `volume:${uid}` : undefined),
+    isVolumeMounted: uid => uid === mountedUID,
   }),
 }));
 
