@@ -2,10 +2,11 @@ import { CustomDropdownMenuContent } from './CustomDropdownMenuContent';
 import { CustomSegmentStatisticsHeader } from './CustomSegmentStatisticsHeader';
 import SegmentationToolConfig from '../components/SegmentationToolConfig';
 import React from 'react';
-import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 
 export default function getSegmentationPanelCustomization({ commandsManager, servicesManager }) {
   const { segmentationService } = servicesManager.services;
+  const { SegmentationRepresentations } = csToolsEnums;
 
   let contourRenderFillChangedGlobally = false;
 
@@ -41,7 +42,7 @@ export default function getSegmentationPanelCustomization({ commandsManager, ser
         const segmentationId = await commandsManager.run('createContourForViewport', {
           viewportId,
         });
-        // Override the default (i.e. hydrated RTSTRUCT) style for contours if the global CONTOUR type
+        // Override the default RTSTRUCT style for contours if the global CONTOUR type
         // renderFill style property has not been changed.
         if (!contourRenderFillChangedGlobally) {
           segmentationService.setStyle(
@@ -106,6 +107,8 @@ export default function getSegmentationPanelCustomization({ commandsManager, ser
       peakValue: 'Peak Value',
       peakLPS: 'Peak Coord',
       volume: 'Volume',
+      // The size of a segment on images measured one by one (a radiograph, an ultrasound).
+      area: 'Area',
       lesionGlycolysis: 'Lesion Glycolysis',
       center: 'Center',
     },

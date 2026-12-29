@@ -25,6 +25,10 @@ declare global {
     }
   }
   interface Window {
+    /** The plugin manifest generated at build time. */
+    extensions?: string[];
+    modes?: string[];
+    browserImportFunction?: (specifier: string) => Promise<unknown>;
     __ohif?: {
       runtimePlugins?: RuntimePluginAuditRecord[];
       runtimePluginOrigins?: string[];

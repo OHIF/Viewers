@@ -2,7 +2,12 @@ import log from '../log.js';
 import ObjectPath from '../utils/objectPath';
 import { Command, Commands, ComplexCommand } from '../types/Command';
 
-export type RunInput = Command | Commands | Command[] | string | undefined;
+type CommandFunction = (options: Record<string, unknown>) => unknown;
+type NormalizedCommand = Omit<ComplexCommand, 'commandName'> & {
+  commandName: string | CommandFunction;
+};
+
+export type RunInput = Command | Commands | Command[] | CommandFunction | undefined;
 
 /**
  * The definition of a command
@@ -149,7 +154,11 @@ export class CommandsManager {
    * @param {Object} [options={}] - Extra options to pass the command. Like a mousedown event
    * @param {String} [contextName]
    */
-  public runCommand(commandName: string, options = {}, contextName?: string | string[]) {
+  public runCommand(
+    commandName: string | CommandFunction,
+    options = {},
+    contextName?: string | string[]
+  ) {
     if (typeof commandName === 'function') {
       // If commandName is a function, run it directly
       return commandName(options);
@@ -176,7 +185,10 @@ export class CommandsManager {
     }
   }
 
-  public static convertCommands(toRun: Command | Commands | Command[] | string | Function) {
+  public static convertCommands(toRun: RunInput): NormalizedCommand[] {
+    if (!toRun) {
+      return [];
+    }
     if (typeof toRun === 'string') {
       return [{ commandName: toRun }];
     }
@@ -197,14 +209,14 @@ export class CommandsManager {
     return [];
   }
 
-  private validate(input: RunInput, options: Record<string, unknown> = {}): ComplexCommand[] {
+  private validate(input: RunInput, options: Record<string, unknown> = {}): NormalizedCommand[] {
     if (!input) {
       console.debug('No command to run');
       return [];
     }
 
     // convert commands
-    const converted: ComplexCommand[] = CommandsManager.convertCommands(input);
+    const converted = CommandsManager.convertCommands(input);
     if (!converted.length) {
       console.debug('Command is not runnable', input);
       return [];

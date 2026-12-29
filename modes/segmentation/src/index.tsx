@@ -6,7 +6,8 @@ import {
   cornerstone,
   extensionDependencies,
   dicomRT,
-  segmentation,
+  dicomsr,
+  dicomSeg,
   isValidMode,
   onModeEnter as basicOnModeEnter,
   onModeExit,
@@ -41,7 +42,13 @@ export const segmentationLayout = {
     // blocks and global customizations can modify them.
     leftPanels: [ohif.thumbnailList],
     leftPanelResizable: true,
-    rightPanels: [cornerstone.labelMapSegmentationPanel, cornerstone.contourSegmentationPanel],
+    // The mode starts on the first panel. The measurement panel lists, saves
+    // and deletes the findings of a report.
+    rightPanels: [
+      cornerstone.labelMapSegmentationPanel,
+      cornerstone.contourSegmentationPanel,
+      cornerstone.measurements,
+    ],
     rightPanelResizable: true,
     viewports: [
       {
@@ -49,12 +56,8 @@ export const segmentationLayout = {
         displaySetsToDisplay: [ohif.sopClassHandler],
       },
       {
-        namespace: segmentation.viewport,
-        displaySetsToDisplay: [segmentation.sopClassHandler],
-      },
-      {
-        namespace: dicomRT.viewport,
-        displaySetsToDisplay: [dicomRT.sopClassHandler],
+        namespace: dicomsr.viewport,
+        displaySetsToDisplay: [dicomsr.sopClassHandler, dicomsr.sopClassHandler3D],
       },
     ],
   },
@@ -73,8 +76,8 @@ export const modeInstance = {
   // Toolbar/tool-group composition: which capability packs this mode uses.
   // The mode route seeds these onto the Mode customization scope on enter, so
   // `?customization=` modules extend them through the `mode` phase (e.g. add
-  // the annotation tools/buttons). Pack names are resolved when the toolbar is
-  // registered.
+  // the measurement tools to the toolbar). Pack names are resolved when the
+  // toolbar is registered.
   toolbarButtons: [
     { $reference: 'cornerstone.toolbarButtons' },
     { $reference: 'cornerstone.segmentationToolbarButtons' },
@@ -84,8 +87,10 @@ export const modeInstance = {
     { $reference: 'cornerstone.segmentationToolbarSections' },
   ],
   toolGroupAdditions: {
-    default: [],
-    mpr: [],
+    // Passive tools draw SR measurements and let readers edit them after Load.
+    // The segmentationAnnotationTools customization adds toolbar buttons for new drawings.
+    default: [{ $reference: 'cornerstone.annotationTools' }],
+    mpr: [{ $reference: 'cornerstone.annotationTools' }],
     volume3d: [{ $reference: 'cornerstone.orientationControllerTools' }],
   },
   // Tool group setup used by onModeEnter; extending modes can replace it.
@@ -114,7 +119,13 @@ export const modeInstance = {
   extensions: extensionDependencies,
   // Prefer the grid layout hanging protocol when applicable.
   hangingProtocol: ['@ohif/mnGrid'],
-  sopClassHandlers: [ohif.sopClassHandler, segmentation.sopClassHandler, dicomRT.sopClassHandler],
+  sopClassHandlers: [
+    ohif.sopClassHandler,
+    dicomSeg.sopClassHandler,
+    dicomRT.sopClassHandler,
+    dicomsr.sopClassHandler3D,
+    dicomsr.sopClassHandler,
+  ],
 };
 
 /**

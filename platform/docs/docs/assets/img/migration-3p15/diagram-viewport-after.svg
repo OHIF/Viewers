@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-viewport-after-title diagram-viewport-after-desc">
+  <title id="diagram-viewport-after-title">OHIF 3.15 draws all of them in one viewport</title>
+  <desc id="diagram-viewport-after-desc">On the left is what the user sees, the same as in OHIF 3.14. On the right is what OHIF 3.15 does. One planar viewport, OHIFCornerstoneViewport, draws the series as acquired slices or in MPR. On top of the series it draws layers, such as a parametric map or a PET, and above them the segmentations and measurements of a SEG, an RTSTRUCT or a measurement SR. The viewport stays when a SEG opens and when the plane changes.</desc>
+  <defs>
+    <g id="ct">
+      <path d="M34 121H162" stroke="#26313d" stroke-width="2"/>
+      <ellipse cx="98" cy="72" rx="76" ry="44" fill="#4f5a66" stroke="#a3aebb" stroke-width="2"/>
+      <ellipse cx="66" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <ellipse cx="130" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <path d="M58 60l-9 14M74 62l7 16M122 76l-8 10M138 76l9 9" stroke="#26313d" stroke-width="1.2" fill="none"/>
+      <ellipse cx="98" cy="76" rx="13" ry="20" fill="#87929e"/>
+      <circle cx="105" cy="51" r="5" fill="#a6b0bb"/>
+      <circle cx="98" cy="106" r="7" fill="#e8edf2"/>
+      <circle cx="136" cy="58" r="4.5" fill="#a6b0bb"/>
+    </g>
+    <path id="mk" d="M58 44C70 40 84 46 86 62S82 94 68 94 46 84 46 70 50 47 58 44Z" fill="#26d08a" fill-opacity=".5" stroke="#7af2b3" stroke-width="2"/>
+  </defs>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <!-- left: what the user sees, before and after a SEG opens (identical in both files) -->
+    <rect x="16" y="16" width="236" height="308" rx="12" fill="#16263d" stroke="#2b4566"/>
+    <text x="134" y="45" font-size="17" font-weight="700" text-anchor="middle">On the screen</text>
+    <rect x="54" y="58" width="160" height="103" rx="8" fill="#05090f" stroke="#5acce6" stroke-width="1.5"/><g transform="translate(54 58) scale(.82)"><use href="#ct"/></g><text x="63" y="75" font-size="13" font-weight="700">CT</text>
+    <path d="M74 165V188" stroke="#8ea8c9" stroke-width="2.2"/>
+    <path d="M67.5 187L74 195L80.5 187Z" fill="#8ea8c9"/>
+    <text x="90" y="184" font-size="14">user opens a SEG</text>
+    <rect x="54" y="200" width="160" height="103" rx="8" fill="#05090f" stroke="#5acce6" stroke-width="1.5"/><g transform="translate(54 200) scale(.82)"><use href="#ct"/><use href="#mk"/></g><text x="63" y="217" font-size="13" font-weight="700">CT + SEG</text>
+
+    <!-- right: 3.15 -->
+    <rect x="264" y="16" width="400" height="308" rx="12" fill="#16263d" stroke="#2b4566"/>
+    <rect x="280" y="28" width="46" height="24" rx="12" fill="#0e3438" stroke="#3cc6a9"/><text x="303" y="45" font-size="14" font-weight="700" text-anchor="middle" fill="#4ee0bc">3.15</text>
+    <text x="338" y="46" font-size="17.5" font-weight="700">One viewport draws all of them</text>
+
+    <rect x="280" y="64" width="368" height="248" rx="10" fill="#0e3438" stroke="#3cc6a9" stroke-width="1.5"/>
+    <text x="296" y="90" font-size="16.5" font-weight="700">Planar viewport</text>
+    <text x="634" y="89.5" font-size="13" text-anchor="end" fill="#4ee0bc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">OHIFCornerstoneViewport</text>
+
+    <path d="M298 220L322 194H404L380 220Z" fill="#5acce6" fill-opacity=".3" stroke="#5acce6" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M298 178L322 152H404L380 178Z" fill="#aefce8" fill-opacity=".3" stroke="#aefce8" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M298 136L322 110H404L380 136Z" fill="#4ee0bc" fill-opacity=".3" stroke="#4ee0bc" stroke-width="1.8" stroke-linejoin="round"/>
+    <text x="418" y="121" font-size="14.5" font-weight="700">SEG, RTSTRUCT, SR</text>
+    <text x="418" y="138" font-size="13" fill="#9cb4d2">segmentations, measurements</text>
+    <text x="418" y="163" font-size="14.5" font-weight="700">Parametric map, PET</text>
+    <text x="418" y="180" font-size="13" fill="#9cb4d2">layers on top of the series</text>
+    <text x="418" y="205" font-size="14.5" font-weight="700">CT, MR, PET</text>
+    <text x="418" y="222" font-size="13" fill="#9cb4d2">the series, acquired or MPR</text>
+
+    <path d="M296 238H632" stroke="#1f5f58"/>
+    <path d="M298 259.5l3.5 3.5 7-7.5" fill="none" stroke="#4ee0bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="318" y="265" font-size="14" fill="#aefce8">The same viewport when a SEG opens</text>
+    <path d="M298 286.5l3.5 3.5 7-7.5" fill="none" stroke="#4ee0bc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="318" y="292" font-size="14" fill="#aefce8">The same viewport when the plane changes</text>
+
+    <path d="M214 110H280" stroke="#5acce6" stroke-width="2"/><circle cx="214" cy="110" r="3.5" fill="#5acce6"/><circle cx="280" cy="110" r="3.5" fill="#5acce6"/>
+    <path d="M214 251H280" stroke="#4ee0bc" stroke-width="2"/><circle cx="214" cy="251" r="3.5" fill="#4ee0bc"/><circle cx="280" cy="251" r="3.5" fill="#4ee0bc"/>
+  </g>
+</svg>

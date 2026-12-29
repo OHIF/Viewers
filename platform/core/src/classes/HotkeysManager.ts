@@ -4,6 +4,20 @@ import Hotkey from './Hotkey';
 import migrateOldHotkeyDefinitions from '../utils/hotkeys/migrateHotkeys';
 import pubSubServiceInterface from '../services/_shared/pubSubServiceInterface';
 
+type Keys = string | string[];
+
+const PREFERRED_KEYS = 'user-preferred-keys';
+
+/** The keys of a definition as one string, which is empty for a command without a key. */
+function toCombination(keys?: Keys): string {
+  return Array.isArray(keys) ? keys.join('+') : (keys ?? '');
+}
+
+/** The keys that the user chose, by the hash of their command. */
+function readPreferredKeys(): Record<string, Keys> {
+  return JSON.parse(localStorage.getItem(PREFERRED_KEYS) || '{}');
+}
+
 /**
  *
  *
@@ -24,8 +38,14 @@ export class HotkeysManager {
     HOTKEY_PRESSED: 'event::hotkeysManager:hotkeyPressed',
   };
   public EVENTS: Record<string, string>;
-  public listeners: Record<string, Array<{ id: string; callback: (data: unknown) => void }> | undefined> = {};
-  public subscribe: (eventName: string, callback: (data: unknown) => void) => { unsubscribe: () => void };
+  public listeners: Record<
+    string,
+    Array<{ id: string; callback: (data: unknown) => void }> | undefined
+  > = {};
+  public subscribe: (
+    eventName: string,
+    callback: (data: unknown) => void
+  ) => { unsubscribe: () => void };
   public _broadcastEvent: (eventName: string, callbackProps: unknown) => void;
   public _unsubscribe: (eventName: string, listenerId: string) => void;
   public _isValidEvent: (eventName: string) => boolean;
@@ -81,12 +101,20 @@ export class HotkeysManager {
   }
 
   /**
-   * Uses most recent
+   * Returns commands to their default keys and forgets the keys that the user
+   * chose for them, so that each mode uses its own again.
    *
-   * @returns {undefined}
+   * @param hotkeyDefaults - The defaults of the active mode, unless given
    */
-  restoreDefaultBindings() {
-    this.setHotkeys(this.hotkeyDefaults);
+  restoreDefaultBindings(hotkeyDefaults: any[] = this.hotkeyDefaults) {
+    this.setHotkeys(
+      hotkeyDefaults.filter(definition => this._isRegistered(definition)),
+      { persist: false }
+    );
+
+    const preferredKeys = readPreferredKeys();
+    hotkeyDefaults.forEach(definition => delete preferredKeys[this.generateHash(definition)]);
+    localStorage.setItem(PREFERRED_KEYS, JSON.stringify(preferredKeys));
   }
 
   /**
@@ -99,14 +127,44 @@ export class HotkeysManager {
   }
 
   /**
-   * Registers a list of hotkey definitions.
+   * Stores the keys that the user chose, and binds them for the commands of the
+   * active mode. Outside a mode, as in the worklist, it binds nothing: each mode
+   * applies the stored keys when it starts.
    *
-   * @param {HotkeyDefinition[] | Object} [hotkeyDefinitions=[]] Contains hotkeys definitions
+   * @param {HotkeyDefinition[] | Object} hotkeyDefinitions The definitions that the user edited
    */
-  setHotkeys(hotkeyDefinitions = []) {
+  setUserHotkeys(hotkeyDefinitions: unknown[] | Record<string, unknown>) {
+    const definitions = this.getValidDefinitions(hotkeyDefinitions);
+    this._storeKeys(definitions);
+    this.setHotkeys(
+      definitions.filter(definition => this._isRegistered(definition)),
+      { persist: false }
+    );
+  }
+
+  /**
+   * Returns the definitions with the keys that the user chose, if any.
+   *
+   * @param {HotkeyDefinition[] | Object} hotkeyDefinitions Contains hotkeys definitions
+   * @returns {HotkeyDefinition[]}
+   */
+  getUserDefinitions(hotkeyDefinitions: unknown[] | Record<string, unknown>) {
+    const preferredKeys = readPreferredKeys();
+    return this.getValidDefinitions(hotkeyDefinitions).map(definition => {
+      // An empty string is a choice too: the command has no key.
+      const keys = preferredKeys[this.generateHash(definition)];
+      return keys == null ? definition : { ...definition, keys };
+    });
+  }
+
+  /** Register commands. A mode's own bindings must never become user preferences. */
+  setHotkeys(
+    hotkeyDefinitions: unknown[] | Record<string, unknown> = [],
+    options?: { persist: boolean }
+  ) {
     try {
       const definitions = this.getValidDefinitions(hotkeyDefinitions);
-      definitions.forEach(definition => this.registerHotkeys(definition));
+      definitions.forEach(definition => this.registerHotkeys(definition, options));
     } catch (error) {
       const { uiNotificationService } = this._servicesManager.services;
       uiNotificationService.show({
@@ -130,28 +188,13 @@ export class HotkeysManager {
    *
    * @param {HotkeyDefinition[] | Object} [hotkeyDefinitions=[]] Contains hotkeys definitions
    */
-  setDefaultHotKeys(hotkeyDefinitions = []) {
+  setDefaultHotKeys(hotkeyDefinitions: unknown[] | Record<string, unknown> = []) {
     const definitions = this.getValidDefinitions(hotkeyDefinitions);
     this.hotkeyDefaults = definitions;
 
-    // Get user preferred keys from localStorage
-    const userPreferredKeys = JSON.parse(localStorage.getItem('user-preferred-keys') || '{}');
-
-    // Update definitions with user preferred keys before setting
-    const updatedDefinitions = definitions.map(definition => {
-      const commandHash = this.generateHash(definition);
-      // If user has a preferred key binding, use it
-      if (userPreferredKeys[commandHash]) {
-        return {
-          ...definition,
-          keys: userPreferredKeys[commandHash],
-        };
-      }
-
-      return definition;
-    });
-
-    this.setHotkeys(updatedDefinitions);
+    // A mode can define a command twice to give it another key. That is not a
+    // choice of the user, and must not follow them into the other modes.
+    this.setHotkeys(this.getUserDefinitions(definitions), { persist: false });
   }
 
   /**
@@ -186,9 +229,7 @@ export class HotkeysManager {
     const definitions = this.getValidDefinitions(hotkeyDefinitions);
     const objectDefinitions = {};
     definitions.forEach(definition => {
-      const { commandName, commandOptions } = definition;
-      const commandHash = objectHash({ commandName, commandOptions });
-      objectDefinitions[commandHash] = definition;
+      objectDefinitions[this.generateHash(definition)] = definition;
     });
     return objectDefinitions;
   }
@@ -225,9 +266,10 @@ export class HotkeysManager {
    * are used to locate and execute the appropriate command.
    *
    * @param hotkey - The hotkey definition object.
+   * @param options.persist - Whether new keys for a registered command are stored as the user's.
    * @throws {Error} Throws an error if no commandName is provided.
    */
-  registerHotkeys(hotkeyDefinition: Hotkey): void {
+  registerHotkeys(hotkeyDefinition: Hotkey, { persist = true } = {}): void {
     const { commandName, commandOptions = {}, context, keys } = hotkeyDefinition;
     if (!commandName) {
       throw new Error(`No command was defined for hotkey "${keys}"`);
@@ -237,21 +279,51 @@ export class HotkeysManager {
     const existingHotkey = this.hotkeyDefinitions[commandHash];
 
     // If the hotkey has already been registered with the same keys, skip re-registration.
-    if (existingHotkey && existingHotkey.keys === keys) {
+    if (existingHotkey && toCombination(existingHotkey.keys) === toCombination(keys)) {
       console.debug('HotkeysManager: Identical hotkey registration skipped.');
       return;
     }
 
-    const userPreferredKeys = JSON.parse(localStorage.getItem('user-preferred-keys') || '{}');
+    this.hotkeyDefinitions[commandHash] = { ...hotkeyDefinition, commandOptions };
 
     if (existingHotkey) {
-      userPreferredKeys[commandHash] = keys;
-      localStorage.setItem('user-preferred-keys', JSON.stringify(userPreferredKeys));
-      this._unbindHotkeys(commandName, existingHotkey.keys);
+      if (persist) {
+        this._storeKeys([hotkeyDefinition]);
+      }
+      this._releaseKeys(existingHotkey);
     }
 
-    this.hotkeyDefinitions[commandHash] = { ...hotkeyDefinition, commandOptions };
     this._bindHotkeys(commandName, commandOptions, context, keys);
+  }
+
+  private _isRegistered(hotkeyDefinition): boolean {
+    return !!this.hotkeyDefinitions[this.generateHash(hotkeyDefinition)];
+  }
+
+  private _storeKeys(hotkeyDefinitions) {
+    if (!hotkeyDefinitions.length) {
+      return;
+    }
+    const preferredKeys = readPreferredKeys();
+    hotkeyDefinitions.forEach(definition => {
+      preferredKeys[this.generateHash(definition)] = definition.keys ?? '';
+    });
+    localStorage.setItem(PREFERRED_KEYS, JSON.stringify(preferredKeys));
+  }
+
+  /**
+   * Frees the previous keys of a command. If another command has the same keys
+   * now, as in a swap of two hotkeys, they go to that command.
+   */
+  private _releaseKeys({ commandName, keys }) {
+    const owner = Object.values(this.hotkeyDefinitions)
+      .filter(definition => toCombination(definition.keys) === toCombination(keys))
+      .at(-1);
+    if (owner) {
+      this._bindHotkeys(owner.commandName, owner.commandOptions, owner.context, owner.keys);
+    } else {
+      this._unbindHotkeys(commandName, keys);
+    }
   }
 
   /**
@@ -263,15 +335,17 @@ export class HotkeysManager {
    * @returns {undefined}
    */
   _bindHotkeys(commandName, commandOptions = {}, context, keys) {
-    const isKeyDefined = keys === '' || keys === undefined;
-    if (isKeyDefined) {
+    const combinedKeys = toCombination(keys);
+    if (!combinedKeys) {
       return;
     }
 
-    const isKeyArray = keys instanceof Array;
-    const combinedKeys = isKeyArray ? keys.join('+') : keys;
-
     mouseTrapAPI.bind(combinedKeys, evt => {
+      // A focused control can consume navigation keys. In particular, Home
+      // and End on a cine slider change the phase, not the image slice.
+      if (evt.defaultPrevented) {
+        return;
+      }
       evt.preventDefault();
       evt.stopPropagation();
       this._commandsManager.runCommand(commandName, { evt, ...commandOptions }, context);
@@ -294,19 +368,10 @@ export class HotkeysManager {
    * @returns {undefined}
    */
   _unbindHotkeys(commandName, keys) {
-    const isKeyDefined = keys !== '' && keys !== undefined;
-    if (!isKeyDefined) {
-      return;
+    const combinedKeys = toCombination(keys);
+    if (combinedKeys) {
+      mouseTrapAPI.unbind(combinedKeys);
     }
-
-    const isKeyArray = keys instanceof Array;
-    if (isKeyArray) {
-      const combinedKeys = keys.join('+');
-      this._unbindHotkeys(commandName, combinedKeys);
-      return;
-    }
-
-    mouseTrapAPI.unbind(keys);
   }
 }
 

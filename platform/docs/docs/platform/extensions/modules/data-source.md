@@ -79,14 +79,21 @@ function create({
 }
 ```
 
-You can take a look at `dicomweb` data source implementation to get an idea
-`extensions/default/src/DicomWebDataSource/index.js` but here here are some
-important api endpoints that you need to implement:
+See `extensions/default/src/DicomWebDataSource/index.ts` for a DICOMweb
+implementation. Implement the operations your data source supports.
 
 - `initialize`: This method is called when the data source is first created in the mode.tsx, it is used to initialize the data source and set the configuration. For instance, `dicomwebDatasource` uses this method to grab the StudyInstanceUID from the URL and set it as the active study, as opposed to `dicomJSONDatasource` which uses url in the browser to fetch the data and store it in a cache
 - `query.studies.search`: This is used in the study panel on the left to fetch the prior studies for the same MRN which is then used to display on the `All` tab. it is also used in the Worklist to show all the studies from the server.
 - `query.series.search`: This is used to fetch the series information for a given study that is expanded in the Worklist.
-- `retrieve.bulkDataURI`: used to render RTSTUCTURESET in the viewport. It is an object that contains `enabled` as property and other options that are specific to the data source.
+- `retrieve.part10({ instance, signal })` returns a promise for a nonempty
+  `ArrayBuffer` containing exactly one full DICOM file. The source owns
+  authentication and should stop retrieval if the signal aborts. Parametric
+  maps and RT structure sets with incomplete metadata use this operation.
+- `retrieve.bulkDataURI` retrieves a single bulk value such as an RT contour.
+  Configure `bulkDataURI.enabled` to read contours from metadata when available.
+- `retrieve.prefetchInstanceFrames` can share one request across all frames of
+  a multiframe segmentation. The DICOMweb source can use `retrieve.part10`
+  for this request.
 - `retrieve.series.metadata`: It is a crucial end point that is used to fetch series level metadata which for hanging displaySets and displaySet creation.
 - `store.dicom`: If you don't need store functionality, you can skip this method. This is used to store the data in the backend.
 
@@ -171,25 +178,45 @@ extensionManager.updateDataSourceConfiguration( "dicomweb",
 ```
 
 ## Merge Data Source
-The built-in merge data source is a useful tool for combining results from multiple data sources.
-Currently, this data source only supports merging at the series level. This means that series from data source 'A'
-and series from data source 'B' will be retrieved under the same study.
 
-- If the same series exists in more than one data source, the first data source in the configured order keeps the
-  series. The order is `defaultDataSourceName` first, then the order of `dataSourceNames`. The viewer loads the
-  instances of that series from that data source only, when the data source uses `enableStudyLazyLoad`.
-- The viewer records the data source of each series in the `dataSourceName` property of the series in the
-  `DicomMetadataStore`. The image IDs, the bulk data and the frame prefetch of the series use that data source. The DICOM
-  `RetrieveAETitle` of the series does not select the data source.
-- When a data source fails, the study opens with the series of the other data sources, and the console shows a warning.
+The merge data source combines series from different sources within one study.
+For example, an MR may live on the primary archive while a parametric map
+that references it lives on a second server.
 
-The merge data source is particularly useful when dealing with derived data that is generated and stored in different servers.
-For example, it can be used to retrieve annotation series from one data source and input data (images) from another data source.
+- For a new series, the default source has first choice, followed by the
+  other sources in `dataSourceNames` order. Only the selected source supplies
+  the series description and instances. A series already in the store keeps
+  its owner, including files that the user has opened locally. If a source
+  fails, the viewer can still open series from the other sources.
+- Each series keeps its owner's `dataSourceName` in `DicomMetadataStore` and
+  on its display sets. Image IDs, thumbnails and object retrieval use that
+  source. A request without a known owner uses the default source. If an
+  explicitly named owner disappears, retrieval fails.
+- References can cross member sources within the merged study. The caller
+  still needs an unambiguous match. A matching UID on an unrelated server
+  does not qualify.
 
-A default data source can be defined as shown below. This allows defining which of the servers should be the
-fallback server in case something goes wrong.
+### Supply series to a merge
 
-Configuration Example:
+When `retrieve.series.metadata` receives `returnPromises: true`, return an
+array of `{ metadata, start }` requests. Include the study and series UIDs
+in each summary. Defer adding instances to `DicomMetadataStore` until
+`start()`. Multiple calls to `start()` should return the same promise,
+which resolves after instance delivery.
+
+A merge also passes `deferSeriesMetadata: true`. In that case, leave the
+summaries in the requests. The merge selects the owner of each series and
+calls `DicomMetadataStore.addSeriesMetadata` once, before starting any
+requests. A source with previously imported instances, such as local files,
+marks its request with `instancesInStore: true`. Publishing summaries or
+instances before the merge makes its choice can mix data from different
+sources.
+
+For a direct call, register the summaries before returning requests.
+Without `returnPromises`, deliver the instances before resolving.
+
+### Configure a merge
+
 ```js
 window.config = {
   ...

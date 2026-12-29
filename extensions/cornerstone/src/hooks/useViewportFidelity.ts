@@ -44,31 +44,22 @@ function presentationOf(
   return wasLossy ? 'recovered' : 'none';
 }
 
+/**
+ * The Cornerstone viewport of the pane when its family reports fidelity: the
+ * planar and volume3d families do, ECG, video and WSI do not.
+ */
 function fidelityViewportOf(
-  element: HTMLElement | null | undefined,
+  element: HTMLDivElement | null | undefined,
   cornerstoneViewportService: AppTypes.ServicesManager['services']['cornerstoneViewportService'],
   viewportId: string
-): (Types.IViewport & { getFidelityState?: () => Types.ViewportFidelityState }) | null {
-  if (element) {
-    const enabled = getEnabledElement(element);
-    const fromElement = enabled?.viewport as
-      | (Types.IViewport & { getFidelityState?: () => Types.ViewportFidelityState })
-      | undefined;
-    if (fromElement && typeof fromElement.getFidelityState === 'function') {
-      return fromElement;
-    }
+): Types.IViewport | null {
+  const fromElement = element ? getEnabledElement(element)?.viewport : undefined;
+  if (fromElement?.canReportFidelity()) {
+    return fromElement;
   }
 
-  const fromService = cornerstoneViewportService?.getCornerstoneViewport(viewportId) as
-    | (Types.IViewport & { getFidelityState?: () => Types.ViewportFidelityState })
-    | null
-    | undefined;
-
-  if (fromService && typeof fromService.getFidelityState === 'function') {
-    return fromService;
-  }
-
-  return null;
+  const fromService = cornerstoneViewportService?.getCornerstoneViewport(viewportId);
+  return fromService?.canReportFidelity() ? fromService : null;
 }
 
 /**
@@ -81,7 +72,7 @@ export function useViewportFidelity({
 }: {
   viewportId: string;
   /** Viewport host element from the overlay (preferred for subscribe + read). */
-  element?: HTMLElement | null;
+  element?: HTMLDivElement | null;
 }): ViewportFidelityView {
   const { servicesManager } = useSystem();
   const { cornerstoneViewportService } = servicesManager.services;
@@ -133,7 +124,7 @@ export function useViewportFidelity({
 
   const readSnapshot = useCallback(() => {
     const viewport = fidelityViewportOf(element, cornerstoneViewportService, viewportId);
-    return viewport?.getFidelityState?.() ?? null;
+    return viewport?.getFidelityState() ?? null;
   }, [cornerstoneViewportService, element, viewportId]);
 
   // Retry when the Cornerstone viewport is enabled after the overlay mounts.
@@ -187,7 +178,7 @@ export function useViewportFidelity({
 
   useEffect(() => {
     const viewport = fidelityViewportOf(element, cornerstoneViewportService, viewportId);
-    const listenEl = (element ?? viewport?.element) as HTMLElement | undefined;
+    const listenEl = element ?? viewport?.element;
 
     if (!listenEl || !viewport) {
       return;

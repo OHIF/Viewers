@@ -22,7 +22,8 @@
   ],
   "publishConfig": {
     "access": "public",
-    "module": "dist/ohif-i18n.umd.js"
+    "module": "dist/ohif-i18n.umd.js",
+    "types": "dist/types/index.d.ts"
   },
   "scripts": {
     "clean": "shx rm -rf dist",
@@ -30,7 +31,8 @@
     "dev": "cross-env NODE_ENV=development rspack build --config .rspack/rspack.dev.js --watch",
     "dev:i18n": "pnpm run dev",
     "build": "cross-env NODE_ENV=production rspack build --config .rspack/rspack.prod.js",
-    "build:package": "pnpm run build",
+    "build:types": "node ../../scripts/build-declarations.mjs",
+    "build:package": "pnpm run build && pnpm run build:types",
     "pullTranslations": "./pullTranslations.sh",
     "test:unit": "echo 'platform/i18n: missing unit tests'",
     "test:unit:ci": "echo 'platform/i18n: missing unit tests'"

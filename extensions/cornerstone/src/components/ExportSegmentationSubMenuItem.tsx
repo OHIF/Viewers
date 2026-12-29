@@ -9,7 +9,7 @@ import {
   Icons,
 } from '@ohif/ui-next';
 
-import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 
 interface ExportSegmentationSubMenuItemProps {
   segmentationId: string;
@@ -37,7 +37,7 @@ export const ExportSegmentationSubMenuItem: React.FC<ExportSegmentationSubMenuIt
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
         <DropdownMenuSubContent>
-          {segmentationRepresentationType === SegmentationRepresentations.Labelmap && (
+          {segmentationRepresentationType === csToolsEnums.SegmentationRepresentations.Labelmap && (
             <DropdownMenuItem
               onClick={e => {
                 e.preventDefault();
@@ -48,7 +48,7 @@ export const ExportSegmentationSubMenuItem: React.FC<ExportSegmentationSubMenuIt
               {t('CSV Report')}
             </DropdownMenuItem>
           )}
-          {segmentationRepresentationType === SegmentationRepresentations.Labelmap && (
+          {segmentationRepresentationType === csToolsEnums.SegmentationRepresentations.Labelmap && (
             <DropdownMenuItem
               onClick={e => {
                 e.preventDefault();

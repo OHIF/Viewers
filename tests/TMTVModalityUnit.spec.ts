@@ -48,8 +48,8 @@ test('should show the raw unit for a PET where SUV cannot be calculated', async 
   await expect(statLines).toHaveCount(5);
 
   // The viewport shows the stats Cornerstone computed for the PT, with that unit
-  const [{ cachedStats }] = await getAnnotationStats(page, { toolName: 'EllipticalROI' });
-  const rawStats = Object.values(cachedStats).find(({ modalityUnit }) => modalityUnit === 'raw');
+  const [{ measurements }] = await getAnnotationStats(page, { toolName: 'EllipticalROI' });
+  const rawStats = measurements.find(({ modalityUnit }) => modalityUnit === 'raw');
   expect(rawStats, 'Expected the ROI to have stats in the raw unit').toBeDefined();
   const { area, mean, max, min, stdDev } = rawStats as RoiStats;
   const texts = await roundNumbers(page, [area, mean, max, min, stdDev]);

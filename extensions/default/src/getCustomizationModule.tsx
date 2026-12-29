@@ -47,14 +47,6 @@ export default function getCustomizationModule({ servicesManager, extensionManag
       value: helloPageCustomization,
     },
     {
-      // Enables metadata-driven display set splitting when listed in
-      // `appConfig.customizationService` (Global scope).
-      name: 'metadataDisplaySet',
-      value: {
-        useMetadataDisplaySet: { enabled: { $set: true } },
-      },
-    },
-    {
       name: 'theme',
       value: appearanceModalCustomization,
     },

@@ -5,8 +5,8 @@ const path = require('path');
  * (`rules/optional/<id>.jsonc`). Each file is an immutability-helper spec over
  * `{ displaySetRules, displaySetRuleOrder }`, the same keys as the
  * `useMetadataDisplaySet` customization. The pattern wraps each file as a
- * customization module, `?customization=split/optional/<id>`, that turns on
- * the new split and applies the file to `useMetadataDisplaySet`. The wrap is
+ * customization module, `?customization=split/optional/<id>`, that
+ * applies the file to `useMetadataDisplaySet`. The wrap is
  * text, so the comments of the file stay. A metadata version without the
  * files copies nothing. Used by rsbuild.config.ts.
  */
@@ -16,9 +16,6 @@ module.exports = function optionalSplitRulesCopyPattern(distDir) {
     to: path.join(distDir, 'customizations/split/optional'),
     toType: 'dir',
     noErrorOnMissing: true,
-    transform: content =>
-      '{"requires":["split/enableNewSplit"],"global":{"useMetadataDisplaySet":\n' +
-      content +
-      '\n}}',
+    transform: content => '{"global":{"useMetadataDisplaySet":\n' + content + '\n}}',
   };
 };

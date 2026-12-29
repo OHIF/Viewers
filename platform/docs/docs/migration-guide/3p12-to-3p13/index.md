@@ -1,6 +1,6 @@
 ---
 id: index
-sidebar_position: 1
+sidebar_position: 3
 sidebar_label: 3.12 -> 3.13
 title: 3.12 to 3.13 Migration Guide
 ---

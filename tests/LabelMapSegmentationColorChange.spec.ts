@@ -24,8 +24,11 @@ test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
   await leftPanelPageObject.loadSeriesByModality('SEG');
   await waitForViewportsRendered(page);
 
-  await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
+  const badge = DOMOverlayPageObject.viewport.openedBadge('default');
+  await expect(badge.locator).toContainText('SEG · Read only', { timeout: 30000 });
+  await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
 });
 
 test('opens the color edit popup when "Change Color" is clicked', async ({
@@ -57,6 +60,8 @@ test('changes the labelmap segment color when the user saves', async ({
   const segment = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(0);
   await segment.toggleVisibility();
   await segment.click();
+  await segment.stats.open();
+  await segment.stats.close();
 
   await expect(segment.rowDataColorHex).toHaveCSS(
     'background-color',
@@ -82,6 +87,10 @@ test('changes the labelmap segment color when the user saves', async ({
     NEW_LABELMAP_SEGMENT_HEX_CSS_RGB
   );
 
+  // Wait for the delayed hover card before dismissing it. Closing it while
+  // it is still pending can leave it over the viewport during the screenshot.
+  await segment.stats.open();
+  await segment.stats.close();
   await checkForViewportScreenshot({
     page,
     viewport,
@@ -101,6 +110,8 @@ test('does not change the labelmap segment color when the user cancels', async (
   const segment = rightPanelPageObject.labelMapSegmentationPanel.panel.nthSegment(0);
   await segment.toggleVisibility();
   await segment.click();
+  await segment.stats.open();
+  await segment.stats.close();
 
   await expect(viewport.pane.getByText('Loading...', { exact: true })).toBeHidden();
   await waitForViewportsRendered(page);
@@ -124,6 +135,10 @@ test('does not change the labelmap segment color when the user cancels', async (
     LABELMAP_SEGMENT_0_DEFAULT_CSS_RGB
   );
 
+  // Wait for the delayed hover card before dismissing it. Closing it while
+  // it is still pending can leave it over the viewport during the screenshot.
+  await segment.stats.open();
+  await segment.stats.close();
   await checkForViewportScreenshot({
     page,
     viewport,

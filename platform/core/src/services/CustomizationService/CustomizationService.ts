@@ -125,6 +125,7 @@ export default class CustomizationService extends PubSubService {
    */
   private transformedCustomizations = new Map<string, Customization>();
   private configuration: AppTypes.Config;
+  private _legacyReferencesApplied = false;
 
   /**
    * URL customization modules already imported and applied (key = normalized `/prefix/name`).
@@ -215,9 +216,9 @@ export default class CustomizationService extends PubSubService {
     // form (bootstrap/global/mode) is applied by the lifecycle appliers
     // instead, so only the legacy array/object form is added here as Global.
     const config = this._getCustomizationConfig();
-    if (config.legacyReferences !== undefined && !this.configuration?._hasBeenAdded) {
+    if (config.legacyReferences !== undefined && !this._legacyReferencesApplied) {
       this.addReferences(config.legacyReferences);
-      Object.defineProperty(this.configuration, '_hasBeenAdded', { value: true, writable: false });
+      this._legacyReferencesApplied = true;
     }
 
     // The mode customizations cleared above are a mutation like any other, but
@@ -694,7 +695,7 @@ export default class CustomizationService extends PubSubService {
    * type into the new type, allowing default behavior to be configured.
    */
   public transform(customization: Customization): Customization {
-    if (!customization) {
+    if (!customization || typeof customization !== 'object' || !('inheritsFrom' in customization)) {
       return customization;
     }
     const { inheritsFrom } = customization;
@@ -703,8 +704,7 @@ export default class CustomizationService extends PubSubService {
     }
     const parent = this.getCustomization(inheritsFrom);
     const result = parent ? Object.assign({}, parent, customization) : customization;
-    // Execute an nested type information
-    return result.$transform?.(this) || result;
+    return typeof result.$transform === 'function' ? result.$transform(this) || result : result;
   }
 
   /**

@@ -79,12 +79,7 @@ const DialogContent = ({
   const { isDraggable, shouldCloseOnEsc, shouldCloseOnOverlayClick, showOverlay } =
     React.useContext(DialogContext);
 
-  const { handlePointerDown, setRefs, initialTransform } = useDraggable(
-    {
-      enabled: isDraggable,
-    },
-    ref
-  );
+  const drag = useDraggable();
 
   // When not isDraggable, Tailwind centers the dialog.
   // When isDraggable, we remove the built‑in centering so our inline transform takes over.
@@ -95,15 +90,15 @@ const DialogContent = ({
     className
   );
 
-  const style = isDraggable ? { ...props.style, transform: initialTransform } : props.style;
+  const style = isDraggable ? { transform: 'translate(-50%, -50%)', ...props.style } : props.style;
 
   const content = (
     <DialogPrimitive.Content
-      ref={setRefs}
+      ref={ref}
       className={contentClassName}
       {...props}
       style={style}
-      onPointerDown={isDraggable ? handlePointerDown : props.onPointerDown}
+      {...(isDraggable ? drag : {})}
       onEscapeKeyDown={event => {
         if (!shouldCloseOnEsc) {
           event.preventDefault();
@@ -138,7 +133,7 @@ const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
   return (
     <div
       className={cn(
-        'drag-handle relative flex select-none flex-col space-y-1.5 text-center sm:text-left',
+        'drag-handle relative flex touch-none select-none flex-col space-y-1.5 text-center sm:text-left',
         className
       )}
       {...props}

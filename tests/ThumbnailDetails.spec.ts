@@ -8,7 +8,12 @@ test('shows the series number and the instance count by default', async ({
   page,
   leftPanelPageObject,
 }) => {
-  await visitStudyOptions(page, studyInstanceUID, { mode: 'segmentation', delay: 2000 });
+  await visitStudyOptions(page, studyInstanceUID, { mode: 'segmentation' });
+  const image = leftPanelPageObject.imageThumbnails.first();
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0);
 
   const thumbnail = leftPanelPageObject.derivedThumbnailAt(0);
   await expect(thumbnail.root).toBeVisible({ timeout: 120_000 });

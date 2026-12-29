@@ -9,7 +9,7 @@ export default class RetrieveMetadataLoader {
   /**
    * @constructor
    * @param {Object} client The dicomweb-client.
-   * @param {Array} studyInstanceUID Study instance ui to be retrieved
+   * @param {string} studyInstanceUID Study instance UID to retrieve
    * @param {Object} [filters] - Object containing filters to be applied on retrieve metadata process
    * @param {string} [filters.seriesInstanceUID] - series instance uid to filter results against
    * @param {Object} [sortCriteria] - Custom sort criteria used for series
@@ -38,7 +38,7 @@ export default class RetrieveMetadataLoader {
 
   /**
    * It iterates over given loaders running each one. Loaders parameters must be bind when getting it.
-   * @param {Array} loaders - array of loader to retrieve data.
+   * @param {Iterable<() => Promise<unknown[]>>} loaders - retrieval strategies in order of preference.
    */
   async runLoaders(loaders) {
     let result;
@@ -49,16 +49,22 @@ export default class RetrieveMetadataLoader {
       }
     }
 
-    if (loaders.next().done && !result) {
+    if (!result) {
       throw new Error('RetrieveMetadataLoader failed');
     }
 
     return result;
   }
 
-  // Methods to be overwrite
+  // Implemented by the synchronous and lazy loading strategies.
   async configLoad() {}
   async preLoad() {}
-  async load(preLoadData) {}
-  async posLoad(loadData) {}
+  /** @returns {Promise<unknown>} Data passed to the strategy’s posLoad. */
+  async load(preLoadData) {
+    throw new Error('A metadata loader must implement load');
+  }
+  /** @returns {Promise<unknown>} The result of the retrieval strategy. */
+  async posLoad(loadData) {
+    throw new Error('A metadata loader must implement posLoad');
+  }
 }

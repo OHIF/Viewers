@@ -1,3 +1,4 @@
+import { openEditableContours } from './utils/contourStructureSet';
 import {
   checkForViewportScreenshot,
   contourShowOnlyNthSegment,
@@ -5,7 +6,6 @@ import {
   expect,
   screenShotPaths,
   test,
-  visitStudyAndHydrate,
   waitForViewportRenderCycle,
 } from './utils';
 
@@ -16,17 +16,16 @@ const BIG_SPHERE_SEGMENT_LABEL = 'Big Sphere';
 const SMALL_SPHERE_SEGMENT_INDEX = 2;
 const SMALL_SPHERE_SEGMENT_LABEL = 'Small Sphere';
 
-test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
-  const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
-
-  await visitStudyAndHydrate({
-    page,
-    leftPanelPageObject,
-    DOMOverlayPageObject,
-    studyInstanceUID,
-    modality: 'RTSTRUCT',
-  });
-});
+test.beforeEach(
+  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+    await openEditableContours({
+      page,
+      leftPanelPageObject,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+  }
+);
 
 test('smooth edges changes the active segment contour and keeps it closed', async ({
   page,
@@ -57,8 +56,6 @@ test('smooth edges changes the active segment contour and keeps it closed', asyn
     throw new Error('Expected Big Sphere to render an SVG path before smoothing');
   }
 
-  // Show every segment again, so only Threshold is left showing after the next call.
-  await contourSegmentationPanel.segmentsVisibilityToggle.click();
   await contourShowOnlyNthSegment({
     segmentationPanel: contourSegmentationPanel,
     index: THRESHOLD_SEGMENT_INDEX,
@@ -86,7 +83,6 @@ test('smooth edges changes the active segment contour and keeps it closed', asyn
     screenshotPath: screenShotPaths.contourSmoothOperation.smoothEdgesThresholdResult,
   });
 
-  await contourSegmentationPanel.segmentsVisibilityToggle.click();
   await contourShowOnlyNthSegment({
     segmentationPanel: contourSegmentationPanel,
     index: BIG_SPHERE_SEGMENT_INDEX,
@@ -127,8 +123,6 @@ test('remove points reduces the active segment contour points', async ({
     throw new Error('Expected Small Sphere to render an SVG path before decimating');
   }
 
-  // Show every segment again, so only Big Sphere is left showing after the next call.
-  await contourSegmentationPanel.segmentsVisibilityToggle.click();
   await contourShowOnlyNthSegment({
     segmentationPanel: contourSegmentationPanel,
     index: BIG_SPHERE_SEGMENT_INDEX,
@@ -151,7 +145,6 @@ test('remove points reduces the active segment contour points', async ({
     screenshotPath: screenShotPaths.contourSmoothOperation.removePointsBigSphereResult,
   });
 
-  await contourSegmentationPanel.segmentsVisibilityToggle.click();
   await contourShowOnlyNthSegment({
     segmentationPanel: contourSegmentationPanel,
     index: SMALL_SPHERE_SEGMENT_INDEX,

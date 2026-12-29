@@ -1,44 +1,50 @@
 import i18n from 'i18next';
 
+import type DisplaySetService from '../services/DisplaySetService/DisplaySetService';
+
+/** What the tabs read of a study: its UID, and its date for the order and the recent tab. */
+export type TabStudy = { studyInstanceUid: string; date?: string };
+
+/** What the tabs read of a series row: its display set, and the study that lists it. */
+export type TabSeries = { displaySetInstanceUID: string; StudyInstanceUID: string };
+
 /**
- * Tab properties that drive which tab group is used for thumbnail display.
+ * A tab of the study browser. Its studies are newest first, and each has the
+ * rows of its series in the thumbnail tray order as `displaySets`.
  */
-export type TabProp = {
+export type TabProp<Study extends TabStudy = TabStudy, Series extends TabSeries = TabSeries> = {
   name: string;
   label: string;
-  studies: any[];
+  studies: (Study & { displaySets: Series[] })[];
 };
 
-/**
- * Collection of tab properties with studies presorted depending on tab mod.
- * This is used in deciding what thumbnails to show.
- */
-export type TabsProps = TabProp[];
+/** The tabs of the study browser: primary, recent and all. */
+export type TabsProps<
+  Study extends TabStudy = TabStudy,
+  Series extends TabSeries = TabSeries,
+> = TabProp<Study, Series>[];
 
 /**
+ * Builds the tabs of the study browser. The studies and the series rows are the
+ * caller's own types, and the tabs carry them as they are, so the component
+ * that shows the tabs can check them.
  *
- * @param {string[]} primaryStudyInstanceUIDs
- * @param {object[]} studyDisplayList
- * @param {string} studyDisplayList.studyInstanceUid
- * @param {string} studyDisplayList.date
- * @param {string} studyDisplayList.description
- * @param {string} studyDisplayList.modalities
- * @param {number} studyDisplayList.numInstances
- * @param {object[]} displaySets
- * @param {number} recentTimeframe - The number of milliseconds to consider a study recent
- * @param {object} displaySetService - Gives the display sets and the thumbnail tray order.
- * @returns {TabsProps} tabs - The prop object expected by the StudyBrowser component
+ * @param primaryStudyInstanceUIDs - The studies of the primary tab.
+ * @param studyDisplayList - The studies to list.
+ * @param displaySets - The series rows, listed under the study of their `StudyInstanceUID`.
+ * @param recentTimeframeMS - How much older than the oldest primary study a study of
+ *    the recent tab can be, in milliseconds.
+ * @param displaySetService - Gives the display sets of the rows and the thumbnail tray order.
  */
-
-export function createStudyBrowserTabs(
-  primaryStudyInstanceUIDs,
-  studyDisplayList,
-  displaySets,
+export function createStudyBrowserTabs<Study extends TabStudy, Series extends TabSeries>(
+  primaryStudyInstanceUIDs: readonly string[],
+  studyDisplayList: readonly Study[],
+  displaySets: readonly Series[],
   recentTimeframeMS = 31536000000,
-  displaySetService
-): TabsProps {
-  const primaryStudies = [];
-  const allStudies = [];
+  displaySetService: Pick<DisplaySetService, 'getDisplaySetByUID' | 'getSortCriteria'>
+): TabsProps<Study, Series> {
+  const primaryStudies: TabProp<Study, Series>['studies'] = [];
+  const allStudies: TabProp<Study, Series>['studies'] = [];
   // The thumbnail tray order: the sort picked in the study browser, or the default order.
   const sortCriteria = displaySetService.getSortCriteria('thumbnailTray');
 

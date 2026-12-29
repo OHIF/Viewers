@@ -22,14 +22,20 @@ export function updateAuthServiceAndCleanUrl(
   });
 
   // Create a URL object with the current location
-  const urlObj = new URL(window.location.origin + window.location.pathname + location.search);
+  const urlObj = new URL(
+    window.location.origin + window.location.pathname + location.search + (location.hash ?? '')
+  );
 
   // Remove the token from the URL object
-  urlObj.searchParams.delete('token');
+  for (const key of Array.from(urlObj.searchParams.keys())) {
+    if (key.toLowerCase() === 'token') {
+      urlObj.searchParams.delete(key);
+    }
+  }
   const cleanUrl = urlObj.toString();
 
   // Update the browser's history without the token
   if (window.history && window.history.replaceState) {
-    window.history.replaceState(null, '', cleanUrl);
+    window.history.replaceState(window.history.state, '', cleanUrl);
   }
 }

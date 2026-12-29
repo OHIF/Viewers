@@ -1,0 +1,27 @@
+// Two time points of one series, side by side.
+{
+  "global": {
+    "hangingProtocols.@acme/compare": {
+      "id": "@acme/compare",
+      "protocolMatchingRules": [],
+      "displaySetSelectors": { "current": {}, "prior": {} },
+      "stages": [
+        {
+          "viewports": [
+            {
+              "viewportOptions": { "viewportType": "planar", "toolGroupId": "default" },
+              "displaySets": [{ "id": "current" }]
+            },
+            {
+              "viewportOptions": {
+                "viewportType": "planar",
+                "orientation": "axial"
+              },
+              "displaySets": [{ "id": "prior" }]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

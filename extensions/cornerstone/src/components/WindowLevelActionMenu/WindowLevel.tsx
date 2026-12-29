@@ -1,97 +1,107 @@
 import React, { ReactElement, useEffect, useRef, useState } from 'react';
 import { AllInOneMenu, ScrollArea, Switch, Tabs, TabsList, TabsTrigger } from '@ohif/ui-next';
 import { useViewportRendering } from '../../hooks/useViewportRendering';
-import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
-import { WindowLevelPreset } from '../../types/WindowLevel';
+import { hasSUVScale, windowLevelPresetRange } from '../../utils/windowLevelPresetRange';
+import type { WindowLevelPreset } from '../../types/WindowLevel';
+import { updateLayerAppearance } from '../../utils/updateLayerAppearance';
 import { useTranslation } from 'react-i18next';
+
+type VOIRange = { lower: number; upper: number };
+/** The layer whose window a preview changed, and its window override before. */
+type Preview = {
+  current: {
+    viewport: Parameters<typeof updateLayerAppearance>[0];
+    displaySetUID: string;
+    voiRange?: VOIRange;
+  } | null;
+};
+
+/** Gives the previewed layer its window back; no range removes the override. */
+function restorePreview({ current: before }: Preview) {
+  if (before) {
+    updateLayerAppearance(before.viewport, before.displaySetUID, { voiRange: before.voiRange });
+  }
+}
+
+function endPreview(preview: Preview) {
+  restorePreview(preview);
+  preview.current = null;
+}
 
 export function WindowLevel({ viewportId }: { viewportId?: string } = {}): ReactElement<any> {
   const { t } = useTranslation('WindowLevelActionMenu');
-  const { viewportDisplaySets, foregroundDisplaySets } = useViewportDisplaySets(viewportId);
-  // Default the active tab to the foreground layer (e.g. the PT in a PET/CT
-  // fusion), matching the other window-level controls, instead of the grayscale
-  // background (CT) at index 0. The CT/PT tabs still let the user switch.
-  const defaultDisplaySetUID =
-    foregroundDisplaySets?.length > 0
-      ? foregroundDisplaySets[foregroundDisplaySets.length - 1].displaySetInstanceUID
-      : viewportDisplaySets?.[0]?.displaySetInstanceUID;
-  const [activeDisplaySetUID, setActiveDisplaySetUID] = useState<string | undefined>(
-    defaultDisplaySetUID
-  );
-  // Tracks whether the user has explicitly picked a tab, so the foreground-default
-  // sync below stops overriding their choice.
-  const userSelectedRef = useRef(false);
+  // The image layers of the pane that have presets for their modality, source first.
+  const { allWindowLevelPresets: layers } = useViewportRendering(viewportId);
+  const [pickedDisplaySetUID, setPickedDisplaySetUID] = useState<string>();
+  // The tab the reader picked while the pane still shows that layer, else the
+  // top layer, such as the PT over a CT. After the pane changes its display sets
+  // the menu never writes to a layer that is no longer drawn.
+  const activeDisplaySetUID = (
+    layers.find(layer => layer.displaySetInstanceUID === pickedDisplaySetUID) ?? layers.at(-1)
+  )?.displaySetInstanceUID;
 
-  // Adopt the foreground default if the display sets resolve after first render
-  // (and the user has not picked a tab yet). This must re-sync even when the
-  // initial render already seeded `activeDisplaySetUID` with the CT fallback
-  // (because `foregroundDisplaySets` was still empty at mount) — otherwise the
-  // tab stays pinned to CT once the foreground (PT) layer resolves.
-  useEffect(() => {
-    // If the active tab's display set is no longer in the viewport (e.g. the
-    // viewport switched to a different study/series), drop the now-stale
-    // selection — including a user pick — so it re-defaults instead of leaving an
-    // invalid UID that later fails validateActiveDisplaySet.
-    const activeStillPresent = viewportDisplaySets?.some(
-      ds => ds.displaySetInstanceUID === activeDisplaySetUID
-    );
-    if (activeDisplaySetUID && viewportDisplaySets?.length && !activeStillPresent) {
-      userSelectedRef.current = false;
-      setActiveDisplaySetUID(defaultDisplaySetUID);
-      return;
-    }
-
-    if (
-      !userSelectedRef.current &&
-      defaultDisplaySetUID &&
-      activeDisplaySetUID !== defaultDisplaySetUID
-    ) {
-      setActiveDisplaySetUID(defaultDisplaySetUID);
-    }
-  }, [activeDisplaySetUID, defaultDisplaySetUID, viewportDisplaySets]);
-
-  // Use the hook with the active display set
-  const { windowLevelPresets, setWindowLevel } = useViewportRendering(viewportId, {
-    displaySetInstanceUID: activeDisplaySetUID,
-  });
+  const { viewport, viewportDisplaySets, windowLevelPresets, setVOIRange, VOILUTFunction } =
+    useViewportRendering(viewportId, {
+      displaySetInstanceUID: activeDisplaySetUID,
+    });
 
   const [showPreview, setShowPreview] = useState(false);
-  const [prePreviewPreset, setPrePreviewPreset] = useState<WindowLevelPreset | null>(null);
-  const [currentPreset, setCurrentPreset] = useState<WindowLevelPreset | null>(null);
+  // The window before the pointer previewed the first preset, given back when it
+  // leaves the presets. A ref, because the pointer leaves one preset and enters
+  // the next in the same event, before a render.
+  const beforePreview = useRef<Preview['current']>(null);
+  // A preview still shown when the menu closes, as on Escape, is given back.
+  useEffect(() => () => endPreview(beforePreview), []);
 
-  // Reset presets when active display set changes
-  useEffect(() => {
-    setCurrentPreset(null);
-    setPrePreviewPreset(null);
-  }, [activeDisplaySetUID]);
+  const layer = viewportDisplaySets.find(ds => ds.displaySetInstanceUID === activeDisplaySetUID);
+  const suv = layer?.Modality === 'PT' && hasSUVScale(layer.imageIds?.[0]);
+  const presets = Object.values<WindowLevelPreset>(windowLevelPresets).filter(
+    preset => !preset.requiresSUV || suv
+  );
+  const applyPreset = (preset: WindowLevelPreset) => {
+    const range = windowLevelPresetRange(preset, VOILUTFunction);
+    if (range) {
+      setVOIRange(range);
+    }
+  };
 
-  // Handle applying window level preset
-  const handleSetWindowLevel = (preset: WindowLevelPreset, immediate = false) => {
-    setWindowLevel({
-      windowWidth: Number(preset.window),
-      windowCenter: Number(preset.level),
-      immediate,
-    });
+  const startPreview = (preset: WindowLevelPreset) => {
+    if (!beforePreview.current && viewport && activeDisplaySetUID) {
+      const voiRange = viewport.getDisplaySetAppearance(activeDisplaySetUID)?.voiRange;
+      beforePreview.current = {
+        viewport,
+        displaySetUID: activeDisplaySetUID,
+        voiRange: voiRange && { ...voiRange },
+      };
+    }
+    applyPreset(preset);
+  };
+
+  const setPreview = (preview: boolean) => {
+    setShowPreview(preview);
+    if (!preview) {
+      endPreview(beforePreview);
+    }
   };
 
   return (
     <>
-      {viewportDisplaySets && viewportDisplaySets.length > 1 && (
+      {layers.length > 1 && (
         <div className="flex h-8 w-full flex-shrink-0 items-center justify-center px-2 text-base">
           <Tabs
             value={activeDisplaySetUID}
             onValueChange={displaySetUID => {
-              userSelectedRef.current = true;
-              setActiveDisplaySetUID(displaySetUID);
+              endPreview(beforePreview);
+              setPickedDisplaySetUID(displaySetUID);
             }}
           >
             <TabsList>
-              {viewportDisplaySets.map(ds => (
+              {layers.map(layer => (
                 <TabsTrigger
-                  key={ds.displaySetInstanceUID}
-                  value={ds.displaySetInstanceUID}
+                  key={layer.displaySetInstanceUID}
+                  value={layer.displaySetInstanceUID}
                 >
-                  {ds.Modality}
+                  {layer.modality}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -101,20 +111,13 @@ export function WindowLevel({ viewportId }: { viewportId?: string } = {}): React
 
       <div
         className="hover:bg-accent flex h-8 w-full flex-shrink-0 cursor-pointer items-center px-2 text-base hover:rounded"
-        onClick={() => setShowPreview(!showPreview)}
+        onClick={() => setPreview(!showPreview)}
       >
         <span className="flex-shrink-0">{t('Preview in viewport')}</span>
         <Switch
           className="ml-auto flex-shrink-0"
           checked={showPreview}
-          onCheckedChange={checked => {
-            setShowPreview(checked);
-
-            // When turning off preview, restore the current preset if one exists
-            if (!checked && currentPreset) {
-              handleSetWindowLevel(currentPreset, true);
-            }
-          }}
+          onCheckedChange={setPreview}
         />
       </div>
 
@@ -122,31 +125,31 @@ export function WindowLevel({ viewportId }: { viewportId?: string } = {}): React
 
       <div className="h-[175px] flex-grow">
         <ScrollArea className="h-full w-full">
-          <div className="p-1">
-            {windowLevelPresets.map((preset, index) => (
+          <div
+            className="p-1"
+            onMouseLeave={() => endPreview(beforePreview)}
+          >
+            {presets.map((preset, index) => (
               <AllInOneMenu.Item
                 key={index}
                 label={t(preset.description)}
-                secondaryLabel={`${preset.window} / ${preset.level}`}
+                secondaryLabel={
+                  preset.voiRange
+                    ? [preset.voiRange.lower, preset.voiRange.upper].join(' – ')
+                    : `${preset.window} / ${preset.level}`
+                }
                 useIconSpace={false}
                 onClick={() => {
-                  setCurrentPreset(preset);
-                  handleSetWindowLevel(preset, true);
-                  setPrePreviewPreset(null);
+                  applyPreset(preset);
+                  // The clicked preset stays when the pointer leaves.
+                  beforePreview.current = null;
                 }}
                 onMouseEnter={() => {
                   if (showPreview) {
-                    if (!prePreviewPreset) {
-                      setPrePreviewPreset(currentPreset || preset);
-                    }
-                    handleSetWindowLevel(preset, true);
+                    startPreview(preset);
                   }
                 }}
-                onMouseLeave={() => {
-                  if (showPreview && prePreviewPreset) {
-                    handleSetWindowLevel(prePreviewPreset, true);
-                  }
-                }}
+                onMouseLeave={() => restorePreview(beforePreview)}
               />
             ))}
           </div>

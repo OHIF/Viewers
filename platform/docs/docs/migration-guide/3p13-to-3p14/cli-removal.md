@@ -46,7 +46,7 @@ An extension or mode scaffolded by the old CLI will not build or load as-is
 under the current contract. The mechanical rewrites are done for you by
 `pnpm create ohif migrate ./path-to-your-plugin --dry-run`, and the deep,
 item-by-item walkthrough — with the CLI-era template quoted verbatim — lives in
-**[CLI-era extension → 2026 plugin contract](../cli-era-extensions.md)**. The
+**[CLI-era extension → 2026 plugin contract](./cli-era-extensions.md)**. The
 short version:
 
 1. **Broken `dev` script.** The extension template's `"dev"` pointed at
@@ -94,8 +94,8 @@ short version:
 
 For the reasoning behind each rewrite — the duplicate `output.library` key, the
 externals before/after, and the `package.json` shape — read the full
-[porting guide](../cli-era-extensions.md).
+[porting guide](./cli-era-extensions.md).
 
 If your customizations live inside a fork of the Viewers repo rather than in a
-standalone extension, see the [De-forking guide](../deforking.md) for moving
+standalone extension, see the [De-forking guide](./deforking.md) for moving
 them out into a plugin you register through `pluginConfig.json`.

@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import { ViewportActionCorners, IconPresentationProvider, ToolButton } from '@ohif/ui-next';
-import { Toolbar } from '@ohif/extension-default/src/Toolbar/Toolbar';
-import { ButtonLocation } from '@ohif/core/src/services/ToolBarService/ToolbarService';
+import { Toolbar } from '@ohif/extension-default';
+import { ButtonLocation } from '@ohif/core';
 import { useViewportHover } from '../hooks';
 import FidelityIndicator from './FidelityIndicator';
 

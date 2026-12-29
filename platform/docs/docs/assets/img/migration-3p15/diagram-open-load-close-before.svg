@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-open-load-close-before-title diagram-open-load-close-before-desc">
+  <title id="diagram-open-load-close-before-title">OHIF 3.14 asks a question when a SEG opens and has no Close button</title>
+  <desc id="diagram-open-load-close-before-desc">Three states of a layout with two viewports, CT 1 and CT 2. The user opens a SEG in the left viewport. OHIF 3.14 shows it in a SEG viewport under the question "Do you want to open this Segmentation?" with No and Yes. After Yes the SEG is loaded and shows only in the left viewport. In an MPR layout it shows in all planes. After No it stays a SEG viewport, and there is no Close button. An RTSTRUCT asks the same question. A measurement SR asks whether to continue tracking.</desc>
+  <defs>
+    <g id="ct">
+      <path d="M34 121H162" stroke="#26313d" stroke-width="2"/>
+      <ellipse cx="98" cy="72" rx="76" ry="44" fill="#4f5a66" stroke="#a3aebb" stroke-width="2"/>
+      <ellipse cx="66" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <ellipse cx="130" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <path d="M58 60l-9 14M74 62l7 16M122 76l-8 10M138 76l9 9" stroke="#26313d" stroke-width="1.2" fill="none"/>
+      <ellipse cx="98" cy="76" rx="13" ry="20" fill="#87929e"/>
+      <circle cx="105" cy="51" r="5" fill="#a6b0bb"/>
+      <circle cx="98" cy="106" r="7" fill="#e8edf2"/>
+      <circle cx="136" cy="58" r="4.5" fill="#a6b0bb"/>
+    </g>
+    <path id="mk" d="M58 44C70 40 84 46 86 62S82 94 68 94 46 84 46 70 50 47 58 44Z" fill="#26d08a" fill-opacity=".5" stroke="#7af2b3" stroke-width="2"/>
+  </defs>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <rect x="16" y="16" width="46" height="24" rx="12" fill="#2e1c22" stroke="#c95d44"/><text x="39" y="33" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">3.14</text>
+    <text x="74" y="34" font-size="17.5" font-weight="700">The viewer asks first</text>
+
+    <text x="109" y="77" font-size="15" font-weight="700" text-anchor="middle">Two series</text>
+    <rect x="16" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#5acce6" stroke-width="1.8"/><g transform="translate(16.8 103) scale(.458)"><use href="#ct"/></g><text x="23" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 1</text><rect x="111" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#2b4566" stroke-width="1"/><g transform="translate(111.8 103) scale(.458)"><use href="#ct"/></g><text x="118" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 2</text>
+    <text x="340" y="77" font-size="15" font-weight="700" text-anchor="middle">SEG opened</text>
+    <rect x="247" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#f08060" stroke-width="1.8"/><g transform="translate(247.8 103) scale(.458)"><use href="#ct"/><use href="#mk"/></g><rect x="342" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#2b4566" stroke-width="1"/><g transform="translate(342.8 103) scale(.458)"><use href="#ct"/></g><text x="349" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 2</text><rect x="251" y="90" width="83" height="15" rx="3" fill="#2e1c22" stroke="#c95d44"/><rect x="291" y="94" width="17" height="7" rx="2" fill="#c95d44" fill-opacity=".55"/><rect x="312" y="94" width="17" height="7" rx="2" fill="#f08060"/>
+    <text x="571" y="77" font-size="15" font-weight="700" text-anchor="middle">SEG loaded</text>
+    <rect x="478" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#5acce6" stroke-width="1.8"/><g transform="translate(478.8 103) scale(.458)"><use href="#ct"/><use href="#mk"/></g><text x="485" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 1</text><rect x="573" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#2b4566" stroke-width="1"/><g transform="translate(573.8 103) scale(.458)"><use href="#ct"/></g><text x="580" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 2</text>
+    <path d="M207 127.0H235" stroke="#5acce6" stroke-width="2.2"/><path d="M234 121.0L242.5 127.0L234 133.0Z" fill="#5acce6"/><text x="224" y="116.0" font-size="14" font-weight="700" text-anchor="middle" fill="#5acce6">Open</text>
+    <path d="M438 127.0H466" stroke="#5acce6" stroke-width="2.2"/><path d="M465 121.0L473.5 127.0L465 133.0Z" fill="#5acce6"/><text x="455" y="116.0" font-size="14" font-weight="700" text-anchor="middle" fill="#5acce6">Yes</text>
+
+    <!-- the question, enlarged -->
+    <path d="M292.5 169V202" stroke="#c95d44" stroke-width="2"/>
+    <rect x="194" y="202" width="292" height="70" rx="10" fill="#2e1c22" stroke="#c95d44" stroke-width="1.5"/>
+    <text x="340" y="225" font-size="14" font-weight="600" text-anchor="middle">Do you want to open this Segmentation?</text>
+    <rect x="272" y="237" width="60" height="25" rx="6" fill="#0f1b2d" stroke="#c95d44"/>
+    <text x="302" y="254.3" font-size="14" text-anchor="middle">No</text>
+    <rect x="348" y="237" width="60" height="25" rx="6" fill="#c95d44"/>
+    <text x="378" y="254.3" font-size="14" font-weight="700" text-anchor="middle">Yes</text>
+
+    <!-- No -->
+    <path d="M194 237H184" stroke="#f08060" stroke-width="2.2"/>
+    <path d="M185 231L176.500 237L185 243Z" fill="#f08060"/>
+    <text x="16" y="219" font-size="14.5" font-weight="700" fill="#f08060">No</text>
+    <text x="16" y="239" font-size="13.5">Stays a SEG viewport</text>
+    <text x="16" y="258" font-size="13.5" fill="#f08060">No Close button</text>
+
+    <!-- Yes -->
+    <text x="500" y="199" font-size="14" font-weight="700">Side by side</text>
+    <text x="500" y="217" font-size="13.5" fill="#f08060">in this viewport only</text>
+    <text x="500" y="243" font-size="14" font-weight="700">MPR</text>
+    <text x="500" y="261" font-size="13.5" fill="#8ea8c9">in all planes</text>
+
+    <rect x="16" y="288" width="648" height="36" rx="10" fill="#16263d" stroke="#2b4566"/>
+    <text x="340" y="311" font-size="14" text-anchor="middle" fill="#8ea8c9">An RTSTRUCT asks the same question. An SR asks whether to continue tracking.</text>
+  </g>
+</svg>

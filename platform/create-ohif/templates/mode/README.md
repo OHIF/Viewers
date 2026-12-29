@@ -53,6 +53,43 @@ Publish this package, then in an OHIF Viewers checkout run:
 pnpm plugin add {{name}}
 ```
 
+## Typed OHIF APIs (optional)
+
+This package type-checks without any `@ohif/*` install, so `servicesManager` and the services are
+untyped. To type them, add the host's packages, and React's types, as exact devDependencies. They
+are types only: the build leaves them to the host, and `dist/index.umd.js` does not change.
+
+```bash
+OHIF=x.y.z  # the @ohif/core version of the viewer you deploy to
+pnpm add -D -E @ohif/core@$OHIF @ohif/ui-next@$OHIF @ohif/extension-default@$OHIF @ohif/extension-cornerstone@$OHIF @types/react@19.2.17
+# Cornerstone3D at the version that @ohif/core pins
+CS=$(node -p "require('@ohif/core/package.json').peerDependencies['@cornerstonejs/core']")
+pnpm add -D -E @cornerstonejs/core@$CS @cornerstonejs/tools@$CS @cornerstonejs/metadata@$CS @cornerstonejs/utils@$CS
+```
+
+Then add `src/ohif.d.ts`, which puts the services of `@ohif/extension-cornerstone` on
+`servicesManager.services` in every file, and type the host objects with the global `withAppTypes`:
+
+```ts
+// src/ohif.d.ts
+import type {} from '@ohif/extension-cornerstone/types';
+```
+
+```ts
+// src/index.ts, in modeFactory
+onModeEnter: ({ servicesManager, extensionManager }: withAppTypes) => {
+  const { toolbarService, toolGroupService } = servicesManager.services;
+  // ...
+},
+```
+
+- Use the host's exact versions. Another Cornerstone3D version is a second copy whose types do not
+  match the ones the services return.
+- `autoInstallPeers: false` stays: these packages are what the types need.
+- Import host packages by their bare name. A subpath such as `@cornerstonejs/core/utilities` has
+  no host global, and in directory mode it resolves to these local copies (see
+  [Develop Out-of-Tree](https://docs.ohif.org/development/out-of-tree#typed-ohif-apis-optional)).
+
 ## Publishing
 
 ```bash

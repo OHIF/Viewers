@@ -1,9 +1,7 @@
 import { vec3 } from 'gl-matrix';
-import toNumber from '@ohif/core/src/utils/toNumber';
-import { _getPerpendicularDistance } from '@ohif/core/src/utils/isDisplaySetReconstructable';
 import { utils } from '@ohif/core';
 
-const { calculateScanAxisNormal } = utils;
+const { calculateScanAxisNormal, toNumber } = utils;
 
 /**
  * Checks if there is a position shift between consecutive frames
@@ -52,7 +50,7 @@ export default function areAllImagePositionsEqual(instances: Array<any>): boolea
   }
 
   const averageSpacingBetweenFrames =
-    _getPerpendicularDistance(firstImagePositionPatient, lastIpp) / (instances.length - 1);
+    vec3.distance(firstImagePositionPatient, lastIpp) / (instances.length - 1);
 
   let previousImagePositionPatient = firstImagePositionPatient;
   for (let i = 1; i < instances.length; i++) {

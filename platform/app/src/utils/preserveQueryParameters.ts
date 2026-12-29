@@ -1,4 +1,4 @@
-import type CustomizationService from '@ohif/core/src/services/CustomizationService';
+import type { CustomizationService } from '@ohif/core';
 
 /**
  * Keys preserved when navigating between worklist and viewer modes.
@@ -14,7 +14,7 @@ export const preserveKeys = [
   'customization',
   'theme',
   'debug',
-  'useNextViewports',
+  'renderBackend',
 ];
 
 function preserveKey(query: URLSearchParams, current: URLSearchParams, key: string) {
@@ -26,7 +26,7 @@ function preserveKey(query: URLSearchParams, current: URLSearchParams, key: stri
   }
 }
 
-function getPreserveKeys(customizationService?: CustomizationService): string[] {
+function getPreserveKeys(customizationService?: Pick<CustomizationService, 'getValue'>): string[] {
   const customKeys = customizationService?.getValue?.(PRESERVE_CUSTOMIZATION_KEYS_KEY, []) || [];
   if (!customKeys?.length) {
     return preserveKeys;
@@ -37,7 +37,7 @@ function getPreserveKeys(customizationService?: CustomizationService): string[] 
 
 export function preserveQueryParameters(
   query: URLSearchParams,
-  customizationService?: CustomizationService,
+  customizationService?: Pick<CustomizationService, 'getValue'>,
   current: URLSearchParams = new URLSearchParams(window.location.search)
 ): void {
   for (const key of getPreserveKeys(customizationService)) {
@@ -47,7 +47,7 @@ export function preserveQueryParameters(
 
 export function preserveQueryStrings(
   query: Record<string, string | string[]>,
-  customizationService?: CustomizationService,
+  customizationService?: Pick<CustomizationService, 'getValue'>,
   current: URLSearchParams = new URLSearchParams(window.location.search)
 ): void {
   for (const key of getPreserveKeys(customizationService)) {

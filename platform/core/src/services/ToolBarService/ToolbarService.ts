@@ -1,8 +1,13 @@
 import { CommandsManager } from '../../classes';
-import { ExtensionManager } from '../../extensions';
+import type { ExtensionManager } from '../../extensions';
+import MODULE_TYPES from '../../extensions/MODULE_TYPES';
 import { PubSubService } from '../_shared/pubSubServiceInterface';
 import type { RunCommand } from '../../types/Command';
-import { Button, ButtonOptions, ButtonProps, EvaluateFunction, EvaluatePublic } from './types';
+import { Button, ButtonProps, EvaluateFunction, EvaluatePublic } from './types';
+
+type EventSource =
+  | Pick<PubSubService, 'subscribe'>
+  | Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 
 const EVENTS = {
   TOOL_BAR_MODIFIED: 'event::toolBarService:toolBarModified',
@@ -110,7 +115,8 @@ export default class ToolbarService extends PubSubService {
   _extensionManager: ExtensionManager;
   _servicesManager: AppTypes.ServicesManager;
   _evaluateFunction: Record<string, EvaluateFunction> = {};
-  _serviceSubscriptions = [];
+  private readonly refreshEvents = new Map<EventSource, Set<string>>();
+  private modeActive = false;
 
   constructor(
     commandsManager: CommandsManager,
@@ -124,16 +130,51 @@ export default class ToolbarService extends PubSubService {
   }
 
   public reset(): void {
-    // this.unsubscriptions.forEach(unsub => unsub());
-    this.state = {
-      buttons: {},
-      buttonSections: {},
-    };
-    this.unsubscriptions = [];
+    this.state = { buttons: {}, buttonSections: {} };
   }
 
   public onModeEnter(): void {
+    this.onModeExit();
+    this.modeActive = true;
+    for (const [source, events] of this.refreshEvents) {
+      events.forEach(event => this.listenForRefresh(source, event));
+    }
+
+    const grid = this._servicesManager.services.viewportGridService;
+    if (grid) {
+      for (const event of [grid.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED, grid.EVENTS.VIEWPORTS_READY]) {
+        const { unsubscribe } = grid.subscribe(event, (data?: { viewportId?: string }) => {
+          this.runButtonListeners(event, data?.viewportId ?? grid.getActiveViewportId());
+        });
+        this.unsubscriptions.push(unsubscribe);
+      }
+    }
+  }
+
+  public onModeExit(): void {
+    this.modeActive = false;
+    for (const unsubscribe of this.unsubscriptions.splice(0)) {
+      unsubscribe();
+    }
     this.reset();
+  }
+
+  /** Read current buttons at dispatch time so removal and replacement take effect immediately. */
+  private runButtonListeners(event: string, viewportId: string): void {
+    const commands = new Map<string, RunCommand>();
+    const collect = ({ listeners, items }: ButtonProps) => {
+      const command = listeners?.[event];
+      if (command) {
+        commands.set(JSON.stringify(command), command);
+      }
+      items?.forEach(collect);
+    };
+    for (const button of Object.values(this.state.buttons)) {
+      collect(button.props);
+    }
+    for (const command of commands.values()) {
+      this._commandsManager.run(command, { viewportId });
+    }
   }
 
   /**
@@ -146,27 +187,32 @@ export default class ToolbarService extends PubSubService {
     this._evaluateFunction[name] = handler;
   }
 
-  /**
-   * Registers a service and its event to listen for updates and refreshes the toolbar state when the event is triggered.
-   * @param service - The service to register.
-   * @param event - The event to listen for.
-   */
-  public registerEventForToolbarUpdate(service, events) {
-    const { viewportGridService } = this._servicesManager.services;
-    const callback = () => {
-      const viewportId = viewportGridService.getActiveViewportId();
+  /** Register a refresh trigger once. Listen only while the mode is mounted. */
+  public registerEventForToolbarUpdate(source: EventSource, events: string[]): void {
+    const registered = this.refreshEvents.get(source) ?? new Set<string>();
+    this.refreshEvents.set(source, registered);
+    for (const event of events) {
+      if (registered.has(event)) {
+        continue;
+      }
+      registered.add(event);
+      if (this.modeActive) {
+        this.listenForRefresh(source, event);
+      }
+    }
+  }
+
+  private listenForRefresh(source: EventSource, event: string): void {
+    const refresh = () => {
+      const viewportId = this._servicesManager.services.viewportGridService.getActiveViewportId();
       this.refreshToolbarState({ viewportId });
     };
-
-    const unsubscriptions = events.map(event => {
-      if (service.subscribe) {
-        return service.subscribe(event, callback);
-      } else if (service.addEventListener) {
-        return service.addEventListener(event, callback);
-      }
-    });
-
-    unsubscriptions.forEach(unsub => this._serviceSubscriptions.push(unsub));
+    if ('subscribe' in source) {
+      this.unsubscriptions.push(source.subscribe(event, refresh).unsubscribe);
+    } else {
+      source.addEventListener(event, refresh);
+      this.unsubscriptions.push(() => source.removeEventListener(event, refresh));
+    }
   }
 
   /**
@@ -199,7 +245,7 @@ export default class ToolbarService extends PubSubService {
     buttons.forEach(button => {
       if (replace || !this.state.buttons[button.id]) {
         if (!button.props) {
-          button.props = {} as ButtonProps;
+          button.props = {};
         }
 
         // if button section is true as boolean, we assign the id of the button to the buttonSection
@@ -348,9 +394,9 @@ export default class ToolbarService extends PubSubService {
         return;
       }
 
-      const hasSection = (button.props as NestedButtonProps)?.buttonSection;
+      const section = button.props?.buttonSection;
 
-      if (!hasSection) {
+      if (!section) {
         this.handleEvaluate(button.props);
         const buttonProps = button.props as ButtonProps;
 
@@ -362,7 +408,7 @@ export default class ToolbarService extends PubSubService {
 
         updatedIds.add(button.id);
       } else {
-        let buttonProps = button.props as NestedButtonProps;
+        let buttonProps = button.props;
         const { evaluate: groupEvaluate } = buttonProps;
         const groupEvaluated =
           typeof groupEvaluate === 'function'
@@ -375,7 +421,7 @@ export default class ToolbarService extends PubSubService {
           disabledText: groupEvaluated?.disabledText ?? buttonProps.disabledText,
         };
 
-        const toolButtonIds = this.state.buttonSections[buttonProps.buttonSection];
+        const toolButtonIds = this.state.buttonSections[section === true ? button.id : section];
 
         if (!toolButtonIds) {
           return;
@@ -469,7 +515,7 @@ export default class ToolbarService extends PubSubService {
   }
 
   _getButtonUITypes() {
-    const registeredToolbarModules = this._extensionManager.modules['toolbarModule'];
+    const registeredToolbarModules = this._extensionManager.getModulesByType(MODULE_TYPES.TOOLBAR);
 
     if (!Array.isArray(registeredToolbarModules)) {
       return {};
@@ -580,7 +626,7 @@ export default class ToolbarService extends PubSubService {
     const buttonType = buttonTypes[uiType];
 
     if (!btn.component) {
-      btn.component = buttonType.defaultComponent;
+      btn.component = buttonType?.defaultComponent;
     }
 
     if (!buttonType && !btn.component) {
@@ -600,10 +646,13 @@ export default class ToolbarService extends PubSubService {
      * would retain the previous wrapper, and each refresh would add one link to a
      * chain that `state.buttons` keeps alive.
      */
-    const createEnhancedOptions = (owner: { options?: ButtonOptions | ButtonOptions[] }) => {
-      const optionsToUse = Array.isArray(owner.options) ? owner.options : [owner.options];
-
-      return optionsToUse.map(option => {
+    const createEnhancedOptions = (owner: ButtonProps) => {
+      // A module resolves to a component. Its arity is unrelated to the list
+      // of options whose handlers we bind here.
+      if (!Array.isArray(owner.options)) {
+        return owner.options;
+      }
+      return owner.options.map(option => {
         if (typeof option.optionComponent === 'function') {
           return option;
         }
@@ -612,7 +661,10 @@ export default class ToolbarService extends PubSubService {
         return {
           ...option,
           onChange: value => {
-            const options = owner.options as ButtonOptions[];
+            const options = owner.options;
+            if (!Array.isArray(options)) {
+              return;
+            }
             const liveOption = options.find(opt => opt.id === optionId);
             if (!liveOption) {
               return;
@@ -642,8 +694,8 @@ export default class ToolbarService extends PubSubService {
       });
     };
 
-    if ((componentProps as NestedButtonProps)?.items?.length) {
-      const { items = [] } = componentProps as NestedButtonProps;
+    if (componentProps?.items?.length) {
+      const { items = [] } = componentProps;
 
       items.forEach(item => {
         if (!item.options) {
@@ -651,12 +703,8 @@ export default class ToolbarService extends PubSubService {
         }
         item.options = createEnhancedOptions(item);
       });
-    } else if ((componentProps as ButtonProps).options?.length) {
-      (componentProps as ButtonProps).options = createEnhancedOptions(
-        componentProps as ButtonProps
-      );
-    } else if ((componentProps as ButtonProps).optionComponent) {
-      (componentProps as ButtonProps).optionComponent = options.optionComponent;
+    } else if (Array.isArray(componentProps.options)) {
+      componentProps.options = createEnhancedOptions(componentProps);
     }
 
     return {
@@ -731,7 +779,7 @@ export default class ToolbarService extends PubSubService {
         // had at least one disabled button, so we need to disable the button
         const hasDisabledButton = results?.some(result => result.disabled);
 
-        const mergedResult = results.reduce((acc, result) => {
+        const mergedResult = results.reduce<ReturnType<EvaluateFunction>>((acc, result) => {
           return {
             ...acc,
             ...result,
@@ -847,6 +895,7 @@ export default class ToolbarService extends PubSubService {
    * @returns The option with the specified ID.
    */
   public getOptionById(button: Button, optionId: string) {
-    return button.props.options?.find(option => option.id === optionId);
+    const { options } = button.props;
+    return Array.isArray(options) ? options.find(option => option.id === optionId) : undefined;
   }
 }

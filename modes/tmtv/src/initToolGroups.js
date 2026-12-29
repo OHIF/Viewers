@@ -1,4 +1,4 @@
-import { toolGroupIds } from '@ohif/extension-tmtv';
+import { toolGroupIds, fusionPETMeasurementTargets } from '@ohif/extension-tmtv';
 
 import { MIN_SEGMENTATION_DRAWING_RADIUS, MAX_SEGMENTATION_DRAWING_RADIUS } from './constants';
 
@@ -150,7 +150,15 @@ function _initToolGroups(toolNames, Enums, toolGroupService, commandsManager) {
     enabled: tools.enabled,
     disabled: tools.disabled,
   });
-  toolGroupService.createToolGroupAndAddTools(toolGroupIds.Fusion, tools);
+  // An ellipse on the fusion measures the PET, not the CT that is its source.
+  toolGroupService.createToolGroupAndAddTools(toolGroupIds.Fusion, {
+    ...tools,
+    passive: tools.passive.map(tool =>
+      tool.toolName === toolNames.EllipticalROI
+        ? { ...tool, configuration: { ...tool.configuration, ...fusionPETMeasurementTargets } }
+        : tool
+    ),
+  });
   toolGroupService.createToolGroupAndAddTools(toolGroupIds.default, tools);
 
   const mipTools = {

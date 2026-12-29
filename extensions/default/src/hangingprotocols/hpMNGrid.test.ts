@@ -6,11 +6,12 @@ const displaySet = (displaySetInstanceUID: string, attributes: Record<string, un
   ...study,
   SeriesInstanceUID: displaySetInstanceUID,
   displaySetInstanceUID,
+  instances: [],
   ...attributes,
 });
 
 // Runs mnGrid with no stage, as the URL route does without a stageid.
-function run(displaySets: Record<string, unknown>[]) {
+function run(displaySets: ReturnType<typeof displaySet>[]) {
   const service = new HangingProtocolService(
     { run: jest.fn() } as never,
     {
@@ -30,7 +31,7 @@ function run(displaySets: Record<string, unknown>[]) {
   return service;
 }
 
-function hang(displaySets: Record<string, unknown>[]) {
+function hang(displaySets: ReturnType<typeof displaySet>[]) {
   const { stage, viewportMatchDetails } = run(displaySets).getActiveProtocol();
   const shown = [...viewportMatchDetails.values()].map(
     details => details.displaySetsInfo[0]?.displaySetInstanceUID
@@ -80,7 +81,7 @@ describe('hpMN', () => {
       displaySet(id, { Modality: 'CT', numImageFrames: 100 })
     );
     const service = run(images);
-    // reuseCachedLayouts stores the user's ct3 in viewport 0 of the 3x1 under this key
+    // The protocol history stores the user's ct3 in viewport 0 of the 3x1 under this key
     const [viewport0] = service.getActiveProtocol().stage.viewports;
     const key = service.getDisplaySetSelectorMapKey('study', viewport0.displaySets[0]);
 

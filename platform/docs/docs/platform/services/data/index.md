@@ -21,6 +21,8 @@ We maintain the following non-ui Services:
 - [Hanging Protocol Service](../data/HangingProtocolService.md)
 - [Toolbar Service](./ToolbarService.md)
 - [Measurement Service](../data/MeasurementService.md)
+- [Segmentation Service](../data/SegmentationService.md)
+- [Cornerstone Viewport Service](../data/CornerstoneViewportService.md)
 - [Customization Service](./../customization-service/customizationService.md)
 - [Panel Service](../data/PanelService.md)
 - [Viewed Data Service](../data/ViewedDataService.md)

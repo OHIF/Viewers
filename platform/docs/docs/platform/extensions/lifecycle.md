@@ -85,29 +85,28 @@ export default {
 If an extension defines the `onModeEnter` lifecycle hook, it is called when a
 new mode is enters, or a mode's data or datasource is switched.
 
-For instance, in DICOM structured report extension (`dicom-sr`), we are using
-`onModeEnter` to re-create the displaySets after a new mode is entered.
+The display sets, the measurements and the segmentations of the previous mode
+are gone by then: each mode starts a new viewer session. For instance, in DICOM
+structured report extension (`dicom-sr`), we are using `onModeEnter` to start
+the session in which the reports load their measurements, and to add the report
+display tools to each planar tool group, also to the tool groups that a
+hanging protocol makes later.
 
 _Example `onModeEnter` hook implementation_
 
-```js
-export default {
-  id: '@ohif/extension-cornerstone-dicom-sr',
-
-  onModeEnter({ servicesManager }) {
-    const { DisplaySetService } = servicesManager.services;
-    const displaySetCache = DisplaySetService.getDisplaySetCache();
-
-    const srDisplaySets = displaySetCache.filter(
-      ds => ds.SOPClassHandlerId === SOPClassHandlerId
-    );
-
-    srDisplaySets.forEach(ds => {
-      // New mode route, allow SRs to be hydrated again
-      ds.isHydrated = false;
-    });
-  },
-};
+```js title="extensions/cornerstone-dicom-sr/src/onModeEnter.tsx (simplified)"
+export default function onModeEnter({ servicesManager, extensionManager }) {
+  getStructuredReportSession(servicesManager, extensionManager).start();
+  const { toolGroupService, cornerstoneViewportService } = servicesManager.services;
+  for (const viewportId of cornerstoneViewportService.getViewportIds()) {
+    installReportTools(servicesManager.services, viewportId);
+  }
+  const { unsubscribe } = toolGroupService.subscribe(
+    toolGroupService.EVENTS.VIEWPORT_ADDED,
+    ({ viewportId }) => installReportTools(servicesManager.services, viewportId)
+  );
+  subscriptions.set(servicesManager, unsubscribe);
+}
 ```
 
 ## onModeExit
@@ -116,6 +115,18 @@ If an extension defines the `onModeExit` lifecycle hook, it is called when
 navigating away from a mode. This hook can be used to clean up data tasks such
 as unregistering services, removing annotations that do not need to be
 persisted.
+
+OHIF calls each service's `onModeEnter` in registration order, then runs
+the extension hooks. On exit the extensions release their resources first.
+OHIF then runs the service hooks in reverse registration order, once per
+service instance even if it has aliases. Register dependencies before their
+consumers so that they stay available during cleanup. For example, tool
+groups disable their widgets before the rendering engine is destroyed.
+
+The `dicom-sr` extension ends its session there. The measurements of the reports
+that the route loaded leave the annotation store. The Cornerstone extension
+unloads every collection of annotations and segmentations, the protected ones
+included, and clears the undo history.
 
 _Example `onModeExit` hook implementation_
 

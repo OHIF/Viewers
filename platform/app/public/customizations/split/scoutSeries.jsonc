@@ -9,7 +9,6 @@
 // volume/stack rules and forms its own display set.
 //
 // How it works:
-//  - `requires` loads split/enableNewSplit first, turning the splitter on.
 //  - `displaySetRules` is the registry, keyed by rule id, so `$merge` adds the
 //    rule under its id. `displaySetRuleOrder` lists the rule ids in
 //    evaluation order, with first-match-wins per instance. `$spliceById` puts
@@ -34,7 +33,6 @@
 //
 // Load it with `?customization=split/scoutSeries`.
 {
-  "requires": ["split/enableNewSplit"],
   "global": {
     "useMetadataDisplaySet": {
       "displaySetRules": {

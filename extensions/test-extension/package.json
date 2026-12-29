@@ -30,6 +30,7 @@
   },
   "peerDependencies": {
     "@ohif/core": "workspace:*",
+    "@ohif/extension-cornerstone": "workspace:*",
     "dicom-parser": "1.8.21",
     "hammerjs": "2.0.8",
     "react": "19.2.7"

@@ -79,7 +79,7 @@
   "Opacity": "Doorzichtigheid",
   "Image opacity settings": "Afbeelding doorzichtigheidsinstellingen",
   "Colorbar": "Kleurenbalk",
-  "Enable position synchronization on stack viewports": "Positiesynchronisatie inschakelen op stack viewports",
+  "Enable position synchronization on planar viewports": "Positiesynchronisatie inschakelen op vlakke weergaven",
   "Show Reference Lines": "Referentielijnen tonen",
   "Toggle Image Overlay": "Afbeelding overlay omschakelen",
   "Calibration Line": "Kalibratielijn",

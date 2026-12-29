@@ -23,18 +23,29 @@
  * | offset           | {number}           |
  */
 import { DICOMWeb, utils } from '@ohif/core';
-import { sortStudySeries } from '@ohif/core/src/utils/sortStudy';
 
 const { getString, getName, getModalities } = DICOMWeb;
+const { sortStudySeries } = utils;
+
+/**
+ * One DICOM JSON attribute of a QIDO result.
+ *
+ * @typedef {object} QidoAttribute
+ * @property {string} vr - Value Representation
+ * @property {Array} [Value] - The values, when the server sends them inline
+ */
+
+/**
+ * One QIDO result: its attributes keyed by DICOM tag group+element, such as
+ * `0020000D`. A tag without a value may be absent.
+ *
+ * @typedef {Object<string, QidoAttribute>} QidoResult
+ */
 
 /**
  * Parses resulting data from a QIDO call into a set of Study MetaData
  *
- * @param {Array} qidoStudies - An array of study objects. Each object contains a keys for DICOM tags.
- * @param {object} qidoStudies[0].qidoStudy - An object where each key is the DICOM Tag group+element
- * @param {object} qidoStudies[0].qidoStudy[dicomTag] - Optional object that represents DICOM Tag
- * @param {string} qidoStudies[0].qidoStudy[dicomTag].vr - Value Representation
- * @param {string[]} qidoStudies[0].qidoStudy[dicomTag].Value - Optional string array representation of the DICOM Tag's value
+ * @param {QidoResult[]} qidoStudies - The QIDO results of a study search
  * @returns {Array} An array of Study MetaData objects
  */
 function processResults(qidoStudies) {
@@ -64,14 +75,10 @@ function processResults(qidoStudies) {
 }
 
 /**
- * Parses resulting data from a QIDO call into a set of Study MetaData
+ * Parses resulting data from a QIDO call into a set of Series MetaData
  *
- * @param {Array} qidoSeries - An array of study objects. Each object contains a keys for DICOM tags.
- * @param {object} qidoSeries[0].qidoSeries - An object where each key is the DICOM Tag group+element
- * @param {object} qidoSeries[0].qidoSeries[dicomTag] - Optional object that represents DICOM Tag
- * @param {string} qidoSeries[0].qidoSeries[dicomTag].vr - Value Representation
- * @param {string[]} qidoSeries[0].qidoSeries[dicomTag].Value - Optional string array representation of the DICOM Tag's value
- * @returns {Array} An array of Study MetaData objects
+ * @param {QidoResult[]} qidoSeries - The QIDO results of a series search
+ * @returns {Array} An array of Series MetaData objects, sorted, with display dates
  */
 export function processSeriesResults(qidoSeries) {
   const series = [];
@@ -107,8 +114,8 @@ export function processSeriesResults(qidoSeries) {
  * @param {function} dicomWebClient.searchForStudies -
  * @param {string} [studyInstanceUid]
  * @param {string} [seriesInstanceUid]
- * @param {string} [queryParamaters]
- * @returns {Promise<results>} - Promise that resolves results
+ * @param {object} [queryParameters]
+ * @returns {Promise<object[]>} Matching DICOM study datasets
  */
 async function search(dicomWebClient, studyInstanceUid, seriesInstanceUid, queryParameters) {
   let searchResult = await dicomWebClient.searchForStudies({

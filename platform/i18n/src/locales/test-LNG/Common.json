@@ -1,4 +1,7 @@
 {
+  "Load": "Test Load",
+  "Read only": "Test Read only",
+  "Segmentation": "Test Segmentation",
   "Close": "Test Close",
   "Image": "Test Image",
   "Layout": "Test Layout",

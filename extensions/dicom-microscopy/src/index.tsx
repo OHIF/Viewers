@@ -5,12 +5,9 @@ import getCommandsModule from './getCommandsModule';
 import getCustomizationModule from './getCustomizationModule';
 import { Types } from '@ohif/core';
 
-import { useViewportGrid } from '@ohif/ui-next';
 import getDicomMicroscopySRSopClassHandler from './DicomMicroscopySRSopClassHandler';
 import getDicomMicroscopyANNSopClassHandler from './DicomMicroscopyANNSopClassHandler';
 import MicroscopyService from './services/MicroscopyService';
-import { useResizeDetector } from 'react-resize-detector';
-import debounce from 'lodash.debounce';
 
 const Component = React.lazy(() => {
   return import('./DicomMicroscopyViewport');
@@ -19,7 +16,7 @@ const Component = React.lazy(() => {
 const MicroscopyViewport = props => {
   return (
     <Suspense fallback={<div>Loading...</div>}>
-      <Component {...props} />
+      <Component key={props.displaySets[0].displaySetInstanceUID} {...props} />
     </Suspense>
   );
 };
@@ -38,74 +35,8 @@ const extension: Types.Extensions.Extension = {
     servicesManager.registerService(MicroscopyService.REGISTRATION(servicesManager));
   },
 
-  /**
-   * ViewportModule should provide a list of viewports that will be available in OHIF
-   * for Modes to consume and use in the viewports. Each viewport is defined by
-   * {name, component} object. Example of a viewport module is the CornerstoneViewport
-   * that is provided by the Cornerstone extension in OHIF.
-   */
-  getViewportModule({ servicesManager }) {
-    /**
-     *
-     * @param props {*}
-     * @param props.displaySets
-     * @param props.viewportId
-     * @param props.viewportLabel
-     * @param props.dataSource
-     * @param props.viewportOptions
-     * @param props.displaySetOptions
-     * @returns
-     */
-    // Declared here rather than inside the component. It closes over
-    // `servicesManager`, which belongs to this factory and not to render, and the
-    // compiler will hoist a render-scope callback it believes captures nothing
-    // all the way to module scope - where `servicesManager` does not resolve.
-    // It also addresses every managed viewer, so one shared debounce is right.
-    const onResize = debounce(() => {
-      const { microscopyService } = servicesManager.services;
-      const managedViewer = microscopyService.getAllManagedViewers();
-
-      if (managedViewer && managedViewer.length > 0) {
-        managedViewer[0].viewer.resize();
-      }
-    }, 100);
-
-    const ExtendedMicroscopyViewport = props => {
-      const { viewportOptions } = props;
-
-      const [viewportGrid, viewportGridService] = useViewportGrid();
-      const { activeViewportId } = viewportGrid;
-
-      const displaySetsKey = props.displaySets.map(ds => ds.displaySetInstanceUID).join('-');
-
-      const { ref: resizeRef } = useResizeDetector({
-        onResize,
-        handleHeight: true,
-        handleWidth: true,
-      });
-
-      const setViewportActive = (viewportId: string) => {
-        viewportGridService.setActiveViewportId(viewportId);
-      };
-
-      return (
-        <MicroscopyViewport
-          key={displaySetsKey}
-          activeViewportId={activeViewportId}
-          setViewportActive={setViewportActive}
-          viewportData={viewportOptions}
-          resizeRef={resizeRef}
-          {...props}
-        />
-      );
-    };
-
-    return [
-      {
-        name: 'microscopy-dicom',
-        component: ExtendedMicroscopyViewport,
-      },
-    ];
+  getViewportModule() {
+    return [{ name: 'microscopy-dicom', component: MicroscopyViewport }];
   },
 
   getToolbarModule({ servicesManager }) {
@@ -150,16 +81,14 @@ const extension: Types.Extensions.Extension = {
   },
 
   /**
-   * SopClassHandlerModule should provide a list of sop class handlers that will be
-   * available in OHIF for Modes to consume and use to create displaySets from Series.
-   * Each sop class handler is defined by a { name, sopClassUids, getDisplaySetsFromSeries}.
-   * Examples include the default sop class handler provided by the default extension
+   * The SOP class handlers of the microscopy reports and bulk annotations. The
+   * split rules make their display sets; each handler serves a handler name
+   * of the rules (`structuredReport`, `bulkAnnotation`) with its
+   * `extendDisplaySet`. The slide itself is the `wholeSlide` handler of
+   * `@ohif/extension-cornerstone`.
    */
-  getSopClassHandlerModule(params) {
-    return [
-      getDicomMicroscopySRSopClassHandler(params),
-      getDicomMicroscopyANNSopClassHandler(params),
-    ];
+  getSopClassHandlerModule() {
+    return [getDicomMicroscopySRSopClassHandler(), getDicomMicroscopyANNSopClassHandler()];
   },
 
   getPanelModule,

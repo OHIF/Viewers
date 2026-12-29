@@ -1,5 +1,7 @@
 import {
   test,
+  expect,
+  getViewportCanvasStats,
   visitStudy,
   checkForGridScreenshot,
   screenShotPaths,
@@ -15,40 +17,61 @@ test.beforeEach(async ({ page }) => {
 
 test('should properly display MPR for MR', async ({ page, viewportPageObject }) => {
   await page.getByTestId('side-panel-header-right').click();
-  // await page.getByTestId('study-browser-thumbnail-no-image').dblclick();
   await checkForGridScreenshot({
     page,
     viewportPageObject,
     screenshotPath: screenShotPaths.mpr2.mprDisplayedCorrectly,
   });
 
-  await page.evaluate(() => {
-    // Access cornerstone directly from the window object
-    const cornerstone = window.cornerstone;
-    if (!cornerstone) {
-      return;
-    }
+  const planes = ['mpr-axial', 'mpr-sagittal', 'mpr-coronal'];
+  const frames = () =>
+    Promise.all(planes.map(viewportId => getViewportCanvasStats({ page, viewportId })));
+  const before = await frames();
 
-    const enabledElements = cornerstone.getEnabledElements();
-    if (enabledElements.length === 0) {
-      return;
-    }
+  // Measure in world coordinates. The MR was acquired in the sagittal plane
+  // with oblique rows. Zooming must keep the slice and the center in all
+  // three planes, including the two that are resampled.
+  const view = (scale: number) =>
+    page.evaluate(
+      ({ planes, scale }) =>
+        planes.map(id => {
+          const viewport = window.services.cornerstoneViewportService.getCornerstoneViewport(id);
+          if (!(viewport instanceof window.cornerstone.PlanarViewport)) {
+            throw new Error('Expected a planar MR viewport');
+          }
+          viewport.setScale(scale);
+          viewport.render();
+          const { clientWidth, clientHeight } = viewport.getCanvas();
+          const x = clientWidth / 2;
+          const y = clientHeight / 2;
+          const center = viewport.canvasToWorld([x, y]);
+          const distance = (point: number[]) =>
+            Math.hypot(...point.map((value, axis) => value - center[axis]));
+          return {
+            id,
+            center,
+            slice: viewport.getSliceIndex(),
+            horizontal: distance(viewport.canvasToWorld([x + 20, y])),
+            vertical: distance(viewport.canvasToWorld([x, y + 20])),
+          };
+        }),
+      { planes, scale }
+    );
 
-    // Apply zoom to all viewports
-    for (let i = 0; i < enabledElements.length; i++) {
-      const viewport = enabledElements[i].viewport;
-      if (viewport) {
-        viewport.setZoom(4);
-        viewport.render();
-      }
-    }
-  });
-
+  const initial = await view(1);
+  const zoomed = await view(4);
   await waitForViewportsRendered(page);
+  const after = await frames();
+  expect(initial.map(plane => plane.slice)).toEqual([128, 64, 128]);
+  for (const [i, plane] of zoomed.entries()) {
+    expect(plane.slice).toBe(initial[i].slice);
+    plane.center.forEach((coord, axis) => expect(coord).toBeCloseTo(initial[i].center[axis], 4));
+    expect(plane.horizontal * 4).toBeCloseTo(initial[i].horizontal, 4);
+    expect(plane.vertical * 4).toBeCloseTo(initial[i].vertical, 4);
+    expect(after[i].nonBlackRatio).toBeGreaterThan(0.1);
+    expect(after[i].digest).not.toBe(before[i].digest);
+  }
 
-  await checkForGridScreenshot({
-    page,
-    viewportPageObject,
-    screenshotPath: screenShotPaths.mpr2.mprDisplayedCorrectlyZoomed,
-  });
+  await view(1);
+  await expect.poll(frames).toEqual(before);
 });

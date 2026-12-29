@@ -1,4 +1,4 @@
-import OHIF from '@ohif/core';
+import { getDisplaySetDataSource } from '@ohif/core';
 import i18n from '@ohif/i18n';
 import { utilities as csUtils, Enums as csEnums } from '@cornerstonejs/core';
 import { utilities as csMetadataUtilities } from '@cornerstonejs/metadata';
@@ -7,7 +7,6 @@ import { dicomWebUtils } from '@ohif/extension-default';
 import { buildEcgModule } from './utils/ecgMetadata';
 
 const { MetadataModules } = csEnums;
-const { utils } = OHIF;
 const { denaturalizeDataset } = dcmjs.data.DicomMetaDictionary;
 // NOTE: access transferDenaturalizedDataset / fixMultiValueKeys lazily (at call
 // time) rather than destructuring here. This module and @ohif/extension-default
@@ -23,14 +22,21 @@ const SOPClassHandlerId =
   '@ohif/extension-cornerstone.sopClassHandlerModule.DicomMicroscopySopClassHandler';
 
 /**
- * Adds the whole slide fields to `displaySet`, from all of its instances (the
- * levels of the image pyramid), and registers the DICOMweb client of the
- * slide. Shared by the legacy builder and the split-rule path (the
- * `wholeSlide` handler).
+ * Adds the whole slide fields to a display set that a split rule with the
+ * `wholeSlide` handler made, from all of its instances (the levels of the
+ * image pyramid), and registers the DICOMweb client of the slide. The default
+ * rules make one display set for each slide series; a level that arrives
+ * later extends it, and the fields follow.
+ *
+ * The Cornerstone whole slide viewport mounts the display set by its id: it
+ * reads its `imageIds` and the `WADO_WEB_CLIENT` of the first one.
+ * DisplaySetService registers the display set in `displaySetRegistry` with
+ * these fields, again when it grows, and removes the registration with the
+ * display set or at the end of the session; this handler does not register it.
  */
-function extendWholeSlideDisplaySet(displaySet, { extensionManager }) {
-  const dataSource = extensionManager.getActiveDataSource()[0];
-  let { instances } = displaySet;
+export function extendWholeSlideDisplaySet(displaySet, { extensionManager }) {
+  const dataSource = getDisplaySetDataSource(displaySet, extensionManager);
+  const { instances } = displaySet;
   const instance = instances[0];
 
   let singleFrameInstance = instance;
@@ -55,31 +61,6 @@ function extendWholeSlideDisplaySet(displaySet, { extensionManager }) {
     SOPClassUID,
   } = instance;
 
-  instances = instances.map(inst => {
-    // NOTE: According to DICOM standard a series should have a FrameOfReferenceUID
-    // When the Microscopy file was built by certain tool from multiple image files,
-    // each instance's FrameOfReferenceUID is sometimes different.
-    // Even though this means the file was not well formatted DICOM VL Whole Slide Microscopy Image,
-    // the case is so often, so let's override this value manually here.
-    //
-    // https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.4.html#sect_C.7.4.1.1.1
-
-    inst.FrameOfReferenceUID = instance.FrameOfReferenceUID;
-
-    return inst;
-  });
-
-  const othersFrameOfReferenceUID = instances
-    .filter(v => v)
-    .map(inst => inst.FrameOfReferenceUID)
-    .filter((value, index, array) => array.indexOf(value) === index);
-  if (othersFrameOfReferenceUID.length > 1) {
-    console.warn(
-      'Expected FrameOfReferenceUID of difference instances within a series to be the same, found multiple different values',
-      othersFrameOfReferenceUID
-    );
-  }
-
   Object.assign(displaySet, {
     plugin: 'microscopy',
     Modality: 'SM',
@@ -100,10 +81,8 @@ function extendWholeSlideDisplaySet(displaySet, { extensionManager }) {
     instance,
     numImageFrames: 0,
     numInstances: 1,
-    others: instances, // all other level instances in the image Pyramid
-    othersFrameOfReferenceUID,
     imageIds: instances.map(instance => instance.imageId),
-    getThumbnailSrc: dataSource.retrieve.getGetThumbnailSrc?.(
+    getThumbnailSrc: dataSource?.retrieve.getGetThumbnailSrc?.(
       singleFrameInstance,
       singleFrameInstance.imageId
     ),
@@ -112,14 +91,18 @@ function extendWholeSlideDisplaySet(displaySet, { extensionManager }) {
   // The microscopy viewer directly accesses the metadata already loaded, and
   // uses the DICOMweb client library directly for loading, so it has to be
   // provided here.
-  const dicomWebClient = dataSource.retrieve.getWadoDicomWebClient?.();
+  const dicomWebClient = dataSource?.retrieve.getWadoDicomWebClient?.(instance);
   const instanceMap = new Map();
   instances.forEach(instance => instanceMap.set(instance.imageId, instance));
   if (dicomWebClient) {
     const webClient = Object.create(dicomWebClient);
     // This replaces just the dicom web metadata call with one which retrieves
     // internally.
-    webClient.getDICOMwebMetadata = getDICOMwebMetadata.bind(webClient, instanceMap);
+    webClient.getDICOMwebMetadata = getDICOMwebMetadata.bind(
+      null,
+      instanceMap,
+      FrameOfReferenceUID
+    );
 
     csUtils.genericMetadataProvider.addRaw(displaySet.imageIds[0], {
       type: MetadataModules.WADO_WEB_CLIENT,
@@ -131,42 +114,32 @@ function extendWholeSlideDisplaySet(displaySet, { extensionManager }) {
   }
 }
 
-function _getDisplaySetsFromSeries(instances, servicesManager, extensionManager) {
-  // If the series has no instances, stop here
-  if (!instances || !instances.length) {
-    throw new Error('No instances were provided');
-  }
-
-  const displaySet = { displaySetInstanceUID: utils.guid(), instances };
-  extendWholeSlideDisplaySet(displaySet, { extensionManager });
-  return [displaySet];
-}
-
 /**
  * This method provides access to the internal DICOMweb metadata, used to avoid
  * refetching the DICOMweb data.  It gets assigned as a member function to the
  * dicom web client.
  */
-function getDICOMwebMetadata(instanceMap, imageId) {
+function getDICOMwebMetadata(instanceMap, frameOfReferenceUID, imageId) {
   const instance = instanceMap.get(imageId);
   if (!instance) {
-    console.warn('Metadata not already found for', imageId, 'in', instanceMap);
-    return this.super.getDICOMwebMetadata(imageId);
+    throw new Error('This image does not belong to the slide.');
   }
   return dicomWebUtils.transferDenaturalizedDataset(
-    denaturalizeDataset(dicomWebUtils.fixMultiValueKeys(instanceMap.get(imageId)))
+    // Some pyramids encode different frames across levels. Normalize only
+    // the viewer's copy. The catalog needs the original ids for ANN and SR.
+    denaturalizeDataset(
+      dicomWebUtils.fixMultiValueKeys({
+        ...instance,
+        FrameOfReferenceUID: frameOfReferenceUID ?? instance.FrameOfReferenceUID,
+      })
+    )
   );
 }
 
-export function getDicomMicroscopySopClassHandler({ servicesManager, extensionManager }) {
-  const getDisplaySetsFromSeries = instances => {
-    return _getDisplaySetsFromSeries(instances, servicesManager, extensionManager);
-  };
-
+export function getDicomMicroscopySopClassHandler() {
   return {
     name: 'DicomMicroscopySopClassHandler',
     sopClassUids: [SOP_CLASS_UIDS.VL_WHOLE_SLIDE_MICROSCOPY_IMAGE_STORAGE],
-    getDisplaySetsFromSeries,
     handlerNames: ['wholeSlide'],
     extendDisplaySet: extendWholeSlideDisplaySet,
   };
@@ -191,8 +164,7 @@ const DicomEcgSOPClassHandlerId =
 
 /**
  * The ECG fields of a display set that shows `instance`, and the registration
- * of its ECG metadata. Shared by the legacy builder and
- * {@link extendEcgDisplaySet}.
+ * of its ECG metadata.
  */
 function getEcgFields(instance, servicesManager) {
   const { userAuthenticationService } = servicesManager.services;
@@ -239,46 +211,37 @@ function getEcgFields(instance, servicesManager) {
     sopClassUids: ecgSopClassUids,
     numImageFrames: 0,
     numInstances: 1,
+    imageId,
     imageIds: imageId ? [imageId] : [],
     supportsWindowLevel: false,
     label: SeriesDescription || 'ECG',
   };
 }
 
-function _getEcgDisplaySetsFromSeries(instances, servicesManager) {
-  return instances.map(instance => {
-    const { SeriesInstanceUID, StudyInstanceUID } = instance;
-    return {
-      ...getEcgFields(instance, servicesManager),
-      displaySetInstanceUID: utils.guid(),
-      SeriesInstanceUID,
-      StudyInstanceUID,
-      instances: [instance],
-    };
-  });
-}
-
 /**
  * Adds the ECG fields to a display set that a split rule with the `ecg`
- * handler made. The display set shows its first instance.
+ * handler made. The default rules make one display set for each waveform
+ * instance, which shows its first instance.
+ *
+ * The Cornerstone ECG viewport mounts the display set by its id: it reads its
+ * `imageId`, and the waveform that the `ecgModule` of that image id gives.
+ * DisplaySetService registers the display set in `displaySetRegistry` with
+ * these fields, and removes the registration with the display set or at the
+ * end of the session; this handler does not register it.
  */
-function extendEcgDisplaySet(displaySet, { servicesManager }) {
+export function extendEcgDisplaySet(displaySet, { servicesManager }) {
   Object.assign(displaySet, getEcgFields(displaySet.instances[0], servicesManager));
 }
 
-export function getDicomEcgSopClassHandler({ servicesManager }) {
-  const getDisplaySetsFromSeries = instances =>
-    _getEcgDisplaySetsFromSeries(instances, servicesManager);
-
+export function getDicomEcgSopClassHandler() {
   return {
     name: 'DicomEcgSopClassHandler',
     sopClassUids: ecgSopClassUids,
-    getDisplaySetsFromSeries,
     handlerNames: ['ecg'],
     extendDisplaySet: extendEcgDisplaySet,
   };
 }
 
-export function getSopClassHandlerModule(params) {
-  return [getDicomMicroscopySopClassHandler(params), getDicomEcgSopClassHandler(params)];
+export function getSopClassHandlerModule() {
+  return [getDicomMicroscopySopClassHandler(), getDicomEcgSopClassHandler()];
 }

@@ -11,6 +11,8 @@ The `useMeasurements` hook provides access to measurements from the measurement 
 
 This hook retrieves measurements from the measurement service and maps them to a display-friendly format. It monitors various measurement service events and updates the returned measurements automatically when changes occur.
 
+Without `viewportId`, the rows are all stored measurements, with every collection and the hidden ones included. A study panel and an export use these. With `viewportId`, the rows are the measurements that the viewport lists. Each has `viewport` (`eligible`, `eye`, `visible`, `wouldDraw`), which says how the viewport shows it.
+
 ## Import
 
 ```js
@@ -48,10 +50,13 @@ function MeasurementPanel() {
 
 - `options` - Configuration options:
   - `measurementFilter` - Optional function to filter measurements returned by the measurement service.
+  - `viewportId` - Optional. Lists the measurements of this viewport.
 
 ## Returns
 
-An array of mapped measurements with the following structure:
+An array of mapped measurements. Each is a measurement of the measurement
+service whose `label` falls back to its finding or its first finding site, and
+whose `displayText.primary` adds the finding sites and the finding.
 
 
 ## Events
@@ -62,6 +67,9 @@ The hook automatically updates when any of these measurement service events occu
 - `MEASUREMENT_UPDATED`
 - `MEASUREMENT_REMOVED`
 - `MEASUREMENTS_CLEARED`
+
+It also updates on `DISPLAY_SETS_ADDED` of the display set service, and, with
+`viewportId`, on `VIEWPORT_DATA_CHANGED` of that viewport.
 
 ## Implementation Details
 

@@ -1,4 +1,5 @@
 import { vec3 } from 'gl-matrix';
+import { hasImagePositions } from './sortInstancesByPosition';
 import isLowPriorityModality from './isLowPriorityModality';
 import calculateScanAxisNormal from './calculateScanAxisNormal';
 import areAllImageOrientationsEqual from './areAllImageOrientationsEqual';
@@ -301,19 +302,11 @@ export function isValidForPositionSort(images): boolean {
     return false; // No need to sort if there's only one image
   }
 
-  // Use the first image as a reference
-  const referenceImagePositionPatient = images[0].ImagePositionPatient;
-  const imageOrientationPatient = images[0].ImageOrientationPatient;
-
-  if (!referenceImagePositionPatient || !imageOrientationPatient) {
-    return false;
-  }
-
-  if (!areAllImageOrientationsEqual(images)) {
-    return false;
-  }
-
-  return true;
+  return (
+    Boolean(images[0].ImageOrientationPatient) &&
+    hasImagePositions(images) &&
+    areAllImageOrientationsEqual(images)
+  );
 }
 
 /**
@@ -349,5 +342,37 @@ export const sortImagesByPatientPosition = images => {
 
   return images;
 };
+
+/**
+ * Order the supplied list in place. A rule comparator may refine this order,
+ * keeping it for ties. Position sorting needs the geometry of the entire list.
+ */
+export function sortImageInstances<T>(
+  instances: T[],
+  {
+    isReconstructable = false,
+    criteria,
+  }: {
+    isReconstructable?: boolean;
+    criteria?: {
+      defaultSortFunctionName?: string;
+      sortFunctions?: Record<string, (a: NoInfer<T>, b: NoInfer<T>) => number>;
+    };
+  } = {}
+): T[] {
+  const name = criteria?.defaultSortFunctionName;
+  if (name) {
+    const functions = { ...instancesSortCriteria, ...criteria.sortFunctions };
+    if (
+      Object.prototype.hasOwnProperty.call(functions, name) &&
+      typeof functions[name] === 'function'
+    ) {
+      return instances.sort(functions[name]);
+    }
+  }
+  return isReconstructable && isValidForPositionSort(instances)
+    ? sortImagesByPatientPosition(instances)
+    : instances.sort(sortByInstanceNumber);
+}
 
 export default sortStudy;

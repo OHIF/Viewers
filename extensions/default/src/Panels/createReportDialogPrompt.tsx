@@ -71,7 +71,7 @@ export default function CreateReportDialogPrompt({
   const dataSources = extensionManager.getDataSourcesForUI();
   const ReportDialog = customizationService.getCustomization('ohif.createReportDialog');
 
-  const allowMultipleDataSources = window.config.allowMultiSelectExport;
+  const allowMultipleDataSources = extensionManager.appConfig?.allowMultiSelectExport;
 
   minSeriesNumber ||=
     (modality === 'SR' && 3000) ||

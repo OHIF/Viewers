@@ -1,32 +1,58 @@
 ---
 sidebar_position: 8
 sidebar_label: Viewport Action Corners
-title: Viewport Action Corners Service
-summary: Documentation for OHIF's Viewport Action Corners Service, which manages interactive UI components placed in viewport corners, enabling flexible positioning, priority ordering, and dynamic updates of components for viewport-specific control.
+title: Viewport Action Corners
+summary: How to add buttons, menus and custom components to the corners and edges of each viewport in OHIF. The corners are toolbar sections, and toolbarService decides which buttons they show.
 ---
 
-# Viewport Action Corners Service
+# Viewport Action Corners
 
-The Viewport Action Corners Service is a powerful tool for managing interactive components in the corners of viewports within the OHIF viewer. This service allows developers to dynamically add, remove, and organize various UI elements such as menus, buttons, or custom components in specific locations around the viewport.
+The controls at the corners and edges of a viewport, such as the orientation menu
+and the window level menu, are toolbar buttons. Each corner is a section of the
+[Toolbar Service](../data/ToolbarService.md). There is no separate service for
+them.
 
-## Overview
+| Position | Section |
+| --- | --- |
+| Top | `viewportActionMenu.topLeft`, `viewportActionMenu.topMiddle`, `viewportActionMenu.topRight` |
+| Sides | `viewportActionMenu.leftMiddle`, `viewportActionMenu.rightMiddle` |
+| Bottom | `viewportActionMenu.bottomLeft`, `viewportActionMenu.bottomMiddle`, `viewportActionMenu.bottomRight` |
 
-The Viewport Action Corners Service extends the PubSubService and provides methods to:
+## Add a component
 
-- Add single or multiple components to viewport corners
-- Clear components from a specific viewport
-- Manage the state of viewport corner components
+Register the component in the
+[toolbar module](../../extensions/modules/toolbar.md) of your extension. It gets
+the `viewportId` of the viewport that it shows in.
 
-## Key Features
+```jsx
+function getToolbarModule() {
+  return [{ name: 'my-org.sliceNote', defaultComponent: SliceNote }];
+}
+```
 
-- **Flexible Positioning**: Components can be placed in top-left, top-right, bottom-left, or bottom-right corners of the viewport.
-- **Priority Ordering**: Components can be assigned priority indices for ordering within a corner.
-- **Viewport-Specific**: Actions are associated with specific viewports, allowing for individualized control.
-- **Dynamic Updates**: Components can be added or removed at runtime, enabling context-sensitive UI elements.
+Then define a button and put it in a corner, for example in the `onModeEnter` of
+your mode.
 
-## Usage
+```js
+const { toolbarService } = servicesManager.services;
 
-To use the Viewport Action Corners Service, you typically interact with it through the `servicesManager`. Here's a basic example of how to add a component:
+toolbarService.register([{ id: 'SliceNote', uiType: 'my-org.sliceNote' }]);
+toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, ['SliceNote']);
+```
 
+`updateSection` adds the buttons after the ones that the section has already.
 
-Take a look at how we add window level menu to the top right corner of the viewport in the `OHIFCornerstoneViewport` component.
+## The badge of an open SEG, RTSTRUCT or SR
+
+The `openedBadge` button shows **Load** and **Close** while a SEG, an RTSTRUCT or a
+measurement SR is open in the viewport. A mode that lists its own corner buttons
+has to include it.
+
+```js
+toolbarService.updateSection(toolbarService.sections.viewportActionMenu.topRight, [
+  'openedBadge',
+  'navigationComponent',
+]);
+```
+
+See [Open, load and close](./viewport-grid-service.md#open-load-and-close).

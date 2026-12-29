@@ -10,7 +10,8 @@ import {
 // are spec-compatible and match what browsers provide at runtime.
 Object.assign(globalThis, { TextEncoder, TextDecoder });
 
-const textBuffer = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer;
+// A copy, so that the buffer is an ArrayBuffer of exactly the text's bytes.
+const textBuffer = (s: string): ArrayBuffer => Uint8Array.from(new TextEncoder().encode(s)).buffer;
 const float32Buffer = (n: number): ArrayBuffer => new Float32Array([n]).buffer;
 const float64Buffer = (n: number): ArrayBuffer => new Float64Array([n]).buffer;
 
@@ -66,6 +67,37 @@ describe('decodeNumericBulkData', () => {
 });
 
 describe('resolveBulkDataTags', () => {
+  it('decodes inline private values before the PET series is published', async () => {
+    const instance = {
+      '7053:Philips PET Private Group': {
+        x00: { InlineBinary: btoa('0.00038 ') },
+        x09: { InlineBinary: btoa(String.fromCharCode(...new Uint8Array(float32Buffer(3.5)))) },
+      },
+      '0009:GEMS_PETD_01': { x0d: { InlineBinary: btoa('20130606113000.00 ') } },
+    };
+    await resolveBulkDataTags([instance]);
+    expect(instance['7053:Philips PET Private Group'].x00).toBeCloseTo(0.00038, 8);
+    expect(instance['7053:Philips PET Private Group'].x09).toBe(3.5);
+    expect(instance['0009:GEMS_PETD_01'].x0d).toBe('20130606113000.00');
+  });
+
+  it('preserves GE date-time precision and spelling when reading a bulk URI', async () => {
+    const value = { retrieveBulkData: jest.fn(async () => textBuffer('20130606113000.123400\0')) };
+    const instance = { '0009100D': value };
+    await resolveBulkDataTags([instance]);
+    expect(instance['0009100D']).toBe('20130606113000.123400');
+    expect(value.retrieveBulkData).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves malformed inline values unscaled without disturbing another instance', async () => {
+    const broken = { InlineBinary: '0.25!' };
+    const first = { [SUV_TAG]: broken };
+    const second = { [SUV_TAG]: { InlineBinary: btoa('1.2 ') } };
+    await resolveBulkDataTags([first, second]);
+    expect(first[SUV_TAG]).toBe(broken);
+    expect(second[SUV_TAG]).toBe(1.2);
+  });
+
   const SUV_TAG = '70531000';
   const AC_TAG = '70531009';
 
@@ -128,13 +160,17 @@ describe('resolveBulkDataTags', () => {
   it('keeps the Philips creator, and leaves the block of another creator alone', async () => {
     registerResolvedBulkDataTags(SUV_TAG);
     const retrieveBulkData = jest.fn().mockResolvedValue(textBuffer('0.5'));
+    const philipsBlock: Record<string, unknown> = {
+      creator: 'Philips PET Private Group',
+      reservedBlock: 0x11,
+      x00: {
+        BulkDataURI: 'http://x/philips',
+        retrieveBulkData: jest.fn().mockResolvedValue(textBuffer('0.00038')),
+      },
+    };
     const instance: Record<string, unknown> = {
       Modality: 'PT',
-      '7053:Philips PET Private Group': {
-        creator: 'Philips PET Private Group',
-        reservedBlock: 0x11,
-        x00: { BulkDataURI: 'http://x/philips', retrieveBulkData: jest.fn().mockResolvedValue(textBuffer('0.00038')) },
-      },
+      '7053:Philips PET Private Group': philipsBlock,
     };
     // A dcmjs 1.0 alias of block 0x10, which another vendor reserves.
     const other = { BulkDataURI: 'http://x/other', retrieveBulkData };
@@ -142,7 +178,9 @@ describe('resolveBulkDataTags', () => {
 
     await resolveBulkDataTags([instance]);
 
-    expect(instance['7053:Philips PET Private Group'].x00).toBeCloseTo(0.00038, 8);
+    // Written in place, into the block of the Philips creator.
+    expect(instance['7053:Philips PET Private Group']).toBe(philipsBlock);
+    expect(philipsBlock.x00).toBeCloseTo(0.00038, 8);
     expect(retrieveBulkData).not.toHaveBeenCalled();
     expect(instance[SUV_TAG]).toBe(other);
   });

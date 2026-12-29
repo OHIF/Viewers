@@ -18,7 +18,7 @@
 function ExamplePanel() {
   return (
     <div className="{{dirName}}-example flex flex-col">
-      <span className="text-base">Example panel from {{dirName}}</span>
+      <span className="text-base">Example panel from {'{{dirName}}'}</span>
       <span>Replace this with your panel content.</span>
     </div>
   );

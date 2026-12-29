@@ -1,91 +1,103 @@
 import { PubSubService } from '../_shared/pubSubServiceInterface';
+import { ServiceImplementation } from '../_shared/ServiceImplementation';
+import type {
+  AuthorizationHeader,
+  UserAuthenticationImplementation,
+  UserAuthenticationState,
+} from './types';
 
+/**
+ * Keeps one viewer's signed-in user and whether private routes need one, and
+ * lends the viewer the request headers and the sign-in of its auth
+ * integration. The state lives here, not in `UserAuthenticationProvider`: a
+ * caller reads a change at once, and the state outlasts mode changes and a
+ * remount of the provider.
+ */
 class UserAuthenticationService extends PubSubService {
   public static readonly EVENTS = {};
 
   public static REGISTRATION = {
     name: 'userAuthenticationService',
     altName: 'UserAuthenticationService',
-    create: ({ configuration = {} }) => {
-      return new UserAuthenticationService();
+    create: (): UserAuthenticationService => new UserAuthenticationService(),
+  };
+
+  private state: Readonly<UserAuthenticationState> = { user: null, enabled: false };
+  private readonly stateListeners = new Set<{ notify: () => void }>();
+
+  private readonly implementation = new ServiceImplementation<UserAuthenticationImplementation>({
+    getAuthorizationHeader: () => undefined,
+    handleUnauthenticated: () => {
+      console.warn('_handleUnauthenticated() NOT IMPLEMENTED');
     },
-  };
+  });
 
-  serviceImplementation = {
-    _getState: () => console.warn('getState() NOT IMPLEMENTED'),
-    _setUser: () => console.warn('_setUser() NOT IMPLEMENTED'),
-    _getUser: () => console.warn('_getUser() NOT IMPLEMENTED'),
-    _getAuthorizationHeader: () => {}, // TODO: Implement this method
-    _handleUnauthenticated: () => console.warn('_handleUnauthenticated() NOT IMPLEMENTED'),
-    _reset: () => console.warn('reset() NOT IMPLEMENTED'),
-    _set: () => console.warn('set() NOT IMPLEMENTED'),
-  };
-
+  // The methods are bound to this service, so a caller may keep one and call
+  // it later. `reset` overrides a method of PubSubService and so stays a
+  // method; it is bound here.
   constructor() {
     super(UserAuthenticationService.EVENTS);
-    this.serviceImplementation = {
-      ...this.serviceImplementation,
+    this.reset = this.reset.bind(this);
+  }
+
+  /** The state: the same object until the next change. */
+  public getState = (): Readonly<UserAuthenticationState> => this.state;
+
+  /**
+   * Calls `notify` after each change of `getState()`.
+   *
+   * @returns Removes this subscription only.
+   */
+  public subscribeToState = (notify: () => void): (() => void) => {
+    const listener = { notify };
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
     };
+  };
+
+  public getUser = (): unknown => this.state.user;
+
+  public setUser = (user: unknown): void => {
+    this.publish({ ...this.state, user });
+  };
+
+  /** Merges `state` into the state, such as `{ enabled: true }`. */
+  public set = (state: Partial<UserAuthenticationState>): void => {
+    this.publish({ ...this.state, ...state });
+  };
+
+  /**
+   * Signs the user out of this viewer: clears the user and whatever else
+   * `set` stored. Keeps `enabled`, so a private route asks for a sign-in again
+   * rather than opening, and keeps the integration's bindings.
+   */
+  public reset(): void {
+    this.publish({ user: null, enabled: this.state.enabled });
   }
 
-  public getState() {
-    return this.serviceImplementation._getState();
-  }
+  /** The bound integration's headers for a request, or undefined. */
+  public getAuthorizationHeader = (): AuthorizationHeader | undefined =>
+    this.implementation.get('getAuthorizationHeader')();
 
-  public setUser(user) {
-    return this.serviceImplementation._setUser(user);
-  }
+  /** Runs the bound integration's sign-in and returns what `PrivateRoute` renders. */
+  public handleUnauthenticated = (): ReturnType<
+    UserAuthenticationImplementation['handleUnauthenticated']
+  > => this.implementation.get('handleUnauthenticated')();
 
-  public getUser() {
-    return this.serviceImplementation._getUser();
-  }
+  /**
+   * Lends the service an auth integration's `getAuthorizationHeader` or
+   * `handleUnauthenticated`. Members left unset keep their current binding.
+   *
+   * @returns Releases this binding. A newer binding stays in place.
+   */
+  public setServiceImplementation = (
+    implementation: Partial<UserAuthenticationImplementation>
+  ): (() => void) => this.implementation.bind(implementation);
 
-  public getAuthorizationHeader() {
-    return this.serviceImplementation._getAuthorizationHeader();
-  }
-
-  public handleUnauthenticated() {
-    return this.serviceImplementation._handleUnauthenticated();
-  }
-
-  public reset() {
-    return this.serviceImplementation._reset();
-  }
-
-  public set(state) {
-    return this.serviceImplementation._set(state);
-  }
-
-  public setServiceImplementation({
-    getState: getStateImplementation,
-    setUser: setUserImplementation,
-    getUser: getUserImplementation,
-    getAuthorizationHeader: getAuthorizationHeaderImplementation,
-    handleUnauthenticated: handleUnauthenticatedImplementation,
-    reset: resetImplementation,
-    set: setImplementation,
-  }) {
-    if (getStateImplementation) {
-      this.serviceImplementation._getState = getStateImplementation;
-    }
-    if (setUserImplementation) {
-      this.serviceImplementation._setUser = setUserImplementation;
-    }
-    if (getUserImplementation) {
-      this.serviceImplementation._getUser = getUserImplementation;
-    }
-    if (getAuthorizationHeaderImplementation) {
-      this.serviceImplementation._getAuthorizationHeader = getAuthorizationHeaderImplementation;
-    }
-    if (handleUnauthenticatedImplementation) {
-      this.serviceImplementation._handleUnauthenticated = handleUnauthenticatedImplementation;
-    }
-    if (resetImplementation) {
-      this.serviceImplementation._reset = resetImplementation;
-    }
-    if (setImplementation) {
-      this.serviceImplementation._set = setImplementation;
-    }
+  private publish(state: Readonly<UserAuthenticationState>): void {
+    this.state = state;
+    this.stateListeners.forEach(listener => listener.notify());
   }
 }
 

@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next';
 const MAX_TEXTURE_SIZE = 10000;
 const DEFAULT_FILENAME = 'image';
 
-interface ViewportDownloadFormNewProps {
+export interface ViewportDownloadFormNewProps {
+  ready: boolean;
+  failed: boolean;
   onClose: () => void;
   defaultSize: number;
   fileTypeOptions: Array<{ value: string; label: string }>;
@@ -13,14 +15,16 @@ interface ViewportDownloadFormNewProps {
   onAnnotationsChange: (show: boolean) => void;
   dimensions: { width: number; height: number };
   onDimensionsChange: (dimensions: { width: number; height: number }) => void;
-  onEnableViewport: (element: HTMLElement) => void;
+  onEnableViewport: (element: HTMLDivElement) => void;
   onDisableViewport: () => void;
-  onDownload: (filename: string, fileType: string) => void;
-  onCopyToClipboard: () => void;
+  onDownload: (filename: string, fileType: string) => Promise<void>;
+  onCopyToClipboard: () => Promise<void>;
   warningState: { enabled: boolean; value: string };
 }
 
 function ViewportDownloadFormNew({
+  ready,
+  failed,
   onClose,
   defaultSize,
   fileTypeOptions,
@@ -35,7 +39,7 @@ function ViewportDownloadFormNew({
   onDownload,
   onCopyToClipboard,
 }: ViewportDownloadFormNewProps) {
-  const [viewportElement, setViewportElement] = useState<HTMLElement | null>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
   const [showWarningMessage, setShowWarningMessage] = useState(true);
   const [filename, setFilename] = useState(DEFAULT_FILENAME);
   const [fileType, setFileType] = useState('jpg');
@@ -68,7 +72,7 @@ function ViewportDownloadFormNew({
           >
             {warningState.enabled && showWarningMessage && (
               <div
-                className="text-foreground absolute left-1/2 bottom-[5px] z-[1000] -translate-x-1/2 whitespace-nowrap rounded bg-background p-3 text-xs font-bold"
+                className="text-foreground bg-background absolute left-1/2 bottom-[5px] z-[1000] -translate-x-1/2 whitespace-nowrap rounded p-3 text-xs font-bold"
                 style={{
                   fontSize: '12px',
                 }}
@@ -80,6 +84,7 @@ function ViewportDownloadFormNew({
         </ImageModal.ImageVisual>
 
         <ImageModal.ImageOptions>
+          {failed && <p role="alert">{t('Capture failed', 'Could not render this image.')}</p>}
           <div className="flex items-end space-x-2">
             <ImageModal.Filename
               value={filename}
@@ -145,6 +150,7 @@ function ViewportDownloadFormNew({
                 {t('Common:Cancel')}
               </FooterAction.Secondary>
               <FooterAction.Secondary
+                disabled={!ready}
                 onClick={async () => {
                   try {
                     await onCopyToClipboard();
@@ -159,9 +165,16 @@ function ViewportDownloadFormNew({
                 {t('Copy to Clipboard')}
               </FooterAction.Secondary>
               <FooterAction.Primary
-                onClick={() => {
-                  onDownload(filename || DEFAULT_FILENAME, fileType);
-                  onClose();
+                dataCY="capture-save-btn"
+                disabled={!ready}
+                onClick={async () => {
+                  const name = filename || DEFAULT_FILENAME;
+                  try {
+                    await onDownload(name, fileType);
+                    onClose();
+                  } catch {
+                    toast.error(t('Save failed', 'Failed to save image'));
+                  }
                 }}
               >
                 {t('Save Image')}

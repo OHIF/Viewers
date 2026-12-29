@@ -30,7 +30,7 @@ window.config = {
   maxNumberOfWebWorkers: 3,
   showWarningMessageForCrossOrigin: false,
   showCPUFallbackMessage: false,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // Lossy downsampling for the tests and the deploy previews. `final` reduces
   // a volume texture to fit the `cornerstone.gpuSettingsPreset` below.
   // config/default.js keeps final downsampling off.

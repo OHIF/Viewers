@@ -39,16 +39,16 @@ function ROIThresholdConfiguration({ config, dispatch, runCommand }) {
     <div className="bg-muted flex flex-col space-y-4 p-px">
       <div className="flex items-end space-x-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* The original panel design does not include "Strategy," but it was found in the code.
-    Need to determine if it should be included or removed.
-          <Label className="my-2">{t('Strategy')}</Label>  */}
           <Select
             value={config.strategy}
             onValueChange={value => {
               dispatch({ type: 'setStrategy', payload: { strategy: value } });
             }}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              className="w-full"
+              data-cy="threshold-strategy"
+            >
               <SelectValue
                 placeholder={options.find(option => option.value === config.strategy)?.placeHolder}
               />
@@ -86,9 +86,14 @@ function ROIThresholdConfiguration({ config, dispatch, runCommand }) {
       {config.strategy === ROI_STAT && (
         <div className="mr-0">
           <div className="mb-2">
-            <Label>{t('Percentage of Max SUV')}</Label>
+            <Label htmlFor="fraction-pet-max">
+              {config.ptUnit === 'SUV'
+                ? t('Percentage of Max SUV')
+                : t('Fraction of maximum PET value')}
+            </Label>
           </div>
           <Input
+            id="fraction-pet-max"
             data-cy="percentage-of-max-suv-input"
             className="w-full"
             type="text"
@@ -113,6 +118,7 @@ function ROIThresholdConfiguration({ config, dispatch, runCommand }) {
                   <Input
                     className="w-full"
                     type="text"
+                    data-cy="threshold-ctLower"
                     value={config.ctLower}
                     onChange={e => {
                       dispatch({ type: 'setThreshold', payload: { ctLower: e.target.value } });
@@ -123,6 +129,7 @@ function ROIThresholdConfiguration({ config, dispatch, runCommand }) {
                   <Input
                     className="w-full"
                     type="text"
+                    data-cy="threshold-ctUpper"
                     value={config.ctUpper}
                     onChange={e => {
                       dispatch({ type: 'setThreshold', payload: { ctUpper: e.target.value } });
@@ -135,13 +142,14 @@ function ROIThresholdConfiguration({ config, dispatch, runCommand }) {
             {/* PT Row */}
             <div className="flex items-center">
               <div className="w-10 text-left">
-                <Label>PT</Label>
+                <Label>{config.ptUnit === 'SUV' ? 'SUV' : t('Raw')}</Label>
               </div>
               <div className="flex flex-1 space-x-2">
                 <div className="flex-1">
                   <Input
                     className="w-full"
                     type="text"
+                    data-cy="threshold-ptLower"
                     value={config.ptLower}
                     onChange={e => {
                       dispatch({ type: 'setThreshold', payload: { ptLower: e.target.value } });
@@ -152,6 +160,7 @@ function ROIThresholdConfiguration({ config, dispatch, runCommand }) {
                   <Input
                     className="w-full"
                     type="text"
+                    data-cy="threshold-ptUpper"
                     value={config.ptUpper}
                     onChange={e => {
                       dispatch({ type: 'setThreshold', payload: { ptUpper: e.target.value } });

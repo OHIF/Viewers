@@ -14,6 +14,7 @@ export type DisplaySetMatchDetails = {
   StudyInstanceUID?: string;
   displaySetInstanceUID: string;
   matchDetails?: any;
+  matchingScore?: number;
   matchingScores?: DisplaySetMatchDetails[];
   sortingInfo?: any;
 };
@@ -71,11 +72,12 @@ export type SetProtocolOptions = {
   stageId?: string;
   stageIndex?: number;
 
-  /** Indicates to setup the protocol and fire the PROTOCOL_RESTORED event
-   * but don't fire the protocol changed event.  Used to restore the
-   * HP service to a previous state.
-   */
-  restoreProtocol?: boolean;
+  /** Select a study already known to the service. */
+  activeStudyUID?: string;
+  /** Re-match from the catalog without replaying a previous stage or its selector choices. */
+  reset?: boolean;
+  /** Restore the custom grid saved when leaving this study, protocol and stage. */
+  restoreCachedLayout?: boolean;
 };
 
 export type HangingProtocolMatchDetails = {
@@ -130,6 +132,8 @@ export type MatchingRule = {
   // Defaults to 1
   weight?: number;
   attribute: string;
+  /** Read from current, prior, instance, metadataInstance, options or a named matcher option. */
+  from?: string;
   constraint?: Constraint;
   // Not required by default
   required?: boolean;
@@ -209,9 +213,13 @@ export type CustomOption<T> = CustomOptionAttribute<T> | T;
 export type initialImageOptions = {
   index?: number;
   preset?: string; // todo: type more
+  /** For the first series only: one that is put into the viewport later starts by itself. */
+  useOnce?: boolean;
 };
 
 export type ViewportOptions = {
+  /** Findings policy of this protocol pane, including display scope. */
+  display?: AppTypes.ViewportGrid.ViewportDisplay;
   toolGroupId?: CustomOption<string>;
   viewportType?: CustomOption<string>;
   id?: string;
@@ -362,7 +370,6 @@ export type Protocol = {
   toolGroupIds?: string[];
   // A set of callbacks relevant to entering and exiting the protocol
   callbacks?: ProtocolNotifications;
-  imageLoadStrategy?: string; // Todo: this should be types specifically
   protocolMatchingRules?: MatchingRule[];
   /* The number of priors required for this hanging protocol.
    * -1 means that NO priors are referenced, and thus this HP matches

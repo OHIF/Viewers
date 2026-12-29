@@ -1,40 +1,23 @@
 /**
- * A static registry of DICOM tags whose values must be resolved from bulkdata
- * into plain numbers during metadata ingestion, before INSTANCES_ADDED fires.
- *
- * Background: some servers return small scalar values - notably the Philips
- * SUV Scale Factor (7053,1000) and Activity Concentration Scale Factor
- * (7053,1009) - as bulkdata rather than inline. dcmjs `naturalizeDataset` then
- * leaves them as `{ BulkDataURI: '...' }` objects, in the private block of
- * dcmjs 1.0 (`'7053:Philips PET Private Group'.x00`) or under the hex key.
- * Downstream consumers (e.g. SUV scaling via calculate-suv) expect numbers and
- * silently corrupt when handed an object, so data sources resolve the
- * registered tags eagerly so that every subscriber reads a fully-resolved
- * number.
- *
- * The registry is intentionally not tied to any data source: it is a static
- * list that any data source can consume via `resolveBulkDataTags`, and that
- * extensions can extend via `registerResolvedBulkDataTags`.
- *
- * Resolution reuses the `retrieveBulkData` method that data sources bind onto
- * each bulkdata value; when it is absent the value is left untouched and
- * consumers fall back gracefully.
+ * Resolve selected private values before INSTANCES_ADDED, while the source
+ * can still retrieve bulk data. A naturalized DICOM JSON attribute may carry
+ * inline bytes or a reference to them, even for short numbers and dates.
  */
 import { findPrivateTag } from '@cornerstonejs/utils';
 import type { PrivateTagLocation } from '@cornerstonejs/utils';
 
-/** A tag to resolve: the 8-digit hex tag, and the private creator of a private tag. */
-export type ResolvedBulkDataTag = { tag: string; creator?: string };
+export type ResolvedBulkDataTag = {
+  tag: string;
+  creator?: string;
+  /** Numeric by default. Text keeps the precision and spelling of date-time fields. */
+  format?: 'number' | 'text';
+};
 
 const PHILIPS_PET = 'Philips PET Private Group';
-
-// Upper-case hex tag -> private creator (undefined for a tag with no creator).
-// Seeded with the Philips PET Private Group scalar tags; both are VR DS in the
-// standard Philips definition, but the VR is auto-detected (see decode below)
-// because servers occasionally encode them as FL/FD.
-const resolvedBulkDataTags = new Map<string, string | undefined>([
-  ['70531000', PHILIPS_PET], // Philips SUV Scale Factor
-  ['70531009', PHILIPS_PET], // Philips Activity Concentration Scale Factor
+const resolvedBulkDataTags = new Map<string, Omit<ResolvedBulkDataTag, 'tag'>>([
+  ['70531000', { creator: PHILIPS_PET }], // Philips SUV Scale Factor
+  ['70531009', { creator: PHILIPS_PET }], // Philips Activity Concentration Scale Factor
+  ['0009100D', { creator: 'GEMS_PETD_01', format: 'text' }], // GE post-injection date time
 ]);
 
 /**
@@ -50,11 +33,10 @@ export function registerResolvedBulkDataTags(
 ): void {
   const list = Array.isArray(tags) ? tags : [tags];
   for (const entry of list) {
-    const { tag, creator } = typeof entry === 'string' ? { tag: entry, creator: undefined } : entry;
+    const { tag, ...options } = typeof entry === 'string' ? { tag: entry } : entry;
     if (typeof tag === 'string' && tag.length) {
       const key = tag.toUpperCase();
-      // A string registration keeps the creator of an earlier registration.
-      resolvedBulkDataTags.set(key, creator ?? resolvedBulkDataTags.get(key));
+      resolvedBulkDataTags.set(key, { ...resolvedBulkDataTags.get(key), ...options });
     }
   }
 }
@@ -152,14 +134,20 @@ export function decodeNumericBulkData(raw: unknown): number | undefined {
   return decodeBinaryFloat(bytes) ?? decodeText(bytes);
 }
 
-async function resolveValueToNumber(value): Promise<number | undefined> {
-  // retrieveBulkData caches the resolved buffer on value.Value, so prefer it.
+async function resolveValue(value, format: ResolvedBulkDataTag['format']) {
+  // A previous request may have cached the buffer in Value.
   let buffer = value.Value;
+  if (buffer == null && typeof value.InlineBinary === 'string') {
+    buffer = Uint8Array.from(atob(value.InlineBinary), char => char.charCodeAt(0));
+  }
   if (buffer == null && typeof value.retrieveBulkData === 'function') {
     buffer = await value.retrieveBulkData();
   }
-  if (buffer == null) {
-    return undefined;
+  if (format === 'text') {
+    const bytes = toUint8(buffer);
+    return bytes?.length
+      ? new TextDecoder('latin1').decode(bytes).replace(/[\0 ]+$/, '') || undefined
+      : undefined;
   }
   return decodeNumericBulkData(buffer);
 }
@@ -184,19 +172,13 @@ function locateTag(instance, tag: string, creator?: string): PrivateTagLocation 
   return { container: instance, key };
 }
 
-/**
- * Resolves, in place, the registered bulkdata tags on a single naturalized
- * instance. No-op for values that are already numbers or that have no
- * resolvable bulkdata. The number is written where the value was found, so a
- * value in a dcmjs 1.0 private block stays in the block and survives a copy.
- */
 async function resolveInstance(instance): Promise<void> {
   if (!instance) {
     return;
   }
 
   await Promise.all(
-    [...resolvedBulkDataTags].map(async ([tag, creator]) => {
+    [...resolvedBulkDataTags].map(async ([tag, { creator, format }]) => {
       const location = locateTag(instance, tag, creator);
       if (!location) {
         return;
@@ -208,9 +190,9 @@ async function resolveInstance(instance): Promise<void> {
         return;
       }
       try {
-        const num = await resolveValueToNumber(value);
-        if (num !== undefined) {
-          container[key] = num;
+        const resolved = await resolveValue(value, format);
+        if (resolved !== undefined) {
+          container[key] = resolved;
         }
       } catch (error) {
         console.warn(`resolveBulkDataTags: failed to resolve tag ${tag}`, error);

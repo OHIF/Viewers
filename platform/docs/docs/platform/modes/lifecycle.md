@@ -56,7 +56,7 @@ function modeFactory() {
     onModeEnter: ({ servicesManager, extensionManager }) => {
       const { ToolBarService, ToolGroupService } = servicesManager.services;
 
-      // Init Default and SR ToolGroups
+      // Create the tool groups of the mode
       initToolGroups(extensionManager, ToolGroupService);
 
       ToolBarService.addButtons(toolbarButtons);
@@ -148,30 +148,27 @@ two hooks are separate. See [Validity](./validity.md).
 
 ## onModeExit
 
-This hook is called when the viewer navigates away from the route in the url.
-It is called BEFORE the service specific onModeExit calls are performed, and
-thus still has access to stateful data which can be cached or stored before
-the services clean themselves up.
-This is the place for cleaning up NON-service specific data, and services
-by unsubscribing to the events.  The cleanup of the service itself is intended
-to occur in the service `onModeEnter`.
+When the route ends, the mode's optional `onModeExit` runs while services are
+still available. Use it to unsubscribe listeners the mode installed or to
+restore configuration the mode changed.
 
-For instance, it can be used to reset the `ToolBarService` which reset the
-toggled buttons.
-
-```js
+```ts
 function modeFactory() {
+  let unsubscribe;
   return {
-    id: '',
-    displayName: '',
-    onModeExit: ({ servicesManager, extensionManager }) => {
-      // Turn of the toggled states on exit
-      const { ToolBarService } = servicesManager.services;
-      ToolBarService.reset();
+    onModeEnter({ servicesManager }) {
+      const { viewportGridService: grid } = servicesManager.services;
+      unsubscribe = grid.subscribe(grid.EVENTS.VIEWPORTS_READY, updateControls).unsubscribe;
     },
-    /*
-    ...
-    */
+    onModeExit() {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    },
   };
 }
 ```
+
+Extension hooks run before service teardown. Services release their own
+state in reverse registration order. The dialog and modal services close
+their windows, and the viewport dialog service clears the active prompt.
+A mode that installed no listeners or other resources can omit this hook.

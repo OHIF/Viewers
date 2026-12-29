@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import JSON5 from 'json5';
-import { newContext } from 'immutability-helper';
+import { Context } from 'immutability-helper';
 import {
   createDisplaySetSplitRules,
   defaultMetadataContext,
@@ -57,16 +57,16 @@ const describeOptional = OPTIONAL_NAMES.length ? describe : describe.skip;
  * `immutability-helper` as a server has it: the standard commands, and
  * `$spliceById` of `@cornerstonejs/metadata` (SP-SRV-3). No OHIF `$filter`.
  */
-const standardUpdate = newContext();
+const standardUpdate = new Context();
 standardUpdate.extend('$spliceById', (spec, list) => spliceById(list as string[], spec));
 
 /**
  * The customizations a server gets for one module: the CS3D defaults, then
  * the `global` block of each required module, then of the module itself.
  */
-const serverCustomizations = (name: string) => {
+const serverCustomizations = (name?: string) => {
   let value = {
-    useMetadataDisplaySet: { enabled: false, displaySetRules, displaySetRuleOrder },
+    useMetadataDisplaySet: { displaySetRules, displaySetRuleOrder },
     metadataContext: defaultMetadataContext,
   };
   const applied = new Set<string>();
@@ -77,16 +77,18 @@ const serverCustomizations = (name: string) => {
     applied.add(moduleName);
     const module = readModule(moduleName);
     (module.requires ?? []).forEach(required => apply(required.replace(/^split\//, '')));
-    value = standardUpdate(value, module.global ?? {});
+    value = standardUpdate.update(value, module.global ?? {});
   };
-  apply(name);
+  if (name) {
+    apply(name);
+  }
   return value;
 };
 
 /** The split rules of one module, compiled as a server compiles them. */
-const compileModule = (name: string, overlay = {}) => {
+const compileModule = (name?: string, overlay = {}) => {
   const { useMetadataDisplaySet, metadataContext } = serverCustomizations(name);
-  const registry = standardUpdate(useMetadataDisplaySet.displaySetRules, overlay);
+  const registry = standardUpdate.update(useMetadataDisplaySet.displaySetRules, overlay);
   return createDisplaySetSplitRules(
     materializeSplitRules(registry, useMetadataDisplaySet.displaySetRuleOrder),
     { context: metadataContext }
@@ -108,7 +110,6 @@ const ohifSplitCustomization = async (name: string) => {
     importFn: async (url: string) => readModule(url.match(/split\/([\w/]+)\.jsonc$/)[1]),
   });
   return service.getCustomization('useMetadataDisplaySet') as {
-    enabled: boolean;
     displaySetRules: unknown;
     displaySetRuleOrder: unknown;
   };
@@ -153,10 +154,10 @@ describe('split URL modules', () => {
   it.each(MODULE_NAMES)(
     '%s gives a server and OHIF the same split rules, with no OHIF code on the server',
     async name => {
+      expect(readModule(name).requires).toBeUndefined();
       const server = serverCustomizations(name).useMetadataDisplaySet;
       const ohif = await ohifSplitCustomization(name);
 
-      expect(ohif.enabled).toBe(server.enabled);
       expect(ohif.displaySetRules).toEqual(server.displaySetRules);
       expect(ohif.displaySetRuleOrder).toEqual(server.displaySetRuleOrder);
       expect(() => compileModule(name)).not.toThrow();
@@ -221,7 +222,7 @@ describe('split URL modules', () => {
       Rows: size,
       Columns: size,
     });
-    const split = (moduleName: string, images) =>
+    const split = (moduleName: string | undefined, images) =>
       groupInstancesBySplitRules(images as any, compileModule(moduleName)).map(group => [
         group.matchedRule.id,
         group.instances.length,
@@ -233,7 +234,7 @@ describe('split URL modules', () => {
       modality => {
         expect(
           split(
-            'enableNewSplit',
+            undefined,
             [1, 2, 3, 4].map(() => image(modality))
           )
         ).toEqual(Array.from({ length: 4 }, () => ['singleImageModality', 1]));

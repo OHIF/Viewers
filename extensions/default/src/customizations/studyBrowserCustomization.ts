@@ -62,33 +62,12 @@ export default {
   'studyBrowser.studyMode': 'all',
   'studyBrowser.thumbnailDoubleClickCallback': {
     callbacks: [
-      ({ activeViewportId, servicesManager, commandsManager, isHangingProtocolLayout }) =>
+      ({ activeViewportId, servicesManager }) =>
         async displaySetInstanceUID => {
-          const { hangingProtocolService, uiNotificationService } = servicesManager.services;
-          let updatedViewports = [];
-          const viewportId = activeViewportId;
-
-          try {
-            updatedViewports = hangingProtocolService.getViewportsRequireUpdate(
-              viewportId,
-              displaySetInstanceUID,
-              isHangingProtocolLayout
-            );
-          } catch (error) {
-            console.warn(error);
-            uiNotificationService.show({
-              title: i18n.t('StudyBrowser:Thumbnail Double Click'),
-              message: i18n.t(
-                'StudyBrowser:The selected display sets could not be added to the viewport.'
-              ),
-              type: 'error',
-              duration: 3000,
-            });
-          }
-
-          commandsManager.run('setDisplaySetsForViewports', {
-            viewportsToUpdate: updatedViewports,
-          });
+          await servicesManager.services.viewportGridService.open(
+            activeViewportId,
+            displaySetInstanceUID
+          );
         },
     ],
   },

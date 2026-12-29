@@ -1,4 +1,4 @@
-import { ColorMapPreset } from './Colormap';
+import type { ColorMapPreset } from './Colormap';
 
 // Position options
 export type ColorbarPositionType = 'top' | 'bottom' | 'left' | 'right';
@@ -63,7 +63,7 @@ export type TickConfigType = {
 // Base options for colorbar
 export type ColorbarOptions = {
   position: ColorbarPositionType;
-  colormaps: Record<string, ColorMapPreset>;
+  colormaps: ColorMapPreset[];
   activeColormapName: string;
   ticks?: TickConfigType;
   width: string;
@@ -78,10 +78,10 @@ export type ColorbarProps = {
 
 // Extended properties with styling options
 export type ColorbarProperties = {
-  width: string;
+  width?: string;
   colorbarTickPosition: TickPositionType;
   colorbarContainerPosition: ColorbarPositionType;
-  colormaps: Record<string, ColorMapPreset>;
+  colormaps: ColorMapPreset[];
   colorbarInitialColormap: string;
 
   // Styling properties
@@ -90,21 +90,6 @@ export type ColorbarProperties = {
   containerStyles?: ContainerStyleType;
   tickStyles?: TickStyleType;
 };
-
-// Type for the customization object from the customization service
-export interface ColorbarCustomization {
-  width: string;
-  colorbarTickPosition: TickPositionType;
-  colorbarContainerPosition: ColorbarPositionType;
-  colormaps: Record<string, ColorMapPreset>;
-  colorbarInitialColormap: string;
-
-  // Styling properties
-  positionStyles: PositionStylesMapType;
-  positionTickStyles: PositionTickStylesMapType;
-  containerStyles: ContainerStyleType;
-  tickStyles: TickStyleType;
-}
 
 // Event types for colorbar changes
 export enum ChangeTypes {

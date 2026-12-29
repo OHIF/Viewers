@@ -11,4 +11,13 @@ describe('{{name}} registration smoke test', () => {
     const { modules } = await registerExtensionHarness(extension);
     expect(Object.keys(modules).length).toBeGreaterThan(0);
   });
+  it('rejects a SOP class handler that no display set would reach', async () => {
+    const legacy = {
+      id: 'legacy',
+      getSopClassHandlerModule: () => [
+        { name: 'legacy', sopClassUids: [], getDisplaySetsFromSeries: () => [] },
+      ],
+    };
+    await expect(registerExtensionHarness(legacy)).rejects.toThrow(/handlerNames/);
+  });
 });

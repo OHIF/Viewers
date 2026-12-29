@@ -14,8 +14,11 @@ A React hook that provides segmentation data and representations for the active 
 ## [useMeasurementTracking](./useMeasurementTracking.md)
 A React hook that provides measurement tracking information for a specific viewport, including tracking state and tracked measurement UIDs.
 
+## [useDisplaySets and useActiveViewportDisplaySets](../services/data/DisplaySetService.md#reading-the-catalog-in-react)
+Read the live catalog or the layers mounted in the active viewport from `@ohif/core`.
+
 ## [useViewportDisplaySets](./useViewportDisplaySets.md)
-A React hook that provides access to display sets associated with a viewport, including background, foreground, overlay, and potential display sets.
+A React hook that returns the display sets that a viewport has committed, the source and its layers, and its live Cornerstone viewport.
 
 ## [useViewportHover](./useViewportHover.md)
 A React hook that tracks mouse hover state and active status for a specific viewport.

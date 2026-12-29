@@ -1,23 +1,21 @@
-import type { ManagedDialogProps } from 'platform/ui-next/src/contextProviders/ManagedDialog';
-type DialogOptions = ManagedDialogProps;
+import type { ComponentType } from 'react';
+import { ServiceImplementation } from '../_shared/ServiceImplementation';
+import type { DialogOptions } from './types';
 
 const name = 'uiDialogService';
 
-const serviceImplementation = {
-  _show: (options: DialogOptions) => {
-    console.warn('show() NOT IMPLEMENTED');
-    return '';
-  },
-  _hide: (id: string) => console.warn('hide() NOT IMPLEMENTED'),
-  _hideAll: () => console.warn('hideAll() NOT IMPLEMENTED'),
-  _isEmpty: () => {
-    console.warn('isEmpty() NOT IMPLEMENTED');
-    return true;
-  },
-  _updatePosition: (id: string, position: { x: number; y: number }) =>
-    console.warn('updatePosition() NOT IMPLEMENTED'),
-  _customComponent: null,
-};
+type Position = { x: number; y: number };
+
+/** What a dialog provider lends to `uiDialogService`. */
+export interface DialogImplementation {
+  show: (options: DialogOptions) => string;
+  hide: (id: string) => void;
+  hideAll: () => void;
+  isEmpty: () => boolean;
+  updatePosition: (id: string, position: Position) => void;
+  /** Renders each dialog in place of the provider's default component. */
+  customComponent: ComponentType<DialogOptions> | null;
+}
 
 class UIDialogService {
   static REGISTRATION = {
@@ -30,90 +28,84 @@ class UIDialogService {
 
   readonly name = name;
 
+  private readonly implementation = new ServiceImplementation<DialogImplementation>({
+    show: () => {
+      console.warn('show() NOT IMPLEMENTED');
+      return '';
+    },
+    hide: () => console.warn('hide() NOT IMPLEMENTED'),
+    hideAll: () => console.warn('hideAll() NOT IMPLEMENTED'),
+    isEmpty: () => {
+      console.warn('isEmpty() NOT IMPLEMENTED');
+      return true;
+    },
+    updatePosition: () => console.warn('updatePosition() NOT IMPLEMENTED'),
+    customComponent: null,
+  });
+
+  // The methods are bound to this service: a caller may keep `show` or `hide`
+  // and call it later. They always reach the provider bound at call time.
+
   /**
    * Show a new UI dialog
    *
-   * @param {DialogOptions} options - The dialog options
-   * @returns {string} The dialog id
+   * @param options - The dialog options
+   * @returns The dialog id
    */
-  show(options: DialogOptions): string {
-    return serviceImplementation._show(options);
-  }
+  show = (options: DialogOptions): string => this.implementation.get('show')(options);
 
   /**
    * Hide a specific dialog by id
    *
-   * @param {string} id - The dialog id to hide
+   * @param id - The dialog id to hide
    */
-  hide(id: string): void {
-    return serviceImplementation._hide(id);
-  }
+  hide = (id: string): void => this.implementation.get('hide')(id);
 
   /**
    * Hide all currently shown dialogs
    */
-  hideAll(): void {
-    return serviceImplementation._hideAll();
+  hideAll = (): void => this.implementation.get('hideAll')();
+
+  onModeExit(): void {
+    if (this.implementation.has('hideAll')) {
+      this.hideAll();
+    }
   }
 
   /**
    * Check if there are any dialogs currently shown
    *
-   * @returns {boolean} True if no dialogs are shown
+   * @returns True if no dialogs are shown
    */
-  isEmpty(): boolean {
-    return serviceImplementation._isEmpty();
-  }
+  isEmpty = (): boolean => this.implementation.get('isEmpty')();
 
   /**
    * Update the position of a specific dialog by id
    *
-   * @param {string} id - The dialog id to update
-   * @param {{ x: number; y: number }} position - The new position
+   * @param id - The dialog id to update
+   * @param position - The new position
    */
-  updatePosition(id: string, position: { x: number; y: number }): void {
-    return serviceImplementation._updatePosition(id, position);
-  }
+  updatePosition = (id: string, position: Position): void =>
+    this.implementation.get('updatePosition')(id, position);
 
   /**
-   * This provides flexibility in customizing the Modal's default component
+   * This provides flexibility in customizing the Dialog's default component
    *
-   * @returns {React.Component}
+   * @returns The custom component, or null
    */
-  getCustomComponent() {
-    return serviceImplementation._customComponent;
-  }
+  getCustomComponent = (): ComponentType<DialogOptions> | null =>
+    this.implementation.get('customComponent');
+
+  subscribeToCustomComponent = this.implementation.subscribe;
 
   /**
-   * Set the service implementation
+   * Lends the service a provider's implementation. Members left unset keep
+   * their current binding.
+   *
+   * @returns Releases this binding. A newer binding stays in place.
    */
-  setServiceImplementation({
-    show,
-    hide,
-    hideAll,
-    isEmpty,
-    updatePosition,
-    customComponent,
-  }: any): void {
-    if (show) {
-      serviceImplementation._show = show;
-    }
-    if (hide) {
-      serviceImplementation._hide = hide;
-    }
-    if (hideAll) {
-      serviceImplementation._hideAll = hideAll;
-    }
-    if (isEmpty) {
-      serviceImplementation._isEmpty = isEmpty;
-    }
-    if (updatePosition) {
-      serviceImplementation._updatePosition = updatePosition;
-    }
-    if (customComponent) {
-      serviceImplementation._customComponent = customComponent;
-    }
-  }
+  setServiceImplementation = (implementation: Partial<DialogImplementation>): (() => void) =>
+    this.implementation.bind(implementation);
 }
 
 export default UIDialogService;

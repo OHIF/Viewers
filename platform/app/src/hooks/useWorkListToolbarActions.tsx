@@ -1,14 +1,13 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Icons, useModal } from '@ohif/ui-next';
-import { useCustomization } from '@ohif/core/src';
+import { useCustomization } from '@ohif/core';
 
-export function useWorkListToolbarActions(
+export function useWorkListActions(
   dataSource: any,
   onRefresh: () => void,
   isDataSourceInitialized: boolean
-): React.ReactNode {
-  const { t } = useTranslation();
+) {
   const { show, hide } = useModal();
 
   // Read through useCustomization, not customizationService.getCustomization.
@@ -16,7 +15,9 @@ export function useWorkListToolbarActions(
   // Compiler on an identity that never changes — it would run once on mount and
   // then serve that value forever, missing anything a mode registers in
   // onModeEnter. The hook subscribes to the service's change events instead.
-  const DicomUploadComponent = useCustomization('dicomUploadComponent') as any;
+  const DicomUploadComponent = useCustomization<
+    AppTypes.Customizations['dicomUploadComponent'] | undefined
+  >('dicomUploadComponent');
   // A component type: it must be rendered (<DataSourceConfigurationComponent />
   // below), never invoked as a plain function — a direct call splices its hooks
   // (useTranslation, useModal, useState/useEffect) into the caller's hook list
@@ -33,10 +34,6 @@ export function useWorkListToolbarActions(
   const uploadEnabled =
     isDataSourceInitialized && DicomUploadComponent && dataSource.getConfig()?.dicomUploadEnabled;
 
-  if (!uploadEnabled && !DataSourceConfigurationComponent) {
-    return undefined;
-  }
-
   const uploadProps = uploadEnabled
     ? {
         title: 'Upload files',
@@ -52,22 +49,44 @@ export function useWorkListToolbarActions(
               onRefresh();
             }}
             onStarted={() => {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              show({ ...uploadProps, closeButton: false } as any);
+              // A custom modal can hide its close button while the queue runs.
+              const inProgress = { ...uploadProps, closeButton: false };
+              show(inProgress);
             }}
           />
         ),
       }
     : undefined;
 
+  return {
+    onUploadClick: uploadProps ? () => show(uploadProps) : undefined,
+    DataSourceConfigurationComponent,
+  };
+}
+
+export function useWorkListToolbarActions(
+  dataSource: any,
+  onRefresh: () => void,
+  isDataSourceInitialized: boolean
+): React.ReactNode {
+  const { t } = useTranslation();
+  const { onUploadClick, DataSourceConfigurationComponent } = useWorkListActions(
+    dataSource,
+    onRefresh,
+    isDataSourceInitialized
+  );
+  if (!onUploadClick && !DataSourceConfigurationComponent) {
+    return undefined;
+  }
+
   return (
     <div className="flex items-center gap-1">
-      {uploadProps && (
+      {onUploadClick && (
         <Button
           variant="ghost"
           size="sm"
           className="gap-1"
-          onClick={() => show(uploadProps as any)}
+          onClick={onUploadClick}
         >
           <Icons.Upload className="h-4 w-4" />
           {t('Upload')}

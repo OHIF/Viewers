@@ -2,8 +2,9 @@ import React from 'react';
 import { Button, Icons } from '@ohif/ui-next';
 import { useSegmentations } from '@ohif/extension-cornerstone';
 
-function DynamicExport({ commandsManager, servicesManager }: withAppTypes) {
-  const segmentations = useSegmentations({ servicesManager });
+/** Downloads the values of the 4D series in the segmentations, by dimension group. */
+function DynamicExport({ commandsManager }: withAppTypes) {
+  const segmentations = useSegmentations();
 
   if (!segmentations?.length) {
     return null;

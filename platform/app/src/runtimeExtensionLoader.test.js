@@ -155,14 +155,14 @@ describe('loadRuntimeDescriptor', () => {
   // UMD contract: dynamic import of the script has the side effect of assigning
   // the library global; the import() namespace itself carries nothing useful.
   const mockUmdImport = (globalName = PKG) => {
-    window.browserImportFunction.mockImplementation(async () => {
+    jest.mocked(window.browserImportFunction).mockImplementation(async () => {
       window[globalName] = extModule;
       return {};
     });
   };
   // ESM contract: the import() namespace default-exports the extension/mode.
   const mockEsmImport = (ns = undefined) => {
-    window.browserImportFunction.mockResolvedValue(ns ?? { default: extModule });
+    jest.mocked(window.browserImportFunction).mockResolvedValue(ns ?? { default: extModule });
   };
 
   const umdDescriptor = overrides => ({
@@ -216,7 +216,7 @@ describe('loadRuntimeDescriptor', () => {
   describe('host-shared globals', () => {
     test('are assigned before a descriptor bundle is imported', async () => {
       let sharedWhenImported;
-      window.browserImportFunction.mockImplementation(async () => {
+      jest.mocked(window.browserImportFunction).mockImplementation(async () => {
         sharedWhenImported = window.__hostSharedLoaded;
         window[PKG] = extModule;
         return {};
@@ -227,7 +227,7 @@ describe('loadRuntimeDescriptor', () => {
 
     test('are assigned before a URL is imported through the fallthrough', async () => {
       let sharedWhenImported;
-      window.browserImportFunction.mockImplementation(async () => {
+      jest.mocked(window.browserImportFunction).mockImplementation(async () => {
         sharedWhenImported = window.__hostSharedLoaded;
         return { default: extModule };
       });
@@ -267,7 +267,7 @@ describe('loadRuntimeDescriptor', () => {
       // a compiled-in plugin's.
       const helper = () => {};
       const wholeModule = { default: extModule, helper };
-      window.browserImportFunction.mockImplementation(async () => {
+      jest.mocked(window.browserImportFunction).mockImplementation(async () => {
         window[PKG] = wholeModule;
         return {};
       });
@@ -331,7 +331,7 @@ describe('loadRuntimeDescriptor', () => {
       const first = await loader.loadRuntimeDescriptor(umdDescriptor());
       const second = await loader.loadRuntimeDescriptor(umdDescriptor());
       expect(second).toBe(first);
-      expect(window.browserImportFunction.mock.calls.length).toBe(1);
+      expect(window.browserImportFunction).toHaveBeenCalledTimes(1);
       expect(audit().length).toBe(1); // no duplicate audit record either
     });
   });
@@ -443,7 +443,7 @@ describe('loadRuntimeDescriptor', () => {
 
   describe('id contract', () => {
     test("the module's id must equal packageName", async () => {
-      window.browserImportFunction.mockImplementation(async () => {
+      jest.mocked(window.browserImportFunction).mockImplementation(async () => {
         window[PKG] = { id: '@wrong/id' };
         return {};
       });
@@ -534,9 +534,9 @@ describe('loadRuntimeDescriptor', () => {
 
   describe('loadExternalModule audit + failure surfacing', () => {
     test('cross-origin non-allowlisted URL rejects AND pushes a refused-origin audit record', async () => {
-      await expect(
-        loader.loadExternalModule('https://evil.example.com/x.js')
-      ).rejects.toThrow(/not allowlisted/);
+      await expect(loader.loadExternalModule('https://evil.example.com/x.js')).rejects.toThrow(
+        /not allowlisted/
+      );
       const record = lastRecord();
       expect(record.status).toBe('refused-origin');
       expect(record.packageName).toBe('https://evil.example.com/x.js');
@@ -556,7 +556,11 @@ describe('loadRuntimeDescriptor', () => {
       // A built-in extension has no audit record of its own; before this, its
       // registration failure was dropped silently.
       const before = window.__ohif?.runtimePlugins?.length ?? 0;
-      loader.recordRegistrationError('@fixture/built-in-ext', new Error('preRegistration threw'), 'extension');
+      loader.recordRegistrationError(
+        '@fixture/built-in-ext',
+        new Error('preRegistration threw'),
+        'extension'
+      );
       const records = window.__ohif.runtimePlugins;
       expect(records.length).toBe(before + 1);
       expect(lastRecord()).toMatchObject({
@@ -578,10 +582,9 @@ describe('loadRuntimeDescriptor', () => {
       await loader.loadRuntimeDescriptor(umdDescriptor());
       expect(lastRecord().status).toBe('loaded');
       // Descriptor is in the config yet absent from the registered ids.
-      loader.reconcileRuntimeRegistrations(
-        { getRegisteredExtensionIds: () => [] },
-        [umdDescriptor()]
-      );
+      loader.reconcileRuntimeRegistrations({ getRegisteredExtensionIds: () => [] }, [
+        umdDescriptor(),
+      ]);
       expect(lastRecord().status).toBe('registration-error');
     });
 
@@ -591,20 +594,18 @@ describe('loadRuntimeDescriptor', () => {
       expect(lastRecord().status).toBe('loaded');
       // Tuple form: descriptor is entry[0]. Before the unwrap fix this record
       // stayed 'loaded' and its failure was never surfaced.
-      loader.reconcileRuntimeRegistrations(
-        { getRegisteredExtensionIds: () => [] },
-        [[umdDescriptor(), { some: 'config' }]]
-      );
+      loader.reconcileRuntimeRegistrations({ getRegisteredExtensionIds: () => [] }, [
+        [umdDescriptor(), { some: 'config' }],
+      ]);
       expect(lastRecord().status).toBe('registration-error');
     });
 
     test('reconcileRuntimeRegistrations leaves a registered descriptor as loaded', async () => {
       mockUmdImport();
       await loader.loadRuntimeDescriptor(umdDescriptor());
-      loader.reconcileRuntimeRegistrations(
-        { getRegisteredExtensionIds: () => [PKG] },
-        [[umdDescriptor(), { some: 'config' }]]
-      );
+      loader.reconcileRuntimeRegistrations({ getRegisteredExtensionIds: () => [PKG] }, [
+        [umdDescriptor(), { some: 'config' }],
+      ]);
       expect(lastRecord().status).toBe('loaded');
     });
 

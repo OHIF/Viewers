@@ -2,10 +2,11 @@
 # `packages:` field it is not a multi-package workspace.
 
 # The host provides the @ohif/* peers at runtime (they are build externals),
-# so never let pnpm fetch them from npm into this package. (react is a peer
-# too, but devDependencies install it on purpose for local tests.) pnpm 12
-# reads this setting only here; the auto-install-peers line in .npmrc is kept
-# for older pnpm.
+# so pnpm must not install them on its own. (react is a peer too, but
+# devDependencies install it on purpose for local tests; README.md's typed
+# setup adds the host's packages the same way, at the host's exact versions.)
+# pnpm 12 reads this setting only here; the auto-install-peers line in .npmrc
+# is kept for older pnpm.
 autoInstallPeers: false
 
 # pnpm (11 and later) blocks the install-time scripts of dependencies unless

@@ -1,6 +1,6 @@
 ---
 id: index
-sidebar_position: 1
+sidebar_position: 5
 sidebar_label: 3.10 -> 3.11
 title: 3.10 to 3.11 Migration Guide
 ---

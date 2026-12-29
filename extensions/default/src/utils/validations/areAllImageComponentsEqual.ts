@@ -1,4 +1,6 @@
-import toNumber from '@ohif/core/src/utils/toNumber';
+import { utils } from '@ohif/core';
+
+const { toNumber } = utils;
 
 /**
  * Check if all voxels in series images has same number of components (samplesPerPixel)

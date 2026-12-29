@@ -1,10 +1,9 @@
-import { CommandsManager } from '@ohif/core';
+import type { CommandsManager } from '@ohif/core';
+import type { Types } from '@cornerstonejs/core';
 
-export type ColorMapPreset = {
-  ColorSpace;
+export type ColorMapPreset = Types.ColormapRegistration & {
   description: string;
-  RGBPoints;
-  Name;
+  NanColor?: number[];
 };
 
 export type ColormapProps = {

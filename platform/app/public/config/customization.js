@@ -11,7 +11,7 @@ window.config = {
   maxNumberOfWebWorkers: 3,
   showWarningMessageForCrossOrigin: false,
   showCPUFallbackMessage: false,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // filterQueryParam: false,
 
   // Allowlist for the `?customization=` URL parameter and for

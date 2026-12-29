@@ -8,11 +8,11 @@ import {
   ToolSettings,
 } from '@ohif/ui-next';
 import { useActiveViewportSegmentationRepresentations } from '../hooks/useActiveViewportSegmentationRepresentations';
-import { useActiveToolOptions, useCustomization, useSystem } from '@ohif/core/src';
-import { SegmentationRepresentations } from '@cornerstonejs/tools/enums';
+import { useActiveToolOptions, useCustomization, useSystem } from '@ohif/core';
+import { Enums as csToolsEnums } from '@cornerstonejs/tools';
 import { Toolbar, useUIStateStore } from '@ohif/extension-default';
 import SegmentationUtilityButton from '../components/SegmentationUtilityButton';
-import { useSelectedSegmentationsForViewportStore } from '../stores';
+import { SegmentationRecordStatus } from '../components/SegmentationRecordStatus';
 import {
   hasExportableLabelMapData,
   hasExportableContourData,
@@ -23,37 +23,48 @@ type PanelSegmentationProps = {
 
   // The representation types for this segmentation panel. Undefined means all types.
   // The first element is the primary type. Additional elements are secondary types.
-  segmentationRepresentationTypes?: SegmentationRepresentations[];
+  segmentationRepresentationTypes?: csToolsEnums.SegmentationRepresentations[];
 } & withAppTypes;
 
+/**
+ * The segmentations of the active pane. Everything it shows comes from the
+ * pane: Cornerstone's display list (eyes, locks, edit target, access) and the
+ * pane's grid content (what it leaves out). A typed panel shows the pane's
+ * edit target when it is of its type, else its first editable segmentation of
+ * that type.
+ */
 export default function PanelSegmentation({
   children,
   segmentationRepresentationTypes,
 }: PanelSegmentationProps) {
   const { commandsManager, servicesManager } = useSystem();
-  const { displaySetService, viewportGridService, toolbarService, segmentationService } =
-    servicesManager.services;
+  const { displaySetService, viewportGridService, toolbarService } = servicesManager.services;
   const { activeViewportId } = viewportGridService.getState();
 
   const utilitiesSectionMap = {
-    [SegmentationRepresentations.Labelmap]: toolbarService.sections.labelMapSegmentationUtilities,
-    [SegmentationRepresentations.Contour]: toolbarService.sections.contourSegmentationUtilities,
+    [csToolsEnums.SegmentationRepresentations.Labelmap]:
+      toolbarService.sections.labelMapSegmentationUtilities,
+    [csToolsEnums.SegmentationRepresentations.Contour]:
+      toolbarService.sections.contourSegmentationUtilities,
   };
 
-  const selectedSegmentationsForViewportMap = useSelectedSegmentationsForViewportStore(
-    store => store.selectedSegmentationsForViewport[activeViewportId]
-  );
+  const {
+    segmentationsWithRepresentations,
+    disabled,
+    renderInactiveSegmentations,
+    removedSegmentations,
+  } = useActiveViewportSegmentationRepresentations();
 
-  const selectedSegmentationIdForType = segmentationRepresentationTypes
-    ? segmentationRepresentationTypes.reduce(
-        (selectedSegmentation, type) =>
-          selectedSegmentation ||
-          (selectedSegmentationsForViewportMap?.has(type)
-            ? selectedSegmentationsForViewportMap?.get(type)
-            : undefined),
-        undefined
+  const ofType = segmentationRepresentationTypes
+    ? segmentationsWithRepresentations.filter(({ representation }) =>
+        segmentationRepresentationTypes.includes(representation.type)
       )
-    : segmentationService?.getActiveSegmentation(activeViewportId)?.segmentationId;
+    : segmentationsWithRepresentations;
+  const selected =
+    ofType.find(({ representation }) => representation.active) ??
+    ofType.find(({ segmentation }) => segmentation.editable) ??
+    ofType[0];
+  const selectedSegmentationIdForType = selected?.segmentation.segmentationId;
 
   const buttonSection = segmentationRepresentationTypes?.[0]
     ? utilitiesSectionMap[segmentationRepresentationTypes[0]]
@@ -62,9 +73,6 @@ export default function PanelSegmentation({
   const { activeToolOptions: activeUtilityOptions } = useActiveToolOptions({
     buttonSectionId: buttonSection,
   });
-
-  const { segmentationsWithRepresentations, disabled } =
-    useActiveViewportSegmentationRepresentations();
 
   const setUIState = useUIStateStore(store => store.setUIState);
 
@@ -98,23 +106,32 @@ export default function PanelSegmentation({
   // change events instead. TMTV hit this twice: its 'expanded' tableMode stayed
   // stuck on the 'collapsed' default, and its create-labelmap-from-PT
   // onSegmentationAdd handler was ignored in favour of the default.
-  const segmentationTableMode = useCustomization('panelSegmentation.tableMode') as string;
-  const onSegmentationAdd = useCustomization('panelSegmentation.onSegmentationAdd');
-  const disableEditing = useCustomization('panelSegmentation.disableEditing');
-  const showAddSegment = useCustomization('panelSegmentation.showAddSegment');
-  const CustomDropdownMenuContent = useCustomization('panelSegmentation.customDropdownMenuContent');
+  const segmentationTableMode = useCustomization<'collapsed' | 'expanded'>(
+    'panelSegmentation.tableMode'
+  );
+  const onSegmentationAdd = useCustomization<
+    React.ComponentProps<typeof SegmentationTable>['onSegmentationAdd']
+  >('panelSegmentation.onSegmentationAdd');
+  const disableEditingCustomization = useCustomization('panelSegmentation.disableEditing');
+  const showAddSegment = useCustomization<boolean>('panelSegmentation.showAddSegment');
+  const CustomDropdownMenuContent = useCustomization(
+    'panelSegmentation.customDropdownMenuContent'
+  ) as React.ComponentType;
   const CustomSegmentStatisticsHeader = useCustomization(
     'panelSegmentation.customSegmentStatisticsHeader'
-  );
+  ) as React.ComponentType;
 
-  // Create handlers object for all command runs
+  // The customization applies to the whole panel. Each row also respects
+  // the access decision in the pane that supplied it.
+  const disableEditing = !!disableEditingCustomization;
+
   const handlers = {
     onSegmentationClick: (segmentationId: string) => {
       commandsManager.run('setActiveSegmentation', { segmentationId });
     },
     onSegmentAdd: segmentationId => {
-      commandsManager.run('addSegment', { segmentationId });
       commandsManager.run('setActiveSegmentation', { segmentationId });
+      commandsManager.run('addSegment', { segmentationId });
     },
     onSegmentClick: (segmentationId, segmentIndex) => {
       commandsManager.run('setActiveSegmentAndCenter', { segmentationId, segmentIndex });
@@ -132,21 +149,21 @@ export default function PanelSegmentation({
       commandsManager.run('deleteSegment', { segmentationId, segmentIndex });
     },
     onSegmentCopy:
-      segmentationRepresentationTypes?.[0] === SegmentationRepresentations.Contour
+      segmentationRepresentationTypes?.[0] === csToolsEnums.SegmentationRepresentations.Contour
         ? (segmentationId, segmentIndex) => {
             commandsManager.run('copyContourSegment', {
               sourceSegmentInfo: { segmentationId, segmentIndex },
             });
           }
         : undefined,
-    onToggleSegmentVisibility: (segmentationId, segmentIndex, type) => {
-      commandsManager.run('toggleSegmentVisibility', { segmentationId, segmentIndex, type });
+    onToggleSegmentVisibility: (segmentationId, segmentIndex) => {
+      commandsManager.run('toggleSegmentVisibility', { segmentationId, segmentIndex });
     },
     onToggleSegmentLock: (segmentationId, segmentIndex) => {
       commandsManager.run('toggleSegmentLock', { segmentationId, segmentIndex });
     },
-    onToggleSegmentationRepresentationVisibility: (segmentationId, type) => {
-      commandsManager.run('toggleSegmentationVisibility', { segmentationId, type });
+    onToggleSegmentationRepresentationVisibility: segmentationId => {
+      commandsManager.run('toggleSegmentationVisibility', { segmentationId });
     },
     onSegmentationDownload: segmentationId => {
       commandsManager.run('downloadSegmentation', { segmentationId });
@@ -164,30 +181,18 @@ export default function PanelSegmentation({
       commandsManager.run('deleteSegmentation', { segmentationId });
     },
     setFillAlpha: ({ type }, value) => {
-      commandsManager.run('activateSelectedSegmentationOfType', {
-        segmentationRepresentationType: type,
-      });
       commandsManager.run('setFillAlpha', { type, value });
     },
     setOutlineWidth: ({ type }, value) => {
-      commandsManager.run('activateSelectedSegmentationOfType', {
-        segmentationRepresentationType: type,
-      });
       commandsManager.run('setOutlineWidth', { type, value });
     },
     setRenderFill: ({ type }, value) => {
-      commandsManager.run('activateSelectedSegmentationOfType', {
-        segmentationRepresentationType: type,
-      });
       commandsManager.run('setRenderFill', { type, value });
     },
     setRenderFillInactive: ({ type }, value) => {
       commandsManager.run('setRenderFillInactive', { type, value });
     },
     setRenderOutline: ({ type }, value) => {
-      commandsManager.run('activateSelectedSegmentationOfType', {
-        segmentationRepresentationType: type,
-      });
       commandsManager.run('setRenderOutline', { type, value });
     },
     setRenderOutlineInactive: ({ type }, value) => {
@@ -196,36 +201,22 @@ export default function PanelSegmentation({
     setFillAlphaInactive: ({ type }: { type?: string }, value) => {
       commandsManager.run('setFillAlphaInactive', { type, value });
     },
-    getRenderInactiveSegmentations: () => {
-      return commandsManager.run('getRenderInactiveSegmentations');
-    },
   };
 
-  // Generate export options
-  // Map each segmentation to an export option for it.
   // A segmentation is exportable if it has any labelmap or contour data.
   const exportOptions = segmentationsWithRepresentations.map(({ segmentation }) => {
     const { representationData, segmentationId } = segmentation;
     const { Labelmap, Contour } = representationData;
-
     if (!Labelmap && !Contour) {
       return { segmentationId, isExportable: true };
     }
-
-    if (
-      !hasExportableLabelMapData(Labelmap, displaySetService) &&
-      !hasExportableContourData(Contour)
-    ) {
-      return { segmentationId, isExportable: false };
-    }
-
     return {
       segmentationId,
-      isExportable: true,
+      isExportable:
+        hasExportableLabelMapData(Labelmap, displaySetService) || hasExportableContourData(Contour),
     };
   });
 
-  // Common props for SegmentationTable
   const tableProps = {
     disabled,
     data: segmentationsWithRepresentations,
@@ -235,11 +226,13 @@ export default function PanelSegmentation({
     disableEditing,
     onSegmentationAdd,
     showAddSegment,
-    renderInactiveSegmentations: handlers.getRenderInactiveSegmentations(),
+    renderInactiveSegmentations,
     segmentationRepresentationTypes,
     selectedSegmentationIdForType,
+    // Read by the segmentation menu (CustomDropdownMenuContent).
+    removedSegmentations,
     ...handlers,
-  };
+  } satisfies React.ComponentProps<typeof SegmentationTable>;
 
   const renderUtilitiesToolbar = () => {
     if (!buttonSection) {
@@ -271,7 +264,7 @@ export default function PanelSegmentation({
 
   // Render content based on mode
   const renderModeContent = () => {
-    if (tableProps.mode === 'collapsed') {
+    if (segmentationTableMode === 'collapsed') {
       return (
         <SegmentationTable.Collapsed>
           {renderUtilitiesToolbar()}
@@ -283,6 +276,7 @@ export default function PanelSegmentation({
             <SegmentationTable.Collapsed.Info />
           </SegmentationTable.Collapsed.Header>
           <SegmentationTable.Collapsed.Content>
+            <SegmentationRecordStatus />
             <SegmentationTable.AddSegmentRow />
             {renderSegments()}
           </SegmentationTable.Collapsed.Content>
@@ -303,6 +297,7 @@ export default function PanelSegmentation({
           </SegmentationTable.Expanded.Header>
 
           <SegmentationTable.Expanded.Content>
+            <SegmentationRecordStatus />
             <SegmentationTable.AddSegmentRow />
             {renderSegments()}
           </SegmentationTable.Expanded.Content>

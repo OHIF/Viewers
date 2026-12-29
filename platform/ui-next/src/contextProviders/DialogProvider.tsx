@@ -1,4 +1,5 @@
 import React, { useState, createContext, useContext, useEffect, useRef } from 'react';
+import { useServiceComponent } from './useServiceComponent';
 import ManagedDialog, { ManagedDialogProps, ManagedDialogRef } from './ManagedDialog';
 
 interface DialogContextType {
@@ -10,7 +11,9 @@ interface DialogContextType {
 }
 
 interface DialogService {
-  setServiceImplementation: (implementation: DialogContextType) => void;
+  /** Returns the release of the binding, which the provider calls on unmount. */
+  setServiceImplementation: (implementation: DialogContextType) => (() => void) | void;
+  subscribeToCustomComponent?: (notify: () => void) => () => void;
   getCustomComponent?: () => React.ComponentType<ManagedDialogProps> | null;
 }
 
@@ -37,24 +40,30 @@ const DialogProvider: React.FC<DialogProviderProps> = ({
 }) => {
   const [dialogs, setDialogs] = useState<(ManagedDialogProps & { id: string })[]>([]);
   const dialogRefs = useRef<Map<string, ManagedDialogRef>>(new Map());
+  // The ids of the shown dialogs as of the last call: `isEmpty` is right
+  // straight after `show` or `hide`, before the next render.
+  const shownIds = useRef<string[]>([]);
 
   const show = (options: ManagedDialogProps) => {
     const id = options.id;
+    shownIds.current = [...shownIds.current, id];
     setDialogs(prev => [...prev, { ...options, id }]);
     return id;
   };
 
   const hide = (id: string) => {
+    shownIds.current = shownIds.current.filter(shownId => shownId !== id);
     setDialogs(prev => prev.filter(dialog => dialog.id !== id));
     dialogRefs.current.delete(id);
   };
 
   const hideAll = () => {
+    shownIds.current = [];
     setDialogs([]);
     dialogRefs.current.clear();
   };
 
-  const isEmpty = () => dialogs.length === 0;
+  const isEmpty = () => shownIds.current.length === 0;
 
   const updatePosition = (id: string, position: { x: number; y: number }) => {
     const dialogRef = dialogRefs.current.get(id);
@@ -71,13 +80,26 @@ const DialogProvider: React.FC<DialogProviderProps> = ({
     updatePosition,
   };
 
+  // The service keeps one binding while this provider is mounted, so a dialog
+  // that mounts never finds it unbound. The binding reaches the handlers of the
+  // last render, and its release on unmount leaves a newer binding alone.
+  const latest = useRef(contextValue);
   useEffect(() => {
-    if (service) {
-      service.setServiceImplementation(contextValue);
-    }
-  }, [service, contextValue]);
+    latest.current = contextValue;
+  });
+  useEffect(
+    () =>
+      service?.setServiceImplementation({
+        show: options => latest.current.show(options),
+        hide: id => latest.current.hide(id),
+        hideAll: () => latest.current.hideAll(),
+        isEmpty: () => latest.current.isEmpty(),
+        updatePosition: (id, position) => latest.current.updatePosition(id, position),
+      }),
+    [service]
+  );
 
-  const CustomDialog = service?.getCustomComponent?.();
+  const CustomDialog = useServiceComponent(service);
   const RenderedDialog = CustomDialog || DialogComponent;
 
   return (

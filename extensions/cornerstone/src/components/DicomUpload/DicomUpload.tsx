@@ -1,33 +1,53 @@
-import { ReactElement, useState } from 'react';
+import { ReactElement, useEffect, useState } from 'react';
 import Dropzone from 'react-dropzone';
 import classNames from 'classnames';
-import DicomFileUploader from '../../utils/DicomFileUploader';
+import DicomFileUploader, { type UploadDataSource } from '../../utils/DicomFileUploader';
 import DicomUploadProgress from './DicomUploadProgress';
 import { Button } from '@ohif/ui-next';
-// Removed dashed border CSS; using simple 1px solid border with muted foreground color
+
+declare module 'react' {
+  interface InputHTMLAttributes<T> {
+    /**
+     * Makes a file input pick a folder and all the files in it. Chrome, Edge,
+     * Firefox and Safari support it, but React's types do not list it. React
+     * does not write a boolean to an attribute it does not know, so the value
+     * is a string.
+     */
+    webkitdirectory?: string;
+  }
+}
 
 type DicomUploadProps = {
-  dataSource;
+  dataSource: UploadDataSource;
   onComplete: () => void;
   onStarted: () => void;
 };
 
-function DicomUpload({ dataSource, onComplete, onStarted }: DicomUploadProps): ReactElement<any> {
+function DicomUpload({ dataSource, onComplete, onStarted }: DicomUploadProps): ReactElement {
   const baseClassNames =
     'min-h-[375px] flex flex-col bg-background select-none rounded-lg overflow-hidden';
-  const [dicomFileUploaderArr, setDicomFileUploaderArr] = useState([]);
+  const [dicomFileUploaderArr, setDicomFileUploaderArr] = useState<DicomFileUploader[]>([]);
 
-  const onDrop = async acceptedFiles => {
+  // The uploads belong to this dialog. Once it closes, for example when a mode
+  // change hides the modal, nobody can see or cancel them, so cancel the ones
+  // still running. The list starts empty and only a drop replaces it, so the
+  // extra run that strict mode gives a mounting component cancels nothing.
+  useEffect(
+    () => () => {
+      dicomFileUploaderArr.forEach(dicomFileUploader => dicomFileUploader.cancel());
+    },
+    [dicomFileUploaderArr]
+  );
+
+  const onDrop = (acceptedFiles: File[]) => {
     onStarted();
     setDicomFileUploaderArr(acceptedFiles.map(file => new DicomFileUploader(file, dataSource)));
   };
 
-  const getDropZoneComponent = (): ReactElement<any> => {
+  const getDropZoneComponent = (): ReactElement => {
     return (
       <Dropzone
-        onDrop={acceptedFiles => {
-          onDrop(acceptedFiles);
-        }}
+        onDrop={onDrop}
         noClick
       >
         {({ getRootProps }) => (
@@ -52,6 +72,7 @@ function DicomUpload({ dataSource, onComplete, onStarted }: DicomUploadProps): R
                       {'Add files'}
                       <input
                         {...getInputProps()}
+                        data-cy="upload-files"
                         style={{ display: 'none' }}
                       />
                     </Button>
@@ -74,7 +95,6 @@ function DicomUpload({ dataSource, onComplete, onStarted }: DicomUploadProps): R
                       <input
                         {...getInputProps()}
                         webkitdirectory="true"
-                        mozdirectory="true"
                         style={{ display: 'none' }}
                       />
                     </Button>
@@ -95,7 +115,7 @@ function DicomUpload({ dataSource, onComplete, onStarted }: DicomUploadProps): R
       {dicomFileUploaderArr.length ? (
         <div className={classNames('h-[calc(100vh-300px)]', baseClassNames)}>
           <DicomUploadProgress
-            dicomFileUploaderArr={Array.from(dicomFileUploaderArr)}
+            dicomFileUploaderArr={dicomFileUploaderArr}
             onComplete={onComplete}
           />
         </div>

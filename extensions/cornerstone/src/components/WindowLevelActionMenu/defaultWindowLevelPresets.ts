@@ -11,12 +11,12 @@ const defaultWindowLevelPresets = {
 
   PT: [
     { id: 'pt-default', description: 'Default', window: '5', level: '2.5' },
-    { id: 'pt-suv-3', description: 'SUV', window: '0', level: '3' },
-    { id: 'pt-suv-5', description: 'SUV', window: '0', level: '5' },
-    { id: 'pt-suv-7', description: 'SUV', window: '0', level: '7' },
-    { id: 'pt-suv-8', description: 'SUV', window: '0', level: '8' },
-    { id: 'pt-suv-10', description: 'SUV', window: '0', level: '10' },
-    { id: 'pt-suv-15', description: 'SUV', window: '0', level: '15' },
+    { id: 'pt-suv-3', description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 3 } },
+    { id: 'pt-suv-5', description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 5 } },
+    { id: 'pt-suv-7', description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 7 } },
+    { id: 'pt-suv-8', description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 8 } },
+    { id: 'pt-suv-10', description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 10 } },
+    { id: 'pt-suv-15', description: 'SUV', requiresSUV: true, voiRange: { lower: 0, upper: 15 } },
   ],
 };
 

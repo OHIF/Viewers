@@ -202,11 +202,11 @@ const _scaleAxisGraphics = (
  * @modifies {root}
  *
  */
-const _addChartClipPath = (root, width, height, transparent = false, offset = 6) => {
+const _addChartClipPath = (root, width, height, clipId, transparent = false, offset = 6) => {
   const translateOffset = -offset / 2;
   root
     .append('clipPath')
-    .attr('id', 'clip')
+    .attr('id', clipId)
     .append('rect')
     .attr('transform', `translate(${translateOffset}, ${translateOffset})`)
     .attr('width', width + offset)
@@ -223,8 +223,9 @@ const _addChartClipPath = (root, width, height, transparent = false, offset = 6)
 const _addSeries = (root, seriesIndex, style) => {
   return root
     .append('g')
-    .attr('id', `series_${seriesIndex}`)
     .attr('class', 'series')
+    .attr('data-series', seriesIndex)
+    .attr('clip-path', 'url(#' + style.clipId + ')')
     .attr('stroke', style.color || '#ffffff');
 };
 
@@ -239,12 +240,7 @@ const _addSeries = (root, seriesIndex, style) => {
  * @return {object}  svg line element line
  */
 const _addLine = (root, dataset, dAttrValue) => {
-  return root
-    .append('path')
-    .attr('clip-path', 'url(#clip)')
-    .datum(dataset)
-    .attr('class', 'line')
-    .attr('d', dAttrValue);
+  return root.append('path').datum(dataset).attr('class', 'line').attr('d', dAttrValue);
 };
 
 /**
@@ -284,11 +280,7 @@ const _addPoints = (root, dataset, cxAttrValue, cyAttrValue) => {
     .data(dataset)
     .enter()
     .append('circle')
-    .attr('id', (point, index) => {
-      return `point-${index}`;
-    })
     .attr('class', 'dot')
-    .attr('clip-path', 'url(#clip)')
     .attr('cx', cxAttrValue)
     .attr('cy', cyAttrValue)
     .attr('r', 2);

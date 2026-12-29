@@ -1,7 +1,6 @@
 /**
  * Default customization values for viewport scrollbar behavior.
- * The `progress` scrollbar variant is in full mode for stack viewports and
- * acquisition-plane orthographic viewports.
+ * The `progress` scrollbar is in full mode on the acquisition plane.
  * Otherwise, viewports using the `progress` scrollbar show only the indicator.
  *
  * - `viewportScrollbar.variant`: `'progress' | 'legacy'` (default: `'progress'`)

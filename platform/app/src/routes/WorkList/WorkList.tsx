@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAppConfig } from '@state';
-import type { RunInput } from '@ohif/core/src/classes/CommandsManager';
+import type { Types } from '@ohif/core';
 import { useCustomization } from '@ohif/core';
 import { preserveQueryParameters } from '../../utils/preserveQueryParameters';
+import type { WorkListProps } from '../DataSourceWrapper';
 import { useStudyListStateSync, useWorkListToolbarActions } from '../../hooks';
 
 import {
@@ -17,15 +18,7 @@ import {
 import { StudyListSettingsPopover } from './StudyListSettingsPopover';
 import { SidePanelPreview } from './SidePanelPreview';
 
-type Props = withAppTypes & {
-  data: any[];
-  dataSource: any;
-  isLoadingData: boolean;
-  hasFetchedOnce?: boolean;
-  isDataSourceInitialized?: boolean;
-  dataPath?: string;
-  onRefresh: () => void;
-};
+type RunInput = Types.RunInput;
 
 export default function WorkList({
   data,
@@ -37,7 +30,7 @@ export default function WorkList({
   onRefresh,
   extensionManager,
   commandsManager,
-}: Props) {
+}: WorkListProps) {
   const [appConfig] = useAppConfig();
   // Customizations are read through useCustomization — it subscribes to the
   // customization service, so late registrations and runtime changes propagate

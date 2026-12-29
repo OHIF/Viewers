@@ -1,381 +1,214 @@
-import { eventTarget, EVENTS } from '@cornerstonejs/core';
-import * as cornerstoneTools from '@cornerstonejs/tools';
+/**
+ * What the reader sees while Cornerstone's workers run: its own events, the
+ * notification service and the toasts of the viewer. Only time is a stand-in.
+ */
+import { createElement } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { eventTarget, EVENTS, triggerEvent } from '@cornerstonejs/core';
+import { Enums } from '@cornerstonejs/tools';
+import { UINotificationService } from '@ohif/core';
+import { NotificationProvider } from '@ohif/ui-next';
+
 import { initializeWebWorkerProgressHandler } from './initWebWorkerProgressHandler';
+import enUS from '../../../../platform/i18n/src/locales/en-US/Messages.json';
+import testLNG from '../../../../platform/i18n/src/locales/test-LNG/Messages.json';
 
-jest.mock('@cornerstonejs/core', () => ({
-  eventTarget: {
-    addEventListener: jest.fn(),
-  },
-  EVENTS: {
-    WEB_WORKER_PROGRESS: 'WEB_WORKER_PROGRESS',
-  },
+jest.mock('@ohif/core', () => ({
+  UINotificationService: jest.requireActual(
+    '../../../../platform/core/src/services/UINotificationService'
+  ).default,
 }));
-
-jest.mock('@cornerstonejs/tools', () => ({
-  Enums: {
-    WorkerTypes: {
-      COMPUTE_STATISTICS: 'COMPUTE_STATISTICS',
-    },
-  },
+jest.mock('@ohif/ui-next', () => ({
+  NotificationProvider: jest.requireActual(
+    '../../../../platform/ui-next/src/contextProviders/NotificationProvider'
+  ).default,
 }));
+// The provider without the icons of the design system, which load image files.
+jest.mock('../../../../platform/ui-next/src/components', () => {
+  const { Toaster, toast } = jest.requireActual('sonner');
+  return { Toaster, toast };
+});
+jest.mock('@ohif/i18n', () => ({ t: (key: string) => key.replace(/^\w+:/, '') }));
 
-describe('initializeWebWorkerProgressHandler', () => {
-  const mockUINotificationService = {
-    show: jest.fn(),
-  };
+const {
+  COMPUTE_LARGEST_BIDIRECTIONAL: BIDIRECTIONAL,
+  COMPUTE_STATISTICS: STATISTICS,
+  INTERPOLATE_LABELMAP: INTERPOLATION,
+  POLYSEG_LABELMAP_TO_SURFACE: TO_SURFACE,
+  POLYSEG_SURFACE_TO_LABELMAP: TO_LABELMAP,
+} = Enums.WorkerTypes;
+const FAILED = 'This could not be completed. Some results may be missing.';
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    jest.spyOn(console, 'error').mockImplementation();
-    jest.spyOn(console, 'debug').mockImplementation();
+const send = (type: string, progress: number, more: { id?: number; error?: string } = {}) =>
+  act(() => {
+    triggerEvent(eventTarget, EVENTS.WEB_WORKER_PROGRESS, { type, progress, ...more });
+  });
+/** In steps: a toast sets the timer of its removal when React has rendered it. */
+const wait = async (ms: number) => {
+  for (let left = ms; left > 0; left -= 50) {
+    act(() => jest.advanceTimersByTime(Math.min(left, 50)));
+  }
+  await act(async () => undefined);
+};
+/** Longer than a toast takes to appear or to go. */
+const settle = () => wait(1000);
+const toasts = () =>
+  [...document.querySelectorAll('[data-sonner-toast]')].map(toast => toast.textContent);
+const running = (type: string) => `${type}Computing...Close`;
+
+let stop: () => void;
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(console, 'debug').mockImplementation();
+  jest.spyOn(console, 'warn').mockImplementation();
+  const service = new UINotificationService();
+  render(createElement(NotificationProvider, { service, children: null }));
+  stop = initializeWebWorkerProgressHandler(service);
+});
+afterEach(async () => {
+  act(stop);
+  await settle();
+  cleanup();
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('worker progress', () => {
+  it('shows that a task runs, for as long as it does, and never says that it succeeded', async () => {
+    send(INTERPOLATION, 0);
+    await settle();
+    expect(toasts()).toEqual([running(INTERPOLATION)]);
+    await wait(10_000);
+    expect(toasts()).toEqual([running(INTERPOLATION)]);
+    // The same event ends a stored, a refused and a cancelled result.
+    send(INTERPOLATION, 100);
+    await settle();
+    expect(toasts()).toEqual([]);
   });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
+  it('leaves nothing behind when a task ends in the tick in which it started', async () => {
+    send(BIDIRECTIONAL, 0);
+    send(BIDIRECTIONAL, 100);
+    await wait(10_000);
+    expect(toasts()).toEqual([]);
   });
 
-  it('should register event listener for WEB_WORKER_PROGRESS', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
+  it('stays closed once the reader closes it, until a later task', async () => {
+    send(INTERPOLATION, 0);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expect(toasts()).toEqual([]);
+    // One that overlaps is the same wait for the reader.
+    send(INTERPOLATION, 0);
+    send(INTERPOLATION, 100);
+    send(INTERPOLATION, 100);
+    await settle();
+    expect(toasts()).toEqual([]);
 
-    expect(eventTarget.addEventListener).toHaveBeenCalledWith(
-      EVENTS.WEB_WORKER_PROGRESS,
-      expect.any(Function)
-    );
+    send(INTERPOLATION, 0);
+    await settle();
+    expect(toasts()).toEqual([running(INTERPOLATION)]);
   });
 
-  it('should skip notifications for COMPUTE_STATISTICS worker type', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: cornerstoneTools.Enums.WorkerTypes.COMPUTE_STATISTICS,
-      id: 'test-id',
-    };
-
-    eventHandler({ detail });
-
-    expect(mockUINotificationService.show).not.toHaveBeenCalled();
+  it('is one notification for tasks of one type that overlap, until the last one ends', async () => {
+    send(BIDIRECTIONAL, 0);
+    send(BIDIRECTIONAL, 0);
+    await settle();
+    expect(toasts()).toEqual([running(BIDIRECTIONAL)]);
+    send(BIDIRECTIONAL, 100);
+    await settle();
+    expect(toasts()).toEqual([running(BIDIRECTIONAL)]);
+    send(BIDIRECTIONAL, 100);
+    await settle();
+    expect(toasts()).toEqual([]);
   });
 
-  it('should show notification when progress is 0 for new task', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledWith({
-      id: 'worker-task-test_worker',
-      title: 'TEST_WORKER',
-      message: 'Computing...',
-      autoClose: false,
-      allowDuplicates: false,
-      deduplicationInterval: 60000,
-      promise: expect.any(Promise),
-      promiseMessages: {
-        loading: 'Computing...',
-        success: 'Completed successfully',
-        error: 'Web Worker failed',
-      },
-    });
+  it('keeps tasks of two types apart', async () => {
+    send(INTERPOLATION, 0);
+    send(BIDIRECTIONAL, 0);
+    await settle();
+    expect(toasts().sort()).toEqual([running(BIDIRECTIONAL), running(INTERPOLATION)]);
+    send(INTERPOLATION, 100);
+    await settle();
+    expect(toasts()).toEqual([running(BIDIRECTIONAL)]);
   });
 
-  it('should not show duplicate notification for same task type', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id-1',
-    };
-
-    eventHandler({ detail });
-    eventHandler({ detail: { ...detail, id: 'test-id-2' } });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
-    expect(console.debug).toHaveBeenCalledWith(
-      'Already tracking a "TEST_WORKER" task, skipping duplicate notification'
-    );
+  it.each([
+    ['at once', 5],
+    ['while the last notification closes', 300],
+  ])('shows the next task when it starts %s', async (_, pause) => {
+    send(TO_SURFACE, 0, { id: 1 });
+    await settle();
+    send(TO_SURFACE, 15, { id: 1 });
+    send(TO_SURFACE, 100, { id: 1 });
+    await wait(pause);
+    send(TO_SURFACE, 0, { id: 2 });
+    await settle();
+    expect(toasts()).toEqual([running(TO_SURFACE)]);
+    send(TO_SURFACE, 100, { id: 2 });
+    await settle();
+    expect(toasts()).toEqual([]);
   });
 
-  it('should resolve promise when progress is 100', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-    const startDetail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail: startDetail });
-
-    const completeDetail = {
-      progress: 100,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail: completeDetail });
-
-    expect(console.debug).toHaveBeenCalledWith('Worker task "TEST_WORKER" completed successfully');
-  });
-
-  it('should handle completion for non-tracked task gracefully', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 100,
-      type: 'UNKNOWN_WORKER',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail });
-
-    expect(console.debug).not.toHaveBeenCalledWith(
-      'Worker task "UNKNOWN_WORKER" completed successfully'
-    );
-  });
-
-  it('should normalize task keys correctly', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'Test Worker Type',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'worker-task-test-worker-type',
-      })
-    );
-  });
-
-  it('should handle error when setting active worker task', () => {
-    jest.spyOn(global, 'Promise').mockImplementationOnce(() => {
-      throw new Error('Promise creation failed');
-    });
-
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    expect(() => eventHandler({ detail })).not.toThrow();
-    expect(console.error).toHaveBeenCalledWith(
-      'Error in web worker progress handler for type "TEST_WORKER":',
-      expect.any(Error)
-    );
-
-    jest.restoreAllMocks();
-  });
-
-  it('should handle error when showing notification', () => {
-    mockUINotificationService.show.mockImplementationOnce(() => {
-      throw new Error('Notification service failed');
-    });
-
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    expect(() => eventHandler({ detail })).not.toThrow();
-    expect(console.error).toHaveBeenCalledWith(
-      'Error showing web worker notification for type "TEST_WORKER":',
-      expect.any(Error)
-    );
-  });
-
-  it('should handle missing detail object', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-    expect(() => eventHandler({})).not.toThrow();
-    expect(console.error).toHaveBeenCalledWith(
-      'Error in web worker progress handler for type "undefined":',
-      expect.any(Error)
-    );
-  });
-
-  it('should handle undefined detail', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-    expect(() => eventHandler({ detail: undefined })).not.toThrow();
-    expect(console.error).toHaveBeenCalledWith(
-      'Error in web worker progress handler for type "undefined":',
-      expect.any(Error)
-    );
-  });
-
-  it('should handle cleanup error gracefully', () => {
-    const mockMap = new Map();
-    mockMap.delete = jest.fn(() => {
-      throw new Error('Delete failed');
-    });
-
-    jest.spyOn(global, 'Map').mockImplementationOnce(() => mockMap);
-
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    mockUINotificationService.show.mockImplementationOnce(() => {
-      throw new Error('Notification failed');
-    });
-
-    expect(() => eventHandler({ detail })).not.toThrow();
-    expect(console.error).toHaveBeenCalledWith(
-      'Error cleaning up active worker task for type "TEST_WORKER":',
-      expect.any(Error)
-    );
-
-    jest.restoreAllMocks();
-  });
-
-  it('should handle intermediate progress values', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-    const startDetail = {
-      progress: 0,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail: startDetail });
-
-    const intermediateDetail = {
-      progress: 50,
-      type: 'TEST_WORKER',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail: intermediateDetail });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledTimes(1);
-  });
-
-  it('should handle multiple different worker types simultaneously', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-    const detail1 = {
-      progress: 0,
-      type: 'WORKER_TYPE_1',
-      id: 'test-id-1',
-    };
-
-    const detail2 = {
-      progress: 0,
-      type: 'WORKER_TYPE_2',
-      id: 'test-id-2',
-    };
-
-    eventHandler({ detail: detail1 });
-    eventHandler({ detail: detail2 });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledTimes(2);
-    expect(mockUINotificationService.show).toHaveBeenNthCalledWith(
+  it('tells once that segments failed, without the error itself, and ends their task', async () => {
+    send(TO_SURFACE, 0, { id: 1 });
+    send(TO_SURFACE, 0, { id: 2 });
+    await settle();
+    send(TO_SURFACE, 100, { id: 1, error: 'Missing surface geometry 1.2.840' });
+    send(TO_SURFACE, 100, { id: 2, error: 'RuntimeError: memory access out of bounds' });
+    await wait(500);
+    expect(toasts()).toEqual([TO_SURFACE + FAILED]);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining(TO_SURFACE),
       1,
-      expect.objectContaining({
-        id: 'worker-task-worker_type_1',
-        title: 'WORKER_TYPE_1',
-      })
-    );
-    expect(mockUINotificationService.show).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        id: 'worker-task-worker_type_2',
-        title: 'WORKER_TYPE_2',
-      })
+      'Missing surface geometry 1.2.840'
     );
   });
 
-  it('should complete multiple worker types independently', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-
-    eventHandler({ detail: { progress: 0, type: 'WORKER_1', id: 'id-1' } });
-    eventHandler({ detail: { progress: 0, type: 'WORKER_2', id: 'id-2' } });
-    eventHandler({ detail: { progress: 100, type: 'WORKER_1', id: 'id-1' } });
-
-    expect(console.debug).toHaveBeenCalledWith('Worker task "WORKER_1" completed successfully');
-
-    eventHandler({ detail: { progress: 100, type: 'WORKER_2', id: 'id-2' } });
-
-    expect(console.debug).toHaveBeenCalledWith('Worker task "WORKER_2" completed successfully');
+  it('goes on after one part of a task failed', async () => {
+    // Before the task started, and while it runs.
+    send(TO_LABELMAP, 100, { id: 3, error: 'Missing surface geometry' });
+    send(TO_LABELMAP, 0);
+    send(TO_LABELMAP, 100, { id: 4, error: 'Unknown error' });
+    await wait(500);
+    expect(toasts().sort()).toEqual([running(TO_LABELMAP), TO_LABELMAP + FAILED].sort());
+    send(TO_LABELMAP, 100);
+    await wait(10_000);
+    expect(toasts()).toEqual([]);
   });
 
-  it('should handle special characters in worker type names', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
-
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: 'Test-Worker_Type@123',
-      id: 'test-id',
-    };
-
-    eventHandler({ detail });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'worker-task-test-worker_type@123',
-      })
-    );
+  it('tells of the same failure again after a new attempt', async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      send(TO_LABELMAP, 0);
+      send(TO_LABELMAP, 100, { error: 'Unknown error' });
+      await wait(500);
+      expect(toasts()).toEqual([TO_LABELMAP + FAILED]);
+      await wait(5000);
+      expect(toasts()).toEqual([]);
+    }
   });
 
-  it('should handle empty worker type', () => {
-    initializeWebWorkerProgressHandler(mockUINotificationService);
+  it('says nothing of statistics, which follow every edit', async () => {
+    send(STATISTICS, 0);
+    await settle();
+    expect(toasts()).toEqual([]);
+    send(STATISTICS, 100);
+  });
 
-    const eventHandler = (eventTarget.addEventListener as jest.Mock).mock.calls[0][1];
-    const detail = {
-      progress: 0,
-      type: '',
-      id: 'test-id',
-    };
+  it('takes what it shows along when it stops', async () => {
+    send(INTERPOLATION, 0);
+    await settle();
+    act(stop);
+    send(BIDIRECTIONAL, 0);
+    await settle();
+    expect(toasts()).toEqual([]);
+  });
 
-    eventHandler({ detail });
-
-    expect(mockUINotificationService.show).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'worker-task-',
-        title: '',
-      })
-    );
+  it('has its texts in the locale files', () => {
+    for (const text of ['Computing...', FAILED]) {
+      expect(enUS).toHaveProperty([text], text);
+      expect(testLNG).toHaveProperty([text], `Test ${text}`);
+    }
   });
 });

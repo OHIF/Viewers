@@ -12,10 +12,12 @@ let mockDisplaySetSort = null;
 const mockDefaultOrder = (a, b) =>
   a.displaySetInstanceUID === 'ds-2' ? -1 : b.displaySetInstanceUID === 'ds-2' ? 1 : 0;
 
+// Only what the tabs read of the service, with display sets that are just as
+// complete as the tabs need.
 const displaySetService = {
   getDisplaySetByUID: uid => mockDisplaySets.find(ds => ds.displaySetInstanceUID === uid),
   getSortCriteria: () => mockSortCriteriaFor(mockDisplaySetSort, mockDefaultOrder),
-};
+} as unknown as Parameters<typeof createStudyBrowserTabs>[4];
 
 const seriesNumbersShown = (displaySets = mockDisplaySets) =>
   createStudyBrowserTabs(
@@ -31,6 +33,33 @@ const bySeriesNumber = (a, b) => a.SeriesNumber - b.SeriesNumber;
 describe('createStudyBrowserTabs', () => {
   afterEach(() => {
     mockDisplaySetSort = null;
+  });
+
+  it('lists each row under the study of its StudyInstanceUID, as the caller made it', () => {
+    const studies = [
+      { studyInstanceUid: 'prior', date: '2020-01-01', description: 'Prior' },
+      { studyInstanceUid: 'study', date: '2024-01-01', description: 'Primary' },
+    ];
+    const rows = [
+      { displaySetInstanceUID: 'ds-1', StudyInstanceUID: 'prior', label: 'one' },
+      { displaySetInstanceUID: 'ds-2', StudyInstanceUID: 'study', label: 'two' },
+      { displaySetInstanceUID: 'ds-3', StudyInstanceUID: 'other', label: 'three' },
+    ];
+    const [primary, , all] = createStudyBrowserTabs(
+      ['study'],
+      studies,
+      rows,
+      undefined,
+      displaySetService
+    );
+    // Typed by the tabs, so tsc checks that they carry the caller's fields.
+    const listed = (tab: typeof all) =>
+      tab.studies.map(study => [study.description, study.displaySets.map(row => row.label)]);
+    expect(listed(primary)).toEqual([['Primary', ['two']]]);
+    expect(listed(all)).toEqual([
+      ['Primary', ['two']],
+      ['Prior', ['one']],
+    ]);
   });
 
   it('uses the default series order while no sort has been picked', () => {

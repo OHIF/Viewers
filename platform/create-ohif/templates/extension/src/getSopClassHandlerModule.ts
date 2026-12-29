@@ -1,53 +1,67 @@
-// SOP class handlers claim series into display sets: the viewer groups
-// instances by series, asks each handler in turn, and the first whose
-// sopClassUids match produces the display sets shown in the study browser.
+import { id } from './id';
 
-const SOP_CLASS_UIDS = {
-  SECONDARY_CAPTURE: '1.2.840.10008.5.1.4.1.1.7',
-};
+// Split rules (@cornerstonejs/metadata) make every display set: a rule claims
+// instances and names a handler, and the display set service gives each display
+// set the rule makes to the SOP class handler of the mode that declares that
+// name in `handlerNames`. The handler's `extendDisplaySet` adds its fields. The
+// service never calls `getDisplaySetsFromSeries`.
 
-const sopClassUids = Object.values(SOP_CLASS_UIDS);
+// Placeholder: replace with the SOP Class UID(s) of the objects you show.
+const SOP_CLASS_UIDS = ['1.2.3.4.5.6'];
 
-// Local uid helper: keeps the template runtime-dependency-free.
-function guid() {
-  const s4 = () => Math.floor((1 + Math.random()) * 0x10000).toString(16).substring(1);
-  return `${s4() + s4()}-${s4()}-${s4()}-${s4()}-${s4() + s4() + s4()}`;
-}
+// The handler name, which is also the id of the rule below. Derived from the
+// package name, so it cannot collide with another extension's.
+const HANDLER_NAME = `${id}.example`;
+
+/** This handler's id; a mode's layout maps it to a viewport (`displaySetsToDisplay`). */
+export const SOP_CLASS_HANDLER_ID = `${id}.sopClassHandlerModule.example`;
 
 /**
- * Maps a series' instances to display set objects. The field set below is the
- * minimal shape the viewer expects (modeled on the dicom-pdf extension's
- * handler); extend it with whatever your viewport component needs.
+ * The split rule of this handler, as a customization: one display set for
+ * each series of these SOP classes. First in the rule order, so it claims the
+ * instances before any default rule. src/getCustomizationModule.ts registers
+ * it; a mode that uses this handler applies it in its onModeEnter.
  */
-export default function getSopClassHandlerModule({ servicesManager, extensionManager }) {
-  const getDisplaySetsFromSeries = instances => {
-    const instance = instances[0];
-    const { SeriesInstanceUID, StudyInstanceUID, SeriesDescription, SeriesNumber, Modality } =
-      instance;
-
-    return [
-      {
-        displaySetInstanceUID: guid(),
-        SOPClassHandlerId: '{{name}}.sopClassHandlerModule.example',
-        SeriesInstanceUID,
-        StudyInstanceUID,
-        SeriesDescription: SeriesDescription || 'Example display set',
-        SeriesNumber,
-        Modality,
-        sopClassUids,
-        instances,
-        numInstances: instances.length,
-        isDerivedDisplaySet: false,
-        isLoaded: true,
+export const exampleDisplaySetRule = {
+  useMetadataDisplaySet: {
+    displaySetRules: {
+      $merge: {
+        [HANDLER_NAME]: {
+          description: 'Example: one display set for each series of the example SOP classes.',
+          handler: HANDLER_NAME,
+          matches: { SOPClassUID: SOP_CLASS_UIDS },
+          groupBy: ['SeriesInstanceUID'],
+        },
       },
-    ];
-  };
+    },
+    displaySetRuleOrder: { $unshift: [HANDLER_NAME] },
+  },
+};
 
+/**
+ * Adds this handler's fields to a display set the rule made, in place and
+ * synchronously. The second argument is `{ addedInstances, servicesManager,
+ * extensionManager }`; `addedInstances` is undefined for a new display set and
+ * lists the new instances (already in `displaySet.instances`) when its series
+ * grows. Returning `false` for a new display set drops it. Asynchronous work
+ * goes in a `load` attached here, which `displaySetService.load` runs.
+ */
+function extendDisplaySet(displaySet) {
+  Object.assign(displaySet, {
+    // Chooses the viewport: the one whose `displaySetsToDisplay` names this id.
+    SOPClassHandlerId: SOP_CLASS_HANDLER_ID,
+    // No image thumbnail in the series list.
+    thumbnailSrc: null,
+  });
+}
+
+export default function getSopClassHandlerModule() {
   return [
     {
       name: 'example',
-      sopClassUids,
-      getDisplaySetsFromSeries,
+      sopClassUids: SOP_CLASS_UIDS,
+      handlerNames: [HANDLER_NAME],
+      extendDisplaySet,
     },
   ];
 }

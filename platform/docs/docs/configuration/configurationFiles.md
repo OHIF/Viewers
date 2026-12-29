@@ -108,17 +108,34 @@ window.config = ({ servicesManager } = {}) => {
 };
 ```
 
-
-
-
-
 ## Configuration Options
 
+### Rendering and editing
 
-Here are a list of some options available:
+The viewer reads these settings from the top level of `window.config`.
+
+| Setting | Behavior |
+| --- | --- |
+| `renderBackend` | The default `'auto'` lets Cornerstone select a planar renderer. Use `'cpu'` or `'gpu'` to request one explicitly. A custom backend must be registered before initialization. The URL parameter `?renderBackend=cpu` overrides the site setting for that visit. |
+| `showCPUFallbackMessage` | Shows a notice when automatic selection chooses CPU rendering. An explicit CPU request skips the notice. |
+| `segmentation.overwriteMode` | Which unlocked segments can lose voxels to a brush, an eraser, scissors, an AI mask or `modifySegment`. `'all'` is the default. `'visible'` keeps hidden segments, and `'none'` lets segments overlap. |
+| `strictSliceSpacing` | Defaults to `true`. Set `false` to let Cornerstone fall back to metadata such as Spacing Between Slices when image positions give no usable spacing. |
+
+In 3.15 the viewer reports a configuration error at startup if it finds
+`useCPURendering`, `strictZSpacingForVolumeViewport` or `genericViewports`.
+Remove `genericViewports`, set `renderBackend` to `'cpu'` or `'auto'`, and move the
+old spacing boolean to `strictSliceSpacing`. The
+[3.15 migration guide](../migration-guide/3p14-to-3p15/for-agents/1-packages-and-config.md#site-configuration)
+lists every setting that changed.
+
+For review, set the pane's `display.collections` access to `'view'` and
+`display.editing` to `false`. The `panelSegmentation.disableEditing` customization
+hides editing controls in that panel. A top-level `disableEditing` flag does
+not set collection permissions.
+
+### Other options
+
 - `customizationService`: An array of customization module references and inline overrides applied at the global scope. This is how deployers enable optional features like the [Appearance & Theming](./ui.md) system and configure UI components without modifying core code. See [Customization Service](../platform/services/customization-service/customizationService.md) for the full syntax reference.
-- `disableEditing`:  If true, it disables editing in OHIF, hiding edit buttons in segmentation
-  panel and locking already stored measurements.
 - `maxNumberOfWebWorkers`: The maximum number of web workers to use for
   decoding. Defaults to minimum of `navigator.hardwareConcurrency` and
   what is specified by `maxNumberOfWebWorkers`. Some windows machines require smaller values.
@@ -126,7 +143,7 @@ Here are a list of some options available:
 - `investigationalUseDialog`: This should contain an object with `option` value, it can be either `always` which always shows the dialog once per session, `never` which never shows the dialog, or `configure` which shows the dialog once and won't show it again until a set number of days defined by the user, if it's set to configure, you are required to add an additional property `days` which is the number of days to wait before showing the dialog again.
 - `groupEnabledModesFirst`: boolean, if set to true, all valid modes for the study get grouped together first, then the rest of the modes. If false, all modes are shown in the order they are defined in the configuration.
 - `experimentalStudyBrowserSort`: boolean, if set to true, you will get the experimental StudyBrowserSort component in the UI, which displays a list of sort functions that the displaySets can be sorted by, the sort reflects in all part of the app including the thumbnail/study panel. These sort functions are defined in the customizationModule and can be expanded by users.
-- `disableConfirmationPrompts`: boolean, if set to true, it skips confirmation prompts for segmentation related prompts.
+- `disableConfirmationPrompts`: has no effect in 3.15, because the segmentation prompts that it skipped are gone. Remove it.
 - `showPatientInfo`: string, if set to 'visible', the patient info header will be shown and its initial state is expanded. If set to 'visibleCollapsed', the patient info header will be shown but it's initial state is collapsed. If set to 'disabled', the patient info header will never be shown, and if set to 'visibleReadOnly', the patient info header will be shown and always expanded.
 - `requestTransferSyntaxUID` : Request a specific Transfer syntax from dicom web server ex: 1.2.840.10008.1.2.4.80  (applied only if acceptHeader is not set)
 - `omitQuotationForMultipartRequest`: Some servers (e.g., .NET) require the `multipart/related` request to be sent without quotation marks. Defaults to `false`. If your server doesn't require this, then setting this flag to `true` might improve performance (by removing the need for preflight requests). Also note that
@@ -137,33 +154,34 @@ if auth headers are used, a preflight request is required.
   ```js
     modesConfiguration: {
       '@ohif/mode-longitudinal': {
-        displayName: 'Custom Name',
-        routeName: 'customRouteName',
-          routes: [
-            {
-              path: 'customPath',
-              layoutTemplate: () => {
-                /** Custom Layout */
-                return {
-                  id: ohif.layout,
-                  props: {
-                    leftPanels: [tracked.thumbnailList],
-                    rightPanels: [dicomSeg.panel, tracked.measurements],
-                    rightPanelClosed: true,
-                    viewports: [
-                      {
-                        namespace: tracked.viewport,
-                        displaySetsToDisplay: [ohif.sopClassHandler],
-                      },
-                    ],
-                  },
-                };
+        displayName: { $set: 'Custom Name' },
+        routes: {
+          0: {
+            layoutInstance: {
+              props: {
+                rightPanelClosed: { $set: false },
+                viewports: {
+                  $set: [
+                    {
+                      namespace: '@ohif/extension-cornerstone.viewportModule.cornerstone',
+                      displaySetsToDisplay: [
+                        '@ohif/extension-default.sopClassHandlerModule.image',
+                      ],
+                    },
+                  ],
+                },
               },
             },
-          ],
-      }
+          },
+        },
+      },
     },
   ```
+  The `basic`, `longitudinal`, `segmentation` and `tmtv` modes apply this object with
+  [immutability-helper](https://github.com/kolodny/immutability-helper), so every
+  change needs a command such as `$set`. A plain value makes the mode throw, and the
+  viewer does not start.
+
   Note: Although the mode configuration is passed to the mode factory function, it is up to the particular mode itself if its going to use it to allow overwriting its original configuration e.g.
   ```js
     function modeFactory({ modeConfiguration }) {
@@ -186,16 +204,12 @@ if auth headers are used, a preflight request is required.
   ```
 - `showLoadingIndicator`: (default to true), if set to false, the loading indicator will not be shown when navigating between studies.
 - `showStudyList`: (default to false), if set to false, the OHIF search (or work list) page will not be shown nor will there be a back button (chevron) in the viewer to navigate to it
-- `useNorm16Texture`: (default to false), if set to true, it will use 16 bit data type for the image data wherever possible which has
-  significant impact on reducing the memory usage. However, the 16Bit textures require EXT_texture_norm16 extension in webGL 2.0 (you can check if you have it here https://webglreport.com/?v=2). In addition to the extension, there are reported problems for Intel Macs that might cause the viewer to crash. In summary, it is great a configuration if you have support for it.
 - `lossyDownsampling`: sets which lossy downsampling Cornerstone3D can use for a volume. The object has three flags:
-  - `final` (default `false`): a volume viewport reduces its texture to fit the GPU settings preset. Select the preset with the `cornerstone.gpuSettingsPreset` customization: `low-tablet`, `low`, `medium`, `high` or `high-texture-4096`. See [Select the GPU settings preset](../platform/services/customization-service/specificCustomizations.md#5-select-the-gpu-settings-preset).
+  - `final` (default `false`): Cornerstone reduces the volume texture to fit the GPU settings preset. Select the preset with the `cornerstone.gpuSettingsPreset` customization: `low-tablet`, `low`, `medium`, `high` or `high-texture-4096`. See [Select the GPU settings preset](../platform/services/customization-service/specificCustomizations.md#5-select-the-gpu-settings-preset).
   - `interactive` (default `true`): a viewport lowers the detail while the user interacts, for example with a larger sample distance during a 3D rotation. The full detail returns when the interaction ends.
   - `interleavedLoading` (default `true`): the loader fills the frames that have not loaded yet with copies of the nearby loaded frames. Each frame becomes exact when its own data loads.
 
   These options are not fully safe on every device. A texture that is too large can lose the WebGL context, and then the user must reload the page. `config/dev.js`, `config/netlify.js`, `config/e2e.js` and `config/customization.js` set `lossyDownsampling: { final: true }`. `config/dev.js`, `config/netlify.js` and `config/e2e.js` also select the `medium` preset, and a `?customization=gpu/<preset>` URL can select a different preset. The other bundled configs keep the defaults. `config/default.js` and the `config/docker-nginx-*.js` recipes show the setting in a comment.
-- `useSharedArrayBuffer` (default to 'TRUE', options: 'AUTO', 'FALSE', 'TRUE', note that these are strings), for volume loading we use sharedArrayBuffer to be able to
-  load the volume progressively as the data arrives (each webworker has the shared buffer and can write to it). However, there might be certain environments that do not support sharedArrayBuffer. In that case, you can set this flag to false and the viewer will use the regular arrayBuffer which might be slower for large volume loading.
 - `supportsWildcard`: (default to false), if set to true, the datasource will support wildcard matching for patient name and patient id.
 - `allowMultiSelectExport`: (default to false), if set to true, the user will be able to select the datasource to export the report to.
 - `activateViewportBeforeInteraction`: (default to true), if set to false, tools can be used directly without the need to click and activate the viewport.
@@ -326,7 +340,13 @@ However, if you would like to get compressed data in a specific transfer syntax,
 `requestTransferSyntaxUID` configuration.
 
 ### Data Source: stackRetrieveOptions
-At the data source configuration level, you can set `stackRetrieveOptions` to customize Cornerstone stack image retrieval. Merged with defaults; only specify overrides. For example, set `streaming: false` when the data source returns uncompressed DICOM (e.g. `application/octet-stream` only) to avoid black image on load:
+A planar viewport can draw images directly or sample a volume. The data
+source settings `stackRetrieveOptions` and `volumeRetrieveOptions` name the two
+retrieval paths. Neither selects a viewport type.
+
+Use `stackRetrieveOptions` to override individual image retrieval defaults.
+For example, set `streaming: false` for a data source that returns only
+uncompressed `application/octet-stream` content.
 
 ```js
 configuration: {
@@ -338,7 +358,11 @@ configuration: {
 ```
 
 ### Data Source: volumeRetrieveOptions
-At the data source configuration level, you can set `volumeRetrieveOptions` to select the retrieve stages of a volume. The value is the name of a Cornerstone3D `ProgressiveRetrieveImages` stage set, or a `{ stages }` object. The default is `'coarseInterleavedRetrieveStages'`. A hanging protocol with an `imageLoadStrategy` does not use these stages.
+Set `volumeRetrieveOptions` on the data source to select the retrieval stages
+for a volume. Use the name of a Cornerstone3D `ProgressiveRetrieveImages`
+stage set or a `{ stages }` object. The default is
+`'coarseInterleavedRetrieveStages'`. OHIF 3.15 removed the
+`imageLoadStrategy` option from hanging protocols.
 
 The 3.13 default was `'interleavedRetrieveStages'`. That stage set has a lossy first pass, which is fast on an HTJ2K server. To use it again:
 
@@ -613,10 +637,14 @@ packages, and get the host's copies when they load:
 | `react-router`, `react-router-dom` | 7 |
 | `i18next` | 19 |
 | `react-i18next` | 12 |
-| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 5 |
+| `@cornerstonejs/core`, `@cornerstonejs/tools`, `@cornerstonejs/utils`, `@cornerstonejs/metadata` | 6 (6.0.0-beta.31) |
 | `dcmjs` | 1 |
 | `loglevel` | 1 |
 | `gl-matrix` | 3 |
+
+Rebuild plugins that use Cornerstone against the viewer's pinned beta. A
+`^6.0.0` range excludes prereleases. The [3.15 migration guide](../migration-guide/3p14-to-3p15/for-agents/1-packages-and-config.md#update-the-packages)
+covers peer versions and the changes to viewport and tool APIs.
 
 Set your plugin's peer ranges to match. A new major version of any of these
 is a breaking change for runtime plugins and is listed in the migration guide.

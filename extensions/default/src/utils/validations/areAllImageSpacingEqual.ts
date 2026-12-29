@@ -1,11 +1,7 @@
-import {
-  _getPerpendicularDistance,
-  _getSpacingIssue,
-  reconstructionIssues,
-} from '@ohif/core/src/utils/isDisplaySetReconstructable';
-import { DisplaySetMessage } from '@ohif/core';
-import toNumber from '@ohif/core/src/utils/toNumber';
-import { DisplaySetMessageList } from '@ohif/core';
+import { vec3 } from 'gl-matrix';
+import { DisplaySetMessage, DisplaySetMessageList, utils } from '@ohif/core';
+
+const { getSpacingIssue, reconstructionIssues, toNumber } = utils;
 
 /**
  * Checks if series has spacing issues
@@ -28,7 +24,7 @@ export default function areAllImageSpacingEqual(
     return;
   }
   const averageSpacingBetweenFrames =
-    _getPerpendicularDistance(firstImagePositionPatient, lastIpp) / (instances.length - 1);
+    vec3.distance(firstImagePositionPatient, lastIpp) / (instances.length - 1);
 
   let previousImagePositionPatient = firstImagePositionPatient;
 
@@ -37,12 +33,9 @@ export default function areAllImageSpacingEqual(
     const instance = instances[i];
     const imagePositionPatient = toNumber(instance.ImagePositionPatient);
 
-    const spacingBetweenFrames = _getPerpendicularDistance(
-      imagePositionPatient,
-      previousImagePositionPatient
-    );
+    const spacingBetweenFrames = vec3.distance(imagePositionPatient, previousImagePositionPatient);
 
-    const spacingIssue = _getSpacingIssue(spacingBetweenFrames, averageSpacingBetweenFrames);
+    const spacingIssue = getSpacingIssue(spacingBetweenFrames, averageSpacingBetweenFrames);
 
     if (spacingIssue) {
       const issue = spacingIssue.issue;

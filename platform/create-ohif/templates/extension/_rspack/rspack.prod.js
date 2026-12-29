@@ -12,6 +12,31 @@ try {
   externals = require('./pluginExternals.js');
 }
 
+// The loaded bundle reads each external from window[<import path>], and the
+// host sets those globals by package name (react/jsx-runtime is the one
+// subpath). An external subpath such as '@cornerstonejs/core/utilities' would
+// be undefined in the viewer, so the build stops on one. Type-only imports
+// are erased before this check.
+function hostGlobalsOnly({ request }, callback) {
+  const external = externals.some(entry =>
+    typeof entry === 'string' ? entry === request : entry.test(request)
+  );
+  if (!external || externals.includes(request) || /^(@[^/]+\/)?[^/]+$/.test(request)) {
+    return callback();
+  }
+  const bare = request
+    .split('/')
+    .slice(0, request.startsWith('@') ? 2 : 1)
+    .join('/');
+  const error = new Error(
+    `"${request}" would be undefined in the viewer: a runtime plugin gets host packages by ` +
+      `package name only. Import from "${bare}" instead, or use \`import type\` for types ` +
+      `(AGENTS.md lists the packages the host shares).`
+  );
+  error.stack = error.message; // the whole report; rspack names the importing file
+  callback(error);
+}
+
 const isProd = process.env.NODE_ENV === 'production';
 
 module.exports = {
@@ -29,7 +54,7 @@ module.exports = {
     globalObject: "typeof self !== 'undefined' ? self : this",
     clean: true,
   },
-  externals,
+  externals: [hostGlobalsOnly, ...externals],
   resolve: { extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'] },
   module: {
     rules: [

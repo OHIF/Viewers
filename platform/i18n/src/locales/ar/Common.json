@@ -1,4 +1,7 @@
 {
+  "Load": "تحميل",
+  "Read only": "للقراءة فقط",
+  "Segmentation": "التجزئة",
   "Back to": "العودة إلى {{location}}",
   "Close": "غلق",
   "Image": "صورة",

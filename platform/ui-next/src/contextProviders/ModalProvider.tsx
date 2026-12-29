@@ -1,13 +1,23 @@
 import React, { useState, createContext, useContext, useCallback, useEffect } from 'react';
+import { useServiceComponent } from './useServiceComponent';
 import { useTranslation } from 'react-i18next';
 
 interface ModalOptions {
   title?: string;
   shouldCloseOnEsc?: boolean;
-  content?: React.ComponentType;
+  shouldCloseOnOverlayClick?: boolean;
+  content?: React.ComponentType<ModalContentProps>;
   contentProps?: Record<string, unknown>;
   containerClassName?: string;
 }
+
+/** What the content of a modal may use: its `contentProps`, `show` and `hide`. */
+type ModalContentProps = Partial<
+  Record<string, unknown> & {
+    show: (options: Partial<ModalOptions>) => void;
+    hide: () => void;
+  }
+>;
 
 interface ModalContextType {
   show: (options: Partial<ModalOptions>) => void;
@@ -38,7 +48,9 @@ const DEFAULT_OPTIONS: ModalOptions = {
 };
 
 interface ModalService {
-  setServiceImplementation: (implementation: ModalContextType) => void;
+  /** Returns the release of the binding, which the provider calls on unmount. */
+  setServiceImplementation: (implementation: ModalContextType) => (() => void) | void;
+  subscribeToCustomComponent?: (notify: () => void) => () => void;
   getCustomComponent: () => React.ComponentType<ModalComponentProps> | null;
 }
 
@@ -66,33 +78,30 @@ const ModalProvider: React.FC<ModalProviderProps> = ({
     setOptions(DEFAULT_OPTIONS);
   }, []);
 
-  useEffect(() => {
-    if (service) {
-      service.setServiceImplementation({ show, hide });
-    }
-  }, [hide, service, show]);
+  // Released on unmount. The release leaves a newer provider's binding alone.
+  useEffect(() => service?.setServiceImplementation({ show, hide }), [hide, service, show]);
 
   const { title } = options;
 
-  const CustomModal = service?.getCustomComponent();
+  const CustomModal = useServiceComponent(service);
   const RenderedModal = CustomModal || ModalComponent;
 
   return (
     <ModalContext.Provider value={{ show, hide }}>
-      {ModalContent && (
-        <RenderedModal
-          isOpen={true}
-          onClose={hide}
-          title={t(title)}
-          {...options}
-        >
-          <ModalContent
-            {...options.contentProps}
-            show={show}
-            hide={hide}
-          />
-        </RenderedModal>
-      )}
+      {ModalContent &&
+        React.createElement(RenderedModal, {
+          ...options,
+          isOpen: true,
+          onClose: hide,
+          title: title ? t(title) : title,
+          children: (
+            <ModalContent
+              {...options.contentProps}
+              show={show}
+              hide={hide}
+            />
+          ),
+        })}
       {children}
     </ModalContext.Provider>
   );

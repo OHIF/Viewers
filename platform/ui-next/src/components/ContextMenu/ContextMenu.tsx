@@ -22,7 +22,7 @@ const ContextMenuSubTrigger = ({
   children,
   ref,
   ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & {
+}: React.PropsWithChildren<React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger>> & {
   inset?: boolean;
 }) => (
   <ContextMenuPrimitive.SubTrigger
@@ -100,7 +100,7 @@ const ContextMenuCheckboxItem = ({
   checked,
   ref,
   ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.CheckboxItem>) => (
+}: React.PropsWithChildren<React.ComponentProps<typeof ContextMenuPrimitive.CheckboxItem>>) => (
   <ContextMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
@@ -125,7 +125,7 @@ const ContextMenuRadioItem = ({
   children,
   ref,
   ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.RadioItem>) => (
+}: React.PropsWithChildren<React.ComponentProps<typeof ContextMenuPrimitive.RadioItem>>) => (
   <ContextMenuPrimitive.RadioItem
     ref={ref}
     className={cn(

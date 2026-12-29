@@ -18,7 +18,6 @@ test('should rename a microscopy measurement label', async ({
 
   const activeViewport = await viewportPageObject.active;
   await activeViewport.clickAt([{ x: 400, y: 200 }]);
-  await page.waitForTimeout(200);
   await activeViewport.clickAt([{ x: 550, y: 250 }]);
 
   const measurementRow = rightPanelPageObject.microscopyPanel.nthMeasurement(0);

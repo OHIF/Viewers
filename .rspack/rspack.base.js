@@ -6,9 +6,6 @@ const fs = require('fs');
 
 const rspack = require('@rspack/core');
 
-// ~~ PLUGINS
-// const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin;
-
 // ~~ PackageJSON
 // const vtkRules = require('vtk.js/Utilities/config/dependency.js')['webpack'].core
 //   .rules;
@@ -253,8 +250,6 @@ module.exports = (env, argv, { SRC_DIR, ENTRY }) => {
       ...(isProdBuild || IS_COVERAGE || !ReactRefreshPlugin
         ? []
         : [new ReactRefreshPlugin({ overlay: false })]),
-      // Uncomment to generate bundle analyzer
-      // new BundleAnalyzerPlugin(),
     ],
   };
 

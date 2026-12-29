@@ -2,7 +2,8 @@ import { id } from './id';
 import commandsModule from './commandsModule';
 import getPanelModule from './getPanelModule';
 import getHangingProtocolModule from './getHangingProtocolModule';
-import { cache } from '@cornerstonejs/core';
+import { cancelDynamicPlayback } from './utils/dynamicPlayback';
+import { cancelSegmentationsChart } from './utils/segmentationsChart';
 
 /**
  * You can remove any of the following modules if you don't need them.
@@ -15,14 +16,22 @@ const dynamicVolumeExtension = {
   id,
 
   /**
-   * Perform any pre-registration tasks here. This is called before the extension
-   * is registered. Usually we run tasks such as: configuring the libraries
-   * (e.g. cornerstone, cornerstoneTools, ...) or registering any services that
-   * this extension is providing.
+   * A chart or a playback of the exiting viewer that waits for its 4D series
+   * to load does not start; those of another viewer go on.
+   *
+   * The images computed from the 4D series and the charts of the segmentations
+   * are rows of the catalog of their viewer: its display set service ends the
+   * session after this, and calls the `release` of each row, which frees the
+   * volume and the images of a computed image. The rows of another viewer
+   * stay.
+   *
+   * The extension leaves the size of the Cornerstone cache to the application
+   * (`maxCacheSize` of the app config): a 4D PET of 40 dimension groups of
+   * 235 slices of 112 x 112 takes 460 MB of it.
    */
-  preRegistration: ({ servicesManager, commandsManager, configuration = {} }) => {
-    // TODO: look for the right fix
-    cache.setMaxCacheSize(5 * 1024 * 1024 * 1024);
+  onModeExit: ({ servicesManager }: withAppTypes) => {
+    cancelDynamicPlayback(servicesManager);
+    cancelSegmentationsChart(servicesManager);
   },
   /**
    * PanelModule should provide a list of panels that will be available in OHIF

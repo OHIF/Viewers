@@ -1,16 +1,9 @@
 /**
  * Generates a URL that can be used for direct retrieve of the bulkdata.
  *
- * @param {object} config - The configuration object.
- * @param {object} params - The parameters object.
- * @param {string} params.tag - The tag name of the URL to retrieve.
- * @param {string} params.defaultPath - The path for the pixel data URL.
- * @param {object} params.instance - The instance object that the tag is in.
- * @param {string} params.defaultType - The mime type of the response.
- * @param {string} params.singlepart - The type of the part to retrieve.
- * @param {string} params.fetchPart - Unknown.
- * @returns {string|Promise<string>} - An absolute URL to the resource, if the absolute URL can be retrieved as singlepart,
- *    or is already retrieved, or a promise to a URL for such use if a BulkDataURI.
+ * @param {import('./getDirectURL').DirectConfig} config
+ * @param {import('./getDirectURL').DirectParams} params
+ * @returns {string} URL for the requested resource.
  */
 const getBulkdataValue = (config, params) => {
   const {
@@ -21,11 +14,12 @@ const getBulkdataValue = (config, params) => {
   } = params;
 
   const value = instance[tag];
+  const uri = value && typeof value === 'object' && 'BulkDataURI' in value && value.BulkDataURI;
 
   const { StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID } = instance;
 
   const BulkDataURI =
-    (value && value.BulkDataURI) ||
+    (typeof uri === 'string' && uri) ||
     `series/${SeriesInstanceUID}/instances/${SOPInstanceUID}${defaultPath}`;
   const hasQuery = BulkDataURI.indexOf('?') !== -1;
   const hasAccept = BulkDataURI.indexOf('accept=') !== -1;

@@ -1,19 +1,19 @@
-import { expect, test, visitStudy, waitForViewportsRendered, getSvgAttribute } from './utils';
+import { openEditableContours } from './utils/contourStructureSet';
+import { expect, test, getSvgAttribute } from './utils';
 
-const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const defaultSegment0Name = 'Threshold';
 const defaultSegment1Name = 'Big Sphere';
 
-test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
-  const mode = 'segmentation';
-  await visitStudy(page, studyInstanceUID, mode, 2000);
-
-  await leftPanelPageObject.loadSeriesByModality('RTSTRUCT');
-  await waitForViewportsRendered(page);
-  await expect(DOMOverlayPageObject.viewport.segmentationHydration.locator).toBeVisible();
-
-  await DOMOverlayPageObject.viewport.segmentationHydration.yes.click();
-});
+test.beforeEach(
+  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+    await openEditableContours({
+      page,
+      leftPanelPageObject,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+  }
+);
 
 test('should delete a contour segment and remove its row from the panel', async ({
   rightPanelPageObject,

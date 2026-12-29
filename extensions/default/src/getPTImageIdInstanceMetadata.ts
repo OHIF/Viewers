@@ -1,5 +1,10 @@
 import OHIF, { utils } from '@ohif/core';
-import { asArrayFirst, asMultiValueArray, getPrivateTagValue } from '@cornerstonejs/utils';
+import {
+  asArrayFirst,
+  asMultiValueArray,
+  getPrivateTagValue,
+  toFiniteNumber,
+} from '@cornerstonejs/utils';
 
 import type { InstanceMetadata, PhilipsPETPrivateGroup } from '@cornerstonejs/calculate-suv';
 
@@ -12,11 +17,18 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     throw new Error('dicom metadata are required');
   }
 
-  const radiopharmaceuticalInfo = firstSequenceItem<Record<string, unknown>>(
+  const radiopharmaceuticalInfo = firstSequenceItem(
     dicomMetaData.RadiopharmaceuticalInformationSequence
   );
-  const radionuclideHalfLife = coerceNumber(radiopharmaceuticalInfo?.RadionuclideHalfLife);
-  const radionuclideTotalDose = coerceNumber(radiopharmaceuticalInfo?.RadionuclideTotalDose);
+  // calculate-suv divides by both, so a zero would give an infinite SUV factor.
+  const radionuclideHalfLife = coercePositive(radiopharmaceuticalInfo?.RadionuclideHalfLife);
+  const radionuclideTotalDose = coercePositive(radiopharmaceuticalInfo?.RadionuclideTotalDose);
+  const radiopharmaceuticalStartDateTime = readText(
+    radiopharmaceuticalInfo?.RadiopharmaceuticalStartDateTime
+  );
+  const radiopharmaceuticalStartTime = readText(
+    radiopharmaceuticalInfo?.RadiopharmaceuticalStartTime
+  );
 
   if (
     dicomMetaData.SeriesDate === undefined ||
@@ -29,13 +41,17 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     dicomMetaData.DecayCorrection === undefined ||
     dicomMetaData.AcquisitionDate === undefined ||
     dicomMetaData.AcquisitionTime === undefined ||
-    (radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime === undefined &&
-      radiopharmaceuticalInfo.RadiopharmaceuticalStartTime === undefined)
+    (radiopharmaceuticalStartDateTime === undefined && radiopharmaceuticalStartTime === undefined)
   ) {
     throw new Error('required metadata are missing');
   }
 
-  if (dicomMetaData.PatientWeight === undefined) {
+  if (dicomMetaData.Units === 'GML' && dicomMetaData.SUVType && dicomMetaData.SUVType !== 'BW') {
+    throw new Error('The stored SUV is not normalized by body weight');
+  }
+
+  const patientWeight = coercePositive(dicomMetaData.PatientWeight);
+  if (patientWeight === undefined) {
     console.warn('PatientWeight missing from PT instance metadata');
   }
 
@@ -45,10 +61,10 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     Units: dicomMetaData.Units,
     RadionuclideHalfLife: radionuclideHalfLife,
     RadionuclideTotalDose: radionuclideTotalDose,
-    RadiopharmaceuticalStartDateTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartDateTime,
-    RadiopharmaceuticalStartTime: radiopharmaceuticalInfo.RadiopharmaceuticalStartTime,
+    RadiopharmaceuticalStartDateTime: radiopharmaceuticalStartDateTime,
+    RadiopharmaceuticalStartTime: radiopharmaceuticalStartTime,
     DecayCorrection: dicomMetaData.DecayCorrection,
-    PatientWeight: coerceNumber(dicomMetaData.PatientWeight),
+    PatientWeight: patientWeight,
     SeriesDate: dicomMetaData.SeriesDate,
     SeriesTime: dicomMetaData.SeriesTime,
     AcquisitionDate: dicomMetaData.AcquisitionDate,
@@ -81,12 +97,14 @@ export default function getPTImageIdInstanceMetadata(imageId: string): InstanceM
     instanceMetadata.ActualFrameDuration = actualFrameDuration;
   }
 
-  // An empty Patient Sex (a cleared SUV panel field) is missing, not invalid.
-  if (dicomMetaData.PatientSex) {
-    instanceMetadata.PatientSex = dicomMetaData.PatientSex;
+  const patientSex = readPatientSex(dicomMetaData.PatientSex);
+  if (patientSex !== undefined) {
+    instanceMetadata.PatientSex = patientSex;
   }
 
-  const patientSize = coerceNumber(dicomMetaData.PatientSize);
+  // calculate-suv divides by the size for the SUL factors, so a zero (an
+  // unknown size in some data) would give an infinite factor.
+  const patientSize = coercePositive(dicomMetaData.PatientSize);
   if (patientSize !== undefined) {
     instanceMetadata.PatientSize = patientSize;
   }
@@ -102,13 +120,16 @@ export { getPTImageIdInstanceMetadata };
  * the Activity Concentration Scale Factor. `getPrivateTagValue` reads the dcmjs
  * 1.0 block, which survives the copy of a multi-frame instance
  * (`combineFrameInstance`), and the hex-key form. dcmjs 1.0 gives the value as a
- * list. `utils.resolveBulkDataTags` resolves a bulk data value during
- * ingestion; a value that is still an object gives `undefined`.
+ * list. An Implicit VR file has no VR for the private element, so dcmjs gives
+ * its DS value as bytes (VR UN), which `utils.decodeNumericBulkData` reads.
+ * `utils.resolveBulkDataTags` resolves a bulk data value during ingestion; a
+ * value that is still an object gives `undefined`.
  */
 function readPhilipsFactor(instance: object, element: number): number | undefined {
-  return coerceNumber(
-    asArrayFirst(getPrivateTagValue(instance, 0x7053, 'Philips PET Private Group', element))
+  const value = asArrayFirst(
+    getPrivateTagValue(instance, 0x7053, 'Philips PET Private Group', element)
   );
+  return coerceNumber(value) ?? utils.decodeNumericBulkData(value);
 }
 
 /**
@@ -137,26 +158,53 @@ function readGEPostInjectionDateTime(instance: object): string | undefined {
 /**
  * Coerces a naturalized DICOM value into a finite number, or returns undefined.
  *
- * Delegates to OHIF's `utils.toNumber` and then requires a finite scalar, so an
- * object value - such as an unresolved bulkdata reference `{ BulkDataURI }` or
- * an array - becomes undefined. This is the final backstop ensuring such a value
- * can never reach calculate-suv (which treats it as truthy and silently corrupts
- * the SUV factors). Bulkdata is meant to be resolved upstream during ingestion
- * (see utils.resolveBulkDataTags); this guard catches anything that slips
- * through.
+ * Only a number or a numeric string is read. An empty value - null, which dcmjs
+ * gives for an element with no value, or an empty string, which a cleared SUV
+ * panel field gives - is missing, not 0. An object value - such as an
+ * unresolved bulkdata reference `{ BulkDataURI }` or an array - becomes
+ * undefined. This is the final backstop ensuring such a value can never reach
+ * calculate-suv (which treats it as truthy and silently corrupts the SUV
+ * factors). Bulkdata is meant to be resolved upstream during ingestion (see
+ * utils.resolveBulkDataTags); this guard catches anything that slips through.
  */
 function coerceNumber(value: unknown): number | undefined {
-  const n = utils.toNumber(value);
-  return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+  return typeof value === 'number' || typeof value === 'string' ? toFiniteNumber(value) : undefined;
+}
+
+/** Coerces a value that is only meaningful above zero, such as a dose or a size. */
+function coercePositive(value: unknown): number | undefined {
+  const n = coerceNumber(value);
+  return n !== undefined && n > 0 ? n : undefined;
+}
+
+/** Reads a DA, TM or DT value as a trimmed string; an empty value is undefined. */
+function readText(value: unknown): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text || undefined;
 }
 
 /**
- * Returns the first item of a DICOM sequence, tolerating either the dcmjs
- * naturalized array shape or an already-flattened single-object shape.
+ * calculate-suv computes the lean body mass (SUL) factors for M and F only, and
+ * throws on any other Patient Sex when Patient Size is present, which loses the
+ * SUV of the whole series. DICOM also allows O, and the SUV panel takes any
+ * text, so any other value is missing: the SUV bw and bsa factors remain. An
+ * empty value (a cleared SUV panel field) is missing too.
  */
-function firstSequenceItem<T = Record<string, unknown>>(seq: unknown): T | undefined {
-  if (seq == null || typeof seq !== 'object') {
-    return undefined;
-  }
-  return (Array.isArray(seq) ? seq[0] : seq) as T;
+function readPatientSex(value: unknown): 'M' | 'F' | undefined {
+  const sex = readText(value);
+  return sex === 'M' || sex === 'F' ? sex : undefined;
+}
+
+/**
+ * Returns the first item of a DICOM sequence: dcmjs gives a sequence of one item
+ * as that item and a longer one as a list, and an SUV panel edit writes a plain
+ * object.
+ */
+function firstSequenceItem(sequence: unknown): Record<string, unknown> | undefined {
+  const item: unknown = Array.isArray(sequence) ? sequence[0] : sequence;
+  return isRecord(item) ? item : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

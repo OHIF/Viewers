@@ -42,6 +42,9 @@ function getROIThresholdToolbox({ toolbarService }) {
 
 const defaultLeftPanel = [[dynamicVolume.leftPanel, cornerstone.activeViewportWindowLevel]];
 
+/** The step whose stage has the chart of the segmentations; the mode fills it once the stage shows. */
+export const KINETIC_ANALYSIS_STEP_ID = 'kineticAnalysis';
+
 const defaultLayout = {
   panels: {
     left: defaultLeftPanel,
@@ -103,7 +106,7 @@ function getWorkflowSettings({ servicesManager }) {
         info: 'The ROI quantification step allows you to define regions of interest (ROIs) with labelmap segmentations, on the fused CT-PT volume data using the labelmap tools. The left panel provides controls for adjusting the dynamic volume visualization, while the right panel offers tools for segmentation, editing, and exporting the ROI data. This step enables you to quantify the uptake or other measures within the defined ROIs for further analysis.',
       },
       {
-        id: 'kineticAnalysis',
+        id: KINETIC_ANALYSIS_STEP_ID,
         name: 'Kinetic Analysis',
         layout: defaultLayout,
         toolbarButtons: defaultButtons,
@@ -111,12 +114,6 @@ function getWorkflowSettings({ servicesManager }) {
           protocolId: 'default4D',
           stageId: 'kineticAnalysis',
         },
-        onEnter: [
-          {
-            commandName: 'updateSegmentationsChartDisplaySet',
-            options: { servicesManager },
-          },
-        ],
         info: 'The Kinetic Analysis step provides a comprehensive view for visualizing and analyzing the dynamic data derived from the ROI segmentations. The fusion viewports display the combined CT-PT volume data, while a dedicated viewport shows a series chart representing the data over time. This step allows you to explore the temporal dynamics of the uptake or other kinetic measures within the defined regions of interest, enabling further quantitative analysis and modeling.',
       },
     ],

@@ -1,12 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import classnames from 'classnames';
 import { useNavigate } from 'react-router-dom';
-import { DicomMetadataStore, MODULE_TYPES, useSystem } from '@ohif/core';
+import { DicomMetadataStore, useSystem } from '@ohif/core';
 
 import Dropzone from 'react-dropzone';
 import filesToStudies from './filesToStudies';
-
-import { extensionManager } from '../../App';
 
 import { Button, Icons } from '@ohif/ui-next';
 
@@ -28,8 +26,7 @@ const getLoadButton = (onDrop, text, isDir) => {
             {isDir ? (
               <input
                 {...getInputProps()}
-                webkitdirectory="true"
-                mozdirectory="true"
+                {...{ webkitdirectory: 'true', mozdirectory: 'true' }}
                 style={{ display: 'none' }}
               />
             ) : (
@@ -50,7 +47,7 @@ type LocalProps = {
 };
 
 function Local({ modePath }: LocalProps) {
-  const { servicesManager } = useSystem();
+  const { servicesManager, extensionManager } = useSystem();
   const { customizationService } = servicesManager.services;
   const navigate = useNavigate();
   const dropzoneRef = useRef(undefined);
@@ -60,27 +57,12 @@ function Local({ modePath }: LocalProps) {
     'ui.loadingIndicatorProgress'
   );
 
-  // Initializing the dicom local dataSource
-  const dataSourceModules = extensionManager.modules[MODULE_TYPES.DATA_SOURCE];
-  const localDataSources = dataSourceModules.reduce((acc, curr) => {
-    const mods = [];
-    curr.module.forEach(mod => {
-      if (mod.type === 'localApi') {
-        mods.push(mod);
-      }
-    });
-    return acc.concat(mods);
-  }, []);
-
-  const firstLocalDataSource = localDataSources[0];
-  const dataSource = firstLocalDataSource.createDataSource({});
-
-  const microscopyExtensionLoaded = extensionManager.registeredExtensionIds.includes(
-    '@ohif/extension-dicom-microscopy'
-  );
+  const microscopyExtensionLoaded = extensionManager
+    .getRegisteredExtensionIds()
+    .includes('@ohif/extension-dicom-microscopy');
 
   const onDrop = async acceptedFiles => {
-    const studies = await filesToStudies(acceptedFiles, dataSource);
+    const studies = await filesToStudies(acceptedFiles);
 
     const query = new URLSearchParams();
 

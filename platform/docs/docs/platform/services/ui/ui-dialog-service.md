@@ -4,47 +4,35 @@ sidebar_label: UI Dialog Service
 title: UI Dialog Service
 summary: Documentation for OHIF's UI Dialog Service, which provides streamlined dialog windows for user attention, input collection, and information display, with methods for creating and dismissing multiple dialogs throughout the application.
 ---
+
 # UI Dialog Service
 
-Dialogs have similar characteristics to that of Modals, but often with a
-streamlined focus. They can be helpful when:
-
-- We need to grab the user's attention
-- We need user input
-- We need to show additional information
-
-If you're curious about the DOs and DON'Ts of dialogs and modals, check out this
-article: ["Best Practices for Modals / Overlays / Dialog Windows"][ux-article]
-
-
+Use `uiDialogService` when a reader needs to move a window or keep multiple
+windows open. To display a question over a particular viewport, use the
+[viewport dialog service](ui-viewport-dialog-service.md).
 
 ## Interface
 
-For a more detailed look on the options and return values each of these methods
-is expected to support, [check out it's interface in `@ohif/core`][interface]
+```tsx
+const { uiDialogService } = servicesManager.services;
+const id = uiDialogService.show({
+  id: 'measurement-details',
+  title: 'Measurement details',
+  content: MeasurementDetails,
+  contentProps: { measurementId },
+  isDraggable: true,
+  defaultPosition: { x: 30, y: 30 },
+});
+```
 
-| API Member     | Description                                            |
-| -------------- | ------------------------------------------------------ |
-| `create()`     | Creates a new Dialog that is displayed until dismissed |
-| `dismiss()`    | Dismisses the specified dialog                         |
-| `dismissAll()` | Dismisses all dialogs                                  |
+Use a distinct `id` for each dialog. `updatePosition(id, { x, y })` moves it,
+`hide(id)` closes it, and `hideAll()` closes all dialogs for this viewer.
+`isEmpty()` reflects a call to `show` or `hide` immediately. The service
+dismisses its dialogs on mode exit.
 
 ## Implementations
 
-| Implementation                       | Consumer                   |
-| ------------------------------------ | -------------------------- |
-| [Dialog Provider][dialog-provider]\* | Baked into Dialog Provider |
-
-`*` - Denotes maintained by OHIF
-
-> 3rd Party implementers may be added to this table via pull requests.
-
-<!--
-  LINKS
--->
-
-<!-- prettier-ignore-start -->
-[interface]: https://github.com/OHIF/Viewers/blob/master/platform/core/src/services/UIDialogService/index.js
-[dialog-provider]: https://github.com/OHIF/Viewers/blob/master/platform/ui/src/contextProviders/DialogProvider.js
-[ux-article]: https://uxplanet.org/best-practices-for-modals-overlays-dialog-windows-c00c66cddd8c
-<!-- prettier-ignore-end -->
+`DialogProvider` renders a managed dialog for each entry. The content receives
+its `contentProps` and a `hide` callback. To substitute a renderer, use
+`uiDialogService.setServiceImplementation({ customComponent: MyDialog })`.
+Release the binding when the renderer is no longer needed.

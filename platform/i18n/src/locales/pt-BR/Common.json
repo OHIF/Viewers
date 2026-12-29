@@ -1,4 +1,7 @@
 {
+  "Load": "Carregar",
+  "Read only": "Somente leitura",
+  "Segmentation": "Segmentação",
   "Close": "Fechar",
   "Image": "Imagem",
   "Layout": "Layout",

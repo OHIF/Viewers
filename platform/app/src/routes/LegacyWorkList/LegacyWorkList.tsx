@@ -13,6 +13,8 @@ import qs from 'query-string';
 import isEqual from 'lodash.isequal';
 import { useTranslation } from 'react-i18next';
 //
+import type { WorkListProps } from '../DataSourceWrapper';
+import { useWorkListActions } from '../../hooks/useWorkListToolbarActions';
 import filtersMeta from './filtersMeta.js';
 import { useAppConfig } from '@state';
 import { useDebounce, useSearchParams } from '../../hooks';
@@ -62,14 +64,15 @@ const seriesInStudiesMap = new Map();
 function LegacyWorkList({
   data: studies,
   dataTotal: studiesTotal,
+  isDataSourceInitialized = false,
   isLoadingData,
   dataSource,
   hotkeysManager,
   dataPath,
   onRefresh,
   servicesManager,
-}: withAppTypes) {
-  const { show, hide } = useModal();
+}: WorkListProps) {
+  const { show } = useModal();
   const { t } = useTranslation();
   // ~ Modes
   const [appConfig] = useAppConfig();
@@ -195,7 +198,7 @@ function LegacyWorkList({
       return;
     }
 
-    const queryString = {};
+    const queryString: Record<string, string | string[]> = {};
     Object.keys(defaultFilterValues).forEach(key => {
       const defaultValue = defaultFilterValues[key];
       const currValue = debouncedFilterValues[key];
@@ -525,37 +528,10 @@ function LegacyWorkList({
   const LoadingIndicatorProgress = customizationService.getCustomization(
     'ui.loadingIndicatorProgress'
   );
-  const DicomUploadComponent = customizationService.getCustomization('dicomUploadComponent');
-
-  const uploadProps =
-    DicomUploadComponent && dataSource.getConfig()?.dicomUploadEnabled
-      ? {
-          title: 'Upload files',
-          containerClassName: DicomUploadComponent?.containerClassName,
-          closeButton: true,
-          shouldCloseOnEsc: false,
-          shouldCloseOnOverlayClick: false,
-          content: () => (
-            <DicomUploadComponent
-              dataSource={dataSource}
-              onComplete={() => {
-                hide();
-                onRefresh();
-              }}
-              onStarted={() => {
-                show({
-                  ...uploadProps,
-                  // when upload starts, hide the default close button as closing the dialogue must be handled by the upload dialogue itself
-                  closeButton: false,
-                });
-              }}
-            />
-          ),
-        }
-      : undefined;
-
-  const dataSourceConfigurationComponent = customizationService.getCustomization(
-    'ohif.dataSourceConfigurationComponent'
+  const { onUploadClick, DataSourceConfigurationComponent } = useWorkListActions(
+    dataSource,
+    onRefresh,
+    isDataSourceInitialized
   );
 
   return (
@@ -579,10 +555,10 @@ function LegacyWorkList({
               onChange={setFilterValues}
               clearFilters={() => setFilterValues(defaultFilterValues)}
               isFiltering={isFiltering(filterValues, defaultFilterValues)}
-              onUploadClick={uploadProps ? () => show(uploadProps) : undefined}
+              onUploadClick={onUploadClick}
               getDataSourceConfigurationComponent={
-                dataSourceConfigurationComponent
-                  ? () => dataSourceConfigurationComponent()
+                DataSourceConfigurationComponent
+                  ? () => <DataSourceConfigurationComponent />
                   : undefined
               }
             />

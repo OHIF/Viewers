@@ -1,5 +1,6 @@
 import { IWebApiDataSource } from '@ohif/core';
 import { createDicomWebApi } from '../DicomWebDataSource/index';
+import type { Part10Request } from '../DicomWebDataSource/retrievePart10';
 import { resolveConfigFetchPolicy, fetchConfigJson } from '../utils/secureConfigFetch';
 
 /**
@@ -58,6 +59,10 @@ function createDicomWebProxyApi(dicomWebProxyConfig, servicesManager: AppTypes.S
       },
       prefetchInstanceFrames: (...args) =>
         dicomWebDelegate?.retrieve?.prefetchInstanceFrames?.(...args),
+      part10: (request: Part10Request): Promise<ArrayBuffer> =>
+        dicomWebDelegate
+          ? dicomWebDelegate.retrieve.part10(request)
+          : Promise.reject(new Error(`retrieve.part10: '${name}' is not initialized`)),
       bulkDataURI: (...args) => dicomWebDelegate.retrieve.bulkDataURI(...args),
       getWadoDicomWebClient: () => dicomWebDelegate?.retrieve?.getWadoDicomWebClient?.(),
     },

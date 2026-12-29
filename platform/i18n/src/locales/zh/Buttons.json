@@ -94,7 +94,7 @@
   "Opacity": "不透明度",
   "Image opacity settings": "图像不透明度设置",
   "Colorbar": "颜色条",
-  "Enable position synchronization on stack viewports": "启用堆栈视图端口的位置同步",
+  "Enable position synchronization on planar viewports": "启用平面视口的位置同步",
   "Show Reference Lines": "显示参考线",
   "Toggle Image Overlay": "切换图像叠加",
   "Calibration Line": "定标线",

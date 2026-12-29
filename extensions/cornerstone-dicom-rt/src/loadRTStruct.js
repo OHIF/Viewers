@@ -1,380 +1,284 @@
+import { derivedDisplaySets, getDisplaySetDataSource } from '@ohif/core';
 import dcmjs from 'dcmjs';
 import { asArray } from '@cornerstonejs/utils';
+
 const { DicomMessage, DicomMetaDictionary } = dcmjs.data;
 const dicomlab2RGB = dcmjs.data.Colors.dicomlab2RGB;
 
-/**
- * Checks and loads contour data for RT Structure Set, handling both inline and bulk data URIs.
- * Processes ROIContourSequence to extract contour data and resolve any bulk data references.
- *
- * @async
- * @function checkAndLoadContourData
- * @param {Object} params - Parameters object
- * @param {Object} params.instance - Initial RT Structure instance
- * @param {Object} params.dataSource - Data source for retrieving bulk data
- * @param {Object} params.extensionManager - OHIF extension manager
- * @param {Object} params.rtStructDisplaySet - RT Structure display set
- * @param {Object} params.headers - HTTP headers for requests
- * @returns {Promise<Object>} Promise that resolves to the processed RT Structure instance with loaded contour data
- * @throws {Promise<string>} Rejects with error message if instance is invalid or data retrieval fails
- */
-async function checkAndLoadContourData({
-  instance: initialInstance,
-  dataSource,
-  extensionManager,
-  rtStructDisplaySet,
-  headers,
-}) {
-  let instance = initialInstance;
-  if (!instance || !instance.ROIContourSequence) {
-    instance = await getRTStructInstance({ extensionManager, rtStructDisplaySet, headers });
-    if (!instance || !instance.ROIContourSequence) {
-      return Promise.reject('Invalid instance object or ROIContourSequence');
+/** DICOM DS coordinates may be inline, base64 encoded or served separately. */
+async function readContour(contour, instance, dataSource) {
+  const { ContourData, NumberOfContourPoints, ContourImageSequence, ContourGeometricType } =
+    contour;
+  let values = ContourData;
+  if (values?.BulkDataURI) {
+    const bytes = await dataSource.retrieve.bulkDataURI({
+      BulkDataURI: values.BulkDataURI,
+      StudyInstanceUID: instance.StudyInstanceUID,
+      SeriesInstanceUID: instance.SeriesInstanceUID,
+      SOPInstanceUID: instance.SOPInstanceUID,
+    });
+    if (!bytes?.byteLength) {
+      throw new Error('RTSTRUCT returned empty ContourData');
     }
+    values = new TextDecoder().decode(bytes);
+  } else if (values?.InlineBinary) {
+    values = atob(values.InlineBinary);
   }
 
-  const promisesMap = new Map();
-
-  for (const ROIContour of asArray(instance.ROIContourSequence)) {
-    const referencedROINumber = ROIContour.ReferencedROINumber;
-    if (!ROIContour || !ROIContour.ContourSequence) {
-      promisesMap.set(referencedROINumber, [Promise.resolve([])]);
-      continue;
-    }
-
-    for (const Contour of asArray(ROIContour.ContourSequence)) {
-      if (!Contour || !Contour.ContourData) {
-        return Promise.reject('Invalid Contour or ContourData');
-      }
-
-      const contourData = Contour.ContourData;
-
-      if (Array.isArray(contourData)) {
-        promisesMap.has(referencedROINumber)
-          ? promisesMap.get(referencedROINumber).push(Promise.resolve(contourData))
-          : promisesMap.set(referencedROINumber, [Promise.resolve(contourData)]);
-      } else if (contourData && contourData.BulkDataURI) {
-        const bulkDataURI = contourData.BulkDataURI;
-
-        if (!dataSource || !dataSource.retrieve || !dataSource.retrieve.bulkDataURI) {
-          return Promise.reject('Invalid dataSource object or retrieve function');
-        }
-
-        const bulkDataPromise = dataSource.retrieve.bulkDataURI({
-          BulkDataURI: bulkDataURI,
-          StudyInstanceUID: instance.StudyInstanceUID,
-          SeriesInstanceUID: instance.SeriesInstanceUID,
-          SOPInstanceUID: instance.SOPInstanceUID,
-        });
-
-        promisesMap.has(referencedROINumber)
-          ? promisesMap.get(referencedROINumber).push(bulkDataPromise)
-          : promisesMap.set(referencedROINumber, [bulkDataPromise]);
-      } else if (contourData && contourData.InlineBinary) {
-        // Contour data is still in binary format, conversion needed
-        const base64String = contourData.InlineBinary;
-        const decodedText = atob(base64String);
-
-        const rawValues = decodedText.split('\\');
-
-        const result = [];
-
-        // Ensure strictly that we have a full set of 3 coordinates
-        if (rawValues.length % 3 !== 0) {
-          return Promise.reject('ContourData raw values not divisible by 3');
-        }
-
-        for (let i = 0; i < rawValues.length; i += 3) {
-          if (i + 2 < rawValues.length) {
-            const x = parseFloat(rawValues[i]);
-            const y = parseFloat(rawValues[i + 1]);
-            const z = parseFloat(rawValues[i + 2]);
-
-            // Only push if all three are valid numbers (filters out trailing empty splits)
-            if (!isNaN(x) && !isNaN(y) && !isNaN(z)) {
-              result.push(x);
-              result.push(y);
-              result.push(z);
-            } else {
-              return Promise.reject('Error parsing contourData from InlineBinary format');
-            }
-          }
-        }
-
-        promisesMap.has(referencedROINumber)
-          ? promisesMap.get(referencedROINumber).push(result)
-          : promisesMap.set(referencedROINumber, [result]);
-      } else {
-        return Promise.reject(`Invalid ContourData: ${contourData}`);
-      }
-    }
+  if (typeof values === 'string') {
+    values = values.split('\\');
   }
-
-  const resolvedPromisesMap = new Map();
-  for (const [key, promiseArray] of promisesMap.entries()) {
-    resolvedPromisesMap.set(key, await Promise.allSettled(promiseArray));
+  const count = Number(NumberOfContourPoints);
+  if (
+    !Array.isArray(values) ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    values.length !== count * 3
+  ) {
+    throw new Error('RTSTRUCT ContourData does not match NumberOfContourPoints');
   }
-
-  asArray(instance.ROIContourSequence).forEach(ROIContour => {
-    try {
-      const referencedROINumber = ROIContour.ReferencedROINumber;
-      const resolvedPromises = resolvedPromisesMap.get(referencedROINumber);
-
-      if (ROIContour.ContourSequence) {
-        asArray(ROIContour.ContourSequence).forEach((Contour, index) => {
-          const promise = resolvedPromises[index];
-          if (promise.status === 'fulfilled') {
-            if (
-              Array.isArray(promise.value) &&
-              promise.value.every(it => Number.isFinite(Number(it)))
-            ) {
-              // If promise.value is already an array of numbers, use it directly
-              Contour.ContourData = promise.value.map(Number);
-            } else {
-              // If the resolved promise value is a byte array (Blob), it needs to be decoded
-              const uint8Array = new Uint8Array(promise.value);
-              const textDecoder = new TextDecoder();
-              const dataUint8Array = textDecoder.decode(uint8Array);
-              if (typeof dataUint8Array === 'string' && dataUint8Array.includes('\\')) {
-                Contour.ContourData = dataUint8Array.split('\\').map(parseFloat);
-              } else {
-                Contour.ContourData = [];
-              }
-            }
-          } else {
-            console.error(promise.reason);
-          }
-        });
-      }
-    } catch (error) {
-      console.error(error);
+  const coordinates = values.map(value => {
+    if (
+      (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) ||
+      !Number.isFinite(Number(value))
+    ) {
+      throw new Error('Invalid RTSTRUCT ContourData coordinate');
     }
+    return Number(value);
   });
+  const points = [];
+  for (let i = 0; i < coordinates.length; i += 3) {
+    points.push({ x: coordinates[i], y: coordinates[i + 1], z: coordinates[i + 2] });
+  }
+  const images = asArray(ContourImageSequence ?? []).filter(Boolean);
+  return {
+    points,
+    type: Array.isArray(ContourGeometricType) ? ContourGeometricType[0] : ContourGeometricType,
+    numberOfPoints: count,
+    images,
+    // The item as stored, for the provenance of the contour. Never changed.
+    item: contour,
+  };
+}
 
-  return instance;
+/** An integer value of an IS attribute, which may be naturalized as a list. */
+function integerOf(value) {
+  const first = Array.isArray(value) ? value[0] : value;
+  if (first === undefined || first === null || (typeof first === 'string' && !first.trim())) {
+    return undefined;
+  }
+  const number = Number(first);
+  return Number.isSafeInteger(number) ? number : undefined;
 }
 
 /**
- * Retrieves and parses RT Structure Set instance from DICOM data.
- * Uses the cornerstone utility module to load DICOM data and converts it to a naturalized dataset.
+ * The ROIs of a structure set, in file order: those of its
+ * StructureSetROISequence, then those that only its ROIContourSequence
+ * names, each with its items of the three sequences.
  *
- * @async
- * @function getRTStructInstance
- * @param {Object} params - Parameters object
- * @param {Object} params.extensionManager - OHIF extension manager
- * @param {Object} params.rtStructDisplaySet - RT Structure display set
- * @param {Object} params.headers - HTTP headers for requests
- * @returns {Promise<Object>} Promise that resolves to the parsed RT Structure dataset
+ * @throws for an ROI Number that is not an integer, and for an ROI that two
+ *   items of a sequence describe: which one holds is not known, so nothing
+ *   is loaded rather than one of them dropped.
  */
-const getRTStructInstance = async ({ extensionManager, rtStructDisplaySet, headers }) => {
-  const utilityModule = extensionManager.getModuleEntry(
-    '@ohif/extension-cornerstone.utilityModule.common'
+function groupROIs(instance, what) {
+  const byNumber = new Map();
+  const rois = [];
+  const roiOf = (value, attribute) => {
+    const number = integerOf(value);
+    if (number === undefined) {
+      throw new Error(`${what} has the invalid ${attribute} ${String(value)}; it is not loaded.`);
+    }
+    return number;
+  };
+  const add = ROINumber => {
+    const roi = { ROINumber, structureSetROI: undefined, roiContour: undefined, observations: [] };
+    byNumber.set(ROINumber, roi);
+    rois.push(roi);
+    return roi;
+  };
+
+  for (const item of asArray(instance.StructureSetROISequence ?? [])) {
+    const number = roiOf(item?.ROINumber, 'ROI Number');
+    if (byNumber.has(number)) {
+      throw new Error(`${what} has two ROIs numbered ${number}; it is not loaded.`);
+    }
+    add(number).structureSetROI = item;
+  }
+  for (const item of asArray(instance.ROIContourSequence ?? [])) {
+    const number = roiOf(item?.ReferencedROINumber, 'Referenced ROI Number');
+    let roi = byNumber.get(number);
+    if (!roi) {
+      console.warn(
+        `RTSTRUCT: ROI ${number} has an ROI Contour item but no StructureSetROISequence item`
+      );
+      roi = add(number);
+    }
+    if (roi.roiContour) {
+      throw new Error(`${what} has two ROI Contour items for ROI ${number}; it is not loaded.`);
+    }
+    roi.roiContour = item;
+  }
+  for (const item of asArray(instance.RTROIObservationsSequence ?? [])) {
+    const roi = byNumber.get(integerOf(item?.ReferencedROINumber));
+    if (roi) {
+      roi.observations.push(item);
+    } else {
+      console.warn(
+        `RTSTRUCT: observation ${String(item?.ObservationNumber)} names ROI ` +
+          `${String(item?.ReferencedROINumber)}, which the structure set does not have`
+      );
+    }
+  }
+  return rois;
+}
+
+/** Fetches the RTSTRUCT as a Part 10 object and naturalizes it. */
+const getRTStructInstance = async ({ dataSource, rtStructDisplaySet, signal }) => {
+  const arrayBuffer = await derivedDisplaySets.retrievePart10(
+    dataSource,
+    rtStructDisplaySet.instance,
+    signal
   );
-  const { dicomLoaderService } = utilityModule.exports;
-  const segArrayBuffer = await dicomLoaderService.findDicomDataPromise(
-    rtStructDisplaySet,
-    null,
-    headers
-  );
-  const dicomData = DicomMessage.readFile(segArrayBuffer);
+  const dicomData = DicomMessage.readFile(arrayBuffer);
   const rtStructDataset = DicomMetaDictionary.naturalizeDataset(dicomData.dict);
   rtStructDataset._meta = DicomMetaDictionary.namifyDataset(dicomData.meta);
   return rtStructDataset;
 };
 
 /**
- * Main function to load and process RT Structure Set data.
- * Creates a structure set object with ROI contours, metadata, and visualization properties.
- * Handles both bulk data URI and inline contour data scenarios.
+ * Loads the structure set of an RTSTRUCT: its ROIs with their contours,
+ * colors and observations, and the SOP instances that its contours are drawn
+ * on. It changes nothing on the display set or on the metadata.
  *
- * @async
- * @function loadRTStruct
- * @param {Object} extensionManager - OHIF extension manager
- * @param {Object} rtStructDisplaySet - RT Structure display set to process
- * @param {Object} headers - HTTP headers for data requests
- * @returns {Promise<Object>} Promise that resolves to a structure set object containing:
- *   - StructureSetLabel: Label of the structure set
- *   - SeriesInstanceUID: Series instance UID
- *   - ROIContours: Array of ROI contour data with points and metadata
- *   - visible: Visibility state
- *   - ReferencedSOPInstanceUIDsSet: Set of referenced SOP instance UIDs
+ * Every ROI is kept, in file order: an ROI without contours, an ROI numbered
+ * 0 and the contours of any geometric type included. What the RTSTRUCT says
+ * of each ROI and contour is passed on as read (`structureSetROI`,
+ * `roiContour`, `observations`, each contour's `item` and `images`), for the
+ * import to keep as provenance.
+ *
+ * @param {object} extensionManager - OHIF extension manager
+ * @param {object} rtStructDisplaySet - the RTSTRUCT display set
+ * @param {{ signal?: AbortSignal, dataSource?: object }} [options] - `signal`
+ *   stops the load, which then rejects with its reason; `dataSource` defaults
+ *   to the display set's
+ * @returns the structure set:
+ *   - StructureSetLabel, SeriesInstanceUID, frameOfReferenceUID
+ *   - ROIContours: the ROIs, with their contours and metadata
+ *   - ReferencedFrameOfReferenceSequence: as stored
+ *   - ReferencedSOPInstanceUIDsSet: the SOP instances of the contour images
+ * @throws for an invalid or repeated ROI number, and for invalid contour data
  */
-export default async function loadRTStruct(extensionManager, rtStructDisplaySet, headers) {
-  const dataSource = extensionManager.getActiveDataSource()[0];
-  const { bulkDataURI } = dataSource.getConfig?.() || {};
+export default async function loadRTStruct(
+  extensionManager,
+  rtStructDisplaySet,
+  { signal, dataSource: givenDataSource } = {}
+) {
+  derivedDisplaySets.throwIfAborted(signal);
+  const dataSource =
+    givenDataSource ?? getDisplaySetDataSource(rtStructDisplaySet, extensionManager);
+  const { bulkDataURI } = dataSource?.getConfig?.() || {};
 
-  // Set here is loading is asynchronous.
-  // If this function throws its set back to false.
-  rtStructDisplaySet.isLoaded = true;
-  let instance = rtStructDisplaySet.instance;
+  const instance =
+    bulkDataURI?.enabled && rtStructDisplaySet.instance?.ROIContourSequence
+      ? rtStructDisplaySet.instance
+      : await getRTStructInstance({ dataSource, rtStructDisplaySet, signal });
+  derivedDisplaySets.throwIfAborted(signal);
 
-  if (!bulkDataURI || !bulkDataURI.enabled) {
-    instance = await getRTStructInstance({ extensionManager, rtStructDisplaySet, headers });
-  } else {
-    instance = await checkAndLoadContourData({
-      instance,
-      dataSource,
-      extensionManager,
-      rtStructDisplaySet,
-      headers,
-    });
-  }
+  const what = `The RTSTRUCT "${
+    rtStructDisplaySet.SeriesDescription ||
+    instance.SeriesDescription ||
+    instance.SOPInstanceUID ||
+    ''
+  }"`;
+  const rois = groupROIs(instance, what);
 
-  const { StructureSetROISequence, ROIContourSequence, RTROIObservationsSequence } = instance;
-
-  // Define our structure set entry and add it to the rtstruct module state.
   const structureSet = {
     StructureSetLabel: instance.StructureSetLabel,
     SeriesInstanceUID: instance.SeriesInstanceUID,
+    frameOfReferenceUID: asArray(instance.ReferencedFrameOfReferenceSequence ?? [])[0]
+      ?.FrameOfReferenceUID,
+    ReferencedFrameOfReferenceSequence: asArray(instance.ReferencedFrameOfReferenceSequence ?? []),
     ROIContours: [],
     visible: true,
     ReferencedSOPInstanceUIDsSet: new Set(),
   };
 
-  for (const ROIContour of asArray(ROIContourSequence)) {
-    const { ContourSequence } = ROIContour;
-    if (!ContourSequence) {
-      continue;
-    }
+  // Keep each ROI's data together, including when bulk responses arrive out
+  // of order. Never mutate metadata.
+  const contours = await derivedDisplaySets.raceAbort(
+    Promise.all(
+      rois.map(roi =>
+        Promise.all(
+          asArray(roi.roiContour?.ContourSequence ?? []).map(item =>
+            readContour(item, instance, dataSource)
+          )
+        )
+      )
+    ),
+    signal
+  );
+  derivedDisplaySets.throwIfAborted(signal);
 
-    const contourPoints = [];
-    for (const ContourSequenceItem of asArray(ContourSequence)) {
-      const { ContourData, NumberOfContourPoints, ContourGeometricType, ContourImageSequence } =
-        ContourSequenceItem;
-
-      const points = [];
-      for (let p = 0; p < NumberOfContourPoints * 3; p += 3) {
-        points.push({
-          x: ContourData[p],
-          y: ContourData[p + 1],
-          z: ContourData[p + 2],
-        });
-      }
-
-      const supportedContourTypesMap = new Map([
-        ['CLOSED_PLANAR', false],
-        ['OPEN_NONPLANAR', false],
-        ['OPEN_PLANAR', false],
-        ['POINT', true],
-      ]);
-
-      contourPoints.push({
-        numberOfPoints: NumberOfContourPoints,
-        points,
-        type: ContourGeometricType,
-        isSupported: supportedContourTypesMap.get(ContourGeometricType) ?? false,
-      });
-
-      if (ContourImageSequence?.ReferencedSOPInstanceUID) {
-        structureSet.ReferencedSOPInstanceUIDsSet.add(
-          ContourImageSequence?.ReferencedSOPInstanceUID
-        );
+  rois.forEach((roi, index) => {
+    for (const { images } of contours[index]) {
+      for (const image of images) {
+        const sop = Array.isArray(image.ReferencedSOPInstanceUID)
+          ? image.ReferencedSOPInstanceUID[0]
+          : image.ReferencedSOPInstanceUID;
+        if (sop) {
+          structureSet.ReferencedSOPInstanceUIDsSet.add(sop);
+        }
       }
     }
-
-    _setROIContourMetadata(
-      structureSet,
-      StructureSetROISequence,
-      RTROIObservationsSequence,
-      ROIContour,
-      contourPoints
-    );
-  }
+    structureSet.ROIContours.push(roiContourData(roi, contours[index]));
+  });
   return structureSet;
 }
 
-/**
- * Sets metadata for ROI contour data and adds it to the structure set.
- * Extracts ROI information from StructureSetROISequence and RTROIObservationsSequence,
- * then creates a complete ROI contour data object with visualization properties.
- *
- * @function _setROIContourMetadata
- * @param {Object} structureSet - The structure set object to add ROI contour to
- * @param {Array} StructureSetROISequence - Array of structure set ROI definitions
- * @param {Array} RTROIObservationsSequence - Array of RT ROI observations
- * @param {Object} ROIContour - ROI contour object containing contour data
- * @param {Array} contourPoints - Array of processed contour points
- */
-function _setROIContourMetadata(
-  structureSet,
-  StructureSetROISequence,
-  RTROIObservationsSequence,
-  ROIContour,
-  contourPoints
-) {
-  const StructureSetROI = asArray(StructureSetROISequence ?? []).find(
-    structureSetROI => structureSetROI.ROINumber === ROIContour.ReferencedROINumber
-  );
-
+/** An ROI with its contours, its color and its observations. */
+function roiContourData({ ROINumber, structureSetROI, roiContour, observations }, contourPoints) {
   const ROIContourData = {
-    ROINumber: StructureSetROI.ROINumber,
-    ROIName: StructureSetROI.ROIName,
-    ROIGenerationAlgorithm: StructureSetROI.ROIGenerationAlgorithm,
-    ROIDescription: StructureSetROI.ROIDescription,
+    ROINumber,
+    // ROI Name is type 2: an empty one reads as '' or null.
+    ROIName: structureSetROI?.ROIName || `ROI ${ROINumber}`,
+    ROIGenerationAlgorithm: structureSetROI?.ROIGenerationAlgorithm,
+    ROIDescription: structureSetROI?.ROIDescription,
     contourPoints,
     visible: true,
     colorArray: [],
+    structureSetROI,
+    roiContour,
+    observations,
   };
 
-  _setROIContourDataColor(ROIContour, ROIContourData);
+  _setROIContourDataColor(roiContour ?? {}, ROIContourData);
 
-  if (RTROIObservationsSequence) {
-    // If present, add additional RTROIObservations metadata.
-    _setROIContourRTROIObservations(
-      ROIContourData,
-      RTROIObservationsSequence,
-      ROIContour.ReferencedROINumber
-    );
-  }
-
-  structureSet.ROIContours.push(ROIContourData);
-}
-
-/**
- * Sets the display color for ROI contour data.
- * Uses ROIDisplayColor if available, otherwise converts RecommendedDisplayCIELabValue to RGB.
- *
- * @function _setROIContourDataColor
- * @param {Object} ROIContour - ROI contour object containing color information
- * @param {Object} ROIContourData - ROI contour data object to set color on
- */
-function _setROIContourDataColor(ROIContour, ROIContourData) {
-  let { ROIDisplayColor, RecommendedDisplayCIELabValue } = ROIContour;
-
-  if (!ROIDisplayColor && RecommendedDisplayCIELabValue) {
-    // If ROIDisplayColor is absent, try using the RecommendedDisplayCIELabValue color.
-    ROIDisplayColor = dicomlab2RGB(RecommendedDisplayCIELabValue);
-  }
-
-  if (ROIDisplayColor) {
-    ROIContourData.colorArray = [...ROIDisplayColor];
-  }
-}
-
-/**
- * Sets RT ROI observations metadata for ROI contour data.
- * Finds matching RTROIObservations by ROINumber and adds observation details to contour data.
- *
- * @function _setROIContourRTROIObservations
- * @param {Object} ROIContourData - ROI contour data object to add observations to
- * @param {Array} RTROIObservationsSequence - Array of RT ROI observations
- * @param {number} ROINumber - ROI number to match observations
- */
-function _setROIContourRTROIObservations(ROIContourData, RTROIObservationsSequence, ROINumber) {
-  const RTROIObservations = asArray(RTROIObservationsSequence ?? []).find(
-    RTROIObservations => RTROIObservations.ReferencedROINumber === ROINumber
-  );
-
+  const [RTROIObservations] = observations;
   if (RTROIObservations) {
-    // Deep copy so we don't keep the reference to the dcmjs dataset entry.
     const { ObservationNumber, ROIObservationDescription, RTROIInterpretedType, ROIInterpreter } =
       RTROIObservations;
-
     ROIContourData.RTROIObservations = {
       ObservationNumber,
       ROIObservationDescription,
       RTROIInterpretedType,
       ROIInterpreter,
     };
+  }
+  return ROIContourData;
+}
+
+/** The ROIDisplayColor, else the RecommendedDisplayCIELabValue, as RGB from 0 to 255. */
+function _setROIContourDataColor(ROIContour, ROIContourData) {
+  let { ROIDisplayColor, RecommendedDisplayCIELabValue } = ROIContour;
+
+  if (!ROIDisplayColor && RecommendedDisplayCIELabValue) {
+    // dcmjs gives RGB from 0 to 1.
+    ROIDisplayColor = dicomlab2RGB(asArray(RecommendedDisplayCIELabValue).map(Number)).map(value =>
+      Math.round(value * 255)
+    );
+  }
+
+  if (ROIDisplayColor) {
+    ROIContourData.colorArray = asArray(ROIDisplayColor).map(Number);
   }
 }

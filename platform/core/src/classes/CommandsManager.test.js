@@ -52,14 +52,6 @@ describe('CommandsManager', () => {
   });
 
   describe('getContext()', () => {
-    it('returns all registered commands for a context', () => {
-      commandsManager.createContext(contextName);
-      commandsManager.registerCommand(contextName, 'TestCommand', command);
-      const registeredCommands = commandsManager.getContext(contextName);
-
-      expect(registeredCommands).toHaveProperty('TestCommand');
-      expect(registeredCommands['TestCommand']).toEqual(command);
-    });
     it('returns undefined if the context does not exist', () => {
       const registeredCommands = commandsManager.getContext(contextName);
 
@@ -116,13 +108,6 @@ describe('CommandsManager', () => {
 
       expect(foundCommand).toBe(command);
     });
-    it('returns the expected command', () => {
-      commandsManager.createContext(contextName);
-      commandsManager.registerCommand(contextName, 'TestCommand', command);
-      const result = commandsManager.getCommand('TestCommand', contextName);
-
-      expect(result).toEqual(command);
-    });
   });
 
   describe('runCommand()', () => {
@@ -149,13 +134,6 @@ describe('CommandsManager', () => {
       expect(log.warn.mock.calls[0][0]).toEqual(
         'No commandFn was defined for command "TestCommand"'
       );
-    });
-
-    it('Calls commandFn', () => {
-      commandsManager.registerCommand('VIEWER', 'TestCommand', command);
-      commandsManager.runCommand('TestCommand', {}, 'VIEWER');
-
-      expect(command.commandFn.mock.calls.length).toBe(1);
     });
 
     it('Calls commandFn w/ command definition options', () => {

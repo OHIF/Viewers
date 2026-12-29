@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate, type NavigateFunction } from 'react-router-dom';
-import { useTranslation, type TFunction } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { useAppConfig } from '@state';
 import { useSystem, useCustomization } from '@ohif/core';
@@ -13,7 +13,7 @@ export type SettingsMenuItem = {
 };
 
 type DefaultItemsContext = {
-  t: TFunction;
+  t: ReturnType<typeof useTranslation>['t'];
   navigate: NavigateFunction;
   customizationService: any;
   show: ReturnType<typeof useModal>['show'];

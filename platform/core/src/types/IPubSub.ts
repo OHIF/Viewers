@@ -1,4 +1,4 @@
-import Consumer from './Consumer';
+import type { Consumer } from './Consumer';
 
 export default interface IPubSub {
   subscribe: (eventName: string, callback: Consumer) => void;

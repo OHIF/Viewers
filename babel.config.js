@@ -54,6 +54,8 @@ module.exports = {
           {
             modules: 'commonjs',
             debug: false,
+            // Let Node run async code. Forcing the regenerator transform here
+            // breaks coverage for functions that combine `await` with `??`.
             targets: { node: 'current' },
             bugfixes: true,
           },
@@ -67,7 +69,6 @@ module.exports = {
         // by jest 30) throw "Duplicate plugin/preset detected".
         '@babel/plugin-transform-object-rest-spread',
         '@babel/plugin-syntax-dynamic-import',
-        '@babel/plugin-transform-regenerator',
         '@babel/transform-destructuring',
         '@babel/plugin-transform-runtime',
         '@babel/plugin-transform-typescript',

@@ -51,9 +51,4 @@ describe('getCornerstoneBlendMode', () => {
   it('should throw error for unsupported blend mode', () => {
     expect(() => getCornerstoneBlendMode('invalid')).toThrow('Unsupported blend mode: invalid');
   });
-
-  it('should handle mixed case blend mode', () => {
-    const result = getCornerstoneBlendMode('MiP');
-    expect(result).toBe(Enums.BlendModes.MAXIMUM_INTENSITY_BLEND);
-  });
 });

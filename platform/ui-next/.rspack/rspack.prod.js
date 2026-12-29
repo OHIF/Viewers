@@ -2,7 +2,6 @@ const { merge } = require('webpack-merge');
 const path = require('path');
 const rspack = require('@rspack/core');
 const MiniCssExtractPlugin = rspack.CssExtractRspackPlugin;
-const BundleAnalyzerPlugin = require('webpack-bundle-analyzer').BundleAnalyzerPlugin;
 
 const rspackBase = require('./../../../.rspack/rspack.base.js');
 const pluginExternals = require('./../../../.rspack/pluginExternals.js');
@@ -51,7 +50,6 @@ module.exports = (env, argv) => {
         filename: `./dist/${outputName}.css`,
         chunkFilename: `./dist/${outputName}.css`,
       }),
-      // new BundleAnalyzerPlugin({}),
     ],
   });
 };

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 1
+sidebar_position: 4
 sidebar_label: 3.11 -> 3.12
 ---
 

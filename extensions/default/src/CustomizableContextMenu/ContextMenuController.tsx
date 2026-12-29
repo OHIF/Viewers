@@ -1,6 +1,5 @@
 import * as ContextMenuItemsBuilder from './ContextMenuItemsBuilder';
 import { CommandsManager } from '@ohif/core';
-import { annotation as CsAnnotation } from '@cornerstonejs/tools';
 import { Menu, MenuItem, Point, ContextMenuProps } from './types';
 
 /**
@@ -51,19 +50,9 @@ export default class ContextMenuController {
       return;
     }
 
-    const { locking, visibility } = CsAnnotation;
-    const targetAnnotationId = selectorProps?.nearbyToolData?.annotationUID as string;
-
-    if (targetAnnotationId) {
-      const isLocked = locking.isAnnotationLocked(targetAnnotationId);
-      const isVisible = visibility.isAnnotationVisible(targetAnnotationId);
-
-      if (isLocked || !isVisible) {
-        console.warn(`Annotation is ${isLocked ? 'locked' : 'not visible'}.`);
-        return;
-      }
-    }
-
+    // A native pointer event has a numeric click count in detail. Only a
+    // custom event carries event coordinates in its detail object.
+    const eventData = event instanceof CustomEvent ? event.detail : event;
     const items = ContextMenuItemsBuilder.getMenuItems(
       selectorProps || contextMenuProps,
       event,
@@ -83,7 +72,7 @@ export default class ContextMenuController {
       showOverlay: false,
       defaultPosition: ContextMenuController._getDefaultPosition(
         defaultPointsPosition,
-        event?.detail || event,
+        eventData,
         viewportElement
       ),
       content: ContextMenu,
@@ -96,7 +85,7 @@ export default class ContextMenuController {
         menus,
         event,
         subMenu,
-        eventData: event?.detail || event,
+        eventData,
 
         onClose: () => {
           this.services.uiDialogService.hide('context-menu');
@@ -143,8 +132,8 @@ export default class ContextMenuController {
   };
 
   static _getEventDefaultPosition = eventDetail => ({
-    x: eventDetail?.currentPoints?.client[0] ?? eventDetail?.pageX,
-    y: eventDetail?.currentPoints?.client[1] ?? eventDetail?.pageY,
+    x: eventDetail?.currentPoints?.client?.[0] ?? eventDetail?.pageX,
+    y: eventDetail?.currentPoints?.client?.[1] ?? eventDetail?.pageY,
   });
 
   static _getElementDefaultPosition = element => {
@@ -167,8 +156,8 @@ export default class ContextMenuController {
 
     for (let pointIndex = 0; pointIndex < points.length; pointIndex++) {
       const point = {
-        x: points[pointIndex][0] || points[pointIndex]['x'],
-        y: points[pointIndex][1] || points[pointIndex]['y'],
+        x: points[pointIndex][0] ?? points[pointIndex]['x'],
+        y: points[pointIndex][1] ?? points[pointIndex]['y'],
       };
       if (
         ContextMenuController._isValidPosition(point) &&
@@ -190,27 +179,17 @@ export default class ContextMenuController {
    * Returns the context menu default position. It look for the positions of: canvasPoints (got from selected), event that triggers it, current viewport element
    */
   static _getDefaultPosition = (canvasPoints, eventDetail, viewerElement) => {
-    function* getPositionIterator() {
-      yield ContextMenuController._getCanvasPointsPosition(canvasPoints, viewerElement);
-      yield ContextMenuController._getEventDefaultPosition(eventDetail);
-      yield ContextMenuController._getElementDefaultPosition(viewerElement);
-      yield ContextMenuController.getDefaultPosition();
+    const fromCanvas = ContextMenuController._getCanvasPointsPosition(canvasPoints, viewerElement);
+    if (fromCanvas) {
+      return fromCanvas;
     }
-
-    const positionIterator = getPositionIterator();
-
-    let current = positionIterator.next();
-    let position = current.value;
-
-    while (!current.done) {
-      position = current.value;
-
-      if (ContextMenuController._isValidPosition(position)) {
-        positionIterator.return();
-      }
-      current = positionIterator.next();
+    const fromEvent = ContextMenuController._getEventDefaultPosition(eventDetail);
+    if (ContextMenuController._isValidPosition(fromEvent)) {
+      return fromEvent;
     }
-
-    return position;
+    const fromElement = ContextMenuController._getElementDefaultPosition(viewerElement);
+    return ContextMenuController._isValidPosition(fromElement)
+      ? fromElement
+      : ContextMenuController.getDefaultPosition();
   };
 }

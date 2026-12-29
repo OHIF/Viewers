@@ -1,65 +1,34 @@
-import {
-  addTool,
-  AngleTool,
-  annotation,
-  ArrowAnnotateTool,
-  BidirectionalTool,
-  CobbAngleTool,
-  EllipticalROITool,
-  CircleROITool,
-  LengthTool,
-  PlanarFreehandROITool,
-  RectangleROITool,
-} from '@cornerstonejs/tools';
-import { Types } from '@ohif/core';
-
+import { addTool, RectangleROITool } from '@cornerstonejs/tools';
+import type { Types } from '@ohif/core';
+import { Enums as CornerstoneEnums } from '@ohif/extension-cornerstone';
 import DICOMSRDisplayTool from './tools/DICOMSRDisplayTool';
 import SRPointTool from './tools/SRPointTool';
+import { getStructuredReportSession } from './structuredReport/sessions';
 import addToolInstance from './utils/addToolInstance';
 import toolNames from './tools/toolNames';
 import { getSRRectangleROITextLines } from './utils/srToolGetTextLines';
+import { reportFindingMeasurement } from './reportFindingMeasurement';
 
-/**
- * @param {object} configuration
- */
+/** Ordinary measurements use the same tools as new drawings. */
 export default function init({
-  configuration = {},
   servicesManager,
+  extensionManager,
 }: Types.Extensions.ExtensionParams): void {
-  addToolInstance(toolNames.DICOMSRDisplay, DICOMSRDisplayTool);
-  addToolInstance(toolNames.SRLength, LengthTool);
-  addToolInstance(toolNames.SRBidirectional, BidirectionalTool);
-  addToolInstance(toolNames.SREllipticalROI, EllipticalROITool);
-  addToolInstance(toolNames.SRCircleROI, CircleROITool);
-  addToolInstance(toolNames.SRArrowAnnotate, ArrowAnnotateTool);
-  addToolInstance(toolNames.SRAngle, AngleTool);
-  addToolInstance(toolNames.SRPlanarFreehandROI, PlanarFreehandROITool);
-
-  /** SR subtypes: show label (e.g. Lesion) instead of intensity/stats */
+  servicesManager.registerService({
+    name: 'structuredReportService',
+    create: () => getStructuredReportSession(servicesManager, extensionManager),
+  });
+  addTool(DICOMSRDisplayTool);
   addTool(SRPointTool);
   addToolInstance(toolNames.SRRectangleROI, RectangleROITool, {
     getTextLines: getSRRectangleROITextLines,
   });
-
-  /** TODO - fix the SR display of Cobb Angle, as it joins the two lines */
-  addToolInstance(toolNames.SRCobbAngle, CobbAngleTool);
-
-  // Modify annotation tools to use dashed lines on SR
-  const dashedLine = {
-    lineDash: '4,4',
-  };
-  annotation.config.style.setToolGroupToolStyles('SRToolGroup', {
-    [toolNames.DICOMSRDisplay]: dashedLine,
-    [toolNames.SRPoint]: dashedLine,
-    SRLength: dashedLine,
-    SRBidirectional: dashedLine,
-    SREllipticalROI: dashedLine,
-    SRCircleROI: dashedLine,
-    SRArrowAnnotate: dashedLine,
-    SRCobbAngle: dashedLine,
-    SRAngle: dashedLine,
-    SRPlanarFreehandROI: dashedLine,
-    SRRectangleROI: dashedLine,
-    global: {},
-  });
+  const { measurementService } = servicesManager.services;
+  const source = measurementService.createSource(
+    CornerstoneEnums.CORNERSTONE_3D_TOOLS_SOURCE_NAME,
+    CornerstoneEnums.CORNERSTONE_3D_TOOLS_SOURCE_VERSION
+  );
+  measurementService.addMapping(source, toolNames.DICOMSRDisplay, ({ annotation }) =>
+    reportFindingMeasurement(annotation, servicesManager.services)
+  );
 }

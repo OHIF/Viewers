@@ -5,7 +5,7 @@
  * not install, so this replicates ExtensionManager.registerExtension's
  * observable contract with mock managers instead. It catches the contract mistakes that break loading
  * in the host: a missing `id`, getters that throw, and module entries without
- * a `name`.
+ * a `name`, plus the entries the host rejects or ignores later (ENTRY_CHECKS).
  */
 
 // Mirrors platform/core/src/extensions/MODULE_TYPES.js: module type -> getter.
@@ -22,6 +22,26 @@ export const MODULE_GETTERS: Record<string, string> = {
   layoutTemplateModule: 'getLayoutTemplateModule',
   hangingProtocolModule: 'getHangingProtocolModule',
   utilityModule: 'getUtilityModule',
+};
+
+// What the host needs of an entry beyond its `name`, by module type.
+export const ENTRY_CHECKS: Record<string, (entry: any) => string | undefined> = {
+  // The viewer layout throws for a viewport module without a component.
+  viewportModule: entry => (entry.component ? undefined : 'has no component'),
+  // The display set service gives a display set only to the handler that
+  // declares its split rule's handler name, and calls its extendDisplaySet; it
+  // never calls getDisplaySetsFromSeries.
+  sopClassHandlerModule: entry => {
+    if (!Array.isArray(entry.handlerNames) || entry.handlerNames.length === 0) {
+      return 'declares no handlerNames, so no display set ever reaches it';
+    }
+    if (typeof entry.extendDisplaySet !== 'function') {
+      return 'declares handlerNames and has no extendDisplaySet function';
+    }
+  },
+  // The customization service reads a value as an object of customizations.
+  customizationModule: entry =>
+    entry.value && typeof entry.value === 'object' ? undefined : 'has no object value',
 };
 
 const noop = () => undefined;
@@ -78,6 +98,10 @@ export async function registerExtensionHarness(extension: any) {
         if (!entry || typeof entry.name !== 'string' || entry.name.length === 0) {
           // Mirrors the host's "module element has no name" registration throw.
           throw new Error(`A ${moduleType} entry from ${getterName} has no string 'name'`);
+        }
+        const problem = ENTRY_CHECKS[moduleType]?.(entry);
+        if (problem) {
+          throw new Error(`The ${moduleType} entry '${entry.name}' from ${getterName} ${problem}`);
         }
       }
     }

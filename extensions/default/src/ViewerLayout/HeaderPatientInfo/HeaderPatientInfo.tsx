@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSystem } from '@ohif/core';
 import usePatientInfo from '../../hooks/usePatientInfo';
 import { Icons } from '@ohif/ui-next';
@@ -21,18 +21,13 @@ function PatientInfo({ showPatientInfo }) {
   const initialExpandedState =
     showPatientInfo === PatientInfoVisibility.VISIBLE ||
     showPatientInfo === PatientInfoVisibility.VISIBLE_READONLY;
-  const [expanded, setExpanded] = useState(initialExpandedState);
+  const [showDetails, setShowDetails] = useState(initialExpandedState);
   const { patientInfo, isMixedPatients } = usePatientInfo();
-
-  useEffect(() => {
-    if (isMixedPatients && expanded) {
-      setExpanded(false);
-    }
-  }, [isMixedPatients, expanded]);
+  const expanded = showDetails && !isMixedPatients;
 
   const handleOnClick = () => {
     if (!isMixedPatients && showPatientInfo !== PatientInfoVisibility.VISIBLE_READONLY) {
-      setExpanded(!expanded);
+      setShowDetails(!expanded);
     }
   };
 

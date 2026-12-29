@@ -1,40 +1,18 @@
 import { id } from './id';
-import React from 'react';
 import getSopClassHandlerModule from './getSopClassHandlerModule';
 
-const Component = React.lazy(() => {
-  return import(/* webpackPrefetch: true */ './viewports/OHIFCornerstonePMAPViewport');
-});
-
-const OHIFCornerstonePMAPViewport = props => {
-  return (
-    <React.Suspense fallback={<div>Loading...</div>}>
-      <Component {...props} />
-    </React.Suspense>
-  );
-};
-
 /**
- * You can remove any of the following modules if you don't need them.
+ * DICOM Parametric Map: the `parametricMap` SOP class handler, which loads a
+ * map as a volume of real-world values registered under its display set, so
+ * the viewport grid opens it as a layer over the images it references
+ * (`viewportGridService.open`). It has no viewport of its own.
  */
 const extension = {
   id,
-  getViewportModule({ servicesManager, extensionManager, commandsManager }) {
-    const ExtendedOHIFCornerstonePMAPViewport = props => {
-      return (
-        <OHIFCornerstonePMAPViewport
-          servicesManager={servicesManager}
-          extensionManager={extensionManager}
-          commandsManager={commandsManager}
-          {...props}
-        />
-      );
-    };
-
-    return [{ name: 'dicom-pmap', component: ExtendedOHIFCornerstonePMAPViewport }];
-  },
   getSopClassHandlerModule,
 };
 
 export default extension;
 export { extensionCornerstoneDicomPmapLog } from './log';
+export type { MeasurementUnits, RealWorldValueMapping } from './parametricMap';
+export type { ParametricMapFields } from './loadParametricMap';

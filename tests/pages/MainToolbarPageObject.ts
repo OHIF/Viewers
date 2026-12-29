@@ -38,6 +38,19 @@ export class MainToolbarPageObject {
       },
     };
 
+    // MPR and 3D change panes in place. Rendering can keep Chromium busy past the
+    // click timeout, so skip the navigation wait. Callers wait for the panes to render.
+    const volumeLayout = (name: string) => {
+      const button = page.getByTestId(name);
+      return {
+        button,
+        async click() {
+          await layoutSelection.click();
+          await button.click({ noWaitAfter: true });
+        },
+      };
+    };
+
     return {
       ...layoutSelection,
       grid(cols: number, rows: number) {
@@ -61,54 +74,19 @@ export class MainToolbarPageObject {
         };
       },
       get MPR() {
-        const button = page.getByTestId('MPR');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return volumeLayout('MPR');
       },
       get threeDFourUp() {
-        const button = page.getByTestId('3D four up');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return volumeLayout('3D four up');
       },
       get threeDMain() {
-        const button = page.getByTestId('3D main');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return volumeLayout('3D main');
       },
       get threeDOnly() {
-        const button = page.getByTestId('3D only');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return volumeLayout('3D only');
       },
       get threeDPrimary() {
-        const button = page.getByTestId('3D primary');
-        return {
-          button,
-          async click() {
-            await layoutSelection.click();
-            await button.click();
-          },
-        };
+        return volumeLayout('3D primary');
       },
     };
   }

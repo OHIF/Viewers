@@ -16,7 +16,7 @@ import { SegmentationExpanded } from './SegmentationExpanded';
 import Icons from '../Icons';
 
 // Only include props that aren't part of the context
-interface SegmentationTableProps extends Omit<SegmentationTableContextType, 'setShowConfig'> {
+interface SegmentationTableProps extends Partial<SegmentationTableContextType> {
   title?: string;
   children?: ReactNode;
   setShowConfig?: (value: boolean) => void;

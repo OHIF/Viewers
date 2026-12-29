@@ -24,6 +24,7 @@ import {
   // utils,
 } from '@ohif/core';
 
+import { validateRenderingConfig } from './validateRenderingConfig';
 import loadModules, { loadModule as peerImport } from './pluginImports';
 import { reconcileRuntimeRegistrations } from './runtimeExtensionLoader';
 import { publicUrl } from './utils/publicUrl';
@@ -47,6 +48,7 @@ async function appInit(appConfigOrFunc, defaultExtensions, defaultModes) {
       ? await appConfigOrFunc({ servicesManager, peerImport })
       : appConfigOrFunc),
   };
+  validateRenderingConfig(appConfig);
   // Default the peer import function
   appConfig.peerImport ||= peerImport;
   appConfig.measurementTrackingMode ||= 'standard';

@@ -4,6 +4,8 @@ module.exports = {
   ...base,
   moduleNameMapper: {
     ...base.moduleNameMapper,
+    // An extension, not a platform package: before the platform mapping.
+    '^@ohif/extension-default$': '<rootDir>/../default/src/index.ts',
     '@ohif/(.*)': '<rootDir>/../../platform/$1/src',
   },
   // rootDir: "../.."

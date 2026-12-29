@@ -1,4 +1,4 @@
-import type { Button } from '@ohif/core/types';
+import type { Types } from '@ohif/core';
 import { ViewportGridService, ToolbarService } from '@ohif/core';
 import i18n from 'i18next';
 
@@ -10,7 +10,7 @@ export const MAX_SEGMENTATION_DRAWING_RADIUS = 99.5;
 const setToolActiveToolbar = {
   commandName: 'setToolActiveToolbar',
   commandOptions: {
-    toolGroupIds: ['default', 'mpr', 'SRToolGroup', 'volume3d'],
+    toolGroupIds: ['default', 'mpr', 'volume3d'],
   },
 };
 
@@ -31,7 +31,7 @@ const callbacks = (toolName: string) => [
  * longitudinal can pull them in via a customization (see
  * `segmentationEditing.jsonc`).
  */
-const segmentationToolbarButtons: Button[] = [
+const segmentationToolbarButtons: Types.Button[] = [
   // section containers for the nested toolboxes and toolbars
   {
     id: 'BrushTools',
@@ -921,7 +921,7 @@ export const segmentationModeToolbarSections: Record<string, string[]> = {
   ],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.topRight]: [
-    'modalityLoadBadge',
+    'openedBadge',
     'trackingStatus',
     'navigationComponent',
   ],

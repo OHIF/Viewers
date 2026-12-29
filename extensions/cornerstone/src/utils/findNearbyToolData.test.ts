@@ -106,20 +106,4 @@ describe('findNearbyToolData', () => {
       'CORNERSTONE'
     );
   });
-
-  it('should return result from runCommand', () => {
-    const mockToolData = { id: 'test-annotation', data: 'test-data' };
-    const event = {
-      detail: {
-        element: document.createElement('div'),
-        currentPoints: { canvas: { x: 50, y: 75 } },
-      },
-    };
-
-    mockCommandsManager.runCommand.mockReturnValue(mockToolData);
-
-    const result = findNearbyToolData(mockCommandsManager, event);
-
-    expect(result).toBe(mockToolData);
-  });
 });

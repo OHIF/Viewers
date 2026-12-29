@@ -1,4 +1,5 @@
 import { test, visitStudy, expect } from './utils';
+import { getPaneFindings, getPaneIds } from './utils/findings';
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.12201.1091.126683095609223531686845324113579088978';
@@ -30,7 +31,9 @@ test('should only show segmentations matching the background Frame of Reference'
   expect(segmentationLabelsAfterBgChange.sort()).toEqual([...segmentationLabelsFOR2].sort());
 });
 
-test('should only sync segmentations to viewports with same Frame of Reference', async ({
+test('should show a segmentation in its viewport, and once loaded in those with the same Frame of Reference', async ({
+  page,
+  DOMOverlayPageObject,
   viewportPageObject,
 }) => {
   const segmentationFOR1Label = 'Segmentation FOR1';
@@ -51,12 +54,10 @@ test('should only sync segmentations to viewports with same Frame of Reference',
   await dataOverlayA.toggle();
   await expect(dataOverlayA.menu).not.toBeVisible();
 
-  // In another FOR1 viewport B: segmentation FOR1 should be visible (synced)
+  // In another FOR1 viewport B: segmentation FOR1 should NOT be visible before it is loaded
   await viewportB.pane.hover();
   await dataOverlayB.toggle();
-  const activeSegmentationViewportB = dataOverlayB.getOverlaySegmentationRow(segmentationFOR1Label);
-  await expect(activeSegmentationViewportB).toBeVisible();
-  await expect(activeSegmentationViewportB).toHaveText(segmentationFOR1Label.toUpperCase());
+  await expect(dataOverlayB.getOverlaySegmentationRow(segmentationFOR1Label)).not.toBeVisible();
   await dataOverlayB.toggle();
   await expect(dataOverlayB.menu).not.toBeVisible();
 
@@ -66,6 +67,28 @@ test('should only sync segmentations to viewports with same Frame of Reference',
   await expect(dataOverlayC.getOverlaySegmentationRow(segmentationFOR1Label)).not.toBeVisible();
   await dataOverlayC.toggle();
   await expect(dataOverlayC.menu).not.toBeVisible();
+
+  // Opening C's menu made C active. Return to A to use its review controls.
+  const [idA, idB, idC] = await getPaneIds(page);
+  await viewportA.pane.click();
+  const loadedId = (await getPaneFindings(page, idA)).openedDisplaySetUID;
+  expect(loadedId).toBeTruthy();
+  const badge = DOMOverlayPageObject.viewport.openedBadge(idA);
+  await badge.load.click();
+  await expect(badge.locator).toHaveCount(0);
+  for (const [viewportId, expected] of [
+    [idA, [loadedId]],
+    [idB, [loadedId]],
+    [idC, []],
+  ] as const) {
+    await expect
+      .poll(async () =>
+        (await getPaneFindings(page, viewportId)).segmentations
+          .filter(row => row.wouldDraw)
+          .map(row => row.segmentationId)
+      )
+      .toEqual(expected);
+  }
 });
 
 test('should preserve segmentation order after menu close and reopen', async ({

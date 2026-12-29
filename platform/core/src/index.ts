@@ -154,5 +154,11 @@ export { OHIF };
 
 export type { Types };
 export type { SortDisplaySetsCopyOptions } from './utils/sortStudy';
+export { ButtonLocation } from './services/ToolBarService/ToolbarService';
 
 export default OHIF;
+
+export type { CreateDisplaySetFromGroupContext } from './services/DisplaySetService/DisplaySetService';
+export { getDisplaySetDataSource } from './services/DisplaySetService/getDisplaySetDataSource';
+export { createDefaultDisplaySet } from './services/DisplaySetService/createDefaultDisplaySet';
+export * as derivedDisplaySets from './services/DisplaySetService/derivedDisplaySets';

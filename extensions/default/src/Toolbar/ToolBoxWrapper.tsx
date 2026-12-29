@@ -1,7 +1,7 @@
 import React from 'react';
 import classNames from 'classnames';
 import { ToolButton } from '@ohif/ui-next';
-import { useToolbar } from '@ohif/core/src/hooks/useToolbar';
+import { useToolbar } from '@ohif/core';
 
 /**
  * Wraps the ToolButtonList component to handle the OHIF toolbar button structure

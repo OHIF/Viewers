@@ -22,8 +22,9 @@ export type EvaluatePublic =
   | (string | EvaluateFunction | EvaluateObject)[];
 
 export type EvaluateFunction = (props: Record<string, unknown>) => {
-  disabled: boolean;
-  className: string;
+  disabled?: boolean;
+  disabledText?: string;
+  className?: string;
 };
 
 export type EvaluateObject = {
@@ -32,35 +33,57 @@ export type EvaluateObject = {
   [key: string]: unknown;
 };
 
+type ButtonOptionContext = {
+  options: ButtonOptions[];
+  value: ButtonOptions['value'];
+  commandsManager: AppTypes.CommandsManager;
+  servicesManager: AppTypes.ServicesManager;
+};
+
 export type ButtonOptions = {
   id: string;
-  type: 'range' | 'radio' | 'double-range' | 'custom' | 'checkbox' | 'select' | 'button';
+  type: 'range' | 'radio' | 'double-range' | 'custom' | 'switch' | 'checkbox' | 'select' | 'button';
   name?: string;
   tooltip?: string;
   min?: number;
   max?: number;
   step?: number;
-  value?: number | number[] | string;
-  values: Array<{ value: string; label: string }>;
-  commands?: RunCommand;
-  condition?: (props: Record<string, unknown>) => boolean;
+  allowTypedExpansion?: boolean;
+  value?: number | number[] | string | boolean;
+  values?: Array<{ id?: string; value: string; label: string }>;
+  commands?: RunCommand | ((context: ButtonOptionContext) => unknown);
+  condition?: (props: Pick<ButtonOptionContext, 'options'>) => boolean;
   children?: React.ReactNode | (() => React.ReactNode);
   options?: Array<{ value: string; label: string }>;
   explicitRunOnly?: boolean;
+  optionComponent?: React.ComponentType;
 };
 
 export type ButtonProps = {
-  id: string;
-  icon: string;
-  isActive?: boolean;
-  label: string;
+  // The registration id belongs to Button. A list, layout selector or title
+  // entry can provide its own presentation without an icon or label.
+  id?: string;
+  icon?: string;
+  label?: string;
+  title?: string;
+  subtitle?: string;
+  type?: string;
+  rows?: number;
+  columns?: number;
+  isLocked?: boolean;
+  isVisible?: boolean;
+  visible?: boolean;
+  disabledText?: string;
+  evaluateProps?: Record<string, unknown>;
+  items?: ButtonProps[];
   tooltip?: string;
   commands?: RunCommand;
   disabled?: boolean;
   className?: string;
   evaluate?: EvaluatePublic;
   listeners?: Record<string, RunCommand>;
-  options?: ButtonOptions[];
+  /** A toolbar module id selects a custom options component. */
+  options?: ButtonOptions[] | string | React.ComponentType;
   buttonSection?: string | boolean;
   isActive?: boolean;
 };

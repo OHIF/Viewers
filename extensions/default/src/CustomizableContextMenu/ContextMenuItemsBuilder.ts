@@ -1,7 +1,8 @@
 import { Types } from '@ohif/ui-next';
-import { Menu, SelectorProps, MenuItem, ContextMenuProps } from './types';
+import { Menu, SelectorProps, MenuItem } from './types';
 
-type ContextMenuItem = Types.ContextMenuItem;
+type ContextMenuItem = Types.ContextMenuItem & { value?: unknown; element?: HTMLElement };
+type MenuContext = { selectorProps?: SelectorProps; event?: Event; subMenu?: string };
 
 /**
  * Finds menu by menu id
@@ -31,11 +32,11 @@ export function findMenuById(menus: Menu[], menuId?: string): Menu {
  * @param {*} subProps
  * @returns
  */
-export function findMenuDefault(menus: Menu[], subProps: Record<string, unknown>): Menu {
+export function findMenuDefault(menus: Menu[], subProps: MenuContext): Menu {
   if (!menus) {
     return null;
   }
-  return menus.find(menu => !menu.selector || menu.selector(subProps.selectorProps));
+  return menus.find(menu => !menu.selector || menu.selector(subProps?.selectorProps));
 }
 
 /**
@@ -48,29 +49,8 @@ export function findMenuDefault(menus: Menu[], subProps: Record<string, unknown>
  * @param menuIdFilter - menu id identifier (to be considered on selection)
  *      This is intended to support other types of filtering in the future.
  */
-export function findMenu(menus: Menu[], props?: Types.IProps, menuIdFilter?: string) {
-  const { subMenu } = props;
-
-  function* findMenuIterator() {
-    yield findMenuById(menus, menuIdFilter || subMenu);
-    yield findMenuDefault(menus, props);
-  }
-
-  const findIt = findMenuIterator();
-
-  let current = findIt.next();
-  let menu = current.value;
-
-  while (!current.done) {
-    menu = current.value;
-
-    if (menu) {
-      findIt.return();
-    }
-    current = findIt.next();
-  }
-
-  return menu;
+export function findMenu(menus: Menu[], props: MenuContext = {}, menuIdFilter?: string) {
+  return findMenuById(menus, menuIdFilter || props.subMenu) ?? findMenuDefault(menus, props);
 }
 
 /**
@@ -104,7 +84,7 @@ export function getMenuItems(
   event: Event,
   menus: Menu[],
   menuIdFilter?: string
-): MenuItem[] | void {
+): ContextMenuItem[] | undefined {
   // Include both the check props and the ...check props as one is used
   // by the child menu and the other used by the selector function
   const subProps = { selectorProps, event };
@@ -120,13 +100,13 @@ export function getMenuItems(
     return [];
   }
 
-  let menuItems = [];
+  const menuItems: ContextMenuItem[] = [];
   menu.items.forEach(item => {
     const { delegating, selector, subMenu } = item;
 
     if (!selector || selector(selectorProps)) {
       if (delegating) {
-        menuItems = [...menuItems, ...getMenuItems(selectorProps, event, menus, subMenu)];
+        menuItems.push(...(getMenuItems(selectorProps, event, menus, subMenu) ?? []));
       } else {
         const toAdd = adaptItem(item, subProps);
         menuItems.push(toAdd);
@@ -147,9 +127,11 @@ export function getMenuItems(
  * @returns a MenuItem that is compatible with the base ContextMenu
  *    This requires having a label and set of actions to be called.
  */
-export function adaptItem(item: MenuItem, subProps: ContextMenuProps): ContextMenuItem {
+export function adaptItem(item: MenuItem, subProps: MenuContext): ContextMenuItem {
   const newItem: ContextMenuItem = {
     ...item,
+    label: item.label ?? '',
+    action: item.action,
     value: subProps.selectorProps?.value,
   };
 

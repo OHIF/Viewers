@@ -177,6 +177,7 @@ interface HotkeyProps {
 }
 
 function Hotkey({ label, placeholder, className, value, onChange, hotkeys }: HotkeyProps) {
+  const id = React.useId();
   const [isRecording, setIsRecording] = React.useState(false);
   const { t } = useTranslation('UserPreferencesModal');
   const translatedValue = translateHotkeyValue(value, t);
@@ -205,8 +206,14 @@ function Hotkey({ label, placeholder, className, value, onChange, hotkeys }: Hot
 
   return (
     <div className={cn('flex items-start justify-between gap-2', className)}>
-      <Label className="flex-1 whitespace-normal break-words text-sm">{label}</Label>
+      <Label
+        htmlFor={id}
+        className="flex-1 whitespace-normal break-words text-sm"
+      >
+        {label}
+      </Label>
       <Input
+        id={id}
         className={cn(
           'w-16 text-center transition-colors',
           isRecording && 'bg-accent text-accent-foreground caret-accent-foreground'

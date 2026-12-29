@@ -13,9 +13,12 @@ test('create-ohif manifest publish contract', () => {
   assert.notEqual(manifest.private, true, 'must not be private: it must publish');
   assert.equal(manifest.bin['create-ohif'], 'bin/create-ohif.mjs');
   assert.ok(manifest.files.includes('bin'));
+  assert.ok(manifest.files.includes('codemods'));
   assert.ok(manifest.files.includes('templates'));
   assert.equal(manifest.publishConfig.access, 'public');
   assert.equal(manifest.type, 'module');
-  assert.deepEqual(Object.keys(manifest.dependencies), ['@clack/prompts']);
+  // Each run of `pnpm create ohif` downloads these: prompts for the scaffolder, a
+  // parser for the codemods.
+  assert.deepEqual(Object.keys(manifest.dependencies), ['@babel/parser', '@clack/prompts']);
   assert.equal(manifest.scripts['build:package'], undefined, 'no build step: ships raw .mjs');
 });

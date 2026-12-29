@@ -1,10 +1,39 @@
+import type { ComponentType, ReactNode } from 'react';
+import { ServiceImplementation } from '../_shared/ServiceImplementation';
+
 const name = 'uiModalService';
 
-const serviceImplementation = {
-  _hide: () => console.warn('hide() NOT IMPLEMENTED'),
-  _show: () => console.warn('show() NOT IMPLEMENTED'),
-  _customComponent: null,
-};
+/** What `uiModalService.show` takes. */
+export interface ModalOptions {
+  /**
+   * The component the modal shows, of any props: it receives `contentProps`
+   * and the provider's `show` and `hide`.
+   */
+  content?: ComponentType<any> | null;
+  contentProps?: Record<string, unknown> | null;
+  title?: string | null;
+  className?: string | null;
+  shouldCloseOnEsc?: boolean;
+  shouldCloseOnOverlayClick?: boolean;
+  containerClassName?: string | null;
+}
+
+/** What a custom modal component receives from the provider. */
+export interface ModalComponentProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title?: string;
+  children: ReactNode;
+}
+
+/** What a modal provider lends to `uiModalService`. */
+export interface ModalImplementation {
+  /** Receives every option, unset ones as `null` or their default. */
+  show: (options: Required<ModalOptions>) => void;
+  hide: () => void;
+  /** Renders the modal in place of the provider's default component. */
+  customComponent: ComponentType<ModalComponentProps> | null;
+}
 
 class UIModalService {
   static REGISTRATION = {
@@ -17,12 +46,21 @@ class UIModalService {
 
   readonly name = name;
 
+  private readonly implementation = new ServiceImplementation<ModalImplementation>({
+    hide: () => console.warn('hide() NOT IMPLEMENTED'),
+    show: () => console.warn('show() NOT IMPLEMENTED'),
+    customComponent: null,
+  });
+
+  // The methods are bound to this service: a caller may keep `show` or `hide`
+  // and call it later. They always reach the provider bound at call time.
+
   /**
    * Show a new UI modal;
    *
-   * @param {ModalProps} props { content, contentProps, shouldCloseOnEsc, isOpen, closeButton, title, customClassName }
+   * @param options - { content, contentProps, shouldCloseOnEsc, title, className, shouldCloseOnOverlayClick, containerClassName }
    */
-  show({
+  show = ({
     content = null,
     contentProps = null,
     title = null,
@@ -30,8 +68,8 @@ class UIModalService {
     shouldCloseOnEsc = true,
     shouldCloseOnOverlayClick = true,
     containerClassName = null,
-  }) {
-    return serviceImplementation._show({
+  }: ModalOptions): void => {
+    return this.implementation.get('show')({
       content,
       contentProps,
       shouldCloseOnEsc,
@@ -40,49 +78,40 @@ class UIModalService {
       shouldCloseOnOverlayClick,
       containerClassName,
     });
-  }
+  };
 
   /**
    * Hides/dismisses the modal, if currently shown
    *
    * @returns void
    */
-  hide() {
-    return serviceImplementation._hide();
+  hide = (): void => this.implementation.get('hide')();
+
+  onModeExit(): void {
+    if (this.implementation.has('hide')) {
+      this.hide();
+    }
   }
 
   /**
    * This provides flexibility in customizing the Modal's default component
    *
-   * @returns {React.Component}
+   * @returns The custom component, or null
    */
-  getCustomComponent() {
-    return serviceImplementation._customComponent;
-  }
+  getCustomComponent = (): ComponentType<ModalComponentProps> | null =>
+    this.implementation.get('customComponent');
+
+  subscribeToCustomComponent = this.implementation.subscribe;
 
   /**
+   * Lends the service a provider's implementation, such as
+   * `{ hide, show }` or `{ customComponent }`. Members left unset keep their
+   * current binding.
    *
-   *
-   * @param {*} {
-   *   hide: hideImplementation,
-   *   show: showImplementation,
-   * }
+   * @returns Releases this binding. A newer binding stays in place.
    */
-  setServiceImplementation({
-    hide: hideImplementation,
-    show: showImplementation,
-    customComponent: customComponentImplementation,
-  }) {
-    if (hideImplementation) {
-      serviceImplementation._hide = hideImplementation;
-    }
-    if (showImplementation) {
-      serviceImplementation._show = showImplementation;
-    }
-    if (customComponentImplementation) {
-      serviceImplementation._customComponent = customComponentImplementation;
-    }
-  }
+  setServiceImplementation = (implementation: Partial<ModalImplementation>): (() => void) =>
+    this.implementation.bind(implementation);
 }
 
 export default UIModalService;

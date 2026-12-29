@@ -4,8 +4,6 @@ import {
   initToolGroups,
   ohif,
   cornerstone,
-  dicomsr,
-  dicomvideo,
   basicLayout,
   basicRoute,
   extensionDependencies as basicDependencies,
@@ -16,7 +14,6 @@ import {
 export const tracked = {
   measurements: '@ohif/extension-measurement-tracking.panelModule.trackedMeasurements',
   thumbnailList: '@ohif/extension-measurement-tracking.panelModule.seriesList',
-  viewport: '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked',
 };
 
 export const extensionDependencies = {
@@ -35,23 +32,12 @@ export const longitudinalInstance = {
     // blocks and global customizations can modify them.
     leftPanels: [tracked.thumbnailList],
     rightPanels: [cornerstone.segmentation, tracked.measurements],
-    viewports: [
-      {
-        namespace: tracked.viewport,
-        // Re-use the display sets from basic
-        displaySetsToDisplay: basicLayout.props.viewports[0].displaySetsToDisplay,
-      },
-      ...basicLayout.props.viewports,
-    ],
   },
 };
 
 export const longitudinalRoute = {
   ...basicRoute,
   path: 'longitudinal',
-  /*init: ({ servicesManager, extensionManager }) => {
-          //defaultViewerRouteInit
-        },*/
   layoutInstance: longitudinalInstance,
 };
 

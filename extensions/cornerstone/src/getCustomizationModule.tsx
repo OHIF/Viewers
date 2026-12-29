@@ -7,7 +7,6 @@ import measurementsCustomization from './customizations/measurementsCustomizatio
 import volumeRenderingCustomization from './customizations/volumeRenderingCustomization';
 import colorbarCustomization from './customizations/colorbarCustomization';
 import modalityColorMapCustomization from './customizations/modalityColorMapCustomization';
-import segmentationHydrationCustomization from './customizations/segmentationHydrationCustomization';
 import windowLevelPresetsCustomization from './customizations/windowLevelPresetsCustomization';
 import toolbarButtonsCustomization from './customizations/toolbarButtonsCustomization';
 import segmentationToolbarCustomization from './customizations/segmentationToolbarCustomization';
@@ -18,7 +17,7 @@ import viewportDownloadWarningCustomization from './customizations/viewportDownl
 import getViewportScrollbarCustomization from './customizations/viewportScrollbarCustomization';
 import gpuSettingsPresetCustomization from './customizations/gpuSettingsPresetCustomization';
 
-function getCustomizationModule({ commandsManager, servicesManager, extensionManager }) {
+function getCustomizationModule({ commandsManager, servicesManager }) {
   return [
     {
       name: 'default',
@@ -27,7 +26,6 @@ function getCustomizationModule({ commandsManager, servicesManager, extensionMan
         ...getSegmentationPanelCustomization({
           commandsManager,
           servicesManager,
-          extensionManager,
         }),
         ...layoutSelectorCustomization,
         ...viewportToolsCustomization,
@@ -36,7 +34,6 @@ function getCustomizationModule({ commandsManager, servicesManager, extensionMan
         ...volumeRenderingCustomization,
         ...colorbarCustomization,
         ...modalityColorMapCustomization,
-        ...segmentationHydrationCustomization,
         ...windowLevelPresetsCustomization,
         ...toolbarButtonsCustomization,
         ...segmentationToolbarCustomization,

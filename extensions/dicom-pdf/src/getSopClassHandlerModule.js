@@ -11,8 +11,7 @@ const SOP_CLASS_UIDS = {
 const sopClassUids = Object.values(SOP_CLASS_UIDS);
 
 /**
- * The document fields of a display set that shows `instance`. Shared by the
- * legacy builder and {@link extendDocumentDisplaySet}.
+ * The document fields of a display set that shows `instance`.
  */
 const getDocumentFields = instance => {
   const { Modality, SOPInstanceUID } = instance;
@@ -59,24 +58,12 @@ const getDocumentFields = instance => {
   };
 };
 
-const _getDisplaySetsFromSeries = instances => {
-  return instances.map(instance => {
-    const { SeriesInstanceUID, StudyInstanceUID } = instance;
-    return {
-      ...getDocumentFields(instance),
-      displaySetInstanceUID: utils.guid(),
-      SeriesInstanceUID,
-      StudyInstanceUID,
-      instances: [instance],
-    };
-  });
-};
-
 /**
  * Adds the document fields to a display set that a split rule with the
  * `encapsulatedDocument` handler made. The display set holds a revision chain,
  * and shows the instance `activeSopInstanceUid` names, else the last one. An
- * update chooses again.
+ * update chooses again. The document viewport of this extension shows it;
+ * Cornerstone draws nothing of it.
  */
 const extendDocumentDisplaySet = displaySet => {
   const { instances, activeSopInstanceUid } = displaySet;
@@ -91,7 +78,6 @@ export default function getSopClassHandlerModule() {
     {
       name: 'dicom-pdf',
       sopClassUids,
-      getDisplaySetsFromSeries: _getDisplaySetsFromSeries,
       handlerNames: ['encapsulatedDocument'],
       extendDisplaySet: extendDocumentDisplaySet,
     },

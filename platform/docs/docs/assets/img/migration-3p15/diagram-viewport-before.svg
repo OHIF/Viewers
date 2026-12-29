@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-viewport-before-title diagram-viewport-before-desc">
+  <title id="diagram-viewport-before-title">OHIF 3.14 has a viewport for each type of object</title>
+  <desc id="diagram-viewport-before-desc">On the left is what the user sees, first a CT and then the same CT with a segmentation, after the user opens a SEG. On the right is what OHIF 3.14 does. It draws the CT in TrackedCornerstoneViewport, which is a Stack viewport for acquired slices or a Volume viewport for MPR. Opening the SEG replaces it with another viewport, OHIFCornerstoneSEGViewport. An RTSTRUCT, a measurement SR and a parametric map each have one more viewport of their own.</desc>
+  <defs>
+    <g id="ct">
+      <path d="M34 121H162" stroke="#26313d" stroke-width="2"/>
+      <ellipse cx="98" cy="72" rx="76" ry="44" fill="#4f5a66" stroke="#a3aebb" stroke-width="2"/>
+      <ellipse cx="66" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <ellipse cx="130" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <path d="M58 60l-9 14M74 62l7 16M122 76l-8 10M138 76l9 9" stroke="#26313d" stroke-width="1.2" fill="none"/>
+      <ellipse cx="98" cy="76" rx="13" ry="20" fill="#87929e"/>
+      <circle cx="105" cy="51" r="5" fill="#a6b0bb"/>
+      <circle cx="98" cy="106" r="7" fill="#e8edf2"/>
+      <circle cx="136" cy="58" r="4.5" fill="#a6b0bb"/>
+    </g>
+    <path id="mk" d="M58 44C70 40 84 46 86 62S82 94 68 94 46 84 46 70 50 47 58 44Z" fill="#26d08a" fill-opacity=".5" stroke="#7af2b3" stroke-width="2"/>
+  </defs>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <!-- left: what the user sees, before and after a SEG opens (identical in both files) -->
+    <rect x="16" y="16" width="236" height="308" rx="12" fill="#16263d" stroke="#2b4566"/>
+    <text x="134" y="45" font-size="17" font-weight="700" text-anchor="middle">On the screen</text>
+    <rect x="54" y="58" width="160" height="103" rx="8" fill="#05090f" stroke="#5acce6" stroke-width="1.5"/><g transform="translate(54 58) scale(.82)"><use href="#ct"/></g><text x="63" y="75" font-size="13" font-weight="700">CT</text>
+    <path d="M74 165V188" stroke="#8ea8c9" stroke-width="2.2"/>
+    <path d="M67.5 187L74 195L80.5 187Z" fill="#8ea8c9"/>
+    <text x="90" y="184" font-size="14">user opens a SEG</text>
+    <rect x="54" y="200" width="160" height="103" rx="8" fill="#05090f" stroke="#5acce6" stroke-width="1.5"/><g transform="translate(54 200) scale(.82)"><use href="#ct"/><use href="#mk"/></g><text x="63" y="217" font-size="13" font-weight="700">CT + SEG</text>
+
+    <!-- right: 3.14 -->
+    <rect x="264" y="16" width="400" height="308" rx="12" fill="#16263d" stroke="#2b4566"/>
+    <rect x="280" y="28" width="46" height="24" rx="12" fill="#2e1c22" stroke="#c95d44"/><text x="303" y="45" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">3.14</text>
+    <text x="338" y="46" font-size="17.5" font-weight="700">A viewport for each type of object</text>
+
+    <rect x="280" y="64" width="368" height="92" rx="10" fill="#0f1b2d" stroke="#5acce6" stroke-width="1.5"/>
+    <text x="296" y="90" font-size="16.5" font-weight="700">Image viewport</text>
+    <rect x="492" y="73" width="62" height="24" rx="12" fill="#0f1b2d" stroke="#2b4566"/><text x="523.0" y="89.8" font-size="13.5" text-anchor="middle">Stack</text><rect x="562" y="73" width="72" height="24" rx="12" fill="#0f1b2d" stroke="#2b4566"/><text x="598.0" y="89.8" font-size="13.5" text-anchor="middle">Volume</text>
+    <text x="296" y="115" font-size="13.5" fill="#5acce6" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">TrackedCornerstoneViewport</text>
+    <text x="296" y="140" font-size="13.5" fill="#8ea8c9">Stack for acquired slices, Volume for MPR</text>
+
+    <path d="M302 159V193" stroke="#f08060" stroke-width="2.2"/>
+    <path d="M295.5 192L302 200L308.5 192Z" fill="#f08060"/>
+    <text x="318" y="184" font-size="14" font-weight="700" fill="#f08060">viewport replaced</text>
+
+    <rect x="280" y="204" width="368" height="108" rx="10" fill="#2e1c22" stroke="#c95d44" stroke-width="1.5"/>
+    <text x="296" y="230" font-size="16.5" font-weight="700">SEG viewport</text>
+    <text x="296" y="254" font-size="13.5" fill="#f08060" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">OHIFCornerstoneSEGViewport</text>
+    <path d="M296 266H632" stroke="#c95d44" stroke-opacity=".5"/>
+    <text x="296" y="293.5" font-size="13.5" fill="#8ea8c9">One each</text>
+    <rect x="370" y="277" width="92" height="24" rx="12" fill="#0f1b2d" stroke="#c95d44"/><text x="416.0" y="293.8" font-size="13" text-anchor="middle">RTSTRUCT</text><rect x="470" y="277" width="42" height="24" rx="12" fill="#0f1b2d" stroke="#c95d44"/><text x="491.0" y="293.8" font-size="13" text-anchor="middle">SR</text><rect x="520" y="277" width="116" height="24" rx="12" fill="#0f1b2d" stroke="#c95d44"/><text x="578.0" y="293.8" font-size="13" text-anchor="middle">Parametric map</text>
+
+    <path d="M214 110H280" stroke="#5acce6" stroke-width="2"/><circle cx="214" cy="110" r="3.5" fill="#5acce6"/><circle cx="280" cy="110" r="3.5" fill="#5acce6"/>
+    <path d="M214 251H280" stroke="#f08060" stroke-width="2"/><circle cx="214" cy="251" r="3.5" fill="#f08060"/><circle cx="280" cy="251" r="3.5" fill="#f08060"/>
+  </g>
+</svg>

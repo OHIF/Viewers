@@ -1,4 +1,4 @@
-import React, { ReactNode, useEffect, useCallback, useState, useMemo, useRef, type JSX } from 'react';
+import React, { ReactNode, useEffect, useState, useRef, type JSX } from 'react';
 import classnames from 'classnames';
 import ProgressDiscreteBar from './ProgressDiscreteBar';
 import ProgressItemDetail from './ProgressItemDetail';
@@ -7,7 +7,7 @@ import { Icons } from '../Icons';
 import { ProgressDropdownOption } from './types';
 
 const ProgressDropdown = ({
-  options: optionsProps,
+  options,
   value,
   children,
   dropDownWidth = '170',
@@ -16,78 +16,41 @@ const ProgressDropdown = ({
   options: ProgressDropdownOption[];
   value?: string;
   children?: ReactNode;
-  onChange?: ({ selectedOption }) => void;
+  dropDownWidth?: string;
+  onChange?: (change: { selectedOption: ProgressDropdownOption }) => void;
 }): JSX.Element => {
-  const element = useRef(null);
+  const element = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const toggleOpen = () => setOpen(s => !s);
-  const [options, setOptions] = useState(optionsProps);
-  const [selectedOption, setSelectedOption] = useState(undefined);
+  const [localValue, setLocalValue] = useState<string>();
+  const selectedOptionIndex = options.findIndex(option => option.value === (value ?? localValue));
+  const selectedOption = options[selectedOptionIndex];
+  const nextOption = options[selectedOptionIndex + 1];
+  const canMoveNext = Boolean(nextOption);
 
-  const selectedOptionIndex = useMemo(
-    () => options.findIndex(option => option.value === selectedOption?.value),
-    [options, selectedOption]
-  );
-
-  const canMoveNext = useMemo(
-    () => selectedOptionIndex < options.length - 1,
-    [selectedOptionIndex, options]
-  );
-
-  const handleOptionSelected = useCallback(
-    (newSelectedOption?: ProgressDropdownOption): void => {
-      if (newSelectedOption?.value === selectedOption?.value) {
-        return;
-      }
-
-      setOpen(false);
-      setSelectedOption(newSelectedOption);
-
-      if (newSelectedOption) {
-        newSelectedOption.activated = true;
-        newSelectedOption.onSelect?.();
-      }
-
-      if (onChange) {
-        onChange({ selectedOption: newSelectedOption });
-      }
-    },
-    [selectedOption, onChange]
-  );
-
-  const handleNextButtonClick = useCallback(() => {
-    if (canMoveNext) {
-      handleOptionSelected(options[selectedOptionIndex + 1]);
-    }
-  }, [options, selectedOptionIndex, canMoveNext, handleOptionSelected]);
-
-  // Update the options in case the options from props has changed
-  useEffect(() => setOptions(optionsProps), [optionsProps]);
-
-  // Updates the selected item based on the value from props
-  useEffect(() => {
-    if (!value) {
+  function handleOptionSelected(option: ProgressDropdownOption) {
+    setOpen(false);
+    if (!option || selectedOption?.value === option.value) {
       return;
     }
+    if (value === undefined) {
+      setLocalValue(option.value);
+    }
+    option.onSelect?.();
+    onChange?.({ selectedOption: option });
+  }
 
-    const newOption = value ? options.find(option => option.value === value) : undefined;
-
-    handleOptionSelected(newOption);
-  }, [value, options, handleOptionSelected]);
-
-  // Listen to any click event outside of the dropdown context to hide the options
   useEffect(() => {
-    const handleDocumentClick = e => {
-      if (element.current && !element.current.contains(e.target)) {
+    if (!open) {
+      return;
+    }
+    const handleDocumentClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !element.current?.contains(event.target)) {
         setOpen(false);
       }
     };
-
     document.addEventListener('click', handleDocumentClick);
-
-    if (!open) {
-      document.removeEventListener('click', handleDocumentClick);
-    }
+    return () => document.removeEventListener('click', handleDocumentClick);
   }, [open]);
 
   return (
@@ -110,6 +73,10 @@ const ProgressDropdown = ({
             <Icons.ChevronDown className="text-primary mt-1.5 ml-1 mr-2" />
           </div>
           <button
+            type="button"
+            disabled={!canMoveNext}
+            aria-label={nextOption?.label ?? 'Next step'}
+            onClick={() => handleOptionSelected(nextOption)}
             className={classnames('ml-1.5 w-[26px] rounded text-base', {
               'bg-primary/60 hover:bg-primary/80': canMoveNext,
               'bg-popover pointer-events-none': !canMoveNext,
@@ -118,9 +85,7 @@ const ProgressDropdown = ({
             <Icons.ArrowRight
               className={classnames('text-foreground relative left-0.5 h-6 w-6', {
                 'text-foreground': canMoveNext,
-                'text-': !canMoveNext,
               })}
-              onClick={handleNextButtonClick}
             />
           </button>
         </div>
@@ -136,9 +101,9 @@ const ProgressDropdown = ({
             }
           )}
         >
-          {options.map((option, index) => (
+          {options.map(option => (
             <ProgressItem
-              key={index}
+              key={option.value}
               option={option}
               onSelect={() => handleOptionSelected(option)}
             />
@@ -146,13 +111,15 @@ const ProgressDropdown = ({
         </div>
 
         <div>
-          <ProgressDiscreteBar options={options} />
+          <ProgressDiscreteBar
+            options={options.map(option =>
+              option === selectedOption ? { ...option, activated: true } : option
+            )}
+          />
         </div>
       </div>
     </div>
   );
 };
-
-
 
 export default ProgressDropdown;

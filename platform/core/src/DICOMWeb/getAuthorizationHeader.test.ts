@@ -61,7 +61,7 @@ describe('getAuthorizationHeader', () => {
   });
 
   it('should return an Authorization with accessToken when server is not defined and there is an accessToken', () => {
-    user.getAccessToken.mockImplementationOnce(() => 'MOCKED_TOKEN');
+    jest.mocked(user.getAccessToken).mockImplementationOnce(() => 'MOCKED_TOKEN');
 
     const authentication: HeadersInterface = getAuthorizationHeader({}, user);
     const expectedHeaderBasedOnUserAccessToken = {

@@ -50,6 +50,14 @@ Let's find out about the public API for `DicomMetaDataStore` service.
 
 - `geteInstanceFromImageId`: returns the instance metadata based on the requested imageId. It searches the store for the instance that has the same imageId.
 
+- `endSession()`: ends the viewer session. The default extension calls it when a mode exits. The metadata stays readable until a data
+  source adds to the same study in a later session. That delivery replaces what the ended session held, because it can come from another
+  archive. For the same study, series, instance and `imageId`, OHIF reapplies only the reader's
+  corrections to the fresh metadata. Series added with `addInstance` (opened files) stay.
+- `getOpenedFileSeries(studyUID)` lists only the files the user opened. The local data
+  source calls `openFileStudy(studyUID)` when it needs those files back in the viewer,
+  even if an archive delivered a different copy with the same DICOM identifiers.
+
 
 
 ### madeInClient

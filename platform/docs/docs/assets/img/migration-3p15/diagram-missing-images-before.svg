@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-missing-images-before-title diagram-missing-images-before-desc">
+  <title id="diagram-missing-images-before-title">In OHIF 3.14 a missing image still counts in the numbers</title>
+  <desc id="diagram-missing-images-before-desc">A coronal CT with a segmentation. One slice did not load and leaves a flat band across the picture, and the viewer shows no message. The segment statistics still count the missing slice, here as 0. In an example with four slices of 100 HU, one of them missing, the mean is 75 HU and the minimum 0 HU. With every slice loaded the mean would be 100 HU.</desc>
+  <defs>
+    <clipPath id="body"><rect width="256" height="278" rx="8"/></clipPath>
+    <g id="coronal" clip-path="url(#body)">
+      <rect width="256" height="278" fill="#05090f"/>
+      <path d="M106 26C106 38 102 42 88 46 62 52 46 62 43 88 39 116 39 142 42 168 46 214 52 252 60 290H196C204 252 210 214 214 168 217 142 217 116 213 88 210 62 194 52 168 46 154 42 150 38 150 26Z" fill="#4f5a66" stroke="#a3aebb" stroke-width="2"/>
+      <path d="M116 58C86 60 64 84 60 126 78 114 104 114 118 128Z" fill="#0a0f15"/>
+      <path d="M140 58C170 60 192 84 196 126 178 118 154 118 138 130Z" fill="#0a0f15"/>
+      <path d="M119 30H137V278H119Z" fill="#8b97a5"/>
+      <path d="M119 64H137M119 84H137M119 104H137M119 124H137M119 144H137M119 164H137M119 184H137M119 204H137M119 224H137M119 244H137M119 264H137" stroke="#5b6672" stroke-width="3"/><path d="M119 44H137" stroke="#5b6672" stroke-width="3"/>
+      <path d="M52 140C74 116 108 118 130 134 146 146 138 164 116 176S66 204 54 196 46 156 52 140Z" fill="#6d7884"/>
+      <ellipse cx="180" cy="160" rx="20" ry="26" fill="#6d7884"/>
+    </g>
+    <path id="liver" d="M52 140C74 116 108 118 130 134 146 146 138 164 116 176S66 204 54 196 46 156 52 140Z" fill="#26d08a" fill-opacity=".42" stroke="#7af2b3" stroke-width="2"/>
+  </defs>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <rect x="16" y="13" width="50" height="24" rx="12" fill="#2e1c22" stroke="#c95d44" stroke-width="1"/>
+    <text x="41" y="30" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">3.14</text>
+    <text x="78" y="31" font-size="17" font-weight="700">A missing image still counts in the numbers</text>
+    <use href="#coronal" x="16" y="48"/><rect x="17" y="204" width="254" height="12" fill="#262f3a"/><use href="#liver" x="16" y="48"/>
+    <rect x="16.5" y="48.5" width="255" height="277" rx="8" fill="none" stroke="#2b4566" stroke-width="1"/>
+    <text x="26" y="67" font-size="14" font-weight="700">Coronal CT with a segmentation</text>
+    <rect x="23" y="284" width="242" height="32" rx="6" fill="#070d17" fill-opacity=".6" stroke="#c95d44" stroke-dasharray="5 4"/>
+    <text x="144" y="305" font-size="14" font-weight="700" text-anchor="middle" fill="#f08060">No message</text>
+    <rect x="284" y="48" width="380" height="278" rx="10" fill="#16263d" stroke="#2b4566" stroke-width="1"/>
+    <text x="300" y="74" font-size="16" font-weight="700">Segment statistics</text>
+    <text x="300" y="95" font-size="14" fill="#8ea8c9">An example with four slices of 100 HU</text>
+    <text x="300" y="126" font-size="14.5" font-weight="700">One slice did not load</text>
+    <rect x="300" y="140" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="322" y="165.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <rect x="350" y="140" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="372" y="165.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <rect x="400" y="140" width="44" height="40" rx="6" fill="#2e1c22" stroke="#f08060" stroke-width="1.8"/>
+    <text x="422" y="166" font-size="16" font-weight="700" text-anchor="middle" fill="#f08060">0</text>
+    <rect x="450" y="140" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="472" y="165.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <path d="M502 160H518" stroke="#8ea8c9" stroke-width="2"/><path d="M516 155l8 5-8 5z" fill="#8ea8c9"/>
+    <rect x="532" y="133" width="118" height="54" rx="8" fill="#2e1c22" stroke="#c95d44" stroke-width="1.2"/>
+    <text x="591" y="155" font-size="15" font-weight="700" text-anchor="middle" fill="#f08060">Mean 75 HU</text>
+    <text x="591" y="175" font-size="14" text-anchor="middle" fill="#f08060">Min 0 HU</text>
+    <path d="M300 208H648" stroke="#2b4566"/>
+    <text x="300" y="236" font-size="14.5" font-weight="700">If every slice had loaded</text>
+    <rect x="300" y="250" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="322" y="275.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <rect x="350" y="250" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="372" y="275.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <rect x="400" y="250" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="422" y="275.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <rect x="450" y="250" width="44" height="40" rx="6" fill="#26d08a" stroke="#7af2b3" stroke-width="1.4" fill-opacity=".28"/>
+    <text x="472" y="275.5" font-size="14.5" font-weight="700" text-anchor="middle">100</text>
+    <path d="M502 270H518" stroke="#8ea8c9" stroke-width="2"/><path d="M516 265l8 5-8 5z" fill="#8ea8c9"/>
+    <rect x="532" y="243" width="118" height="54" rx="8" fill="#0f1b2d" stroke="#2b4566" stroke-width="1.2"/>
+    <text x="591" y="265" font-size="15" font-weight="700" text-anchor="middle">Mean 100 HU</text>
+    <text x="591" y="285" font-size="14" text-anchor="middle" fill="#8ea8c9">Min 100 HU</text>
+  </g>
+</svg>

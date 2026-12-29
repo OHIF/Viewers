@@ -20,3 +20,22 @@ export function sanitizeSameOriginRedirect(
     return undefined;
   }
 }
+
+/** A redirect is optional. Old tabs may have a missing or malformed entry. */
+export function readViewerRedirect(): { pathname: string; search: string } | undefined {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem('ohif-redirect-to') ?? 'null');
+    if (typeof stored?.pathname !== 'string' || !stored.pathname.startsWith('/')) {
+      return;
+    }
+    const target = sanitizeSameOriginRedirect(stored.pathname, window.location.origin);
+    if (target) {
+      return {
+        pathname: new URL(target).pathname,
+        search: typeof stored.search === 'string' ? stored.search : '',
+      };
+    }
+  } catch {
+    return;
+  }
+}

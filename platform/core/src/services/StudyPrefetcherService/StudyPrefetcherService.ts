@@ -303,6 +303,7 @@ class StudyPrefetcherService extends PubSubService {
     }
   }
 
+  /** @returns whether the active display sets changed. The caller restarts, once for each change. */
   private _setActiveDisplaySetsUIDs(newActiveDisplaySetInstanceUIDs: string[]): boolean {
     const sameDisplaySets =
       newActiveDisplaySetInstanceUIDs.length === this._activeDisplaySetsInstanceUIDs.length &&
@@ -315,7 +316,6 @@ class StudyPrefetcherService extends PubSubService {
     }
 
     this._activeDisplaySetsInstanceUIDs = [...newActiveDisplaySetInstanceUIDs];
-    this._restartPrefetching();
 
     return true;
   }

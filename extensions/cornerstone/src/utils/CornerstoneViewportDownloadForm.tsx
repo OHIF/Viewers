@@ -1,326 +1,132 @@
-import { utils } from '@ohif/core';
+import type { ViewportDownloadFormNewProps } from '../customizations/captureViewportModalCustomization';
+import { useCustomization, useSystem, utils } from '@ohif/core';
 import React, { useEffect, useState } from 'react';
 import html2canvas from 'html2canvas';
-import { getEnabledElement } from '@cornerstonejs/core';
-import { ToolGroupManager, segmentation, Enums } from '@cornerstonejs/tools';
-import { getEnabledElement as OHIFgetEnabledElement } from '../state';
-import { getViewportAdapter } from '../services/ViewportService/adapter';
-import { toolNames } from '../initCornerstoneTools';
-import { useSystem } from '@ohif/core/src';
-
-const { downloadUrl } = utils;
+import { CAPTURE_VIEWPORT_ID, renderCapture } from './captureViewport';
 
 const DEFAULT_SIZE = 512;
 const MAX_TEXTURE_SIZE = 10000;
-const VIEWPORT_ID = 'cornerstone-viewport-download-form';
-
 const FILE_TYPE_OPTIONS = [
-  {
-    value: 'jpg',
-    label: 'JPG',
-  },
-  {
-    value: 'png',
-    label: 'PNG',
-  },
+  { value: 'jpg', label: 'JPG' },
+  { value: 'png', label: 'PNG' },
 ];
 
-type ViewportDownloadFormProps = {
-  hide: () => void;
-  activeViewportId: string;
-};
+type ViewportDownloadFormProps = { hide: () => void; activeViewportId: string };
 
-/**
- * Mounts the source viewport's displayed content onto the capture viewport and
- * re-applies its segmentation overlays, returning the clamped capture size.
- *
- * Module scope on purpose: the optional chaining inside this try/catch is a
- * React Compiler limitation ("value blocks within a try/catch") that bails the
- * whole component when inlined. Plain functions are never compiled.
- */
-async function mountCaptureViewport(
-  viewport: any,
-  downloadViewport: any,
-  segmentationRepresentations: any[] | undefined,
-  width: number,
-  height: number
-): Promise<{ width: number; height: number } | undefined> {
-  try {
-    // Capture current viewport state. The download (capture) viewport is created
-    // with the SAME type as the source (see handleEnableViewport), so source and
-    // capture are both legacy or both native, and the source's adapter can mount
-    // its displayed content (data + appearance + view state) onto the capture
-    // viewport directly.
-    await getViewportAdapter(viewport).copyDisplayedContentTo(downloadViewport);
-
-    downloadViewport.render();
-
-    // Re-apply segmentation overlays to the download viewport
-    if (segmentationRepresentations?.length) {
-      segmentationRepresentations.forEach(segRepresentation => {
-        const { segmentationId, colorLUTIndex, type } = segRepresentation;
-
-        if (type === Enums.SegmentationRepresentations.Labelmap) {
-          segmentation.addLabelmapRepresentationToViewportMap({
-            [downloadViewport.id]: [
-              {
-                segmentationId,
-                type: Enums.SegmentationRepresentations.Labelmap,
-                config: { colorLUTOrIndex: colorLUTIndex },
-              },
-            ],
-          });
-        }
-
-        if (type === Enums.SegmentationRepresentations.Contour) {
-          segmentation.addContourRepresentationToViewportMap({
-            [downloadViewport.id]: [
-              {
-                segmentationId,
-                type: Enums.SegmentationRepresentations.Contour,
-                config: { colorLUTOrIndex: colorLUTIndex },
-              },
-            ],
-          });
-        }
-      });
-    }
-
-    return {
-      width: Math.min(width || DEFAULT_SIZE, MAX_TEXTURE_SIZE),
-      height: Math.min(height || DEFAULT_SIZE, MAX_TEXTURE_SIZE),
-    };
-  } catch (error) {
-    console.error('Error loading image:', error);
-  }
+function size(value: number) {
+  return Math.max(1, Math.min(value || DEFAULT_SIZE, MAX_TEXTURE_SIZE));
 }
 
-const CornerstoneViewportDownloadForm = ({
+export default function CornerstoneViewportDownloadForm({
   hide,
-  activeViewportId: activeViewportIdProp,
-}: ViewportDownloadFormProps) => {
+  activeViewportId,
+}: ViewportDownloadFormProps) {
   const { servicesManager } = useSystem();
-  const { customizationService, cornerstoneViewportService } = servicesManager.services;
+  const { cornerstoneViewportService } = servicesManager.services;
   const [showAnnotations, setShowAnnotations] = useState(true);
-  const [viewportDimensions, setViewportDimensions] = useState({
-    width: DEFAULT_SIZE,
-    height: DEFAULT_SIZE,
-  });
-
-  const warningState = customizationService.getCustomization('viewportDownload.warningMessage') as {
-    enabled: boolean;
-    value: string;
-  };
-
-  const refViewportEnabledElementOHIF = OHIFgetEnabledElement(activeViewportIdProp);
-  const activeViewportElement = refViewportEnabledElementOHIF?.element;
-  const { viewportId: activeViewportId, renderingEngineId } =
-    getEnabledElement(activeViewportElement);
-
-  const renderingEngine = cornerstoneViewportService.getRenderingEngine();
-  const toolGroup = ToolGroupManager.getToolGroupForViewport(activeViewportId, renderingEngineId);
-
-  useEffect(() => {
-    const toolModeAndBindings = Object.keys(toolGroup.toolOptions).reduce((acc, toolName) => {
-      const tool = toolGroup.toolOptions[toolName];
-      const { mode, bindings } = tool;
-
-      return {
-        ...acc,
-        [toolName]: { mode, bindings },
-      };
-    }, {});
-
-    // A cube timer from an earlier close can still run before the first toggle.
-    if (toolGroup.hasTool(toolNames.OrientationController)) {
-      toolGroup.setToolDisabled(toolNames.OrientationController);
-    }
-
-    return () => {
-      Object.keys(toolModeAndBindings).forEach(toolName => {
-        const { mode, bindings } = toolModeAndBindings[toolName];
-        try {
-          toolGroup.setToolMode(toolName, mode, { bindings });
-        } catch (error) {
-          // Handle errors when restoring tool mode during cleanup (e.g., when tool state is undefined)
-          console.debug('Error restoring tool mode during cleanup:', toolName, error);
-        }
-      });
-    };
-  }, []);
-
-  const handleEnableViewport = (viewportElement: HTMLElement) => {
-    if (!viewportElement) {
-      return;
-    }
-
-    const { viewport } = getEnabledElement(activeViewportElement);
-
-    const viewportInput = {
-      viewportId: VIEWPORT_ID,
-      element: viewportElement,
-      type: viewport.type,
-      defaultOptions: {
-        background: viewport.defaultOptions.background,
-        orientation: viewport.defaultOptions.orientation,
-      },
-    };
-
-    renderingEngine.enableElement(viewportInput);
-  };
-
-  const handleDisableViewport = async () => {
-    renderingEngine.disableElement(VIEWPORT_ID);
-  };
-
-  const handleLoadImage = async (width: number, height: number) => {
-    if (!activeViewportElement) {
-      return;
-    }
-
-    const activeViewportEnabledElement = getEnabledElement(activeViewportElement);
-    if (!activeViewportEnabledElement) {
-      return;
-    }
-
-    const segmentationRepresentations =
-      segmentation.state.getViewportSegmentationRepresentations(activeViewportId);
-
-    const { viewport } = activeViewportEnabledElement;
-    const downloadViewport = renderingEngine.getViewport(VIEWPORT_ID);
-
-    return mountCaptureViewport(
-      viewport,
-      downloadViewport,
-      segmentationRepresentations,
-      width,
-      height
-    );
-  };
-
-  const handleToggleAnnotations = (show: boolean) => {
-    const activeViewportEnabledElement = getEnabledElement(activeViewportElement);
-    if (!activeViewportEnabledElement) {
-      return;
-    }
-
-    const downloadViewport = renderingEngine.getViewport(VIEWPORT_ID);
-    if (!downloadViewport) {
-      return;
-    }
-
-    const { viewportId: activeViewportId, renderingEngineId } = activeViewportEnabledElement;
-    const { id: downloadViewportId } = downloadViewport;
-
-    const toolGroup = ToolGroupManager.getToolGroupForViewport(activeViewportId, renderingEngineId);
-    toolGroup.addViewport(downloadViewportId, renderingEngineId);
-
-    const toolInstances = toolGroup.getToolInstances();
-    const toolInstancesArray = Object.values(toolInstances);
-
-    toolInstancesArray.forEach(toolInstance => {
-      if (toolInstance.constructor.isAnnotation !== false) {
-        // The orientation cube is a control, so a captured image never shows it.
-        if (show && toolInstance.toolName !== toolNames.OrientationController) {
-          toolGroup.setToolEnabled(toolInstance.toolName);
-        } else {
-          toolGroup.setToolDisabled(toolInstance.toolName);
-        }
-      }
-    });
-  };
-
-  useEffect(() => {
-    if (viewportDimensions.width && viewportDimensions.height) {
-      setTimeout(() => {
-        handleLoadImage(viewportDimensions.width, viewportDimensions.height);
-        handleToggleAnnotations(showAnnotations);
-        // we need a resize here to make suer annotations world to canvas
-        // are properly calculated
-        renderingEngine.resize();
-        renderingEngine.render();
-      }, 100);
-    }
-  }, [viewportDimensions, showAnnotations]);
-
-  const handleDownload = async (baseFilename: string, fileType: string) => {
-    const divForDownloadViewport = document.querySelector(
-      `div[data-viewport-uid="${VIEWPORT_ID}"]`
-    );
-
-    if (!divForDownloadViewport) {
-      console.debug('No viewport found for download');
-      return;
-    }
-
-    const filename = `${baseFilename}.${fileType}`;
-    const canvas = await html2canvas(divForDownloadViewport as HTMLElement);
-    downloadUrl(canvas.toDataURL(`image/${fileType}`, 1.0), { filename });
-  };
-
-  const handleCopyToClipboard = async () => {
-    const divForDownloadViewport = document.querySelector(
-      `div[data-viewport-uid="${VIEWPORT_ID}"]`
-    );
-
-    if (!divForDownloadViewport) {
-      console.debug('No viewport found for copy');
-      return;
-    }
-
-    try {
-      const canvas = await html2canvas(divForDownloadViewport as HTMLElement);
-
-      // Clipboard API only supports PNG format in most browsers
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          blob => {
-            if (blob) {
-              resolve(blob);
-            } else {
-              reject(new Error('Failed to create blob from canvas'));
-            }
-          },
-          'image/png',
-          1.0
-        );
-      });
-
-      // Copy to clipboard using the Clipboard API
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          'image/png': blob,
-        }),
-      ]);
-
-      console.log('Image copied to clipboard successfully');
-    } catch (error) {
-      console.error('Failed to copy image to clipboard:', error);
-      throw error;
-    }
-  };
-
-  const ViewportDownloadFormNew = customizationService.getCustomization(
+  const [dimensions, setDimensions] = useState({ width: DEFAULT_SIZE, height: DEFAULT_SIZE });
+  const [element, setElement] = useState<HTMLDivElement>();
+  const [result, setResult] = useState<{
+    element: HTMLDivElement;
+    dimensions: typeof dimensions;
+    showAnnotations: boolean;
+    failed: boolean;
+  }>();
+  const warningState = useCustomization<ViewportDownloadFormNewProps['warningState']>(
+    'viewportDownload.warningMessage'
+  );
+  const CaptureModal = useCustomization<React.ComponentType<ViewportDownloadFormNewProps>>(
     'ohif.captureViewportModal'
   );
+  const current =
+    result?.element === element &&
+    dimensions === result?.dimensions &&
+    result?.showAnnotations === showAnnotations;
+  const ready = current && !result.failed;
 
-  return (
-    <ViewportDownloadFormNew
-      onClose={hide}
-      defaultSize={DEFAULT_SIZE}
-      fileTypeOptions={FILE_TYPE_OPTIONS}
-      viewportId={VIEWPORT_ID}
-      showAnnotations={showAnnotations}
-      onAnnotationsChange={setShowAnnotations}
-      dimensions={viewportDimensions}
-      onDimensionsChange={setViewportDimensions}
-      onEnableViewport={handleEnableViewport}
-      onDisableViewport={handleDisableViewport}
-      onDownload={handleDownload}
-      onCopyToClipboard={handleCopyToClipboard}
-      warningState={warningState}
-    />
-  );
-};
+  useEffect(() => {
+    if (!element) {
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const engine = cornerstoneViewportService.getRenderingEngine();
+    const frame = requestAnimationFrame(() => {
+      renderCapture(engine, activeViewportId, element, showAnnotations, signal).then(
+        () => {
+          if (!signal.aborted) {
+            setResult({ element, dimensions, showAnnotations, failed: false });
+          }
+        },
+        error => {
+          if (!signal.aborted) {
+            console.warn('Unable to capture viewport', error);
+            setResult({ element, dimensions, showAnnotations, failed: true });
+          }
+        }
+      );
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    };
+  }, [cornerstoneViewportService, activeViewportId, element, dimensions, showAnnotations]);
 
-export default CornerstoneViewportDownloadForm;
+  async function canvas() {
+    if (!element?.isConnected || !ready) {
+      throw new Error('The preview is not ready.');
+    }
+    // html2canvas replays the modal entrance animation in its cloned document.
+    // Measuring the scaled rectangle there crops and shrinks the saved image.
+    return html2canvas(element, {
+      scale: 1,
+      width: dimensions.width,
+      height: dimensions.height,
+      onclone: (_, preview) => {
+        const dialog = preview.closest<HTMLElement>('[role="dialog"]');
+        if (dialog) {
+          dialog.style.animation = 'none';
+          dialog.style.transform = 'none';
+        }
+      },
+    });
+  }
+
+  async function download(baseFilename: string, fileType: string) {
+    const image = await canvas();
+    const mimeType = fileType === 'jpg' ? 'image/jpeg' : 'image/png';
+    utils.downloadUrl(image.toDataURL(mimeType, 1), { filename: `${baseFilename}.${fileType}` });
+  }
+
+  async function copy() {
+    const blob = canvas().then(
+      image =>
+        new Promise<Blob>((resolve, reject) => {
+          image.toBlob(
+            data => (data ? resolve(data) : reject(new Error('Could not encode image.'))),
+            'image/png'
+          );
+        })
+    );
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  }
+
+  return React.createElement(CaptureModal, {
+    onClose: hide,
+    defaultSize: DEFAULT_SIZE,
+    fileTypeOptions: FILE_TYPE_OPTIONS,
+    viewportId: CAPTURE_VIEWPORT_ID,
+    showAnnotations,
+    onAnnotationsChange: setShowAnnotations,
+    dimensions,
+    onDimensionsChange: ({ width, height }) =>
+      setDimensions({ width: size(width), height: size(height) }),
+    onEnableViewport: setElement,
+    onDisableViewport: () => setElement(undefined),
+    onDownload: download,
+    onCopyToClipboard: copy,
+    ready,
+    failed: current && result.failed,
+    warningState,
+  });
+}

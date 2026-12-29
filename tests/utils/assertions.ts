@@ -1,24 +1,8 @@
-import { Locator, Page } from '@playwright/test';
+import { Locator } from '@playwright/test';
 import { expect } from 'playwright-test-coverage';
 
-import { DOMOverlayPageObject, type MainToolbarPageObject } from '../pages';
+import type { MainToolbarPageObject } from '../pages';
 import type { SegmentationSelect } from '../pages/RightPanelPageObject';
-
-/**
- * Asserts the number of Modality Load Badges present on the page.
- */
-export async function assertNumberOfModalityLoadBadges({
-  page,
-  expectedCount,
-}: {
-  page: Page;
-  expectedCount: number;
-}) {
-  const domOverlayPageObject = new DOMOverlayPageObject(page);
-  const count = await domOverlayPageObject.viewport.getModalityLoadBadgeCount();
-
-  expect(count).toBe(expectedCount);
-}
 
 /**
  * Asserts that one bounding box is completely contained within another.

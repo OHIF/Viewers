@@ -127,7 +127,7 @@ test('should cancel an in-progress Livewire annotation via Escape', async ({
   await expect(activeViewport.nthAnnotation(0).locator).toBeVisible();
 });
 
-test('should restore viewport interactivity after deleting an in-progress Livewire annotation via Backspace', async ({
+test('removes one Livewire point per Backspace, then allows a new drawing', async ({
   page,
   DOMOverlayPageObject,
   mainToolbarPageObject,
@@ -143,8 +143,10 @@ test('should restore viewport interactivity after deleting an in-progress Livewi
 
   // Ensure the three points clicked above are rendered in the DOM before pressing Backspace
   await expect(activeViewport.svg('circle')).toHaveCount(3);
-  await press({ page, key: 'Backspace' });
-
+  for (const remaining of [2, 1, 0]) {
+    await press({ page, key: 'Backspace' });
+    await expect(activeViewport.svg('circle')).toHaveCount(remaining);
+  }
   await expect(activeViewport.nthAnnotation(0).locator).toBeHidden();
 
   //  Draw and complete a new Livewire annotation to verify interactivity is restored

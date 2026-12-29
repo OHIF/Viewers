@@ -1,20 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useState } from 'react';
+import { useOidcCallback } from '../hooks/useOidcCallback';
 
 function CallbackPage({ userManager, onRedirectSuccess }) {
-  const onRedirectError = error => {
-    throw new Error(error);
-  };
-
-  useEffect(() => {
-    userManager
-      .signinRedirectCallback()
-      .then(user => onRedirectSuccess(user))
-      .catch(error => onRedirectError(error));
-  }, [userManager, onRedirectSuccess]);
-
-  return null;
+  const [failed, setFailed] = useState(false);
+  useOidcCallback(userManager, 'signinRedirectCallback', onRedirectSuccess, () => setFailed(true));
+  // A provider error can contain details of the request. Keep them off the page.
+  return failed ? <p role="alert">Sign-in failed. Open the viewer again to retry.</p> : null;
 }
-
-
 
 export default CallbackPage;

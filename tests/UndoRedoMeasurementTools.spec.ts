@@ -133,8 +133,8 @@ async function readAnnotationState(
         elements.map(line => ['x1', 'y1', 'x2', 'y2'].map(n => line.getAttribute(n)).join(','))
       ),
   ]);
-  const { points, cachedStats } = annotation;
-  return { points, cachedStats, title, panel, textBox, svgLines };
+  const { points, measurements } = annotation;
+  return { points, measurements, title, panel, textBox, svgLines };
 }
 
 test.beforeEach(async ({ page, rightPanelPageObject, viewportPageObject }) => {
@@ -172,10 +172,6 @@ for (const tool of TOOLS) {
       rightPanelPageObject,
       viewportPageObject,
     }) => {
-      // Expected to fail for SplineROI until https://github.com/OHIF/Viewers/issues/6070 is fixed:
-      // undo steps back one click at a time, so the first undo leaves the measurement row and the
-      // "Expected undo to remove the row" check fails.
-      test.fail(tool === SPLINE_ROI);
       const viewport = await viewportPageObject.active;
       const { rows } = rightPanelPageObject.measurementsPanel.panel;
       const readAnnotation = () => readAnnotationState(page, rightPanelPageObject, viewport);

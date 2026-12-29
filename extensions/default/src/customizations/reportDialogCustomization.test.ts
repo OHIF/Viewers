@@ -12,7 +12,7 @@ jest.mock('@ohif/core', () => ({
     servicesManager: {
       services: {
         displaySetService: {
-          getDisplaySetCache: () => mockDisplaySetCache,
+          getDisplaySetsBy: predicate => Array.from(mockDisplaySetCache.values()).filter(predicate),
         },
       },
     },

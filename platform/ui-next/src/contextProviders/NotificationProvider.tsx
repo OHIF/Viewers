@@ -7,6 +7,7 @@ import React, {
   useState,
   useRef,
 } from 'react';
+import { useServiceComponent } from './useServiceComponent';
 import { Toaster, toast } from '../components';
 
 const NotificationContext = createContext(null);
@@ -48,122 +49,118 @@ const NotificationProvider = ({
   // Structure: { [title_message_type]: { timestamp, id } }
   const recentNotificationsRef = useRef<Record<string, NotificationCacheEntry>>({});
 
-  const CustomNotification = service?.getCustomComponent();
+  const CustomNotification = useServiceComponent<{ options: typeof options }>(service);
 
   // Use the configurable deduplication interval from props
 
-  const show = useCallback(options => {
-    const newNotification = {
-      ...DEFAULT_OPTIONS,
-      ...options,
-    };
+  const show = useCallback(
+    options => {
+      const newNotification = {
+        ...DEFAULT_OPTIONS,
+        ...options,
+      };
 
-    const {
-      title,
-      message,
-      duration,
-      position,
-      type,
-      promise,
-      allowDuplicates = false,
-      deduplicationInterval: optionsDeduplicationInterval,
-      action,
-    } = newNotification;
+      const {
+        title,
+        message,
+        duration,
+        position,
+        type,
+        promise,
+        allowDuplicates = false,
+        deduplicationInterval: optionsDeduplicationInterval,
+        action,
+      } = newNotification;
 
-    // Use the provider's deduplicationInterval by default, but allow it to be overridden per notification
-    const notificationDeduplicationInterval = optionsDeduplicationInterval || deduplicationInterval;
+      // Use the provider's deduplicationInterval by default, but allow it to be overridden per notification
+      const notificationDeduplicationInterval =
+        optionsDeduplicationInterval || deduplicationInterval;
 
-    if (promise) {
-      return toast.promise(promise, {
-        loading: title || 'Loading...',
-        success: (data: unknown) => {
-          const description = typeof message === 'function' ? message(data) : message;
-          return {
-            title: title || 'Success',
-            description,
-          };
-        },
-        error: (err: unknown) => {
-          const description = typeof message === 'function' ? message(err) : message;
-          return {
-            title: title || 'Error',
-            description,
-          };
-        },
-      });
-    }
-
-    // Create a cache key from notification properties
-    const messageStr = typeof message === 'function' ? 'function' : message;
-    const cacheKey = `${title}_${messageStr}_${type}`;
-
-    // Handle deduplication
-    if (!allowDuplicates && type === 'error') {
-      const now = Date.now();
-      const cachedNotification = recentNotificationsRef.current[cacheKey];
-
-      // First check if we've shown this notification recently
-      if (cachedNotification) {
-        const timeSinceLastShown = now - cachedNotification.timestamp;
-
-        // If it's been shown recently and within the deduplication interval,
-        // don't show it again
-        if (timeSinceLastShown < notificationDeduplicationInterval) {
-          console.debug(
-            `Prevented duplicate notification: "${title}" (${timeSinceLastShown}ms < ${notificationDeduplicationInterval}ms)`
-          );
-          // Return the existing notification ID
-          return cachedNotification.id;
-        }
-
-        // If it's been shown before but outside the deduplication interval,
-        // dismiss the old notification first and allow showing a new one
-        console.debug(
-          `Showing notification again after interval: "${title}" (${timeSinceLastShown}ms >= ${notificationDeduplicationInterval}ms)`
-        );
-        toast.dismiss(cachedNotification.id);
+      if (promise) {
+        // Each state of a promise toast has a title of its own. The message
+        // describes the resolved value or the error.
+        return toast.promise(promise, {
+          loading: title || 'Loading...',
+          success: () => title || 'Success',
+          error: () => title || 'Error',
+          description: (result: unknown) =>
+            typeof message === 'function' ? message(result) : message,
+        });
       }
-    }
 
-    // Show the notification with action if provided
-    const toastOptions = {
-      duration,
-      position,
-      description: message,
-      id: options.id, // Use provided ID if available
-    };
+      // Create a cache key from notification properties
+      const messageStr = typeof message === 'function' ? 'function' : message;
+      const cacheKey = `${title}_${messageStr}_${type}`;
 
-    // Add action button if provided
-    if (action && action.label && typeof action.onClick === 'function') {
-      toastOptions.action = {
-        label: action.label,
-        onClick: action.onClick,
+      // Handle deduplication
+      if (!allowDuplicates && type === 'error') {
+        const now = Date.now();
+        const cachedNotification = recentNotificationsRef.current[cacheKey];
+
+        // First check if we've shown this notification recently
+        if (cachedNotification) {
+          const timeSinceLastShown = now - cachedNotification.timestamp;
+
+          // If it's been shown recently and within the deduplication interval,
+          // don't show it again
+          if (timeSinceLastShown < notificationDeduplicationInterval) {
+            console.debug(
+              `Prevented duplicate notification: "${title}" (${timeSinceLastShown}ms < ${notificationDeduplicationInterval}ms)`
+            );
+            // Return the existing notification ID
+            return cachedNotification.id;
+          }
+
+          // If it's been shown before but outside the deduplication interval,
+          // dismiss the old notification first and allow showing a new one
+          console.debug(
+            `Showing notification again after interval: "${title}" (${timeSinceLastShown}ms >= ${notificationDeduplicationInterval}ms)`
+          );
+          toast.dismiss(cachedNotification.id);
+        }
+      }
+
+      // Show the notification with action if provided
+      const toastOptions: Parameters<typeof toast.info>[1] = {
+        duration,
+        position,
+        description: message,
+        id: options.id, // Use provided ID if available
       };
-    }
 
-    const id = toast[type](title, toastOptions);
+      // Add action button if provided
+      if (action && action.label && typeof action.onClick === 'function') {
+        toastOptions.action = {
+          label: action.label,
+          onClick: action.onClick,
+        };
+      }
 
-    // Cache this notification for deduplication if it's an error
-    if (type === 'error') {
-      const timestamp = Date.now();
-      recentNotificationsRef.current[cacheKey] = {
-        timestamp,
-        id,
-      };
+      const id = toast[type](title, toastOptions);
 
-      console.debug(
-        `Stored notification in cache: "${title}" (id: ${id}, timestamp: ${timestamp})`
-      );
+      // Cache this notification for deduplication if it's an error
+      if (type === 'error') {
+        const timestamp = Date.now();
+        recentNotificationsRef.current[cacheKey] = {
+          timestamp,
+          id,
+        };
 
-      // We no longer auto-delete the cache entry after duration
-      // Instead, we keep it to track when the notification was last shown
-      // The entry will be checked against the deduplication interval
-    }
+        console.debug(
+          `Stored notification in cache: "${title}" (id: ${id}, timestamp: ${timestamp})`
+        );
 
-    setOptions(prev => [...prev, { ...newNotification, id: id }]);
+        // We no longer auto-delete the cache entry after duration
+        // Instead, we keep it to track when the notification was last shown
+        // The entry will be checked against the deduplication interval
+      }
 
-    return id;
-  }, [deduplicationInterval]);
+      setOptions(prev => [...prev, { ...newNotification, id: id }]);
+
+      return id;
+    },
+    [deduplicationInterval]
+  );
 
   const hide = useCallback(id => {
     setOptions(state => [...state.filter(item => item.id !== id)]);
@@ -188,14 +185,9 @@ const NotificationProvider = ({
 
   /**
    * Sets the implementation of a notification service that can be used by extensions.
-   *
-   * @returns void
+   * Released on unmount. The release leaves a newer provider's binding alone.
    */
-  useEffect(() => {
-    if (service) {
-      service.setServiceImplementation({ hide, show });
-    }
-  }, [service, hide, show]);
+  useEffect(() => service?.setServiceImplementation({ hide, show }), [service, hide, show]);
 
   // Debug function to get the current cache (for development use)
   const getNotificationCache = useCallback(() => {
@@ -220,7 +212,7 @@ const NotificationProvider = ({
   return (
     <NotificationContext.Provider value={{ show, hide, hideAll, getNotificationCache }}>
       {CustomNotification ? (
-        <CustomNotification options={options} />
+        React.createElement(CustomNotification, { options })
       ) : (
         <Toaster position="bottom-right" />
       )}
@@ -228,8 +220,6 @@ const NotificationProvider = ({
     </NotificationContext.Provider>
   );
 };
-
-
 
 export const withNotification = Component => {
   return function WrappedComponent(props) {

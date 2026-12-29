@@ -1,9 +1,9 @@
-import { metaData, utilities } from '@cornerstonejs/core';
-import { IStackViewport, IVolumeViewport } from '@cornerstonejs/core/types';
+import { metaData, PlanarViewport, utilities } from '@cornerstonejs/core';
 import { AnnotationDisplayTool, drawing } from '@cornerstonejs/tools';
-import { guid, b64toBlob } from '@ohif/core/src/utils';
+import { utils } from '@ohif/core';
 import OverlayPlaneModuleProvider from './OverlayPlaneModuleProvider';
-import { isOrthographicViewportType } from '../utils/getLegacyViewportType';
+
+const { guid, b64toBlob } = utils;
 
 interface CachedStat {
   color: number[]; // [r, g, b, a]
@@ -49,28 +49,10 @@ class ImageOverlayViewerTool extends AnnotationDisplayTool {
 
   onSetToolDisabled = (): void => {};
 
-  protected getReferencedImageId(viewport: IStackViewport | IVolumeViewport): string {
-    if (isOrthographicViewportType(viewport)) {
-      return;
-    }
-
-    // A direct Generic ("next") viewport returns a falsy view-reference id until
-    // it has data bound (e.g. while it is being enabled, before setDisplaySets).
-    // getTargetId() would throw in that case and break the whole render pass, so
-    // skip overlay rendering until a reference is resolvable. Legacy viewports
-    // always return a string here, so this leaves their behavior unchanged.
-    if (!viewport.getViewReferenceId?.()) {
-      return;
-    }
-
-    const targetId = this.getTargetId(viewport);
-    return targetId?.split('imageId:')[1];
-  }
-
   renderAnnotation = (enabledElement, svgDrawingHelper) => {
     const { viewport } = enabledElement;
 
-    const imageId = this.getReferencedImageId(viewport);
+    const imageId = viewport instanceof PlanarViewport && viewport.getCurrentImageId();
     if (!imageId) {
       return;
     }
@@ -111,7 +93,7 @@ class ImageOverlayViewerTool extends AnnotationDisplayTool {
    */
   private _renderOverlay(enabledElement, svgDrawingHelper, overlayData) {
     const { viewport } = enabledElement;
-    const imageId = this.getReferencedImageId(viewport);
+    const imageId = viewport instanceof PlanarViewport && viewport.getCurrentImageId();
     if (!imageId) {
       return;
     }

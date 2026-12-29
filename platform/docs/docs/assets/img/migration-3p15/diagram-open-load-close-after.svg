@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="340" viewBox="0 0 680 340" role="img" aria-labelledby="diagram-open-load-close-after-title diagram-open-load-close-after-desc">
+  <title id="diagram-open-load-close-after-title">OHIF 3.15 opens a SEG read-only, and the user chooses Close or Load</title>
+  <desc id="diagram-open-load-close-after-desc">The same three states of a layout with two viewports, CT 1 and CT 2. The user opens a SEG in the left viewport. OHIF 3.15 shows it read-only in that viewport, with a lock, Load and Close in the corner. The right viewport stays clear. Close brings back the earlier series and slice. Load shows the SEG in both viewports, because their images match, and the user can edit it where the mode allows edits. An RTSTRUCT and a measurement SR work the same way.</desc>
+  <defs>
+    <g id="ct">
+      <path d="M34 121H162" stroke="#26313d" stroke-width="2"/>
+      <ellipse cx="98" cy="72" rx="76" ry="44" fill="#4f5a66" stroke="#a3aebb" stroke-width="2"/>
+      <ellipse cx="66" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <ellipse cx="130" cy="68" rx="24" ry="30" fill="#0a0f15"/>
+      <path d="M58 60l-9 14M74 62l7 16M122 76l-8 10M138 76l9 9" stroke="#26313d" stroke-width="1.2" fill="none"/>
+      <ellipse cx="98" cy="76" rx="13" ry="20" fill="#87929e"/>
+      <circle cx="105" cy="51" r="5" fill="#a6b0bb"/>
+      <circle cx="98" cy="106" r="7" fill="#e8edf2"/>
+      <circle cx="136" cy="58" r="4.5" fill="#a6b0bb"/>
+    </g>
+    <path id="mk" d="M58 44C70 40 84 46 86 62S82 94 68 94 46 84 46 70 50 47 58 44Z" fill="#26d08a" fill-opacity=".5" stroke="#7af2b3" stroke-width="2"/>
+  </defs>
+  <rect x="1" y="1" width="678" height="338" rx="14" fill="#0f1b2d" stroke="#28415e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="#edf4ff">
+    <rect x="16" y="16" width="46" height="24" rx="12" fill="#0e3438" stroke="#3cc6a9"/><text x="39" y="33" font-size="14" font-weight="700" text-anchor="middle" fill="#4ee0bc">3.15</text>
+    <text x="74" y="34" font-size="17.5" font-weight="700">Opens read-only, then Close or Load</text>
+
+    <text x="109" y="77" font-size="15" font-weight="700" text-anchor="middle">Two series</text>
+    <rect x="16" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#5acce6" stroke-width="1.8"/><g transform="translate(16.8 103) scale(.458)"><use href="#ct"/></g><text x="23" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 1</text><rect x="111" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#2b4566" stroke-width="1"/><g transform="translate(111.8 103) scale(.458)"><use href="#ct"/></g><text x="118" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 2</text>
+    <text x="340" y="77" font-size="15" font-weight="700" text-anchor="middle">SEG opened</text>
+    <rect x="247" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#5acce6" stroke-width="1.8"/><g transform="translate(247.8 103) scale(.458)"><use href="#ct"/><use href="#mk"/></g><rect x="342" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#2b4566" stroke-width="1"/><g transform="translate(342.8 103) scale(.458)"><use href="#ct"/></g><text x="349" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 2</text><rect x="280" y="90" width="54" height="15" rx="3" fill="#0e3438" stroke="#3cc6a9"/><rect x="285" y="97" width="6" height="4.6" rx="1" fill="#aefce8"/><path d="M286 97v-1.4a2 2 0 0 1 4 0v1.4" fill="none" stroke="#aefce8"/><path d="M296 97.5h18" stroke="#4ee0bc" stroke-width="3" stroke-linecap="round"/><path d="M322 94.5l6 6m0-6l-6 6" stroke="#4ee0bc" stroke-width="1.6"/>
+    <text x="571" y="77" font-size="15" font-weight="700" text-anchor="middle">SEG loaded</text>
+    <rect x="478" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#5acce6" stroke-width="1.8"/><g transform="translate(478.8 103) scale(.458)"><use href="#ct"/><use href="#mk"/></g><text x="485" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 1</text><rect x="573" y="86" width="91" height="82" rx="6" fill="#05090f" stroke="#2b4566" stroke-width="1"/><g transform="translate(573.8 103) scale(.458)"><use href="#ct"/><use href="#mk"/></g><text x="580" y="101" font-size="13" font-weight="700" fill="#8ea8c9">CT 2</text>
+    <path d="M207 127.0H235" stroke="#5acce6" stroke-width="2.2"/><path d="M234 121.0L242.5 127.0L234 133.0Z" fill="#5acce6"/><text x="224" y="116.0" font-size="14" font-weight="700" text-anchor="middle" fill="#5acce6">Open</text>
+    <path d="M438 127.0H466" stroke="#4ee0bc" stroke-width="2.2"/><path d="M465 121.0L473.5 127.0L465 133.0Z" fill="#4ee0bc"/><text x="455" y="116.0" font-size="14" font-weight="700" text-anchor="middle" fill="#4ee0bc">Load</text>
+
+    <!-- the badge, enlarged -->
+    <path d="M292.5 169V210" stroke="#3cc6a9" stroke-width="2"/>
+    <rect x="224" y="210" width="232" height="44" rx="10" fill="#0e3438" stroke="#3cc6a9" stroke-width="1.5"/>
+    <path d="M241.5 230v-3.2a4 4 0 0 1 8 0v3.2" fill="none" stroke="#aefce8" stroke-width="1.8"/><rect x="240" y="230" width="11" height="8.5" rx="2" fill="#aefce8"/>
+    <text x="260" y="237" font-size="14">SEG · Read only</text>
+    <text x="374" y="237" font-size="14.5" font-weight="700" fill="#4ee0bc">Load</text>
+    <path d="M423 226.500l11 11m0-11l-11 11" stroke="#4ee0bc" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- Close -->
+    <path d="M224 232H109V181" fill="none" stroke="#4ee0bc" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M103 182L109 173.500L115 182Z" fill="#4ee0bc"/>
+    <text x="122" y="223" font-size="14.5" font-weight="700" fill="#4ee0bc">Close</text>
+    <text x="16" y="258" font-size="13.5">Back to the earlier series</text>
+    <text x="16" y="275" font-size="13.5">and slice</text>
+
+    <!-- Load -->
+    <text x="500" y="199" font-size="14" font-weight="700" fill="#4ee0bc">Every viewport</text>
+    <text x="500" y="217" font-size="13.5">with matching images</text>
+    <text x="500" y="243" font-size="14" font-weight="700" fill="#4ee0bc">Editable</text>
+    <text x="500" y="261" font-size="13.5">where the mode allows it</text>
+
+    <rect x="16" y="288" width="648" height="36" rx="10" fill="#16263d" stroke="#2b4566"/>
+    <text x="340" y="311" font-size="14" text-anchor="middle" fill="#8ea8c9">An RTSTRUCT and a measurement SR work the same way.</text>
+  </g>
+</svg>

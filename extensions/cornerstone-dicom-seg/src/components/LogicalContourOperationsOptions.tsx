@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useRunCommand, useSystem } from '@ohif/core';
 import { useActiveViewportSegmentationRepresentations } from '@ohif/extension-cornerstone';
 import {
@@ -18,12 +18,11 @@ import {
   TabsTrigger,
 } from '@ohif/ui-next';
 import { Icons } from '@ohif/ui-next';
-import { contourSegmentation } from '@cornerstonejs/tools/utilities';
+import { utilities as cstUtils, type Types as cstTypes } from '@cornerstonejs/tools';
 import { useTranslation } from 'react-i18next';
-import { Segment } from '@cornerstonejs/tools/types';
 import { hasOperandSegments } from '../utils/logicalContourOperation';
 
-const { LogicalOperation } = contourSegmentation;
+const { LogicalOperation } = cstUtils.contourSegmentation;
 const options = [
   {
     value: 'merge',
@@ -59,7 +58,7 @@ function SegmentSelector({
   label: string;
   value: string;
   onValueChange: (value: string) => void;
-  segments: Segment[];
+  segments: cstTypes.Segment[];
   placeholder?: string;
 }) {
   const { t } = useTranslation('SegmentationPanel');
@@ -95,65 +94,78 @@ function SegmentSelector({
 function LogicalContourOperationOptions() {
   const { servicesManager } = useSystem();
   const { segmentationService } = servicesManager.services;
-  const { t } = useTranslation('SegmentationPanel');
   const { segmentationsWithRepresentations } = useActiveViewportSegmentationRepresentations();
 
   const activeRepresentation = segmentationsWithRepresentations?.find(
     ({ representation }) => representation?.active
   );
 
-  const segments = activeRepresentation
-    ? Object.values(activeRepresentation.segmentation.segments)
-    : [];
+  const segmentation = activeRepresentation?.segmentation;
+  if (!segmentation) {
+    return null;
+  }
 
-  // Calculate the next available segment index
-  const nextSegmentIndex = activeRepresentation
-    ? segmentationService.getNextAvailableSegmentIndex(
-        activeRepresentation.segmentation.segmentationId
-      )
-    : 1;
+  const { segmentationId, activeSegmentIndex, segments, editable } = segmentation;
+  const nextSegmentIndex = segmentationService.getNextAvailableSegmentIndex(segmentationId);
+  return (
+    <OperationForm
+      key={[segmentationId, activeSegmentIndex, nextSegmentIndex].join(':')}
+      segmentationId={segmentationId}
+      activeSegmentIndex={activeSegmentIndex}
+      nextSegmentIndex={nextSegmentIndex}
+      editable={editable}
+      segments={Object.values(segments)}
+    />
+  );
+}
 
-  const segmentationId = activeRepresentation?.segmentation?.segmentationId;
-
-  const activeSegment = segments.find(segment => segment.active);
-
-  const activeSegmentIndex = activeSegment?.segmentIndex || 0;
-
+function OperationForm({
+  segmentationId,
+  activeSegmentIndex,
+  nextSegmentIndex,
+  editable,
+  segments,
+}: {
+  segmentationId: string;
+  activeSegmentIndex?: number;
+  nextSegmentIndex: number | undefined;
+  editable: boolean;
+  segments: cstTypes.Segment[];
+}) {
+  const { t } = useTranslation('SegmentationPanel');
   const [operation, setOperation] = useState(options[0]);
   const [segmentA, setSegmentA] = useState<string>(activeSegmentIndex?.toString() || '');
   const [segmentB, setSegmentB] = useState<string>('');
   const [createNewSegment, setCreateNewSegment] = useState<boolean>(false);
-  const [newSegmentName, setNewSegmentName] = useState<string>('');
-
-  useEffect(() => {
-    setSegmentA(activeSegmentIndex?.toString() || null);
-  }, [activeSegmentIndex]);
-
-  useEffect(() => {
-    setNewSegmentName(`Segment ${nextSegmentIndex}`);
-  }, [nextSegmentIndex]);
-
-  const runCommand = useRunCommand();
-  const canApplyOperation = hasOperandSegments(
-    segmentA,
-    segmentB,
-    segments.map(segment => segment.segmentIndex)
+  const [newSegmentName, setNewSegmentName] = useState(
+    nextSegmentIndex ? 'Segment ' + nextSegmentIndex : ''
   );
+  const runCommand = useRunCommand();
+  const canApplyOperation =
+    editable &&
+    hasOperandSegments(
+      segmentA,
+      segmentB,
+      segments.map(segment => segment.segmentIndex)
+    );
 
   const applyLogicalContourOperation = () => {
     if (!canApplyOperation) {
       return;
     }
     let resultSegmentIndex = segmentA;
-    if (createNewSegment) {
-      resultSegmentIndex = nextSegmentIndex.toString();
-      runCommand('addSegment', {
+    if (createNewSegment && nextSegmentIndex !== undefined) {
+      const added = runCommand('addSegment', {
         segmentationId,
         config: {
           label: newSegmentName,
           segmentIndex: nextSegmentIndex,
         },
       });
+      if (!added) {
+        return;
+      }
+      resultSegmentIndex = added.toString();
     }
     runCommand('applyLogicalContourOperation', {
       segmentAInfo: {
@@ -217,9 +229,7 @@ function LogicalContourOperationOptions() {
           className="border-primary/60 grow border"
           variant="ghost"
           disabled={!canApplyOperation}
-          onClick={() => {
-            applyLogicalContourOperation();
-          }}
+          onClick={applyLogicalContourOperation}
         >
           {t(operation.label)}
         </Button>
@@ -230,6 +240,7 @@ function LogicalContourOperationOptions() {
           <Switch
             id="logical-contour-operations-create-new-segment-switch"
             data-cy="logical-contour-create-new-segment-switch"
+            disabled={nextSegmentIndex === undefined || !editable}
             onCheckedChange={setCreateNewSegment}
           ></Switch>
           <Label htmlFor="logical-contour-operations-create-new-segment-switch">

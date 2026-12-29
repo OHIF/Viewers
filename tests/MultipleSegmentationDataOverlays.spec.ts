@@ -6,7 +6,7 @@ import {
   visitStudy,
   waitForViewportRenderCycle,
 } from './utils';
-import { assertNumberOfModalityLoadBadges } from './utils/assertions';
+import { getPaneFindings } from './utils/findings';
 
 test.beforeEach(async ({ page }) => {
   const studyInstanceUID = '1.3.6.1.4.1.32722.99.99.239341353911714368772597187099978969331';
@@ -16,10 +16,27 @@ test.beforeEach(async ({ page }) => {
 
 test('should display multiple segmentation overlays (both SEG and RT)', async ({
   page,
+  DOMOverlayPageObject,
   rightPanelPageObject,
   viewportPageObject,
 }) => {
   await rightPanelPageObject.toggle();
+
+  // Each overlay shows read-only in the viewport, with no prompt.
+  async function expectOverlays(count: number) {
+    await expect
+      .poll(
+        async () => {
+          const pane = await getPaneFindings(page, 'default');
+          return pane.segmentations.filter(
+            row => row.mode === 'view' && row.readOnly && row.wouldDraw
+          ).length;
+        },
+        { timeout: 30000 }
+      )
+      .toBe(count);
+    await expect(DOMOverlayPageObject.viewport.notifications).toHaveCount(0);
+  }
 
   const segOverlayLabels = [
     '2D-TTA_NNU-NET_SEGMENTATION',
@@ -36,22 +53,19 @@ test('should display multiple segmentation overlays (both SEG and RT)', async ({
   await dataOverlayPageObject.addSegmentation('2d-tta_nnU-Net_Segmentation');
   await viewportRenderCycle;
 
-  // Adding an overlay should not show the LOAD button.
-  await assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
+  await expectOverlays(1);
 
   viewportRenderCycle = waitForViewportRenderCycle(page);
   await dataOverlayPageObject.addSegmentation('Segmentation');
   await viewportRenderCycle;
 
-  // Adding an overlay should not show the LOAD button.
-  await assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
+  await expectOverlays(2);
 
   viewportRenderCycle = waitForViewportRenderCycle(page);
   await dataOverlayPageObject.addSegmentation('3d_lowres-tta_nnU-Net_Segmentation');
   await viewportRenderCycle;
 
-  // Adding an overlay should not show the LOAD button.
-  await assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
+  await expectOverlays(3);
 
   await expect(dataOverlayPageObject.overlaySegmentationRows).toHaveText(segOverlayLabels);
 
@@ -84,8 +98,7 @@ test('should display multiple segmentation overlays (both SEG and RT)', async ({
   await dataOverlayPageObject.addSegmentation('Series 3 - RTSTRUCT');
   await viewportRenderCycle;
 
-  // Adding an overlay should not show the LOAD button.
-  await assertNumberOfModalityLoadBadges({ page, expectedCount: 0 });
+  await expectOverlays(4);
 
   await expect(dataOverlayPageObject.overlaySegmentationRows).toHaveText(segAndRTOverlayLabels);
 

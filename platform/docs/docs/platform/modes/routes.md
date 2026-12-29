@@ -53,10 +53,9 @@ function modeFactory() {
               ],
               viewports: [
                 {
-                  namespace:
-                    '@ohif/extension-measurement-tracking.viewportModule.cornerstone-tracked',
+                  namespace: '@ohif/extension-cornerstone.viewportModule.cornerstone',
                   displaySetsToDisplay: [
-                    '@ohif/extension-default.sopClassHandlerModule.stack',
+                    '@ohif/extension-default.sopClassHandlerModule.image',
                   ],
                 },
                 {
@@ -175,8 +174,10 @@ You just need to make sure, the mode `dataSource.retrieve.series.metadata`,
 various `events` that you can subscribe to and add your custom logic. **point to
 events**
 
-For instance for jumping to the slice where a measurement is located at the
-initial render, you need to follow a pattern similar to the following:
+For instance, to show the measurements that a server keeps for a series, put
+them in the Cornerstone annotation store. The
+[Measurement Service](../services/data/MeasurementService.md) reads them from there,
+and every viewport that shows the images draws them.
 
 ```jsx
 init: async ({
@@ -186,7 +187,8 @@ init: async ({
   dataSource,
   studyInstanceUIDs,
 }) => {
-  const { DisplaySetService } = servicesManager.services;
+  // import { annotation } from '@cornerstonejs/tools';
+  const { displaySetService } = servicesManager.services;
 
   /**
   ...
@@ -196,24 +198,20 @@ init: async ({
     const displaySet = displaySetsAdded[0];
     const { SeriesInstanceUID } = displaySet;
 
-    const toolData = myServer.fetchMeasurements(SeriesInstanceUID);
+    // Cornerstone annotations whose metadata names the images of the series
+    const annotations = myServer.fetchAnnotations(SeriesInstanceUID);
 
-    if (!toolData.length) {
+    if (!annotations.length) {
       return;
     }
 
-    toolData.forEach(tool => {
-      const instance = displaySet.images.find(
-        image => image.SOPInstanceUID === tool.SOPInstanceUID
-      );
-    });
-
-    MeasurementService.addMeasurement(/**...**/);
+    // The user can see them but not edit or delete them
+    annotation.state.addAnnotations(annotations, { readOnly: true });
   };
 
   // subscription to the DISPLAY_SETS_ADDED
-  const { unsubscribe } = DisplaySetService.subscribe(
-    DisplaySetService.EVENTS.DISPLAY_SETS_ADDED,
+  const { unsubscribe } = displaySetService.subscribe(
+    displaySetService.EVENTS.DISPLAY_SETS_ADDED,
     onDisplaySetsAdded
   );
 
@@ -224,6 +222,12 @@ init: async ({
   return unsubscriptions;
 };
 ```
+
+Without a `collectionId`, the annotations join the `default` collection, which
+viewports show unless their layout says otherwise. To keep them apart, pass a
+`collectionId` of your own and name it in the layout, for example with
+`viewportOptions.display.collections: { server: 'view' }`. See
+[access in one viewport](../services/ui/viewport-grid-service.md#access-in-one-viewport).
 
 ### Route: layoutTemplate
 

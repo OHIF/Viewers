@@ -1,18 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
 import classnames from 'classnames';
 import { ThumbnailList } from '../ThumbnailList';
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../Accordion';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../Tooltip';
+import type { StudyItemProps } from '../StudyBrowser/types';
+
+const ITEM = 'study-item';
 
 const StudyItem = ({
   date,
   description,
   numInstances,
   modalities,
-  isActive,
+  isActive = false,
   onClick,
-  isExpanded,
+  isExpanded = false,
   displaySets,
   activeDisplaySetInstanceUIDs,
   onClickThumbnail,
@@ -22,7 +25,17 @@ const StudyItem = ({
   ThumbnailMenuItems,
   StudyMenuItems,
   StudyInstanceUID,
-}: withAppTypes) => {
+}: StudyItemProps) => {
+  // A click toggles the study as before. It also opens or closes when
+  // `isExpanded` changes, so a study that is expanded for a new series opens
+  // instead of staying closed and reversing the next click.
+  const [open, setOpen] = useState(isActive);
+  const [followedExpanded, setFollowedExpanded] = useState(isExpanded);
+  if (followedExpanded !== isExpanded) {
+    setFollowedExpanded(isExpanded);
+    setOpen(isExpanded);
+  }
+
   return (
     <Accordion
       type="single"
@@ -31,9 +44,10 @@ const StudyItem = ({
       onKeyDown={() => {}}
       role="button"
       tabIndex={0}
-      defaultValue={isActive ? 'study-item' : undefined}
+      value={open ? ITEM : ''}
+      onValueChange={value => setOpen(value === ITEM)}
     >
-      <AccordionItem value="study-item">
+      <AccordionItem value={ITEM}>
         <AccordionTrigger className={classnames('hover:bg-accent bg-popover group w-full rounded')}>
           <div className="flex h-[40px] w-full flex-row overflow-hidden">
             <div className="flex w-full flex-row items-center justify-between">

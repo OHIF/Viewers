@@ -1,3 +1,7 @@
+import CommandsManager from '../classes/CommandsManager';
+import HotkeysManager from '../classes/HotkeysManager';
+import ServiceProvidersManager from '../services/ServiceProvidersManager';
+import ServicesManager from '../services/ServicesManager';
 import ExtensionManager from './ExtensionManager';
 import MODULE_TYPES from './MODULE_TYPES';
 import log from './../log.js';
@@ -5,34 +9,120 @@ import log from './../log.js';
 jest.mock('./../log.js');
 
 describe('ExtensionManager.ts', () => {
-  let extensionManager, commandsManager, servicesManager, appConfig;
+  let extensionManager,
+    commandsManager,
+    servicesManager,
+    appConfig,
+    hotkeysManager,
+    serviceProvidersManager;
 
   beforeEach(() => {
-    commandsManager = {
-      createContext: jest.fn(),
-      getContext: jest.fn(),
-      registerCommand: jest.fn(),
-    };
-    servicesManager = {
-      registerService: jest.fn(),
-      services: {
-        // Required for DataSource Module initiation
-        UserAuthenticationService: jest.fn(),
-        HangingProtocolService: {
-          addProtocol: jest.fn(),
-        },
-      },
-    };
-    appConfig = {
-      testing: true,
-    };
+    commandsManager = new CommandsManager();
+    jest.spyOn(commandsManager, 'registerCommand');
+    servicesManager = new ServicesManager(commandsManager);
+    serviceProvidersManager = new ServiceProvidersManager();
+    hotkeysManager = new HotkeysManager(commandsManager, servicesManager);
+    appConfig = {};
     extensionManager = new ExtensionManager({
       servicesManager,
       commandsManager,
+      serviceProvidersManager,
+      hotkeysManager,
       appConfig,
     });
-    log.warn.mockClear();
     jest.clearAllMocks();
+  });
+
+  it('passes the same managers and configuration to every extension hook', async () => {
+    const setup = jest.fn();
+    const getPanelModule = jest.fn(() => []);
+    const enter = jest.fn();
+    const exit = jest.fn();
+    const configuration = { site: 'test' };
+    const providers = new ServiceProvidersManager();
+    const peerImport = jest.fn();
+    const manager = new ExtensionManager({
+      servicesManager,
+      commandsManager,
+      serviceProvidersManager: providers,
+      hotkeysManager,
+      appConfig: { ...appConfig, peerImport },
+    });
+    await manager.registerExtension(
+      {
+        id: 'test',
+        preRegistration: setup,
+        getPanelModule,
+        onModeEnter: enter,
+        onModeExit: exit,
+      },
+      configuration
+    );
+    manager.onModeEnter();
+    manager.onModeExit();
+    for (const hook of [setup, getPanelModule, enter, exit]) {
+      expect(hook).toHaveBeenCalledTimes(1);
+      expect(hook).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servicesManager,
+          commandsManager,
+          extensionManager: manager,
+          serviceProvidersManager: providers,
+          configuration,
+          peerImport,
+        })
+      );
+    }
+  });
+
+  it('releases dependent services before the services they use, once per instance', () => {
+    const calls = [];
+    const engine = {
+      onModeEnter: () => calls.push('start engine'),
+      onModeExit: () => calls.push('stop engine'),
+    };
+    const tools = {
+      onModeEnter: () => calls.push('start tools'),
+      onModeExit: () => calls.push('stop tools'),
+    };
+    Object.assign(servicesManager.services, { engine, tools, engineAlias: engine });
+    extensionManager.onModeEnter();
+    extensionManager.onModeExit();
+    expect(calls).toEqual(['start engine', 'start tools', 'stop tools', 'stop engine']);
+  });
+
+  it('finishes releasing the study when a plugin or a service throws on exit', async () => {
+    const calls = [];
+    const failure = new Error('failed release');
+    const shared = { onModeEnter: jest.fn(), onModeExit: () => calls.push('service') };
+    Object.assign(servicesManager.services, {
+      broken: {
+        onModeExit: () => {
+          throw failure;
+        },
+      },
+      original: shared,
+      alias: shared,
+    });
+    await extensionManager.registerExtensions([
+      {
+        id: 'broken',
+        onModeExit: () => {
+          throw failure;
+        },
+      },
+      { id: 'healthy', onModeExit: () => calls.push('extension') },
+    ]);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      extensionManager.onModeEnter();
+      extensionManager.onModeExit();
+      expect(shared.onModeEnter).toHaveBeenCalledTimes(1);
+      expect(calls).toEqual(['extension', 'service']);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('creates a module namespace for each module type', () => {
@@ -86,6 +176,8 @@ describe('ExtensionManager.ts', () => {
 
       // Assert
       expect(extension.preRegistration.mock.calls[0][0]).toEqual({
+        hotkeysManager,
+        serviceProvidersManager,
         servicesManager,
         commandsManager,
         extensionManager,
@@ -122,7 +214,7 @@ describe('ExtensionManager.ts', () => {
 
       extensionManager.registerExtension(extension);
 
-      expect(extensionManager.registeredExtensionIds).toContain(extension.id);
+      expect(extensionManager.getRegisteredExtensionIds()).toContain(extension.id);
     });
 
     it('logs a warning if the extension has an id that has already been registered', () => {
@@ -132,7 +224,7 @@ describe('ExtensionManager.ts', () => {
       // SUT
       extensionManager.registerExtension(extension);
 
-      expect(log.warn.mock.calls.length).toBe(1);
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(1);
     });
 
     it('logs a warning if a defined module returns null or undefined', () => {
@@ -145,8 +237,10 @@ describe('ExtensionManager.ts', () => {
 
       extensionManager.registerExtension(extensionWithBadModule);
 
-      expect(log.warn.mock.calls.length).toBe(1);
-      expect(log.warn.mock.calls[0][0]).toContain('Null or undefined returned when registering');
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(1);
+      expect(jest.mocked(log.warn).mock.calls[0][0]).toContain(
+        'Null or undefined returned when registering'
+      );
     });
 
     it('logs an error if an exception is thrown while retrieving a module', async () => {
@@ -179,7 +273,8 @@ describe('ExtensionManager.ts', () => {
           expect(extension[module].mock.calls[0][0]).toEqual({
             servicesManager,
             commandsManager,
-            hotkeysManager: undefined,
+            hotkeysManager,
+            serviceProvidersManager,
             appConfig,
             configuration: extensionConfiguration,
             extensionManager,
@@ -257,7 +352,7 @@ describe('ExtensionManager.ts', () => {
       // SUT
       extensionManager.registerExtension(extension);
 
-      expect(commandsManager.registerCommand.mock.calls.length).toBe(1);
+      expect(commandsManager.registerCommand).toHaveBeenCalledTimes(1);
     });
 
     it('logs a warning if the commandsModule contains no command definitions', () => {
@@ -271,8 +366,8 @@ describe('ExtensionManager.ts', () => {
       // SUT
       extensionManager.registerExtension(extension);
 
-      expect(log.warn.mock.calls.length).toBe(1);
-      expect(log.warn.mock.calls[0][0]).toContain(
+      expect(jest.mocked(log.warn).mock.calls.length).toBe(1);
+      expect(jest.mocked(log.warn).mock.calls[0][0]).toContain(
         'Commands Module contains no command definitions'
       );
     });

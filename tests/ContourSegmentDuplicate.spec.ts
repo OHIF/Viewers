@@ -1,24 +1,19 @@
-import {
-  contourShowOnlyNthSegment,
-  expect,
-  getSvgAttribute,
-  test,
-  visitStudyAndHydrate,
-} from './utils';
+import { openEditableContours } from './utils/contourStructureSet';
+import { contourShowOnlyNthSegment, expect, getSvgAttribute, test } from './utils';
 
-const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const defaultSegment0Name = 'Threshold';
 const defaultSegment1Name = 'Big Sphere';
 
-test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
-  await visitStudyAndHydrate({
-    page,
-    leftPanelPageObject,
-    DOMOverlayPageObject,
-    studyInstanceUID,
-    modality: 'RTSTRUCT',
-  });
-});
+test.beforeEach(
+  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+    await openEditableContours({
+      page,
+      leftPanelPageObject,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+  }
+);
 
 test('should duplicate a contour segment and add a new row to the panel', async ({
   rightPanelPageObject,

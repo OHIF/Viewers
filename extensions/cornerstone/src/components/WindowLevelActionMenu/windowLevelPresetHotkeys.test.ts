@@ -1,4 +1,4 @@
-import { defaults } from '@ohif/core';
+import defaults from '../../../../../platform/core/src/defaults';
 import defaultWindowLevelPresets from './defaultWindowLevelPresets';
 
 describe('window level preset hotkeys', () => {

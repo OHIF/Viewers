@@ -27,6 +27,21 @@
       "@ohif/mode-ultrasound-pleura-bline": ["./modes/usAnnotation/src"],
       "@ohif/extension-cornerstone": ["./extensions/cornerstone/src"],
       "@ohif/extension-dicom-pdf": ["./extensions/dicom-pdf/src"],
+      "@ohif/extension-cornerstone-dicom-pmap": ["./extensions/cornerstone-dicom-pmap/src"],
+      "@ohif/extension-cornerstone-dicom-rt": ["./extensions/cornerstone-dicom-rt/src"],
+      "@ohif/extension-cornerstone-dynamic-volume": ["./extensions/cornerstone-dynamic-volume/src"],
+      "@ohif/extension-dicom-microscopy": ["./extensions/dicom-microscopy/src"],
+      "@ohif/extension-dicom-video": ["./extensions/dicom-video/src"],
+      "@ohif/extension-test": ["./extensions/test-extension/src"],
+      "@ohif/extension-tmtv": ["./extensions/tmtv/src"],
+      "@ohif/mode-basic": ["./modes/basic/src"],
+      "@ohif/mode-basic-dev-mode": ["./modes/basic-dev-mode/src"],
+      "@ohif/mode-longitudinal": ["./modes/longitudinal/src"],
+      "@ohif/mode-microscopy": ["./modes/microscopy/src"],
+      "@ohif/mode-preclinical-4d": ["./modes/preclinical-4d/src"],
+      "@ohif/mode-segmentation": ["./modes/segmentation/src"],
+      "@ohif/mode-test": ["./modes/basic-test-mode/src"],
+      "@ohif/mode-tmtv": ["./modes/tmtv/src"],
       "@state": ["./platform/app/src/state"]
     }
   },
@@ -37,5 +52,10 @@
     "modes/**/src/**/*",
     "tests/**/*"
   ],
-  "exclude": ["node_modules", "dist"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "platform/create-ohif/test/fixtures/cli-era",
+    "platform/create-ohif/test/fixtures/ohif-3.14/before"
+  ]
 }

@@ -1,8 +1,8 @@
-import { IEnabledElement } from '@cornerstonejs/core/types';
+import { getEnabledElementByViewportId, type Types } from '@cornerstonejs/core';
 
-import { getViewportEnabledElement } from './getViewportEnabledElement';
-
-export default function getActiveViewportEnabledElement(viewportGridService): IEnabledElement {
+export default function getActiveViewportEnabledElement(
+  viewportGridService
+): Types.IEnabledElement {
   const { activeViewportId } = viewportGridService.getState();
-  return getViewportEnabledElement(activeViewportId);
+  return getEnabledElementByViewportId(activeViewportId);
 }

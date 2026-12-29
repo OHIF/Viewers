@@ -13,6 +13,9 @@ import {
 } from '@ohif/ui-next';
 import { Enums } from '@cornerstonejs/core';
 
+import { dimensionGroupsOf } from '../utils/computedImages';
+import { describeWaitingGroups, type VolumeLoadState } from '../utils/dynamicVolume';
+
 // Helper function to safely convert any value to uppercase string
 const toUpperCaseString = value => {
   if (value === null || value === undefined) {
@@ -59,9 +62,47 @@ const DynamicVolumeControls = ({
   onDoubleRangeChange,
   rangeValues,
   onDynamicClick,
+  isComputedShown = false,
+  unloadedDimensionGroups = [],
+  incompleteDimensionGroups = [],
+  loadState,
+}: {
+  isPlaying: boolean;
+  onPlayPauseChange: (isPlaying: boolean) => void;
+  fps: number;
+  onFpsChange: (fps: number) => void;
+  minFps: number;
+  maxFps: number;
+  currentDimensionGroupNumber?: number;
+  onDimensionGroupChange: (dimensionGroupNumber: number) => void;
+  numDimensionGroups: number;
+  onGenerate: (operation: `${Enums.DynamicOperatorType}`) => void;
+  onDoubleRangeChange: (values: [number, number]) => void;
+  rangeValues: [number, number];
+  /** Shows the 4D series again; null while the computed image does not show. */
+  onDynamicClick: (() => void) | null;
+  /** Whether a pane shows the computed image. */
+  isComputedShown?: boolean;
+  /** The dimension groups of the 4D series that have not loaded. */
+  unloadedDimensionGroups?: number[];
+  /** The dimension groups that have no image of some slice: nothing can be computed from them. */
+  incompleteDimensionGroups?: number[];
+  /** The load of the series, which tells why groups are not in. */
+  loadState?: VolumeLoadState;
 }) => {
+  // The Computed view opens the operations before an image is computed; once
+  // a pane shows the computed image, the panes decide.
   const [computedView, setComputedView] = useState(false);
   const [computeViewMode, setComputeViewMode] = useState(Enums.DynamicOperatorType.SUM);
+  const showsComputed = isComputedShown || computedView;
+  const groupsToCompute = dimensionGroupsOf(
+    computeViewMode,
+    rangeValues || [1, numDimensionGroups || 1]
+  );
+  const waitingGroups = groupsToCompute.filter(group => unloadedDimensionGroups.includes(group));
+  const incompleteGroups = groupsToCompute.filter(group =>
+    incompleteDimensionGroups.includes(group)
+  );
 
   // Wrapper for onGenerate to handle potential errors
   const handleGenerate = () => {
@@ -89,7 +130,7 @@ const DynamicVolumeControls = ({
               }
             />
             <Tabs
-              value={computedView ? 'computed' : '4d'}
+              value={showsComputed ? 'computed' : '4d'}
               onValueChange={value => {
                 const isComputed = value === 'computed';
                 setComputedView(isComputed);
@@ -116,10 +157,19 @@ const DynamicVolumeControls = ({
             </Tabs>
           </div>
           <div>
+            {unloadedDimensionGroups.length > 0 && (
+              <div
+                className="text-muted-foreground text-xs"
+                data-cy="dynamic-volume-loading"
+              >
+                {numDimensionGroups - unloadedDimensionGroups.length} of {numDimensionGroups}{' '}
+                dimension groups loaded
+              </div>
+            )}
             <DimensionGroupControls
               onPlayPauseChange={onPlayPauseChange}
               isPlaying={isPlaying}
-              computedView={computedView}
+              computedView={showsComputed}
               // fps
               fps={fps}
               onFpsChange={onFpsChange}
@@ -131,7 +181,7 @@ const DynamicVolumeControls = ({
               currentDimensionGroupNumber={currentDimensionGroupNumber}
             />
           </div>
-          <div className={`mt-3 flex flex-col ${computedView ? '' : 'ohif-disabled'}`}>
+          <div className={`mt-3 flex flex-col ${showsComputed ? '' : 'ohif-disabled'}`}>
             <Header
               title="Computed Operation"
               tooltip={
@@ -148,7 +198,7 @@ const DynamicVolumeControls = ({
             <Tabs
               value={String(computeViewMode)}
               onValueChange={value => {
-                setComputeViewMode(value);
+                setComputeViewMode(value as Enums.DynamicOperatorType);
               }}
               className="mt-2 w-full"
             >
@@ -180,7 +230,11 @@ const DynamicVolumeControls = ({
                 min={1}
                 max={numDimensionGroups || 1}
                 values={rangeValues || [1, numDimensionGroups || 1]}
-                onChange={onDoubleRangeChange || (() => {})}
+                onChange={value => {
+                  if (Array.isArray(value)) {
+                    onDoubleRangeChange?.(value);
+                  }
+                }}
               >
                 <Numeric.DoubleRange showNumberInputs />
               </Numeric.Container>
@@ -190,9 +244,26 @@ const DynamicVolumeControls = ({
               size="sm"
               className="mt-2 h-[26px] w-[115px] self-start p-0"
               onClick={handleGenerate}
+              disabled={waitingGroups.length > 0 || incompleteGroups.length > 0}
             >
               Generate
             </Button>
+            {waitingGroups.length > 0 && (
+              <span
+                className="text-muted-foreground mt-1 text-xs"
+                data-cy="dynamic-volume-generate-waiting"
+              >
+                {describeWaitingGroups(waitingGroups.length, loadState)}
+              </span>
+            )}
+            {incompleteGroups.length > 0 && (
+              <span
+                className="text-muted-foreground mt-1 text-xs"
+                data-cy="dynamic-volume-generate-incomplete"
+              >
+                {`Dimension group ${incompleteGroups.join(', ')} has no image of some slices. Choose a range without it.`}
+              </span>
+            )}
           </div>
         </PanelSection.Content>
       </PanelSection>

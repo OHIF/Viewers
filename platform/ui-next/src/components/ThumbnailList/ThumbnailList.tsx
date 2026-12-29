@@ -2,6 +2,17 @@ import React from 'react';
 
 import { Thumbnail } from '../Thumbnail';
 import { useDynamicMaxHeight } from '../../hooks/useDynamicMaxHeight';
+import type { StudyBrowserThumbnail, StudyItemProps } from '../StudyBrowser/types';
+
+type ThumbnailListProps = Pick<
+  StudyItemProps,
+  'activeDisplaySetInstanceUIDs' | 'viewPreset' | 'ThumbnailMenuItems'
+> & {
+  thumbnails: readonly StudyBrowserThumbnail[];
+  onThumbnailClick: StudyItemProps['onClickThumbnail'];
+  onThumbnailDoubleClick: StudyItemProps['onDoubleClickThumbnail'];
+  onClickUntrack: StudyItemProps['onClickUntrack'];
+};
 
 const ThumbnailList = ({
   thumbnails,
@@ -11,7 +22,7 @@ const ThumbnailList = ({
   activeDisplaySetInstanceUIDs = [],
   viewPreset,
   ThumbnailMenuItems,
-}) => {
+}: ThumbnailListProps) => {
   // Use the dynamic height hook on the parent container
   const { ref, maxHeight } = useDynamicMaxHeight(thumbnails);
 
@@ -88,7 +99,5 @@ const ThumbnailList = ({
     </div>
   );
 };
-
-
 
 export { ThumbnailList };

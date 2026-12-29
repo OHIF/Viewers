@@ -1,227 +1,244 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { useCine } from '@ohif/ui-next';
-import { useViewportGrid } from '@ohif/ui-next';
-import { utilities as csUtils, volumeLoader, eventTarget, Enums, cache } from '@cornerstonejs/core';
-import { utilities as cstUtils } from '@cornerstonejs/tools';
+import React, { useEffect, useState } from 'react';
+import { useCine, useViewportGrid } from '@ohif/ui-next';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
+import { Enums, eventTarget } from '@cornerstonejs/core';
+
 import DynamicVolumeControls from './DynamicVolumeControls';
+import {
+  getDynamicVolume,
+  getIncompleteDimensionGroups,
+  getShownDimensionGroup,
+  getUnloadedDimensionGroups,
+  paneShows,
+  selectDynamicDisplaySet,
+  showDimensionGroup,
+  type DynamicVolume,
+} from '../utils/dynamicVolume';
+import {
+  computeImageFromDimensionGroups,
+  dimensionGroupsOf,
+  getComputedDisplaySet,
+  type ComputedDisplaySet,
+  type ComputedImageOperation,
+} from '../utils/computedImages';
 
-const SOPClassHandlerId = '@ohif/extension-default.sopClassHandlerModule.stack';
+const DEFAULT_FRAME_RATE = 20;
 
-/**
- * Sets the displayed dimension group (time point) on a dynamic volume.
- *
- * Module scope on purpose: writing to a value the render produced - dynamicVolume
- * is held in state - is a mutation the React Compiler cannot account for, and it
- * refuses to optimize the whole component. Passing the volume to a named helper
- * keeps the operation explicit and lets the compiler key the callback on the
- * volume reference rather than on a dereferenced property of it.
- */
-function setDimensionGroup(volume, dimensionGroupNumber) {
-  if (!volume) {
-    return;
+type ViewportDimensionGroupEvent = CustomEvent<{ viewportId?: string }>;
+
+/** The display set that computing the image wrote, or the message of the error that it threw. */
+function tryComputeImage(compute: () => ComputedDisplaySet): {
+  displaySet?: ComputedDisplaySet;
+  error?: string;
+} {
+  try {
+    return { displaySet: compute() };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
   }
-  volume.dimensionGroupNumber = dimensionGroupNumber;
+}
+type VolumeEvent = CustomEvent<{ volumeId?: string }>;
+
+/** The dimension groups that are not in, and the state of the load that brings them. */
+function readLoad(volume: DynamicVolume | undefined) {
+  return {
+    unloadedDimensionGroups: volume ? getUnloadedDimensionGroups(volume) : [],
+    state: volume ? cornerstoneUtils.getVolumeLoadState(volume) : undefined,
+  };
 }
 
+/**
+ * The controls of the 4D series: its playback and its dimension group in the
+ * active pane, and the image computed from a range of its dimension groups.
+ *
+ * A pane that has a dimension group of its own steps alone; a pane that
+ * follows the series steps the shared group, as Cornerstone's cine does. The
+ * playback is the cine state of the active pane, which its cine player plays.
+ *
+ * The panes say whether the computed image shows, so the panel tells it the
+ * same after a stage change. An operation computes once the dimension groups
+ * that it reads have loaded.
+ */
 export default function PanelGenerateImage({ servicesManager, commandsManager }: withAppTypes) {
-  const { cornerstoneViewportService, viewportGridService, displaySetService } =
+  const { cornerstoneViewportService, displaySetService, uiNotificationService } =
     servicesManager.services;
 
-  const [{ isCineEnabled }, cineService] = useCine();
-  const [{ activeViewportId }] = useViewportGrid();
+  const [{ cines }, cineService] = useCine();
+  const [{ activeViewportId, viewports }] = useViewportGrid();
+  const content = viewports.get(activeViewportId)?.content;
 
-  //
-  const [dimensionGroupRange, setDimensionGroupRange] = useState([1, 1]);
-  const [computedDisplaySet, setComputedDisplaySet] = useState(null);
-  const [dynamicVolume, setDynamicVolume] = useState(null);
-  const [frameRate, setFrameRate] = useState(20);
-  const [isPlaying, setIsPlaying] = useState(isCineEnabled);
-  const [dimensionGroupNumberRendered, setDimensionGroupNumberRendered] = useState(null);
-  const [displayingComputed, setDisplayingComputed] = useState(false);
-
-  //
-  // State, not a ref: this id is generated once and never changes, and it is read
-  // during render to build computedVolumeId. Reading ref.current in render is the
-  // thing refs are not for, and the compiler refuses it.
-  const [uuidComputedVolume] = useState(() => csUtils.uuidv4());
-  const uuidDynamicVolume = useRef(null);
-  const computedVolumeId = `cornerstoneStreamingImageVolume:${uuidComputedVolume}`;
-
-
-  useEffect(() => {
-    const viewportDataChangedEvt = cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED;
-    const cineStateChangedEvt = servicesManager.services.cineService.EVENTS.CINE_STATE_CHANGED;
-
-    const viewportDataChangedCallback = evtDetails => {
-      evtDetails.viewportData.data.forEach(volumeData => {
-        if (volumeData.volume?.isDynamicVolume()) {
-          setDynamicVolume(volumeData.volume);
-          uuidDynamicVolume.current = volumeData.displaySetInstanceUID;
-          const newRange = [1, volumeData.volume.numDimensionGroups];
-          setDimensionGroupRange(newRange);
-        }
-      });
-    };
-
-    const cineStateChangedCallback = evt => {
-      setIsPlaying(evt.isPlaying);
-    };
-
-    const { unsubscribe: unsubscribeViewportData } = cornerstoneViewportService.subscribe(
-      viewportDataChangedEvt,
-      viewportDataChangedCallback
-    );
-    const { unsubscribe: unsubscribeCineState } = servicesManager.services.cineService.subscribe(
-      cineStateChangedEvt,
-      cineStateChangedCallback
-    );
-
-    return () => {
-      unsubscribeViewportData();
-      unsubscribeCineState();
-    };
-  }, [cornerstoneViewportService, cineService, servicesManager.services.cineService]);
-
-  useEffect(() => {
-    const evt = Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_CHANGED;
-
-    const callback = evt => {
-      setDimensionGroupNumberRendered(evt.detail.dimensionGroupNumber);
-    };
-
-    eventTarget.addEventListener(evt, callback);
-
-    return () => {
-      eventTarget.removeEventListener(evt, callback);
-    };
-  }, []);
-
-  useEffect(() => {
-    const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(activeViewportId);
-
-    if (!displaySetUIDs?.length) {
-      return;
-    }
-
-    const displaySets = displaySetUIDs.map(displaySetService.getDisplaySetByUID);
-    const dynamicVolumeDisplaySet = displaySets.find(displaySet => displaySet.isDynamicVolume);
-
-    if (!dynamicVolumeDisplaySet) {
-      return;
-    }
-
-    const dynamicVolume = cache
-      .getVolumes()
-      .find(volume => volume.volumeId.includes(dynamicVolumeDisplaySet.displaySetInstanceUID));
-
-    if (!dynamicVolume) {
-      return;
-    }
-
-    setDynamicVolume(dynamicVolume);
-    uuidDynamicVolume.current = dynamicVolumeDisplaySet.displaySetInstanceUID;
-    setDimensionGroupRange([1, dynamicVolume.numDimensionGroups]);
-  }, [
-    activeViewportId,
-    viewportGridService,
-    displaySetService,
-    cornerstoneViewportService,
-    cineService,
+  const [dynamicDisplaySet, setDynamicDisplaySet] = useState<AppTypes.DisplaySet | undefined>(() =>
+    selectDynamicDisplaySet(displaySetService.getActiveDisplaySets(), content)
+  );
+  const [volume, setVolume] = useState<DynamicVolume | undefined>(() =>
+    getDynamicVolume(dynamicDisplaySet)
+  );
+  const [computedDisplaySetUID, setComputedDisplaySetUID] = useState<string | undefined>(
+    () =>
+      dynamicDisplaySet &&
+      getComputedDisplaySet(displaySetService, dynamicDisplaySet.displaySetInstanceUID)
+        ?.displaySetInstanceUID
+  );
+  const [dimensionGroupRange, setDimensionGroupRange] = useState<[number, number]>([
+    1,
+    volume?.numDimensionGroups ?? 1,
   ]);
+  const [dimensionGroupNumber, setDimensionGroupNumber] = useState<number | undefined>(undefined);
+  const [load, setLoad] = useState(() => readLoad(volume));
 
-  function renderGeneratedImage(displaySet) {
-    commandsManager.runCommand('swapDynamicWithComputedDisplaySet', {
-      displaySet,
-    });
+  const playback = cines?.[activeViewportId];
+  const isPlaying = playback?.isPlaying ?? false;
+  const frameRate = playback?.frameRate ?? DEFAULT_FRAME_RATE;
+  const isComputedShown =
+    !!computedDisplaySetUID &&
+    [...viewports.values()].some(pane => paneShows(pane.content, computedDisplaySetUID));
 
-    setDisplayingComputed(true);
-  }
-
-  function renderDynamicImage(displaySet) {
-    commandsManager.runCommand('swapComputedWithDynamicDisplaySet');
-  }
-
-  // Get computed volume from cache, calculate the data across the time frames,
-  // set the scalar data to the computedVolume, and create displaySet
-  async function onGenerateImage(operationName) {
-    const dynamicVolumeId = dynamicVolume.volumeId;
-
-    if (!dynamicVolumeId) {
-      return;
-    }
-
-    let computedVolume = cache.getVolume(computedVolumeId);
-
-    if (!computedVolume) {
-      computedVolume = await volumeLoader.createAndCacheDerivedVolume(dynamicVolumeId, {
-        volumeId: computedVolumeId,
-      });
-    }
-    const [start, end] = dimensionGroupRange;
-    // from start to end, with steps of 1
-    const frameNumbers = Array.from({ length: end - start + 1 }, (_, i) => start + i);
-
-    const options = {
-      dimensionGroupNumbers: operationName === 'SUBTRACT' ? [start, end] : frameNumbers,
-      targetVolume: computedVolume,
+  // The 4D series and its volume, which a pane makes when it mounts the series.
+  useEffect(() => {
+    let current = volume;
+    const update = () => {
+      const displaySet = selectDynamicDisplaySet(displaySetService.getActiveDisplaySets(), content);
+      const next = getDynamicVolume(displaySet);
+      setDynamicDisplaySet(displaySet);
+      setComputedDisplaySetUID(
+        displaySet &&
+          getComputedDisplaySet(displaySetService, displaySet.displaySetInstanceUID)
+            ?.displaySetInstanceUID
+      );
+      if (next === current) {
+        return;
+      }
+      current = next;
+      setVolume(next);
+      setDimensionGroupRange([1, next?.numDimensionGroups ?? 1]);
     };
+    update();
+    const { unsubscribe } = cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+      update
+    );
+    return unsubscribe;
+  }, [content, cornerstoneViewportService, displaySetService, volume]);
 
-    cstUtils.dynamicVolume.updateVolumeFromTimeData(dynamicVolume, operationName, options);
-
-    // If computed display set does not exist, create an object to be used as
-    // the displaySet. If it does exist, update the image data and vtkTexture
-    if (!computedDisplaySet) {
-      const displaySet = {
-        volumeLoaderSchema: computedVolume.volumeId.split(':')[0],
-        displaySetInstanceUID: uuidComputedVolume,
-        SOPClassHandlerId: SOPClassHandlerId,
-        Modality: dynamicVolume.metadata.Modality,
-        isMultiFrame: false,
-        numImageFrames: 1,
-        uid: uuidComputedVolume,
-        referenceDisplaySetUID: dynamicVolume.volumeId.split(':')[1],
-        madeInClient: true,
-        FrameOfReferenceUID: dynamicVolume.metadata.FrameOfReferenceUID,
-        isDerived: true,
-        imageIds: computedVolume.imageIds,
-      };
-      setComputedDisplaySet(displaySet);
-      renderGeneratedImage(displaySet);
-    } else {
-      commandsManager.runCommand('updateVolumeData', {
-        volume: computedVolume,
-      });
-      cornerstoneViewportService.getRenderingEngine().render();
-      renderGeneratedImage(computedDisplaySet);
-    }
-  }
-
-  const onPlayPauseChange = isPlaying => {
-    isPlaying ? handlePlay() : handleStop();
-  };
-
-  const handlePlay = () => {
-    setIsPlaying(true);
-    const viewportInfo = cornerstoneViewportService.getViewportInfo(activeViewportId);
-
-    if (!viewportInfo) {
+  // The dimension groups of the 4D series that have not loaded, and whether they still can.
+  useEffect(() => {
+    if (!volume) {
       return;
     }
+    const update = () => setLoad(readLoad(volume));
+    const onLoaded = (evt: Event) => {
+      if ((evt as VolumeEvent).detail?.volumeId === volume.volumeId) {
+        update();
+      }
+    };
+    const events = [
+      Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_LOADED,
+      Enums.Events.IMAGE_VOLUME_LOADING_COMPLETED,
+      Enums.Events.IMAGE_VOLUME_LOADING_CANCELLED,
+    ];
+    update();
+    events.forEach(event => eventTarget.addEventListener(event, onLoaded));
+    // A pane that mounts the series again asks for the images that failed.
+    const { unsubscribe } = cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+      update
+    );
+    return () => {
+      events.forEach(event => eventTarget.removeEventListener(event, onLoaded));
+      unsubscribe();
+    };
+  }, [volume, cornerstoneViewportService]);
 
-    const { element } = viewportInfo;
-    cineService.playClip(element, { framesPerSecond: frameRate, viewportId: activeViewportId });
+  // The dimension group that the active pane shows: its own, or the shared one.
+  useEffect(() => {
+    if (!volume) {
+      return;
+    }
+    const update = () => {
+      const viewport = activeViewportId
+        ? cornerstoneViewportService.getCornerstoneViewport(activeViewportId)
+        : null;
+      setDimensionGroupNumber(getShownDimensionGroup(viewport ?? undefined, volume));
+    };
+    const onViewportDimensionGroup = (evt: Event) => {
+      if ((evt as ViewportDimensionGroupEvent).detail?.viewportId === activeViewportId) {
+        update();
+      }
+    };
+    update();
+    eventTarget.addEventListener(
+      Enums.Events.VIEWPORT_DIMENSION_GROUP_CHANGED,
+      onViewportDimensionGroup
+    );
+    eventTarget.addEventListener(Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_CHANGED, update);
+    const { unsubscribe } = cornerstoneViewportService.subscribe(
+      cornerstoneViewportService.EVENTS.VIEWPORT_DATA_CHANGED,
+      ({ viewportId }) => {
+        if (viewportId === activeViewportId) {
+          update();
+        }
+      }
+    );
+    return () => {
+      eventTarget.removeEventListener(
+        Enums.Events.VIEWPORT_DIMENSION_GROUP_CHANGED,
+        onViewportDimensionGroup
+      );
+      eventTarget.removeEventListener(Enums.Events.DYNAMIC_VOLUME_DIMENSION_GROUP_CHANGED, update);
+      unsubscribe();
+    };
+  }, [volume, activeViewportId, cornerstoneViewportService]);
+
+  const onPlayPauseChange = (playing: boolean) => {
+    if (!activeViewportId) {
+      return;
+    }
+    cineService.setIsCineEnabled(true);
+    cineService.setCine({ id: activeViewportId, isPlaying: playing, frameRate });
   };
 
-  const handleStop = () => {
-    setIsPlaying(false);
-    const { element } = cornerstoneViewportService.getViewportInfo(activeViewportId);
-    cineService.stopClip(element);
+  const onFpsChange = (rate: number) => {
+    if (activeViewportId) {
+      cineService.setCine({ id: activeViewportId, frameRate: rate });
+    }
   };
 
-  const handleSetFrameRate = newFrameRate => {
-    setFrameRate(newFrameRate);
-    handleStop();
-    handlePlay();
+  const onDimensionGroupChange = (groupNumber: number) => {
+    if (!volume) {
+      return;
+    }
+    const viewport = activeViewportId
+      ? cornerstoneViewportService.getCornerstoneViewport(activeViewportId)
+      : null;
+    showDimensionGroup(viewport ?? undefined, volume, groupNumber);
+  };
+
+  // Computes the image of the range into the computed volume, and shows it in
+  // the panes of the 4D series. The computation tells the catalog, so the
+  // panes that show it already draw the new values, or mount it again when
+  // its volume was made anew.
+  const onGenerateImage = (operation: ComputedImageOperation) => {
+    if (!dynamicDisplaySet) {
+      return;
+    }
+    const { displaySet, error } = tryComputeImage(() =>
+      computeImageFromDimensionGroups({
+        dynamicDisplaySet,
+        operation,
+        dimensionGroupNumbers: dimensionGroupsOf(operation, dimensionGroupRange),
+        displaySetService,
+      })
+    );
+    if (!displaySet) {
+      uiNotificationService.show({ title: '4D', message: error, type: 'error' });
+      return;
+    }
+    setComputedDisplaySetUID(displaySet.displaySetInstanceUID);
+    commandsManager.run('swapDynamicWithComputedDisplaySet', { displaySet });
+  };
+
+  const onDynamicClick = () => {
+    commandsManager.run('swapComputedWithDynamicDisplaySet');
   };
 
   return (
@@ -231,16 +248,18 @@ export default function PanelGenerateImage({ servicesManager, commandsManager }:
       onPlayPauseChange={onPlayPauseChange}
       minFps={1}
       maxFps={50}
-      onFpsChange={handleSetFrameRate}
-      currentDimensionGroupNumber={dimensionGroupNumberRendered}
-      numDimensionGroups={dynamicVolume?.numDimensionGroups || 1}
-      onDimensionGroupChange={dimensionGroupNumber => {
-        setDimensionGroup(dynamicVolume, dimensionGroupNumber);
-      }}
+      onFpsChange={onFpsChange}
+      currentDimensionGroupNumber={dimensionGroupNumber}
+      numDimensionGroups={volume?.numDimensionGroups || 1}
+      onDimensionGroupChange={onDimensionGroupChange}
       onGenerate={onGenerateImage}
-      onDynamicClick={displayingComputed ? () => renderDynamicImage(computedDisplaySet) : null}
+      isComputedShown={isComputedShown}
+      onDynamicClick={isComputedShown ? onDynamicClick : null}
       onDoubleRangeChange={setDimensionGroupRange}
       rangeValues={dimensionGroupRange}
+      unloadedDimensionGroups={volume ? load.unloadedDimensionGroups : []}
+      incompleteDimensionGroups={volume ? getIncompleteDimensionGroups(volume) : []}
+      loadState={load.state}
     />
   );
 }

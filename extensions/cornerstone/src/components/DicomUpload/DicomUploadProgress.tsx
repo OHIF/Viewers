@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState, ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useSystem } from '@ohif/core';
-import { Button } from '@ohif/ui-next';
-import { Icons } from '@ohif/ui-next';
+import { Button, Icons } from '@ohif/ui-next';
 import DicomFileUploader, {
   EVENTS,
   UploadStatus,
   DicomFileUploaderProgressEvent,
-  UploadRejection,
 } from '../../utils/DicomFileUploader';
 import DicomUploadProgressItem from './DicomUploadProgressItem';
 import classNames from 'classnames';
@@ -35,6 +33,18 @@ const BASE_INTERVAL_TIME = 15000;
 const UPLOAD_RATE_THRESHOLD = 75;
 
 const NO_WRAP_ELLIPSIS_CLASS_NAMES = 'text-ellipsis whitespace-nowrap overflow-hidden';
+
+/** Whether the upload succeeded, failed or was cancelled. */
+const hasEnded = (fileUploader: DicomFileUploader): boolean =>
+  [UploadStatus.Success, UploadStatus.Failed, UploadStatus.Cancelled].includes(
+    fileUploader.getStatus()
+  );
+
+/** The bytes the progress counts as sent for an upload: all of them once it has ended. */
+const getUploadedSize = (fileUploader: DicomFileUploader): number =>
+  hasEnded(fileUploader)
+    ? fileUploader.getFileSize()
+    : Math.round((fileUploader.getPercentComplete() / 100) * fileUploader.getFileSize());
 
 function DicomUploadProgress({
   dicomFileUploaderArr,
@@ -112,7 +122,7 @@ function DicomUploadProgress({
     return () => {
       clearTimeout(timeoutId);
     };
-  }, []);
+  }, [totalUploadSize]);
 
   /**
    * The effect for: updating the overall percentage complete; setting the
@@ -120,13 +130,33 @@ function DicomUploadProgress({
    * detecting if any error has occurred.
    */
   useEffect(() => {
+    // Set when this run is cleaned up: on unmount, when strict mode runs the
+    // effect again, or for a new list. The handlers of a cleaned up run change
+    // nothing, and each run starts from what the uploads have done so far, so
+    // no upload is counted twice.
+    let isCleanedUp = false;
     let currentTimeRemaining = null;
 
+    currentUploadSizeRef.current = Math.min(
+      totalUploadSize,
+      dicomFileUploaderArr.reduce((acc, fileUploader) => acc + getUploadedSize(fileUploader), 0)
+    );
+
+    // Count the uploads that have ended rather than add one per ending: a run
+    // also sees the endings of uploads that ended before it.
+    const countEndedUploads = () => {
+      setNumFilesCompleted(dicomFileUploaderArr.filter(hasEnded).length);
+      setNumFails(
+        dicomFileUploaderArr.filter(
+          fileUploader => fileUploader.getStatus() === UploadStatus.Failed
+        ).length
+      );
+    };
+
     // For each uploader, listen for the progress percentage complete and
-    // add promise catch/finally callbacks to detect errors and count number
-    // of uploads complete.
+    // count the uploads that have ended, and the ones that failed.
     const subscriptions = dicomFileUploaderArr.map(fileUploader => {
-      let currentFileUploadSize = 0;
+      let currentFileUploadSize = getUploadedSize(fileUploader);
 
       const updateProgress = (percentComplete: number) => {
         const previousFileUploadSize = currentFileUploadSize;
@@ -138,7 +168,11 @@ function DicomUploadProgress({
           currentUploadSizeRef.current - previousFileUploadSize + currentFileUploadSize
         );
 
-        setPercentComplete((currentUploadSizeRef.current / totalUploadSize) * 100);
+        // Empty files have no bytes to count. Keep 0 then, which shows the
+        // indeterminate bar, rather than passing 0 / 0 to the bar.
+        setPercentComplete(
+          totalUploadSize > 0 ? (currentUploadSizeRef.current / totalUploadSize) * 100 : 0
+        );
 
         if (uploadRateRef.current !== 0) {
           const uploadSizeRemaining = totalUploadSize - currentUploadSizeRef.current;
@@ -187,41 +221,37 @@ function DicomUploadProgress({
         updateProgress(progressEvent.percentComplete);
       };
 
-      // Use the uploader promise to flag any error and count the number of
-      // uploads completed.
-      fileUploader
-        .load()
-        .catch((rejection: UploadRejection) => {
-          if (rejection.status === UploadStatus.Failed) {
-            setNumFails(numFails => numFails + 1);
-          }
-        })
-        .finally(() => {
-          // If any error occurred, the percent complete progress stops firing
-          // but this call to updateProgress nicely puts all finished uploads at 100%.
-          updateProgress(100);
-          setNumFilesCompleted(numCompleted => numCompleted + 1);
-        });
+      // The uploader promise settles when the upload ends. Its status says how.
+      const uploadEndedCallback = () => {
+        if (isCleanedUp) {
+          return;
+        }
+        // If any error occurred, the percent complete progress stops firing
+        // but this call to updateProgress nicely puts all finished uploads at 100%.
+        updateProgress(100);
+        countEndedUploads();
+      };
+      fileUploader.load().then(uploadEndedCallback, uploadEndedCallback);
 
       return fileUploader.subscribe(EVENTS.PROGRESS, progressCallback);
     });
     return () => {
+      isCleanedUp = true;
       subscriptions.forEach(subscription => subscription.unsubscribe());
     };
-  }, []);
+  }, [dicomFileUploaderArr, totalUploadSize]);
 
-  const cancelAllUploads = async () => {
-    for (const dicomFileUploader of dicomFileUploaderArr) {
-      // Important: we need a non-blocking way to cancel every upload,
-      // otherwise the UI will freeze and the user will not be able
-      // to interact with the app and progress will not be updated.
-      const promise = new Promise<void>((resolve, reject) => {
-        setTimeout(() => {
-          dicomFileUploader.cancel();
-          resolve();
-        }, 0);
-      });
-    }
+  const cancelAllUploads = () => {
+    // Important: we need a non-blocking way to cancel every upload,
+    // otherwise the UI will freeze and the user will not be able
+    // to interact with the app and progress will not be updated.
+    // forEach gives each timeout its own uploader. A for...of loop in an async
+    // function shared one loop variable under the jest babel setup (which
+    // compiles async functions to generators), so every timeout cancelled the
+    // last upload there.
+    dicomFileUploaderArr.forEach(dicomFileUploader => {
+      setTimeout(() => dicomFileUploader.cancel(), 0);
+    });
   };
 
   const getFormattedTimeRemaining = (): string => {

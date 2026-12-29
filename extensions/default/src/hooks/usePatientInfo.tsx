@@ -1,63 +1,29 @@
-import { useState, useEffect } from 'react';
-import { utils, useSystem } from '@ohif/core';
+import { useDisplaySets, utils } from '@ohif/core';
 
 const { formatPN, formatDate } = utils;
 
-function usePatientInfo() {
-  const { servicesManager } = useSystem();
-  const { displaySetService } = servicesManager.services;
-
-  const [patientInfo, setPatientInfo] = useState({
-    PatientName: '',
-    PatientID: '',
-    PatientSex: '',
-    PatientDOB: '',
-  });
-  const [isMixedPatients, setIsMixedPatients] = useState(false);
-
-  const checkMixedPatients = (PatientID: string) => {
-    const displaySets = displaySetService.getActiveDisplaySets();
-    let isMixedPatients = false;
-    displaySets.forEach(displaySet => {
-      const instance = displaySet?.instances?.[0] || displaySet?.instance;
-      if (!instance) {
-        return;
-      }
-      if (instance.PatientID !== PatientID) {
-        isMixedPatients = true;
-      }
-    });
-    setIsMixedPatients(isMixedPatients);
+export default function usePatientInfo() {
+  const displaySets = useDisplaySets();
+  const instances = displaySets.map(row => row.instances?.[0] ?? row.instance).filter(Boolean);
+  const first = instances[0];
+  const isMixedPatients = instances.some(
+    instance =>
+      instance.PatientID !== first.PatientID ||
+      instance.IssuerOfPatientID !== first.IssuerOfPatientID ||
+      (!instance.PatientID && instance.StudyInstanceUID !== first.StudyInstanceUID)
+  );
+  // Never expose the first patient's details while a mixed study is present.
+  const patient = isMixedPatients ? undefined : first;
+  return {
+    isMixedPatients,
+    patientInfo: {
+      PatientID: String(patient?.PatientID ?? ''),
+      PatientName: patient?.PatientName ? formatPN(patient.PatientName) : '',
+      PatientSex: String(patient?.PatientSex ?? ''),
+      PatientDOB:
+        typeof patient?.PatientBirthDate === 'string' && patient.PatientBirthDate
+          ? formatDate(patient.PatientBirthDate)
+          : '',
+    },
   };
-
-  const updatePatientInfo = ({ displaySetsAdded }) => {
-    if (!displaySetsAdded.length) {
-      return;
-    }
-    const displaySet = displaySetsAdded[0];
-    const instance = displaySet?.instances?.[0] || displaySet?.instance;
-    if (!instance) {
-      return;
-    }
-
-    setPatientInfo({
-      PatientID: instance.PatientID || null,
-      PatientName: instance.PatientName ? formatPN(instance.PatientName) : null,
-      PatientSex: instance.PatientSex || null,
-      PatientDOB: formatDate(instance.PatientBirthDate) || null,
-    });
-    checkMixedPatients(instance.PatientID || null);
-  };
-
-  useEffect(() => {
-    const subscription = displaySetService.subscribe(
-      displaySetService.EVENTS.DISPLAY_SETS_ADDED,
-      props => updatePatientInfo(props)
-    );
-    return () => subscription.unsubscribe();
-  }, []);
-
-  return { patientInfo, isMixedPatients };
 }
-
-export default usePatientInfo;

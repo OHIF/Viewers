@@ -17,9 +17,16 @@ export const groupByDisplaySet = (items, grouping, childProps) => {
 
   items.forEach(item => {
     const { displaySetInstanceUID } = item;
+    // A measurement whose display set is not in the catalog has no series to go under.
+    const displaySet =
+      typeof displaySetInstanceUID === 'string'
+        ? displaySetService.getDisplaySetByUID(displaySetInstanceUID)
+        : undefined;
+    if (!displaySet) {
+      return;
+    }
 
     if (!groups.has(displaySetInstanceUID)) {
-      const displaySet = displaySetService.getDisplaySetByUID(displaySetInstanceUID);
       groups.set(displaySetInstanceUID, {
         header: null,
         isSelected: displaySetInstanceUID == activeDisplaySetInstanceUID,
@@ -55,7 +62,7 @@ export function SeriesMeasurementTrigger(props) {
 export function SeriesMeasurements(props): React.ReactNode {
   const { items, grouping = {}, children } = props;
   const system = useSystem();
-  const activeDisplaySets = useActiveViewportDisplaySets(system);
+  const activeDisplaySets = useActiveViewportDisplaySets();
   const activeDisplaySetInstanceUID = activeDisplaySets?.[0]?.displaySetInstanceUID;
   const onClick = (_e, group) => {
     const { items } = group;

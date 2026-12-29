@@ -1,0 +1,7 @@
+{
+  "name": "@acme/mode-reading",
+  "version": "1.4.0",
+  "keywords": ["ohif-mode"],
+  "main": "dist/index.umd.js",
+  "module": "src/index.ts"
+}

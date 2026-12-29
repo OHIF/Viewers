@@ -25,7 +25,6 @@ function subscribe(eventName, callback) {
     const listenerId = guid();
     const subscription = { id: listenerId, callback };
 
-    // console.info(`Subscribing to '${eventName}'.`);
     if (Array.isArray(this.listeners[eventName])) {
       this.listeners[eventName].push(subscription);
     } else {
@@ -48,19 +47,13 @@ function subscribe(eventName, callback) {
  * @return void
  */
 function _unsubscribe(eventName, listenerId) {
-  if (!this.listeners[eventName]) {
+  const listeners: Listener[] | undefined = this.listeners[eventName];
+  const removed = listeners?.find(listener => listener.id === listenerId);
+  if (!removed) {
     return;
   }
-
-  const listeners = this.listeners[eventName];
-  if (Array.isArray(listeners)) {
-    this.listeners[eventName] = listeners.filter(({ id, callback }) => {
-      callback?.clearDebounceTimeout?.();
-      return id !== listenerId;
-    });
-  } else {
-    this.listeners[eventName] = undefined;
-  }
+  removed.callback.clearDebounceTimeout?.();
+  this.listeners[eventName] = listeners.filter(listener => listener !== removed);
 }
 
 /**
@@ -81,18 +74,24 @@ function _isValidEvent(eventName) {
  * @return void
  */
 function _broadcastEvent(eventName, callbackProps) {
-  const hasListeners = Object.keys(this.listeners).length > 0;
-  const hasCallbacks = Array.isArray(this.listeners[eventName]);
-
-  const event = new CustomEvent(eventName, { detail: callbackProps });
-  document.body.dispatchEvent(event);
-
-  if (hasListeners && hasCallbacks) {
-    this.listeners[eventName].forEach(listener => {
+  // A DOM or service listener may synchronously detach a pane or exit the
+  // mode. Deliver only to listeners present both at dispatch and at their turn.
+  const listeners: Listener[] | undefined = this.listeners[eventName];
+  const count = listeners?.length ?? 0;
+  document.body.dispatchEvent(new CustomEvent(eventName, { detail: callbackProps }));
+  for (let index = 0; index < count; index++) {
+    const listener = listeners[index];
+    const active = this.listeners[eventName];
+    if (active === listeners || active?.includes(listener)) {
       listener.callback(callbackProps);
-    });
+    }
   }
 }
+
+type Listener = {
+  id: string;
+  callback: ((data: unknown) => void) & { clearDebounceTimeout?: () => void };
+};
 
 /** Export a PubSubService class to be used instead of the individual items */
 export class PubSubService {
@@ -101,7 +100,7 @@ export class PubSubService {
   _broadcastEvent: (eventName: string, callbackProps: unknown) => void;
   _unsubscribe: (eventName: string, listenerId: string) => void;
   _isValidEvent: (eventName: string) => boolean;
-  listeners: Record<string, Array<{ id: string; callback: (data: unknown) => void }> | undefined>;
+  listeners: Record<string, Listener[] | undefined>;
   unsubscriptions: Array<() => void>;
   constructor(EVENTS: Record<string, string>) {
     this.EVENTS = EVENTS;

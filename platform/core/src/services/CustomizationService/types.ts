@@ -185,7 +185,9 @@ type KnownCustomizationIds = keyof AppTypes.Customizations;
  * accepted, with unconstrained value types.
  */
 export type CustomizationEntries = {
-  [K in KnownCustomizationIds]?:
+  [K in KnownCustomizationIds]?: // A resolved value is already valid. Recursive rule contexts need not
+  // be expanded into a tree of optional reference markers to accept it.
+  | AppTypes.Customizations[K]
     | Authorable<AppTypes.Customizations[K]>
     | Spec<Authorable<AppTypes.Customizations[K]>, CustomizationUpdateCommands>;
 } & {

@@ -1,4 +1,4 @@
-import { Page } from 'playwright-test-coverage';
+import type { Page } from '@playwright/test';
 
 export type MouseButton = 'left' | 'right' | 'middle';
 

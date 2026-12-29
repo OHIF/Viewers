@@ -2,7 +2,7 @@ import type { Types } from '@ohif/core';
 
 type CodeSequenceItem = { CodingSchemeDesignator?: string; CodeValue?: string };
 
-export default (displaySet: Types.DisplaySet) => {
+export default (displaySet: { instance?: Partial<Types.InstanceMetadata> }) => {
   const ViewCodeSequence = (
     displaySet?.instance?.ViewCodeSequence as CodeSequenceItem[] | undefined
   )?.[0];

@@ -1,9 +1,8 @@
 import React, { createContext, useContext } from 'react';
+import type { ViewportSegmentationInfo } from './SegmentationTableContext';
 
 // Context for expanded segmentation panel
-interface SegmentationExpandedContextType {
-  segmentation: any;
-  representation: any;
+interface SegmentationExpandedContextType extends ViewportSegmentationInfo {
   isActive: boolean;
 }
 
@@ -31,12 +30,9 @@ SegmentationExpandedContext.displayName = 'SegmentationExpandedContext';
 export const useSegmentationExpanded = (): SegmentationExpandedContextType | undefined =>
   useContext(SegmentationExpandedContext);
 
-export const SegmentationExpandedProvider: React.FC<{
-  segmentation: any;
-  representation: any;
-  isActive: boolean;
-  children: React.ReactNode;
-}> = ({ segmentation, representation, isActive, children }) => {
+export const SegmentationExpandedProvider: React.FC<
+  React.PropsWithChildren<SegmentationExpandedContextType>
+> = ({ segmentation, representation, isActive, children }) => {
   return (
     <SegmentationExpandedContext.Provider value={{ segmentation, representation, isActive }}>
       {children}

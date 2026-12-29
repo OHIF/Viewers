@@ -32,13 +32,6 @@ export default [
   {
     files: compilerScope.globs,
     ignores: ['**/*.test.*', '**/__tests__/**', '**/__mocks__/**'],
-    languageOptions: {
-      parser: tsParser,
-      parserOptions: {
-        ecmaFeatures: { jsx: true },
-        sourceType: 'module',
-      },
-    },
     plugins: {
       'react-hooks': reactHooks,
     },
@@ -55,6 +48,13 @@ export default [
     // back in. Legacy platform/ui is exempt (frozen, outside the app graph).
     files: compilerScope.globs,
     ignores: ['**/*.test.*'],
+    languageOptions: {
+      parser: tsParser,
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+        sourceType: 'module',
+      },
+    },
     rules: {
       'no-restricted-imports': [
         'error',

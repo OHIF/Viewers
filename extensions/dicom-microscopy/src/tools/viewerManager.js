@@ -1,4 +1,3 @@
-import coordinateFormatScoord3d2Geometry from '../utils/coordinateFormatScoord3d2Geometry';
 import styles from '../utils/styles';
 
 import { PubSubService } from '@ohif/core';
@@ -11,26 +10,8 @@ const ApiEvents = {
   ROI_MODIFIED: 'dicommicroscopyviewer_roi_modified',
   /** Triggered when a ROI was removed. */
   ROI_REMOVED: 'dicommicroscopyviewer_roi_removed',
-  /** Triggered when a ROI was drawn. */
-  ROI_DRAWN: `dicommicroscopyviewer_roi_drawn`,
   /** Triggered when a ROI was selected. */
   ROI_SELECTED: `dicommicroscopyviewer_roi_selected`,
-  /** Triggered when a viewport move has started. */
-  MOVE_STARTED: `dicommicroscopyviewer_move_started`,
-  /** Triggered when a viewport move has ended. */
-  MOVE_ENDED: `dicommicroscopyviewer_move_ended`,
-  /** Triggered when a loading of data has started. */
-  LOADING_STARTED: `dicommicroscopyviewer_loading_started`,
-  /** Triggered when a loading of data has ended. */
-  LOADING_ENDED: `dicommicroscopyviewer_loading_ended`,
-  /** Triggered when an error occurs during loading of data. */
-  LOADING_ERROR: `dicommicroscopyviewer_loading_error`,
-  /* Triggered when the loading of an image tile has started. */
-  FRAME_LOADING_STARTED: `dicommicroscopyviewer_frame_loading_started`,
-  /* Triggered when the loading of an image tile has ended. */
-  FRAME_LOADING_ENDED: `dicommicroscopyviewer_frame_loading_ended`,
-  /* Triggered when the error occurs during loading of an image tile. */
-  FRAME_LOADING_ERROR: `dicommicroscopyviewer_frame_loading_ended`,
 };
 
 const EVENTS = {
@@ -46,33 +27,22 @@ const EVENTS = {
  * expose only the features/behaviors that are relevant to the application
  */
 class ViewerManager extends PubSubService {
-  constructor(viewer, viewportId, container, studyInstanceUID, seriesInstanceUID) {
+  constructor(viewer, viewportId, container, displaySet) {
     super(EVENTS);
     this.viewer = viewer;
     this.viewportId = viewportId;
     this.container = container;
-    this.studyInstanceUID = studyInstanceUID;
-    this.seriesInstanceUID = seriesInstanceUID;
+    this.displaySetId = displaySet.displaySetInstanceUID;
+    this.studyInstanceUID = displaySet.StudyInstanceUID;
+    this.seriesInstanceUID = displaySet.SeriesInstanceUID;
+    this.readOnly = !!displaySet.isOverlayDisplaySet;
 
     this.onRoiAdded = this.roiAddedHandler.bind(this);
     this.onRoiModified = this.roiModifiedHandler.bind(this);
     this.onRoiRemoved = this.roiRemovedHandler.bind(this);
     this.onRoiSelected = this.roiSelectedHandler.bind(this);
-    this.contextMenuCallback = () => {};
-
-    // init symbols
-    const symbols = Object.getOwnPropertySymbols(this.viewer);
-    this._drawingSource = symbols.find(p => p.description === 'drawingSource');
-    this._pyramid = symbols.find(p => p.description === 'pyramid');
-    this._map = symbols.find(p => p.description === 'map');
-    this._affine = symbols.find(p => p.description === 'affine');
-
     this.registerEvents();
     this.activateDefaultInteractions();
-  }
-
-  addContextMenuCallback(callback) {
-    this.contextMenuCallback = callback;
   }
 
   /**
@@ -80,6 +50,7 @@ class ViewerManager extends PubSubService {
    */
   destroy() {
     this.unregisterEvents();
+    this.viewer.cleanup();
   }
 
   /**
@@ -124,6 +95,9 @@ class ViewerManager extends PubSubService {
    * @param {Event} event Event triggered by the third-party API
    */
   roiAddedHandler(event) {
+    if (this.readOnly) {
+      return;
+    }
     const roiGraphic = event.detail.payload;
     this.publish(EVENTS.ADDED, roiGraphic);
     this.publish(EVENTS.UPDATED, roiGraphic);
@@ -135,6 +109,9 @@ class ViewerManager extends PubSubService {
    * @param {Event} event Event triggered by the third-party API
    */
   roiModifiedHandler(event) {
+    if (this.readOnly) {
+      return;
+    }
     const roiGraphic = event.detail.payload;
     this.publish(EVENTS.MODIFIED, roiGraphic);
     this.publish(EVENTS.UPDATED, roiGraphic);
@@ -146,6 +123,9 @@ class ViewerManager extends PubSubService {
    * @param {Event} event Event triggered by the third-party API
    */
   roiRemovedHandler(event) {
+    if (this.readOnly) {
+      return;
+    }
     const roiGraphic = event.detail.payload;
     this.publish(EVENTS.REMOVED, roiGraphic);
     this.publish(EVENTS.UPDATED, roiGraphic);
@@ -169,8 +149,11 @@ class ViewerManager extends PubSubService {
    */
   runSilently(callback) {
     this.unregisterEvents();
-    callback();
-    this.registerEvents();
+    try {
+      callback();
+    } finally {
+      this.registerEvents();
+    }
   }
 
   /**
@@ -271,18 +254,6 @@ class ViewerManager extends PubSubService {
    * @returns {void}
    */
   activateDefaultInteractions() {
-    /** Disable browser's native context menu inside the canvas */
-    document.querySelector('.DicomMicroscopyViewer').addEventListener(
-      'contextmenu',
-      event => {
-        event.preventDefault();
-        // comment out when context menu for microscopy is enabled
-        // if (typeof this.contextMenuCallback === 'function') {
-        //   this.contextMenuCallback(event);
-        // }
-      },
-      false
-    );
     const defaultInteractions = [
       [
         'dragPan',
@@ -329,7 +300,8 @@ class ViewerManager extends PubSubService {
       const interaction = interactions.find(
         interaction => interaction[0] === availableInteractionName
       );
-      if (!interaction) {
+      const edit = ['draw', 'modify', 'translate', 'snap'].includes(availableInteractionName);
+      if (!interaction || (this.readOnly && edit)) {
         const deactivateInteractionMethod = interactionsMap[availableInteractionName](false);
         this.viewer[deactivateInteractionMethod]();
       } else {
@@ -340,122 +312,36 @@ class ViewerManager extends PubSubService {
     });
   }
 
-  /**
-   * Accesses the internals of third-party API and returns the OpenLayers Map
-   *
-   * @returns {Object} OpenLayers Map component instance
-   */
-  _getMapView() {
-    const map = this._getMap();
-    return map.getView();
-  }
-
-  _getMap() {
-    const symbols = Object.getOwnPropertySymbols(this.viewer);
-    const _map = symbols.find(s => String(s) === 'Symbol(map)');
-    window['map'] = this.viewer[_map];
-    return this.viewer[_map];
-  }
-
-  /**
-   * Returns the current state for the OpenLayers View
-   *
-   * @returns {Object} Current view state
-   */
-  getViewState() {
-    const view = this._getMapView();
-    return {
-      center: view.getCenter(),
-      resolution: view.getResolution(),
-      zoom: view.getZoom(),
-    };
-  }
-
-  /**
-   * Sets the current state for the OpenLayers View
-   *
-   * @param {Object} viewState View state to be applied
-   */
-  setViewState(viewState) {
-    const view = this._getMapView();
-
-    view.setZoom(viewState.zoom);
-    view.setResolution(viewState.resolution);
-    view.setCenter(viewState.center);
-  }
-
-  setViewStateByExtent(roiAnnotation) {
-    const coordinates = roiAnnotation.getCoordinates();
-
-    if (Array.isArray(coordinates[0]) && !coordinates[2]) {
-      this._jumpToPolyline(coordinates);
-    } else if (Array.isArray(coordinates[0])) {
-      this._jumpToPolygonOrEllipse(coordinates);
-    } else {
-      this._jumpToPoint(coordinates);
+  /** GraphicData and the public view API both use slide coordinates in mm. */
+  setViewStateByExtent({ roiGraphic }) {
+    const { graphicData, graphicType } = roiGraphic.scoord3d;
+    if (graphicType === 'POINT') {
+      this.viewer.setViewState({ center: graphicData.slice(0, 2) });
+      return;
     }
-  }
-
-  _jumpToPoint(coord) {
-    const pyramid = this.viewer[this._pyramid].metadata;
-
-    const mappedCoord = coordinateFormatScoord3d2Geometry(coord, pyramid);
-    const view = this._getMapView();
-
-    view.setCenter(mappedCoord);
-  }
-
-  _jumpToPolyline(coord) {
-    const pyramid = this.viewer[this._pyramid].metadata;
-
-    const mappedCoord = coordinateFormatScoord3d2Geometry(coord, pyramid);
-    const view = this._getMapView();
-
-    const x = mappedCoord[0];
-    const y = mappedCoord[1];
-
-    const xab = (x[0] + y[0]) / 2;
-    const yab = (x[1] + y[1]) / 2;
-    const midpoint = [xab, yab];
-
-    view.setCenter(midpoint);
-  }
-
-  _jumpToPolygonOrEllipse(coordinates) {
-    const pyramid = this.viewer[this._pyramid].metadata;
+    if (!graphicData.length) {
+      return;
+    }
 
     let minX = Infinity;
-    let maxX = -Infinity;
     let minY = Infinity;
+    let maxX = -Infinity;
     let maxY = -Infinity;
-
-    coordinates.forEach(coord => {
-      let mappedCoord = coordinateFormatScoord3d2Geometry(coord, pyramid);
-
-      const [x, y] = mappedCoord;
-      if (x < minX) {
-        minX = x;
-      } else if (x > maxX) {
-        maxX = x;
-      }
-
-      if (y < minY) {
-        minY = y;
-      } else if (y > maxY) {
-        maxY = y;
-      }
-    });
-
-    const width = maxX - minX;
-    const height = maxY - minY;
-
-    minX -= 0.5 * width;
-    maxX += 0.5 * width;
-    minY -= 0.5 * height;
-    maxY += 0.5 * height;
-
-    const map = this._getMap();
-    map.getView().fit([minX, minY, maxX, maxY], map.getSize());
+    for (const [x, y] of graphicData) {
+      minX = Math.min(x, minX);
+      minY = Math.min(y, minY);
+      maxX = Math.max(x, maxX);
+      maxY = Math.max(y, maxY);
+    }
+    const margin = Math.max(maxX - minX, maxY - minY) / 4;
+    if (!margin) {
+      this.viewer.setViewState({ center: [minX, minY] });
+      return;
+    }
+    this.viewer.fitBounds([
+      [minX - margin, minY - margin],
+      [maxX + margin, maxY + margin],
+    ]);
   }
 }
 

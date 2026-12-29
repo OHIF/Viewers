@@ -27,7 +27,7 @@ export default function getCommandsModule({
 
     setLabel: async ({ uid }) => {
       const roiAnnotation = microscopyService.getAnnotation(uid);
-      if (!roiAnnotation) {
+      if (!roiAnnotation || roiAnnotation.readOnly) {
         return;
       }
       const value = await callInputDialog({
@@ -37,7 +37,7 @@ export default function getCommandsModule({
         defaultValue: roiAnnotation.label,
       });
 
-      if (value != null) {
+      if (value != null && microscopyService.getAnnotation(uid) === roiAnnotation) {
         roiAnnotation.setLabel(value);
         microscopyService.triggerRelabel(roiAnnotation);
       }

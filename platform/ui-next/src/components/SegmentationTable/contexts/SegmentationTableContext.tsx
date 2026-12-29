@@ -1,12 +1,17 @@
 import React, { createContext, useContext } from 'react';
 
 export interface SegmentStats {
-  info: string;
+  info?: string;
   namedStats?: Record<string, number | string>;
+  /** The largest bidirectional of the segment, which the header of the card shows. */
+  bidirectional?: unknown;
 }
 
 export interface Segment {
-  color?: string;
+  color?: number[];
+  active?: boolean;
+  cachedStats?: SegmentStats;
+  displayText?: { primary: string[]; secondary: string[] };
   label: string;
   segmentIndex: number;
   visible?: boolean;
@@ -14,6 +19,11 @@ export interface Segment {
 }
 
 export interface Segmentation {
+  /** Access in the pane supplying this row. */
+  editable?: boolean;
+  record?: { Modality?: string };
+  saveState?: { dirty: boolean; saved?: { SOPInstanceUID: string } };
+  canLoad?: boolean;
   segmentationId: string;
   label: string;
   cachedStats: SegmentStats;
@@ -30,11 +40,12 @@ export interface RepresentationStyles {
 }
 
 export interface Representation {
+  readOnly?: boolean;
   active: boolean;
   visible: boolean;
   type: string;
   segments: Record<number, Segment>;
-  styles: RepresentationStyles;
+  styles: Partial<RepresentationStyles>;
 }
 
 export interface ViewportSegmentationInfo {
@@ -53,6 +64,7 @@ export interface SegmentationTableContextType {
   mode: 'collapsed' | 'expanded';
   fillAlpha: number;
   exportOptions?: ExportOption[];
+  removedSegmentations?: { segmentationId: string; label: string }[];
   showConfig: boolean;
   fillAlphaInactive: number;
   outlineWidth: number;

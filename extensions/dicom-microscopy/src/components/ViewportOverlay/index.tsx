@@ -28,7 +28,7 @@ interface OverlayItem {
  * @param {*} extensionManager is used to load the image data.
  * @returns
  */
-export const generateFromConfig = ({ config, overlayData, ...props }) => {
+export const generateFromConfig = ({ overlayData, ...props }) => {
   const {
     topLeft = [],
     topRight = [],

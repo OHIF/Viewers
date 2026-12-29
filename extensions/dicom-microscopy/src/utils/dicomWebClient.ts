@@ -1,36 +1,47 @@
-import { errorHandler, DicomMetadataStore, ohifLog } from '@ohif/core';
+import { errorHandler, DicomMetadataStore, getDisplaySetDataSource, ohifLog } from '@ohif/core';
 import { StaticWadoClient } from '@ohif/extension-default';
 
 const log = ohifLog.getLogger('extensionDicomMicroscopy', 'dicomWebClient');
 
 /**
- * create a DICOMwebClient object to be used by Dicom Microscopy Viewer
- *
- * Referenced the code from `/extensions/default/src/DicomWebDataSource/index.js`
- *
- * @param param0
- * @returns
+ * Give the slide viewer its own client. Its tile requests and metadata must
+ * use the same source, even if the active data source merges several servers.
  */
-export default function getDicomWebClient({ extensionManager, servicesManager }: withAppTypes) {
-  const dataSourceConfig = window.config.dataSources.find(
-    ds => ds.sourceName === extensionManager.activeDataSourceName
-  );
+export default function getMicroscopySource({
+  extensionManager,
+  servicesManager,
+  displaySet,
+}: {
+  extensionManager: AppTypes.ExtensionManager;
+  servicesManager: AppTypes.ServicesManager;
+  displaySet: AppTypes.DisplaySet;
+}) {
+  const dataSource = getDisplaySetDataSource(displaySet, extensionManager);
+  const name = displaySet.dataSourceName || extensionManager.activeDataSourceName;
+  if (!dataSource) {
+    throw new Error(`Microscopy data source "${name}" is unavailable`);
+  }
+  const definition = extensionManager.getDataSourceDefinition?.(name);
+  const local = name === 'dicomlocal' || definition?.namespace?.endsWith('.dicomlocal');
+  const config = { ...definition?.configuration, ...dataSource.getConfig?.() };
+  const { wadoRoot, staticWado, singlepart } = config;
+  if (!local && !wadoRoot) {
+    throw new Error(`Microscopy data source "${name}" has no WADO endpoint`);
+  }
   const { userAuthenticationService } = servicesManager.services;
-
-  const { wadoRoot, staticWado, singlepart } = dataSourceConfig.configuration;
 
   const wadoConfig = {
     url: wadoRoot || '/dicomlocal',
     staticWado,
     singlepart,
-    headers: userAuthenticationService.getAuthorizationHeader(),
+    headers: local ? undefined : userAuthenticationService.getAuthorizationHeader(),
     errorInterceptor: errorHandler.getHTTPErrorHandler(),
   };
 
   const client = new StaticWadoClient(wadoConfig);
   client.wadoURL = wadoConfig.url;
 
-  if (extensionManager.activeDataSourceName === 'dicomlocal') {
+  if (local) {
     /**
      * For local data source, override the retrieveInstanceFrames() method of the
      * dicomweb-client to retrieve image data from memory cached metadata.
@@ -85,5 +96,5 @@ export default function getDicomWebClient({ extensionManager, servicesManager }:
     };
   }
 
-  return client;
+  return { client, config };
 }

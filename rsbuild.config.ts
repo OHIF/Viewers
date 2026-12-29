@@ -13,6 +13,7 @@ import resolveConfig from './.rspack/resolveConfig';
 import InjectServiceWorkerManifestPlugin from './platform/app/.rspack/InjectServiceWorkerManifestPlugin';
 import optionalSplitRulesCopyPattern from './platform/app/.rspack/optionalSplitRulesCopyPattern';
 import fs from 'fs';
+import { createRequire } from 'module';
 import type { IncomingMessage, ServerResponse } from 'http';
 import serveStatic from 'serve-static';
 
@@ -34,6 +35,23 @@ const PROXY_PATH_REWRITE_FROM = process.env.PROXY_PATH_REWRITE_FROM;
 const PROXY_PATH_REWRITE_TO = process.env.PROXY_PATH_REWRITE_TO;
 const IS_COVERAGE = process.env.COVERAGE === 'true';
 const QUICK_BUILD = process.env.QUICK_BUILD === 'true';
+
+// The ITK pipeline of the labelmap interpolation. Cornerstone's worker fetches it
+// at the first interpolation, from a public CDN unless it gets another address.
+// The viewer ships it, so that a site needs no access to that CDN. The version in
+// the path keeps a cached script of an older viewer away from a newer .wasm.
+// The package does not export its package.json: its folder is found by its entry.
+const ITK_PIPELINE_DIR = path.resolve(
+  createRequire(path.join(__dirname, 'extensions/cornerstone/package.json')).resolve(
+    '@itk-wasm/morphological-contour-interpolation'
+  ),
+  '../..'
+);
+const { version: ITK_PIPELINE_VERSION } = JSON.parse(
+  fs.readFileSync(path.join(ITK_PIPELINE_DIR, 'package.json'), 'utf8')
+);
+const INTERPOLATION_PIPELINES_PATH = `itk/morphological-contour-interpolation-${ITK_PIPELINE_VERSION}`;
+
 // Which directories the React Compiler applies to, and the REACT_COMPILER=off
 // diagnostic switch, live in react-compiler.scope.cjs - shared with
 // babel.config.js, eslint.config.mjs and the coverage gate so they cannot drift.
@@ -149,6 +167,7 @@ export default defineConfig(({ env }) => {
         'process.env.NODE_DEBUG': JSON.stringify(process.env.NODE_DEBUG),
         'process.env.DEBUG': JSON.stringify(process.env.DEBUG),
         'process.env.PUBLIC_URL': JSON.stringify(PUBLIC_URL),
+        'process.env.INTERPOLATION_PIPELINES_PATH': JSON.stringify(INTERPOLATION_PIPELINES_PATH),
         'process.env.BUILD_NUM': JSON.stringify(BUILD_NUM),
         'process.env.VERSION_NUMBER': JSON.stringify(VERSION_NUMBER),
         'process.env.DCMJS_VERSION': JSON.stringify(require('./.rspack/dcmjsVersion')),
@@ -336,8 +355,9 @@ export default defineConfig(({ env }) => {
                   publicPath: PUBLIC_URL,
                   // `plugins/` holds the runtime-loaded UMD extension bundles,
                   // resolved through window.config at boot rather than through
-                  // the app graph, so they stay out of the precache.
-                  exclude: [/theme/, /^plugins\//],
+                  // the app graph, so they stay out of the precache. `itk/` is
+                  // fetched at the first interpolation, not by every visitor.
+                  exclude: [/theme/, /^plugins\//, /^itk\//],
                   maximumFileSizeToCacheInBytes: 1024 * 1024 * 50,
                 }),
               ]
@@ -412,6 +432,19 @@ export default defineConfig(({ env }) => {
           to: `${DIST_DIR}/ort`,
           force: true,
         },
+        // The worker reads the plain .wasm, never the .zst beside it. `toType`: the
+        // dots of the version look like a file extension. `minimized` keeps the
+        // minifier away from the script.
+        ...[
+          'dist/pipelines/morphological-contour-interpolation.js',
+          'dist/pipelines/morphological-contour-interpolation.wasm',
+          'LICENSE',
+        ].map(file => ({
+          from: path.join(ITK_PIPELINE_DIR, file),
+          to: INTERPOLATION_PIPELINES_PATH,
+          toType: 'dir',
+          info: { minimized: true },
+        })),
         optionalSplitRulesCopyPattern(DIST_DIR),
         // Copy the public directory except config/ and html-templates/.
         // Enumerated explicitly because CopyRspackPlugin's globOptions.ignore

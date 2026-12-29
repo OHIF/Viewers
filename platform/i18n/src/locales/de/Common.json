@@ -1,4 +1,7 @@
 {
+  "Load": "Laden",
+  "Read only": "Schreibgeschützt",
+  "Segmentation": "Segmentierung",
   "Close": "Schliessen",
   "Image": "Bild",
   "Layout": "Layout",

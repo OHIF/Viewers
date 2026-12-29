@@ -5,11 +5,14 @@
 // the in-tree plugins; the assertions only look at the lines under test.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { cmdAdd, cmdDoctor } from './ohif-plugin.mjs';
+import { HOST_SINGLETON_PACKAGES, cmdAdd, cmdDoctor, packageOf } from './ohif-plugin.mjs';
+
+const require = createRequire(import.meta.url);
 
 function makeCtx(packages) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ohif-plugin-'));
@@ -187,13 +190,165 @@ test('doctor says how an undeclared plugin package was installed', t => {
   );
 
   const lines = captureLog(t, () => cmdDoctor([], ctx));
-  const has = text => assert.ok(lines.some(line => line.includes(text)), `${text}\n---\n${lines.join('\n')}`);
-  has('[warn] ohif-extension-listed (keyword ohif-extension) is installed but not declared — add to "extensions"');
+  const has = text =>
+    assert.ok(
+      lines.some(line => line.includes(text)),
+      `${text}\n---\n${lines.join('\n')}`
+    );
+  has(
+    '[warn] ohif-extension-listed (keyword ohif-extension) is installed but not declared — add to "extensions"'
+  );
   has(
     '[warn] ohif-mode-library (keyword ohif-mode) is installed as a dependency of ohif-mode-host but not ' +
       'declared — ignore this if it is only imported as a library; if it must be registered for ' +
       'ohif-mode-host to work, add to "modes"'
   );
-  has('[warn] ohif-extension-deep (keyword ohif-extension) is installed as an indirect dependency but not declared');
+  has(
+    '[warn] ohif-extension-deep (keyword ohif-extension) is installed as an indirect dependency but not declared'
+  );
   assert.ok(!lines.some(line => line.includes('ohif-mode-host (keyword')), lines.join('\n'));
+});
+
+// A directory plugin gets the host's copy of a shared package for every bare
+// import only if the build aliases it. @ohif/extension-default and
+// @ohif/extension-cornerstone are aliased by their pluginConfig.json entries
+// (getPluginResolveAliases); every other shared package needs a dedupe alias,
+// and doctor's singleton list is those aliases' packages.
+test('the dedupe aliases cover every package the host shares with plugins', () => {
+  const { dedupeAlias } = require('../.rspack/resolveConfig.js');
+  const { hostSharedPackages } = require('../.rspack/pluginExternals.js');
+  const libraries = hostSharedPackages.filter(name => !/^@ohif\/(extension|mode)-/.test(name));
+  for (const name of libraries) {
+    const target = dedupeAlias[`${name}$`];
+    assert.ok(target, `${name} has no dedupe alias in .rspack/resolveConfig.js`);
+    assert.ok(fs.existsSync(target), `${name}$ points at ${target}, which does not exist`);
+    assert.ok(
+      HOST_SINGLETON_PACKAGES.includes(packageOf(name)),
+      `${name} missing from doctor's list`
+    );
+  }
+});
+
+// A directory plugin in its own temporary folder: package.json, the given
+// files, and a node_modules holding a stub of each package in `local`.
+function makeDirectoryPlugin({ name, dependencies, local = [], files = {} }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ohif-plugin-dir-'));
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({
+      name,
+      keywords: ['ohif-extension'],
+      peerDependencies: { '@ohif/core': '>=3.13.0-beta.0 <4' },
+      dependencies,
+    })
+  );
+  for (const pkg of local) {
+    fs.mkdirSync(path.join(dir, 'node_modules', pkg), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'node_modules', pkg, 'package.json'),
+      JSON.stringify({ name: pkg })
+    );
+  }
+  for (const [rel, lines] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), lines.join('\n') + '\n');
+  }
+  return dir;
+}
+
+function doctorLinesFor(t, dir, name) {
+  const ctx = makeCtx([]);
+  fs.writeFileSync(
+    ctx.configPath,
+    JSON.stringify({
+      extensions: [{ packageName: name, directory: dir.split(path.sep).join('/') }],
+    })
+  );
+  return captureLog(t, () => cmdDoctor([], ctx)).filter(line => line.includes(name));
+}
+
+// The template installs React as a devDependency for its tests, and the typed
+// setup installs the host's packages for types: neither is a problem.
+test("doctor accepts a directory plugin's own copies of host packages", t => {
+  const name = 'ohif-extension-own-copies';
+  const dir = makeDirectoryPlugin({
+    name,
+    local: ['react', 'react-dom', '@ohif/core', '@cornerstonejs/core'],
+    files: {
+      'src/index.tsx': [
+        "import React from 'react';",
+        "import { createPortal } from 'react-dom';",
+        "import { jsx } from 'react/jsx-runtime';",
+        "import { utils } from '@ohif/core';",
+        "import type { Types } from '@cornerstonejs/core/types';",
+        "import { type IImage } from '@cornerstonejs/core/types';",
+        "// import { createRoot } from 'react-dom/client';",
+        'export default [React, createPortal, jsx, utils];',
+      ],
+      'src/ohif.d.ts': ["import { Types } from '@cornerstonejs/core/types';"],
+    },
+  });
+
+  const lines = doctorLinesFor(t, dir, name);
+  assert.ok(
+    lines.some(line =>
+      line.startsWith(`[ok]   ${name}: no runtime import in src/ reaches its own react, react-dom`)
+    ),
+    lines.join('\n')
+  );
+  assert.ok(!lines.some(line => line.startsWith('[warn]')), lines.join('\n'));
+});
+
+test("doctor names each subpath import that loads a directory plugin's own copy", t => {
+  const name = 'ohif-extension-subpaths';
+  const dir = makeDirectoryPlugin({
+    name,
+    local: ['react-dom', '@cornerstonejs/core', '@ohif/ui-next'],
+    files: {
+      'src/a.tsx': [
+        "import { createRoot } from 'react-dom/client';",
+        'import {',
+        '  utilities,',
+        "} from '@cornerstonejs/core/utilities';",
+        "export * from '@ohif/ui-next/lib/utils';",
+        "const loaders = () => import('@cornerstonejs/core/loaders');",
+        // No local copy of @cornerstonejs/tools: this resolves to the host's.
+        "import { Enums } from '@cornerstonejs/tools/enums';",
+        'export default [createRoot, utilities, loaders, Enums];',
+      ],
+    },
+  });
+
+  const lines = doctorLinesFor(t, dir, name);
+  const reaches = (line, spec) =>
+    `[warn] ${name}: src/a.tsx:${line} imports "${spec}", which loads the plugin's own ` +
+    `${packageOf(spec)}, not the host's: only the bare "${packageOf(spec)}" resolves to the host's copy`;
+  const expected = [
+    reaches(1, 'react-dom/client'),
+    reaches(2, '@cornerstonejs/core/utilities'),
+    reaches(5, '@ohif/ui-next/lib/utils'),
+    reaches(6, '@cornerstonejs/core/loaders'),
+  ];
+  assert.deepEqual(
+    lines.filter(line => line.startsWith('[warn]')),
+    expected
+  );
+  assert.ok(!lines.some(line => line.includes('no runtime import')), lines.join('\n'));
+});
+
+test("doctor warns about a host package in a directory plugin's dependencies", t => {
+  const name = 'ohif-extension-bundles-react';
+  const dir = makeDirectoryPlugin({
+    name,
+    dependencies: { react: '^19.2.7', 'lodash.debounce': '^4.0.8' },
+  });
+
+  const lines = doctorLinesFor(t, dir, name);
+  assert.ok(
+    lines.includes(
+      `[warn] ${name} lists react in dependencies — host packages belong in peerDependencies ` +
+        '(and in devDependencies when tests or types need them)'
+    ),
+    lines.join('\n')
+  );
 });

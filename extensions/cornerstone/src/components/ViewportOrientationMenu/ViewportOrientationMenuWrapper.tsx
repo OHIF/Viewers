@@ -1,9 +1,9 @@
 import React, { ReactNode } from 'react';
-import { useCustomization, useSystem } from '@ohif/core';
+import { useCustomization } from '@ohif/core';
 import ViewportOrientationMenu from './ViewportOrientationMenu';
 import Viewport3DCompassMenu from './Viewport3DCompassMenu';
 import { useViewportDisplaySets } from '../../hooks/useViewportDisplaySets';
-import { getViewportAdapter } from '../../services/ViewportService/adapter';
+import { VolumeViewport3D, PlanarViewport } from '@cornerstonejs/core';
 
 export function ViewportOrientationMenuWrapper(
   props: withAppTypes<{
@@ -17,26 +17,17 @@ export function ViewportOrientationMenuWrapper(
   }>
 ): ReactNode {
   const { viewportId } = props;
-  const { viewportDisplaySets } = useViewportDisplaySets(viewportId);
-  const { servicesManager } = useSystem();
+  const { viewport, viewportDisplaySets } = useViewportDisplaySets(viewportId);
   const showVolume3DCompass = useCustomization<boolean>('cornerstone.showVolume3DCompass');
 
   if (!viewportDisplaySets.length) {
     return null;
   }
 
-  const viewport = servicesManager.services.cornerstoneViewportService.getCornerstoneViewport(
-    viewportId
-  );
-  if (viewport && getViewportAdapter(viewport).getShape() === 'volume3d') {
+  if (viewport instanceof VolumeViewport3D) {
     // The toolbar evaluator knows the active viewport only, so each viewport hides its own menu here.
     return showVolume3DCompass ? <Viewport3DCompassMenu {...props} /> : null;
   }
 
-  return (
-    <ViewportOrientationMenu
-      {...props}
-      displaySets={viewportDisplaySets}
-    />
-  );
+  return viewport instanceof PlanarViewport ? <ViewportOrientationMenu {...props} /> : null;
 }

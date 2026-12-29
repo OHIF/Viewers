@@ -10,7 +10,7 @@ const configs = {
 
 const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   measurements: '@ohif/extension-cornerstone.panelModule.panelMeasurement',
   thumbnailList: '@ohif/extension-default.panelModule.seriesList',
 };
@@ -55,6 +55,9 @@ function modeFactory({ modeConfiguration }) {
         '@ohif/extension-cornerstone.utilityModule.tools'
       );
 
+      if (!utilityModule) {
+        throw new Error('Basic Dev Viewer requires the Cornerstone tools module.');
+      }
       const { toolNames, Enums } = utilityModule.exports;
 
       const tools = {
@@ -102,12 +105,6 @@ function modeFactory({ modeConfiguration }) {
         'Layout',
         'MoreTools',
       ]);
-    },
-    onModeExit: ({ servicesManager }: withAppTypes) => {
-      const { toolGroupService, uiDialogService, uiModalService } = servicesManager.services;
-      uiDialogService.hideAll();
-      uiModalService.hide();
-      toolGroupService.destroy();
     },
     validationTags: {
       study: [],

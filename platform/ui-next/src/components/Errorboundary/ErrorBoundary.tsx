@@ -152,7 +152,7 @@ const DefaultFallback = ({
   const [showDetails, setShowDetails] = useState(false);
   const { show } = useNotification();
 
-  const title = `${t('Something went wrong')}${!isProduction && ` ${t('in')} ${context}`}.`;
+  const title = `${t('Something went wrong')}${isProduction ? '' : ` ${t('in')} ${context}`}.`;
   const subtitle = t('Sorry, something went wrong there. Try again.');
 
   const { errorTitle, code, firstFilename } = parseErrorStack(error);
@@ -275,10 +275,7 @@ const ErrorBoundary = ({
   // Declared above the effect that calls it: the effect body only runs after
   // render, but a reference that textually precedes its declaration is something
   // the compiler refuses to reason about.
-  const onErrorHandler = (
-    error: ErrorBoundaryError | ErrorEvent,
-    componentStack: string | null
-  ) => {
+  const onErrorHandler = (error: ErrorBoundaryError, componentStack: string | null) => {
     console.debug(`${context} Error Boundary`, error, componentStack, context);
     onError(error, componentStack || '', context);
   };
@@ -290,8 +287,9 @@ const ErrorBoundary = ({
     const handleError = (event: ErrorEvent) => {
       clearTimeout(errorTimeout);
       errorTimeout = setTimeout(() => {
-        setError(event.error);
-        onErrorHandler(event.error, null);
+        const error = event.error instanceof Error ? event.error : new Error(event.message);
+        setError(error);
+        onErrorHandler(error, null);
       }, 100);
     };
 
@@ -299,8 +297,10 @@ const ErrorBoundary = ({
       event.preventDefault();
       clearTimeout(errorTimeout);
       errorTimeout = setTimeout(() => {
-        setError(event.reason || event);
-        onErrorHandler(event.reason || event, null);
+        const error =
+          event.reason instanceof Error ? event.reason : new Error(String(event.reason));
+        setError(error);
+        onErrorHandler(error, null);
       }, 100);
     };
 
@@ -313,7 +313,6 @@ const ErrorBoundary = ({
       window.removeEventListener('unhandledrejection', handleRejection);
     };
   }, []);
-
 
   return (
     <ReactErrorBoundary

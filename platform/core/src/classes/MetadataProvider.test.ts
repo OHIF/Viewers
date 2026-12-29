@@ -10,6 +10,23 @@ beforeEach(() => {
 });
 
 describe('MetadataProvider', () => {
+  it('supports one default across frames without erasing frame-specific metadata', () => {
+    const id = (frame: number, study = 'test') =>
+      `wadors:https://example.invalid/studies/${study}/series/1/instances/1/frames/${frame}?v=1`;
+    metadataProvider.addCustomMetadata(id(1), 'example', 2, { allFrames: true });
+    metadataProvider.addCustomMetadata(id(2), 'example', 0);
+    expect(metadataProvider.get('example', id(2))).toBe(0);
+    expect(metadataProvider.get('example', id(17))).toBe(2);
+    expect(metadataProvider.get('example', id(1, 'other'))).toBeUndefined();
+  });
+
+  it('resolves a registered instance for an image outside the DICOM store', () => {
+    const id = 'dicomfile:missing-seg';
+    const instance = { Modality: 'SEG', SOPInstanceUID: '1.2.3.405' };
+    metadataProvider.addCustomMetadata(id, 'instance', instance);
+    expect(metadataProvider.get('instance', id)).toBe(instance);
+  });
+
   it('uses the WADO frame query parameter as the frame number', () => {
     expect(
       metadataProvider.getUIDsFromImageID(
@@ -183,6 +200,36 @@ describe('MetadataProvider', () => {
         sliceLocation: 0,
         spacingBetweenSlices: 0.6,
       });
+    });
+  });
+
+  describe('the pixel spacing that an image states', () => {
+    const plane = (attributes: Record<string, unknown>) =>
+      metadataProvider.getTagFromInstance('imagePlaneModule', {
+        SOPInstanceUID: 'sop-spacing',
+        imageId: 'wadors:/spacing',
+        Rows: 8,
+        Columns: 8,
+        ...attributes,
+      });
+
+    it('is there for 1 x 1 mm, also when the position is filled in', () => {
+      // Without a position the module says that it has default values. Cornerstone then took 1 x 1
+      // for one of them, and measured in pixels.
+      expect(plane({ PixelSpacing: [1, 1] })).toMatchObject({
+        rowPixelSpacing: 1,
+        usingDefaultValues: true,
+        hasPixelSpacing: true,
+      });
+    });
+
+    it('is not there when the 1 x 1 is filled in', () => {
+      const position = {
+        ImagePositionPatient: [0, 0, 0],
+        ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
+      };
+      expect(plane(position)).toMatchObject({ rowPixelSpacing: 1, hasPixelSpacing: false });
+      expect(plane({ ...position, PixelSpacing: [] })).toMatchObject({ hasPixelSpacing: false });
     });
   });
 

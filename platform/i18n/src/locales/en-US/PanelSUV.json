@@ -6,5 +6,8 @@
   "Half Life": "Half Life",
   "Injection Time": "Injection Time",
   "Acquisition Time": "Acquisition Time",
-  "Reload Data": "Reload Data"
+  "Reload Data": "Reload Data",
+  "Series Time": "Series Time",
+  "SUV unavailable. PET values are in the original units.": "SUV unavailable. PET values are in the original units.",
+  "Some PET images are on another SUV scale. Reload the data to use one scale.": "Some PET images are on another SUV scale. Reload the data to use one scale."
 }

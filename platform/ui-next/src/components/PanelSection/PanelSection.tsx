@@ -15,6 +15,7 @@ interface PanelSectionProps {
 }
 
 interface PanelSectionHeaderProps {
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
   children: React.ReactNode;
   className?: string;
   showChevron?: boolean;
@@ -47,8 +48,9 @@ export const PanelSection: React.FC<PanelSectionProps> & {
   );
 };
 
-PanelSection.Header = ({ children, className }) => (
+PanelSection.Header = ({ children, className, onClick }) => (
   <AccordionTrigger
+    onClick={onClick}
     className={cn(
       'bg-popover hover:bg-accent text-muted-foreground',
       'my-0.5 flex h-7 w-full items-center justify-between rounded py-2 pr-1 pl-2.5 text-[13px]',

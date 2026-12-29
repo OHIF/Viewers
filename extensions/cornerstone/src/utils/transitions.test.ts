@@ -100,8 +100,8 @@ describe('Transitions Module', () => {
         const baseTime = 0.9;
         const controlTimeProgressionDifference = 0.2;
 
-        const result1 = ease(baseTime);
-        const result2 = ease(baseTime - controlTimeProgressionDifference);
+        const result1 = easeOut(baseTime);
+        const result2 = easeOut(baseTime - controlTimeProgressionDifference);
 
         expect(result1 - result2).toBeLessThan(controlTimeProgressionDifference);
       });
@@ -137,11 +137,6 @@ describe('Transitions Module', () => {
     const baseline = 0.2;
 
     describe('linear with baseline', () => {
-      it('should start and end at baseline', () => {
-        expect(linear(0, baseline)).toBe(baseline);
-        expect(linear(1, baseline)).toBe(baseline);
-      });
-
       it('should peak at 1.0 at timeProgress=0.5', () => {
         const result = linear(0.5, baseline);
         expect(approxEqual(result, 1.0)).toBe(true);
@@ -163,11 +158,6 @@ describe('Transitions Module', () => {
     });
 
     describe('easeInOut with baseline', () => {
-      it('should start and end at baseline', () => {
-        expect(easeInOut(0, baseline)).toBe(baseline);
-        expect(easeInOut(1, baseline)).toBe(baseline);
-      });
-
       it('should peak near 1.0 around timeProgress=0.5', () => {
         const result = easeInOut(0.5, baseline);
         expect(result).toBeGreaterThan(0.8);

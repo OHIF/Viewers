@@ -1,7 +1,5 @@
 import type { WindowLevelPreset } from '../types/WindowLevel';
 
-type PresetEntry = WindowLevelPreset & { id?: string };
-
 /**
  * Finds the window level preset that a hotkey asks for.
  *
@@ -17,10 +15,10 @@ type PresetEntry = WindowLevelPreset & { id?: string };
  *   for example when a customization has fewer presets than there are hotkeys
  */
 export function findWindowLevelPreset(
-  presets: PresetEntry[] | Record<string, PresetEntry> | undefined,
+  presets: WindowLevelPreset[] | Record<string, WindowLevelPreset> | undefined,
   presetName?: string,
   presetIndex?: number
-): PresetEntry | undefined {
+): WindowLevelPreset | undefined {
   if (!presets) {
     return undefined;
   }

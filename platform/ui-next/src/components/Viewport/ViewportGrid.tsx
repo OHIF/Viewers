@@ -4,7 +4,7 @@ import React from 'react';
  * A minimal top-level container that organizes multiple <ViewportPane>
  * children in a grid. Typically driven by a layout config.
  */
-function ViewportGrid({ numRows, numCols, layoutType, children }) {
+function ViewportGrid({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-cy="viewport-grid"

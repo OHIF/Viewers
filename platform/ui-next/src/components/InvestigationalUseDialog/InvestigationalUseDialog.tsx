@@ -13,6 +13,8 @@ const InvestigationalUseDialog = ({
   dialogConfiguration = {
     option: showDialogOption.AlwaysShowDialog,
   },
+}: {
+  dialogConfiguration?: { option: `${showDialogOption}`; days?: number };
 }) => {
   const { option, days } = dialogConfiguration;
   const [isHidden, setIsHidden] = useState(true);
@@ -92,7 +94,5 @@ const InvestigationalUseDialog = ({
     </div>
   );
 };
-
-
 
 export default InvestigationalUseDialog;

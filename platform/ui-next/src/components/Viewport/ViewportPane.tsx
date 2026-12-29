@@ -13,8 +13,17 @@ function ViewportPane({
   isActive,
   onDrop,
   onDoubleClick,
-  onInteraction = () => {},
+  onInteraction,
   acceptDropsFor,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  customStyle?: React.CSSProperties;
+  isActive: boolean;
+  onDrop?: (item: unknown) => void;
+  onDoubleClick?: React.MouseEventHandler;
+  onInteraction?: (event?: React.SyntheticEvent) => void;
+  acceptDropsFor: string | string[];
 }) {
   // A ref, not a render-scoped variable: refHandler runs after render, so
   // assigning a plain local there mutates a binding the render has already
@@ -25,7 +34,7 @@ function ViewportPane({
     accept: acceptDropsFor,
     drop: (droppedItem, monitor) => {
       if (monitor.canDrop() && monitor.isOver() && onDrop) {
-        onInteraction();
+        onInteraction?.();
         onDrop(droppedItem);
       }
     },
@@ -41,7 +50,7 @@ function ViewportPane({
 
   const onInteractionHandler = event => {
     focus();
-    onInteraction(event);
+    onInteraction?.(event);
   };
 
   const refHandler = element => {

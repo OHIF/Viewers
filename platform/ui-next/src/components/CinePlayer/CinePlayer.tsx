@@ -1,5 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import debounce from 'lodash.debounce';
+import React, { useState } from 'react';
 
 import { Icons } from '@ohif/ui-next';
 import { Popover, PopoverContent, PopoverTrigger } from '../Popover/Popover';
@@ -16,7 +15,7 @@ export type CinePlayerProps = {
   onFrameRateChange: (value: number) => void;
   onPlayPauseChange: (value: boolean) => void;
   onClose: () => void;
-  updateDynamicInfo?: (info: any) => void;
+  updateDynamicInfo?: (info: NonNullable<CinePlayerProps['dynamicInfo']>) => void;
   dynamicInfo?: {
     dimensionGroupNumber: number;
     numDimensionGroups: number;
@@ -30,48 +29,39 @@ const CinePlayer: React.FC<CinePlayerProps> = ({
   minFrameRate = 1,
   maxFrameRate = 90,
   stepFrameRate = 1,
-  frameRate: defaultFrameRate = 24,
+  frameRate = 24,
   onFrameRateChange = () => {},
   onPlayPauseChange = () => {},
   onClose = () => {},
-  dynamicInfo = {},
+  dynamicInfo,
   updateDynamicInfo,
 }) => {
   const isDynamic = !!dynamicInfo?.numDimensionGroups;
-  const [frameRate, setFrameRate] = useState(defaultFrameRate);
   const [popoverOpen, setPopoverOpen] = useState(false);
-  // Plain call: the React Compiler caches the debounced wrapper keyed on
-  // onFrameRateChange — the same invalidation the old useCallback deps gave it.
-  const debouncedSetFrameRate = debounce(onFrameRateChange, 100);
-
   const getPlayPauseIconName = () => (isPlaying ? 'icon-pause' : 'icon-play');
 
-  const handleSetFrameRate = (frameRate: number) => {
-    if (frameRate < minFrameRate || frameRate > maxFrameRate) {
-      return;
+  // Rate and playback share the same service snapshot. A delayed callback
+  // could reapply an old rate after the source changes or the player closes.
+  function handleSetFrameRate(rate: number) {
+    if (
+      Number.isFinite(rate) &&
+      rate >= minFrameRate &&
+      rate <= maxFrameRate &&
+      rate !== frameRate
+    ) {
+      onFrameRateChange(rate);
     }
-    setFrameRate(frameRate);
-    debouncedSetFrameRate(frameRate);
-  };
+  }
 
-  useEffect(() => {
-    setFrameRate(defaultFrameRate);
-  }, [defaultFrameRate]);
-
-  const handleDimensionGroupNumberChange = useCallback(
-    (newGroupNumber: number) => {
-      if (isDynamic && dynamicInfo) {
-        updateDynamicInfo?.({
-          ...dynamicInfo,
-          dimensionGroupNumber: newGroupNumber,
-        });
-      }
-    },
-    [isDynamic, dynamicInfo, updateDynamicInfo]
-  );
+  function handleDimensionGroupNumberChange(dimensionGroupNumber: number) {
+    if (dynamicInfo) {
+      updateDynamicInfo?.({ ...dynamicInfo, dimensionGroupNumber });
+    }
+  }
 
   return (
     <div
+      data-cy="cine-player"
       className={`pointer-events-none absolute top-10 left-1/2 z-50 -translate-x-1/2 ${className}`}
     >
       <div

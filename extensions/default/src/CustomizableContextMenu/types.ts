@@ -44,6 +44,8 @@ export type UIMenuItem = {
  * value for the menu.
  */
 export interface MenuItem {
+  actionType?: string;
+  action?: UIMenuItem['action'];
   id?: string;
   /**
    * The customization type is used to apply preset values to this item
@@ -95,7 +97,7 @@ export interface Menu {
   inheritsFrom?: string;
 
   // Choose whether this menu applies.
-  selector?: Types.Predicate;
+  selector?: (props: SelectorProps) => boolean;
 
   items: MenuItem[];
 }
@@ -111,7 +113,8 @@ export type Point = {
  * and selector props used to decide the menu.
  */
 export type ContextMenuProps = {
-  event?: EventTarget;
+  subMenu?: string;
+  event?: Event;
   menuCustomizationId?: string;
   menuId: string;
   element?: HTMLElement;

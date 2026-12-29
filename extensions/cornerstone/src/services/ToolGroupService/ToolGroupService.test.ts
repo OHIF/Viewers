@@ -1,15 +1,16 @@
 import { eventTarget } from '@cornerstonejs/core';
-import { Enums, OrientationControllerTool, ToolGroupManager } from '@cornerstonejs/tools';
+import {
+  addTool,
+  annotation,
+  Enums,
+  LengthTool,
+  OrientationControllerTool,
+  SegmentBidirectionalTool,
+  ToolGroupManager,
+} from '@cornerstonejs/tools';
 
+import { markOutdated } from '../../utils/outdatedBidirectionals';
 import ToolGroupService from './ToolGroupService';
-
-jest.mock('@cornerstonejs/tools', () => ({
-  ...jest.requireActual('@cornerstonejs/tools'),
-  ToolGroupManager: {
-    destroy: jest.fn(),
-    getAllToolGroups: jest.fn(() => []),
-  },
-}));
 
 const createService = () =>
   new ToolGroupService({
@@ -17,7 +18,7 @@ const createService = () =>
       cornerstoneViewportService: {},
       viewportGridService: {},
       uiNotificationService: {},
-      customizationService: {},
+      customizationService: { getCustomization: jest.fn() },
     },
   } as unknown as AppTypes.ServicesManager);
 
@@ -48,8 +49,6 @@ describe('ToolGroupService tool activation across modes', () => {
 
     activatePrimaryTool('SphereBrush');
 
-    // Once, not twice: the constructor already registered the listener, and entering
-    // the first mode must not add a second copy.
     expect(onPrimary).toHaveBeenCalledTimes(1);
     expect(onPrimary).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'SphereBrush' }));
   });
@@ -83,26 +82,128 @@ describe('ToolGroupService tool activation across modes', () => {
   });
 });
 
-it('disables the orientation cube before it destroys the tool groups', () => {
-  const calls: string[] = [];
-  const createToolGroup = (id: string, tools: string[]) => ({
-    hasTool: (toolName: string) => tools.includes(toolName),
-    getToolInstance: (toolName: string) => ({
-      onSetToolDisabled: () => calls.push(`${id}: ${toolName}`),
-    }),
+describe('the text of the line of a segment on the image', () => {
+  const { toolName } = SegmentBidirectionalTool;
+  const siteLines = () => ['Site 10'];
+  let service: ToolGroupService;
+  let data: Record<string, unknown>;
+  const configurationOf = (name: string) =>
+    ToolGroupManager.getToolGroup('reading').getToolInstance(name).configuration;
+  const text = () => configurationOf(toolName).getTextLines(data, 'imageId:a');
+  const line = (configuration = {}) => ({ toolName, configuration }) as never;
+
+  beforeAll(() => [SegmentBidirectionalTool, LengthTool].forEach(tool => addTool(tool)));
+  beforeEach(() => {
+    service = createService();
+    annotation.state.addAnnotation({
+      annotationUID: 'line',
+      metadata: { toolName, FrameOfReferenceUID: 'FOR' },
+      data: {
+        handles: { points: [[1, 2, 3]] },
+        cachedStats: { 'imageId:a': { length: 10, width: 5, unit: 'mm' } },
+      },
+    } as never);
+    const record = annotation.state.getAnnotation('line');
+    data = record.data;
+    markOutdated([record]);
   });
-  const { toolName } = OrientationControllerTool;
-  jest
-    .mocked(ToolGroupManager.getAllToolGroups)
-    .mockReturnValueOnce([
-      createToolGroup('default', ['Zoom']),
-      createToolGroup('volume3d', ['Zoom', toolName]),
-    ] as unknown as ReturnType<typeof ToolGroupManager.getAllToolGroups>);
-  jest.mocked(ToolGroupManager.destroy).mockImplementationOnce(() => {
-    calls.push('destroy');
+  afterEach(() => {
+    service.destroy();
+    ToolGroupManager.destroy();
+    annotation.state.removeAllAnnotations();
   });
 
-  createService().destroy();
+  it('says after the numbers of the tool that the segment changed', () => {
+    service.createToolGroupAndAddTools('reading', { passive: [line()] });
+    expect(text()).toEqual([
+      expect.stringMatching(/^L: 10/),
+      expect.stringMatching(/^W: 5/),
+      'Segment changed',
+    ]);
+  });
 
-  expect(calls).toEqual([`volume3d: ${toolName}`, 'destroy']);
+  it('says it after the text of a site, and leaves the other tools alone', () => {
+    const group = service.createToolGroup('reading');
+    const read = jest.spyOn(group, 'getToolConfiguration');
+    service.addToolsToToolGroup('reading', {
+      active: [
+        { toolName: LengthTool.toolName, configuration: { getTextLines: siteLines } as never },
+      ],
+      passive: [line({ getTextLines: siteLines })],
+    });
+    expect(text()).toEqual(['Site 10', 'Segment changed']);
+    expect(configurationOf(LengthTool.toolName).getTextLines).toBe(siteLines);
+    expect(read.mock.calls).toEqual([[toolName, 'getTextLines']]);
+  });
+
+  it('says it once when the tool is added again, and renders nothing for that', () => {
+    const group = service.createToolGroup('reading');
+    const set = jest.spyOn(group, 'setToolConfiguration');
+    // Cornerstone takes the second of these: the tool had no mode yet.
+    service.addToolsToToolGroup('reading', {
+      active: [line()],
+      passive: [line({ getTextLines: siteLines })],
+    });
+    expect(text()).toEqual(['Site 10', 'Segment changed']);
+    service.addToolsToToolGroup('reading', { passive: [line()] });
+    service.addToolsToToolGroup('reading', { passive: [{ toolName: LengthTool.toolName }] });
+    expect(text()).toEqual(['Site 10', 'Segment changed']);
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing of a group without the tool', () => {
+    const group = service.createToolGroup('reading');
+    const read = jest.spyOn(group, 'getToolConfiguration');
+    service.addToolsToToolGroup('reading', { passive: [{ toolName: LengthTool.toolName }] });
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('mode ownership', () => {
+  let service: ToolGroupService;
+
+  beforeEach(() => {
+    service = createService();
+  });
+
+  afterEach(() => {
+    service.destroy();
+    ToolGroupManager.destroy();
+  });
+
+  it('starts listening on mode entry and never subscribes twice', () => {
+    const onPrimary = jest.fn();
+    service.subscribe(service.EVENTS.PRIMARY_TOOL_ACTIVATED, onPrimary);
+    activatePrimaryTool('Length');
+    expect(onPrimary).not.toHaveBeenCalled();
+    service.onModeEnter();
+    service.onModeEnter();
+    activatePrimaryTool('Length');
+    expect(onPrimary).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Cornerstone disable owned tools once, leaving independent groups alone', () => {
+    const preview = ToolGroupManager.createToolGroup('preview');
+    const group = service.createToolGroup('volume3d');
+    const onSetToolDisabled = jest.fn();
+    Object.assign(group.getToolInstances(), {
+      [OrientationControllerTool.toolName]: { mode: Enums.ToolModes.Enabled, onSetToolDisabled },
+    });
+
+    service.onModeExit();
+    expect(onSetToolDisabled).toHaveBeenCalledTimes(1);
+    expect(ToolGroupManager.getToolGroup('volume3d')).toBeUndefined();
+    expect(ToolGroupManager.getToolGroup('preview')).toBe(preview);
+    expect(service.getToolGroupIds()).toEqual([]);
+  });
+
+  it('a group recreated with the same id starts with no stale bindings', () => {
+    service.createToolGroup('reading');
+    service.setToolBindings('reading', 'WindowLevel', [
+      { mouseButton: Enums.MouseBindings.Primary },
+    ]);
+    service.destroyToolGroup('reading');
+    service.createToolGroup('reading');
+    expect(service.getToolBindings('reading', 'WindowLevel')).toBeUndefined();
+  });
 });

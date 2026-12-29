@@ -1,14 +1,23 @@
 import { vec3 } from 'gl-matrix';
 
-/**
- * Given an array of imageIds, sort them based on their imagePositionPatient, and
- * also returns the spacing between images and the origin of the reference image
- *
- * @param imageIds - array of imageIds
- * @param scanAxisNormal - [x, y, z] array or gl-matrix vec3
- *
- * @returns The sortedImageIds, zSpacing, and origin of the first image in the series.
- */
+/** A partial list cannot be projected or used to infer missing slices. */
+export function hasImagePositions(instances: readonly Record<string, unknown>[]): boolean {
+  return (
+    instances.length > 0 &&
+    instances.every(
+      ({ ImagePositionPatient: position }) =>
+        Array.isArray(position) &&
+        position.length === 3 &&
+        position.every(
+          value =>
+            Number.isFinite(value) ||
+            (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
+        )
+    )
+  );
+}
+
+/** Return slices in ascending position order, preserving the catalog list. */
 export default function sortInstances(instances: Array<any>) {
   // Return if only one instance e.g., multiframe
   if (instances.length <= 1) {
@@ -18,7 +27,7 @@ export default function sortInstances(instances: Array<any>) {
   const { ImagePositionPatient: referenceImagePositionPatient, ImageOrientationPatient } =
     instances[Math.floor(instances.length / 2)]; // this prevents getting scout image as test image
 
-  if (!referenceImagePositionPatient || !ImageOrientationPatient) {
+  if (!ImageOrientationPatient || !hasImagePositions(instances)) {
     return instances;
   }
 
@@ -34,13 +43,6 @@ export default function sortInstances(instances: Array<any>) {
   );
 
   const scanAxisNormal = vec3.cross(vec3.create(), rowCosineVec, colCosineVec);
-
-  const refIppVec = vec3.set(
-    vec3.create(),
-    referenceImagePositionPatient[0],
-    referenceImagePositionPatient[1],
-    referenceImagePositionPatient[2]
-  );
 
   const distanceInstancePairs = instances.map(instance => {
     const imagePositionPatient = instance.ImagePositionPatient;

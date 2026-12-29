@@ -8,15 +8,12 @@ interface OpacityMenuProps {
 }
 
 function OpacityMenu({ viewportId, className }: OpacityMenuProps) {
-  const { backgroundDisplaySet, foregroundDisplaySets } = useViewportDisplaySets(viewportId, {
-    includeForeground: true,
-    includeBackground: true,
-  });
-  const { opacityLinear, setOpacityLinear } = useViewportRendering(viewportId, {
-    displaySetInstanceUID: foregroundDisplaySets[0].displaySetInstanceUID,
+  const { backgroundDisplaySet, foregroundDisplaySets } = useViewportDisplaySets(viewportId);
+  const { opacity, setOpacity } = useViewportRendering(viewportId, {
+    displaySetInstanceUID: foregroundDisplaySets[0]?.displaySetInstanceUID,
   });
 
-  const opacityValue = opacityLinear !== undefined ? opacityLinear : 0;
+  const opacityValue = opacity !== undefined ? opacity : 0;
   const backgroundModality = backgroundDisplaySet?.Modality || '';
   const foregroundModality = foregroundDisplaySets[0]?.Modality || '';
 
@@ -32,7 +29,7 @@ function OpacityMenu({ viewportId, className }: OpacityMenuProps) {
             value={opacityValue}
             onChange={(val: number | [number, number]) => {
               if (typeof val === 'number') {
-                setOpacityLinear(val);
+                setOpacity(val);
               }
             }}
             min={0}

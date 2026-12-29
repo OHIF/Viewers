@@ -1,4 +1,5 @@
-import { DicomMetadataStore, IWebApiDataSource } from '@ohif/core';
+import { DicomMetadataStore, IWebApiDataSource, derivedDisplaySets } from '@ohif/core';
+import { checkDataSourceSession, dataSourceSignal } from '../dataSourceSession';
 import get from 'lodash.get';
 import uniqBy from 'lodash.uniqby';
 import {
@@ -6,9 +7,51 @@ import {
   CallForAllDataSourcesAsyncOptions,
   CallForAllDataSourcesOptions,
   CallForDefaultDataSourceOptions,
-  CallByRetrieveAETitleOptions,
+  CallForSeriesOptions,
   MergeMap,
 } from './types';
+
+type SeriesRef = { StudyInstanceUID?: string; SeriesInstanceUID?: string };
+
+/** A series that a data source has not delivered yet: `start` delivers its instances. */
+type SeriesRequest = {
+  metadata?: SeriesRef;
+  instancesInStore?: boolean;
+  start: () => Promise<unknown>;
+};
+type SeriesOptions = {
+  returnPromises?: boolean;
+  madeInClient?: boolean;
+  signal?: AbortSignal;
+  deferSeriesMetadata?: boolean;
+};
+
+const isSeriesRequest = (value: unknown): value is SeriesRequest =>
+  typeof (value as SeriesRequest | undefined)?.start === 'function';
+
+/** The data source of a series, as `dataSourceName` of its `DicomMetadataStore` series. */
+const getSeriesOwner = ({ StudyInstanceUID, SeriesInstanceUID }: SeriesRef = {}) =>
+  (
+    DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID) as
+      | { dataSourceName?: string }
+      | undefined
+  )?.dataSourceName;
+
+/**
+ * Records `sourceName` as the data source of a series that has none yet. The value is
+ * not DICOM data, so the DICOM `RetrieveAETitle` (0008,0054) keeps its own meaning.
+ */
+const recordSeriesDataSource = (
+  { StudyInstanceUID, SeriesInstanceUID }: SeriesRef = {},
+  sourceName: string
+) => {
+  const series = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID) as
+    | { dataSourceName?: string }
+    | undefined;
+  if (series && !series.dataSourceName) {
+    series.dataSourceName = sourceName;
+  }
+};
 
 export const mergeMap: MergeMap = {
   'query.studies.search': {
@@ -18,30 +61,6 @@ export const mergeMap: MergeMap = {
   'query.series.search': {
     mergeKey: 'seriesInstanceUid',
     tagFunc: x => x,
-  },
-  /**
-   * Records the data source of each series in the `DicomMetadataStore` series, as
-   * `dataSourceName`. The first source in the configured order keeps the series: its
-   * `{ metadata, start }` entry stays, and the entries of the later sources are removed, so
-   * the instances of the series load from that source only. The value is not DICOM data,
-   * so the DICOM `RetrieveAETitle` (0008,0054) keeps its own meaning.
-   *
-   * With lazy load, a source gives `{ metadata, start }[]`. Without lazy load, it gives
-   * an object keyed by SeriesInstanceUID.
-   */
-  'retrieve.series.metadata': {
-    mergeKey: 'metadata.SeriesInstanceUID',
-    tagFunc: (results, sourceName) => {
-      const list: any[] = Array.isArray(results) ? results : Object.values(results ?? {});
-      for (const result of list) {
-        const { StudyInstanceUID, SeriesInstanceUID } = result?.metadata ?? result ?? {};
-        const series = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
-        if (series && !series.dataSourceName) {
-          series.dataSourceName = sourceName;
-        }
-      }
-      return results;
-    },
   },
 };
 
@@ -98,7 +117,10 @@ export const callForAllDataSourcesAsync = async ({
 
     if (result.status === 'fulfilled') {
       const taggedData = tagFunc(result.value, sourceName);
-      mergedData.push(taggedData);
+      // A source that answers with nothing adds nothing.
+      if (taggedData !== undefined && taggedData !== null) {
+        mergedData.push(taggedData);
+      }
     } else {
       console.warn(`[MergeDataSource] ${path} from '${sourceName}' failed:`, result.reason);
     }
@@ -113,6 +135,112 @@ export const callForAllDataSourcesAsync = async ({
   }
 
   return results;
+};
+
+/**
+ * The `retrieve.series.metadata` of the merge: the series of a study from all its data
+ * sources, each series from one data source.
+ *
+ * Members defer summaries as well as instances. Otherwise a losing source can overwrite
+ * a selected series' metadata or trigger subscribers before the owner is known.
+ * Previously delivered series (including local files already in the store) keep their
+ * owner. For new series the default source wins, then the configured member order.
+ * A legacy source that delivers eagerly can still identify its own stored series.
+ *
+ * With `returnPromises: true`, the answer is the kept requests. Otherwise the merge starts
+ * each kept request once, and gives the summaries of the series once they are delivered.
+ */
+export const retrieveSeriesMetadata = async ({
+  args,
+  extensionManager,
+  dataSourceNames,
+  defaultDataSourceName,
+}: Omit<CallForAllDataSourcesOptions, 'path'>) => {
+  const [options] = args as [SeriesOptions | undefined];
+  const session = dataSourceSignal();
+  const sourceNames = getOrderedSourceNames(
+    extensionManager,
+    dataSourceNames,
+    defaultDataSourceName
+  );
+  const answers = await Promise.allSettled(
+    sourceNames.map(async sourceName => {
+      const [dataSource] = extensionManager.getDataSources(sourceName);
+      return dataSource.retrieve.series.metadata({
+        ...options,
+        returnPromises: true,
+        deferSeriesMetadata: true,
+      });
+    })
+  );
+
+  checkDataSourceSession(session);
+  if (options?.signal) {
+    checkDataSourceSession(options.signal);
+  }
+
+  // The requests of each series, in the configured order of their data sources.
+  const candidates = new Map<unknown, { sourceName: string; request: SeriesRequest }[]>();
+  const delivered: SeriesRef[] = [];
+  answers.forEach((answer, index) => {
+    const sourceName = sourceNames[index];
+    if (answer.status === 'rejected') {
+      console.warn(
+        `[MergeDataSource] retrieve.series.metadata from '${sourceName}' failed:`,
+        answer.reason
+      );
+      return;
+    }
+    const { value } = answer;
+    const items: unknown[] = Array.isArray(value)
+      ? value
+      : value && typeof value === 'object'
+        ? Object.values(value)
+        : [];
+    for (const item of items) {
+      if (isSeriesRequest(item)) {
+        const key = item.metadata?.SeriesInstanceUID ?? item;
+        candidates.set(key, [...(candidates.get(key) ?? []), { sourceName, request: item }]);
+      } else if (item && typeof item === 'object') {
+        const summary = ((item as { metadata?: SeriesRef }).metadata ?? item) as SeriesRef;
+        recordSeriesDataSource(summary, sourceName);
+        delivered.push(summary);
+      }
+    }
+  });
+
+  const requests: SeriesRequest[] = [];
+  const summaries: (SeriesRef & { dataSourceName: string })[] = [];
+  for (const list of candidates.values()) {
+    const owner = getSeriesOwner(list[0].request.metadata);
+    const selected = owner
+      ? list.find(candidate => candidate.sourceName === owner)
+      : (list.find(({ request }) => request.instancesInStore) ?? list[0]);
+    if (!selected) {
+      // Do not mix a new server's instances with the original owner's study.
+      continue;
+    }
+    const { request, sourceName } = selected;
+    requests.push(request);
+    if (request.metadata?.StudyInstanceUID && request.metadata.SeriesInstanceUID) {
+      summaries.push({ ...request.metadata, dataSourceName: sourceName });
+    }
+  }
+  if (summaries.length && !options?.deferSeriesMetadata) {
+    DicomMetadataStore.addSeriesMetadata(summaries, options?.madeInClient);
+  }
+
+  if (options?.returnPromises) {
+    return requests;
+  }
+
+  const starts = await Promise.allSettled(requests.map(async request => request.start()));
+  starts.forEach(start => {
+    if (start.status === 'rejected') {
+      console.warn('[MergeDataSource] a series could not be delivered:', start.reason);
+    }
+  });
+  return [...requests.map(({ metadata }) => metadata), ...delivered];
 };
 
 /**
@@ -161,34 +289,35 @@ export const callForDefaultDataSource = ({
 };
 
 /**
- * Calls the data source that holds the series of the first argument: the
- * `dataSourceName` of the `DicomMetadataStore` series (see the
- * `retrieve.series.metadata` entry of `mergeMap`). The first argument is a display set,
- * an instance, or an object with an `instance` (as for `getImageIdsForInstance` and
- * `retrieve.prefetchInstanceFrames`). A series with no `dataSourceName`, or with a name
- * that is not a data source, uses the default data source. The DICOM `RetrieveAETitle`
- * does not select the data source. A data source that does not implement `path` returns
- * `undefined`.
- * @typedef {Object} CallByRetrieveAETitleOptions
- * @property {string} path - The path of the method to call on the data source.
- * @property {any[]} args - The arguments to pass to the method.
- * @property {string} defaultDataSourceName - The name of the default data source.
- * @property {ExtensionManager} extensionManager - The extension manager.
+ * The data source that holds the series of `arg`: the `dataSourceName` of the
+ * `DicomMetadataStore` series (see `retrieveSeriesMetadata`). `arg` is a display set, an
+ * instance, or an object with an `instance`. Only a series of no known data source, or no
+ * series, has the default data source. A series whose data source is not one of the app
+ * has none: the default can be another server. The DICOM `RetrieveAETitle` does not select
+ * the data source.
  */
-export const callByRetrieveAETitle = ({
-  path,
-  args,
-  defaultDataSourceName,
-  extensionManager,
-}: CallByRetrieveAETitleOptions) => {
-  type SeriesRef = { StudyInstanceUID?: string; SeriesInstanceUID?: string };
-  const [arg] = args as [(SeriesRef & { instance?: SeriesRef }) | undefined];
-  const { StudyInstanceUID, SeriesInstanceUID } = arg?.instance ?? arg ?? {};
-  const series = DicomMetadataStore.getSeries(StudyInstanceUID, SeriesInstanceUID);
-  const [dataSource] =
-    (series?.dataSourceName && extensionManager.getDataSources(series.dataSourceName)) ||
-    extensionManager.getDataSources(defaultDataSourceName);
-  return get(dataSource, path)?.apply(dataSource, args);
+const getSeriesDataSource = (
+  arg: unknown,
+  { defaultDataSourceName, extensionManager }: Omit<CallForSeriesOptions, 'path' | 'args'>
+) => {
+  const ref = arg as (SeriesRef & { instance?: SeriesRef }) | undefined;
+  const owner = getSeriesOwner(ref?.instance ?? ref ?? {});
+  return extensionManager.getDataSources(owner || defaultDataSourceName)?.[0];
+};
+
+/**
+ * Calls the data source that holds the series of the first argument (see
+ * `getSeriesDataSource`), as for `getImageIdsForInstance`, `retrieve.directURL` or
+ * `retrieve.getGetThumbnailSrc`. The method runs on the object that holds it, as
+ * `dataSource.retrieve.directURL(params)` does: the DICOMweb thumbnail getter reads the
+ * other `retrieve` methods from `this`. When that data source is not there, or does not
+ * implement `path`, it returns `undefined`; no other data source is asked.
+ */
+export const callForSeries = ({ path, args, ...options }: CallForSeriesOptions) => {
+  const dataSource = getSeriesDataSource(args[0], options);
+  const dot = path.lastIndexOf('.');
+  const holder = dot === -1 ? dataSource : get(dataSource, path.slice(0, dot));
+  return holder?.[path.slice(dot + 1)]?.apply(holder, args);
 };
 
 function createMergeDataSourceApi(
@@ -200,8 +329,11 @@ function createMergeDataSourceApi(
   const { dataSourceNames, defaultDataSourceName } = seriesMerge;
 
   const implementation = {
+    // Waits for every data source: the DICOM JSON and proxy data sources fetch their
+    // configuration here. A data source that fails does not stop the others.
     initialize: (...args: unknown[]) =>
-      callForAllDataSources({
+      callForAllDataSourcesAsync({
+        mergeMap,
         path: 'initialize',
         args,
         extensionManager,
@@ -243,63 +375,94 @@ function createMergeDataSourceApi(
           }),
       },
     },
+    // The thumbnail getter, the URLs and the DICOMweb client of an instance come from the
+    // data source of its series. When that data source has none, there is none: a local
+    // or DICOM JSON data source has no thumbnail getter and no client.
     retrieve: {
       getGetThumbnailSrc: (...args: unknown[]) =>
-        callForDefaultDataSource({
+        callForSeries({
           path: 'retrieve.getGetThumbnailSrc',
           args,
           defaultDataSourceName,
           extensionManager,
         }),
       bulkDataURI: (...args: unknown[]) =>
-        callByRetrieveAETitle({
+        callForSeries({
           path: 'retrieve.bulkDataURI',
           args,
           defaultDataSourceName,
           extensionManager,
         }),
       directURL: (...args: unknown[]) =>
-        callForDefaultDataSource({
+        callForSeries({
           path: 'retrieve.directURL',
           args,
           defaultDataSourceName,
           extensionManager,
         }),
+      /**
+       * The `renderedURL` of the data source of the series, with its own authorization,
+       * signal and `revoke`. A data source with only `directURL` gives its URL without a
+       * `revoke`: the URL stays its own.
+       */
       renderedURL: (...args: unknown[]) => {
-        const [dataSource] = extensionManager.getDataSources(defaultDataSourceName);
-        const renderedURL = get(dataSource, 'retrieve.renderedURL');
+        const [params, options] = args as [unknown, { signal?: AbortSignal } | undefined];
+        const dataSource = getSeriesDataSource(params, {
+          defaultDataSourceName,
+          extensionManager,
+        });
+        const retrieve = dataSource?.retrieve;
 
-        if (renderedURL) {
-          return renderedURL.apply(dataSource, args);
+        if (typeof retrieve?.renderedURL === 'function') {
+          return retrieve.renderedURL(...args);
         }
 
-        const directURL = get(dataSource, 'retrieve.directURL');
-
-        if (!directURL) {
+        if (typeof retrieve?.directURL !== 'function' || options?.signal?.aborted) {
           return Promise.resolve({ url: null });
         }
 
-        return Promise.resolve(directURL.apply(dataSource, [args[0]])).then(url => ({
+        return Promise.resolve(retrieve.directURL(params)).then(url => ({
           url: (url as string | undefined | null) || null,
         }));
       },
-      // A JSON or local default data source has no client; microscopy then uses its fallback.
-      getWadoDicomWebClient: () => {
-        const [dataSource] = extensionManager.getDataSources(defaultDataSourceName) ?? [];
-        return dataSource?.retrieve?.getWadoDicomWebClient?.();
-      },
+      // Without an instance, the client of the default data source.
+      getWadoDicomWebClient: (...args: unknown[]) =>
+        callForSeries({
+          path: 'retrieve.getWadoDicomWebClient',
+          args,
+          defaultDataSourceName,
+          extensionManager,
+        }),
       prefetchInstanceFrames: (...args: unknown[]) =>
-        callByRetrieveAETitle({
+        callForSeries({
           path: 'retrieve.prefetchInstanceFrames',
           args,
           defaultDataSourceName,
           extensionManager,
         }),
+      /**
+       * The Part 10 object of `request.instance`, from the data source of its series, with
+       * its own authorization and signal. When that data source is not there, or has no
+       * `retrieve.part10`, the answer is a rejection; no other data source is asked.
+       */
+      part10: async (request: { instance: SeriesRef; signal?: AbortSignal }) => {
+        derivedDisplaySets.throwIfAborted(request?.signal);
+        const pending: Promise<ArrayBuffer> | undefined = callForSeries({
+          path: 'retrieve.part10',
+          args: [request],
+          defaultDataSourceName,
+          extensionManager,
+        });
+        if (!pending) {
+          throw new Error(
+            'The data source of this instance is not available, or does not retrieve Part 10 objects'
+          );
+        }
+        return pending;
+      },
       series: {
         metadata: (...args: unknown[]) =>
-          callForAllDataSourcesAsync({
-            mergeMap,
-            path: 'retrieve.series.metadata',
+          retrieveSeriesMetadata({
             args,
             extensionManager,
             dataSourceNames,
@@ -325,27 +488,33 @@ function createMergeDataSourceApi(
         defaultDataSourceName,
       }),
     getImageIdsForDisplaySet: (...args: unknown[]) =>
-      callByRetrieveAETitle({
+      callForSeries({
         path: 'getImageIdsForDisplaySet',
         args,
         defaultDataSourceName,
         extensionManager,
       }),
     getImageIdsForInstance: (...args: unknown[]) =>
-      callByRetrieveAETitle({
+      callForSeries({
         path: 'getImageIdsForInstance',
         args,
         defaultDataSourceName,
         extensionManager,
       }),
-    getStudyInstanceUIDs: (...args: unknown[]) =>
-      callForAllDataSources({
+    // Each study once: the local data source names the studies of the URL that it has,
+    // and the route loads every study of the list.
+    getStudyInstanceUIDs: (...args: unknown[]) => {
+      const uids: unknown[] = callForAllDataSources({
         path: 'getStudyInstanceUIDs',
         args,
         extensionManager,
         dataSourceNames,
         defaultDataSourceName,
-      }),
+      });
+      const named = uids.filter((uid, index) => uid && uids.indexOf(uid) === index);
+      // When no data source names a study, the answer stays as the data sources gave it.
+      return named.length ? named : uids;
+    },
   };
 
   return IWebApiDataSource.create(implementation);

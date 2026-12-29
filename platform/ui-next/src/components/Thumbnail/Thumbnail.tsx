@@ -1,11 +1,81 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import classnames from 'classnames';
 import { useDrag } from 'react-dnd';
 import { Icons } from '../Icons';
 import { DisplaySetMessageListTooltip } from '../DisplaySetMessageListTooltip';
 import { TooltipTrigger, TooltipContent, Tooltip } from '../Tooltip';
 
-const DraggableThumbnailContent = ({ dragData, children }: any) => {
+type ThumbnailDetail = {
+  id: string;
+  label?: string;
+  title?: string;
+  value: React.ReactNode;
+  iconName?: string;
+};
+
+type MenuProps = {
+  displaySetInstanceUID: string;
+  canReject: boolean;
+  onReject?: (id: string) => void;
+};
+
+type ThumbnailProps = {
+  displaySetInstanceUID: string;
+  className?: string;
+  children?: React.ReactNode;
+  imageSrc?: string;
+  imageAltText?: string;
+  description?: string;
+  seriesNumber?: number | string;
+  numInstances?: number;
+  details?: ThumbnailDetail[];
+  loadingProgress?: number;
+  countIcon?: string;
+  messages?: React.ComponentProps<typeof DisplaySetMessageListTooltip>['messages'];
+  isActive: boolean;
+  onClick: (event: React.SyntheticEvent<HTMLDivElement>) => void;
+  onDoubleClick: (event: React.SyntheticEvent<HTMLDivElement>) => void;
+  thumbnailType?: string;
+  modality?: string;
+  viewPreset?: 'thumbnails' | 'list';
+  isTracked?: boolean;
+  canReject?: boolean;
+  dragData?: Record<string, unknown>;
+  isDraggable?: boolean;
+  onReject?: MenuProps['onReject'];
+  onClickUntrack?: React.MouseEventHandler<SVGSVGElement>;
+  ThumbnailMenuItems?: React.ComponentType<MenuProps>;
+  onImageLoadError?: () => void;
+};
+
+function ThumbnailImage({
+  imageSrc,
+  imageAltText,
+  children,
+  onImageLoadError,
+}: Pick<ThumbnailProps, 'imageSrc' | 'imageAltText' | 'children' | 'onImageLoadError'>) {
+  const [failed, setFailed] = useState(false);
+  if (!imageSrc || failed) {
+    return <div className="bg-background h-[114px] w-[128px] rounded">{children}</div>;
+  }
+  return (
+    <img
+      src={imageSrc}
+      alt={imageAltText}
+      className="h-[114px] w-[128px] rounded object-contain"
+      crossOrigin="anonymous"
+      onError={() => {
+        setFailed(true);
+        onImageLoadError?.();
+      }}
+    />
+  );
+}
+
+const DraggableThumbnailContent = ({
+  dragData,
+  children,
+}: Pick<ThumbnailProps, 'children' | 'dragData'>) => {
   const [, drag] = useDrag({
     type: 'displayset',
     item: { ...dragData },
@@ -16,7 +86,9 @@ const DraggableThumbnailContent = ({ dragData, children }: any) => {
 
   return (
     <div
-      ref={drag}
+      ref={element => {
+        drag(element);
+      }}
       className="h-full w-full"
     >
       {children}
@@ -24,7 +96,7 @@ const DraggableThumbnailContent = ({ dragData, children }: any) => {
   );
 };
 
-const StaticThumbnailContent = ({ children }: any) => {
+const StaticThumbnailContent = ({ children }: React.PropsWithChildren) => {
   return <div className="h-full w-full">{children}</div>;
 };
 
@@ -50,37 +122,22 @@ const Thumbnail = ({
   thumbnailType,
   modality,
   viewPreset = 'thumbnails',
-  isHydratedForDerivedDisplaySet = false,
   isTracked = false,
   canReject = false,
   dragData = {},
   isDraggable = true,
-  onReject = () => {},
-  onClickUntrack = () => {},
-  ThumbnailMenuItems = () => {},
-  onImageLoadError = () => {},
-}: withAppTypes): React.ReactNode => {
-  const [lastTap, setLastTap] = useState(0);
-  const [imageLoadFailed, setImageLoadFailed] = useState(false);
-
-  useEffect(() => {
-    setImageLoadFailed(false);
-  }, [imageSrc]);
-
-  const shouldRenderThumbnailImage = Boolean(imageSrc && !imageLoadFailed);
-
-  /**
-   * The detail line under the description. `details` comes from the
-   * `studyBrowser.thumbnailDetails` customization, resolved by the panel; the
-   * series number and instance count below are the same two items the default
-   * customization declares, kept here so the component still stands alone.
-   */
+  onReject,
+  onClickUntrack,
+  ThumbnailMenuItems,
+  onImageLoadError,
+}: ThumbnailProps): React.ReactNode => {
+  const lastTap = useRef(0);
   const renderDetails = (textClass: string, firstItemClass?: string) => {
     // `??`, not `|| `: an unset `details` means no customization was resolved
     // for this thumbnail and the defaults below stand in, whereas an empty
     // `details` is a customization that resolved to no items at all and is
     // honoured as the empty line it asks for.
-    const items = details ?? [
+    const items: ThumbnailDetail[] = details ?? [
       { id: 'SeriesNumber', label: 'S:', value: seriesNumber },
       { id: 'InstanceCount', iconName: countIcon || 'InfoSeries', value: numInstances },
     ];
@@ -112,15 +169,15 @@ const Thumbnail = ({
     );
   };
 
-  const handleTouchEnd = e => {
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     const currentTime = new Date().getTime();
-    const tapLength = currentTime - lastTap;
+    const tapLength = currentTime - lastTap.current;
     if (tapLength < 300 && tapLength > 0) {
       onDoubleClick(e);
     } else {
       onClick(e);
     }
-    setLastTap(currentTime);
+    lastTap.current = currentTime;
   };
 
   const renderThumbnailPreset = () => {
@@ -132,28 +189,21 @@ const Thumbnail = ({
         )}
       >
         <div className="h-[114px] w-[128px]">
-          <div className="relative bg-background">
-            {shouldRenderThumbnailImage ? (
-              <img
-                src={imageSrc}
-                alt={imageAltText}
-                className="h-[114px] w-[128px] rounded object-contain"
-                crossOrigin="anonymous"
-                onError={() => {
-                  setImageLoadFailed(true);
-                  onImageLoadError();
-                }}
-              />
-            ) : (
-              <div className="bg-background h-[114px] w-[128px] rounded">{children}</div>
-            )}
-
+          <div className="bg-background relative">
+            <ThumbnailImage
+              key={imageSrc}
+              imageSrc={imageSrc}
+              imageAltText={imageAltText}
+              onImageLoadError={onImageLoadError}
+            >
+              {children}
+            </ThumbnailImage>
             {/* bottom left */}
             <div className="absolute bottom-0 left-0 flex h-[14px] items-center gap-[4px] rounded-tr pt-[10px] pb-[10px] pr-[6px] pl-[5px]">
               <div
                 className={classnames(
                   'h-[10px] w-[10px] rounded-[2px]',
-                  isActive || isHydratedForDerivedDisplaySet ? 'bg-highlight' : 'bg-primary/65',
+                  isActive ? 'bg-highlight' : 'bg-primary/65',
                   loadingProgress && loadingProgress < 1 && 'bg-primary/25'
                 )}
               ></div>
@@ -201,11 +251,13 @@ const Thumbnail = ({
             </div>
             {/* bottom right */}
             <div className="absolute bottom-0 right-0 flex items-center gap-[4px] p-[4px]">
-              <ThumbnailMenuItems
-                displaySetInstanceUID={displaySetInstanceUID}
-                canReject={canReject}
-                onReject={onReject}
-              />
+              {ThumbnailMenuItems && (
+                <ThumbnailMenuItems
+                  displaySetInstanceUID={displaySetInstanceUID}
+                  canReject={canReject}
+                  onReject={onReject}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -239,7 +291,7 @@ const Thumbnail = ({
           <div
             className={classnames(
               'h-[32px] w-[4px] min-w-[4px] rounded',
-              isActive || isHydratedForDerivedDisplaySet ? 'bg-highlight' : 'bg-primary/65',
+              isActive ? 'bg-highlight' : 'bg-primary/65',
               loadingProgress && loadingProgress < 1 && 'bg-primary/25'
             )}
           ></div>
@@ -299,11 +351,13 @@ const Thumbnail = ({
               </TooltipContent>
             </Tooltip>
           )}
-          <ThumbnailMenuItems
-            displaySetInstanceUID={displaySetInstanceUID}
-            canReject={canReject}
-            onReject={onReject}
-          />
+          {ThumbnailMenuItems && (
+            <ThumbnailMenuItems
+              displaySetInstanceUID={displaySetInstanceUID}
+              canReject={canReject}
+              onReject={onReject}
+            />
+          )}
         </div>
       </div>
     );
@@ -345,7 +399,5 @@ const Thumbnail = ({
     </div>
   );
 };
-
-
 
 export { Thumbnail };

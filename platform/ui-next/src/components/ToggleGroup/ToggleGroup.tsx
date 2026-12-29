@@ -17,7 +17,7 @@ const ToggleGroup = ({
   children,
   ref,
   ...props
-}: React.ComponentProps<typeof ToggleGroupPrimitive.Root> &
+}: React.PropsWithChildren<React.ComponentProps<typeof ToggleGroupPrimitive.Root>> &
   VariantProps<typeof toggleVariants>) => (
   <ToggleGroupPrimitive.Root
     ref={ref}

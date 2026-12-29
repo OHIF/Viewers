@@ -37,7 +37,6 @@
 //
 // Load it with `?customization=split/regularVolume`.
 {
-  "requires": ["split/enableNewSplit"],
   "global": {
     "useMetadataDisplaySet": {
       "displaySetRules": {

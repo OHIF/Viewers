@@ -120,46 +120,54 @@ If you want to show progress in your UI as a loading spinner, you can implement 
 ### 1. Publish Progress Events
 
 ```javascript
-// Helper to trigger progress events
-const publishProgress = (eventTarget, progress, taskId) => {
-  triggerEvent(eventTarget, 'WEB_WORKER_PROGRESS', {
-    progress,    // number 0-100
-    type: 'YOUR_TASK_TYPE', // can be any string identifier
-    id: taskId,  // unique task identifier
+import { EVENTS, eventTarget, triggerEvent } from '@cornerstonejs/core';
+
+const publishProgress = (progress, id, error) => {
+  triggerEvent(eventTarget, EVENTS.WEB_WORKER_PROGRESS, {
+    progress,             // 0 starts the task and 100 ends it
+    type: 'Finding nodules', // the title that the user reads
+    id,                   // tells tasks of one type apart
+    ...(error && { error }),
   });
 };
 
-// Usage in your application
 async function runTaskWithProgress(data) {
-  // Start progress
-  publishProgress(eventTarget, 0, data.id);
+  let failure;
+  publishProgress(0, data.id);
 
   try {
-    const result = await workerManager.executeTask(
+    return await workerManager.executeTask(
       'my-worker',
       'longRunningTask',
       { data },
       {
         callbacks: [
           (progress) => {
-            publishProgress(eventTarget, progress, data.id);
+            // A second 0 would start another task, and an early 100 would end this one.
+            publishProgress(Math.min(Math.max(progress, 1), 99), data.id);
           }
         ]
       }
     );
-
-    // Complete progress
-    publishProgress(eventTarget, 100, data.id);
-
-    return result;
   } catch (error) {
-    console.error('Task failed:', error);
+    failure = error;
     throw error;
+  } finally {
+    // Always end the task, or its notification stays on the screen.
+    publishProgress(100, data.id, failure);
   }
 }
 ```
 
-Note: Publishing the `WEB_WORKER_PROGRESS` event on Cornerstone's `eventTarget` will automatically trigger the built-in loading spinner. This gives users visual feedback while your worker runs in the background.
+OHIF shows one notification for each `type` while a task of that type runs. It closes
+when the last one ends.
+
+- **`100` means that the task has ended.** It does not say that it worked. A cancelled task
+  and a result that is refused later end with `100` too, so OHIF announces no success.
+- **With `error`, the user sees a general message** that some results may be missing. The error
+  itself goes to the console only, because it can name internal IDs.
+- **A task that reports no error fails without a message.** The interpolation of Cornerstone
+  is one. It resolves with `false`, as it does after a cancel or when nothing changed.
 
 
 ## Multiple Methods in One Worker

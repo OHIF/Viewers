@@ -15,6 +15,11 @@ export default class ServicesManager {
     this.registeredServiceNames = [];
   }
 
+  /** Checked at navigation time, including when the last edited pane is hidden. */
+  public hasUnsavedChanges(): boolean {
+    return this.registeredServiceNames.some(name => this.services[name]?.hasUnsavedChanges?.());
+  }
+
   public setExtensionManager(extensionManager) {
     this._extensionManager = extensionManager;
   }

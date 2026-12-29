@@ -6,24 +6,31 @@ const cameraPositionSync = (id: string) => ({
   target: true,
 });
 
-const hydrateSegSync = {
-  type: 'hydrateseg',
-  id: 'sameFORId',
-  source: true,
-  target: true,
-  options: {
-    matchingRules: ['sameFOR'],
-  },
+/**
+ * The findings policy of the CT, PET and fusion panes. A standalone annotation
+ * (a Length, an ROI) shows, and is measured, in every pane whose source the
+ * grid finds eligible for it (the same frame of reference, both
+ * reconstructable) and that shows the same dimension group: an ROI drawn on
+ * the CT shows on the PET with its SUV statistics. Cornerstone's own rule keeps an annotation on its display set.
+ * Segmentations follow the same rule by default, so they need no sync group.
+ */
+export const petCtPaneDisplay: AppTypes.ViewportGrid.ViewportDisplay = {
+  scope: { annotation: { ohifEligible: true, dimensionGroup: 'same' } },
 };
+
+// Fit the CT field of view in each camera group. PET covers a smaller area
+// and may finish loading first. Letting it set the scale crops the CT.
+const ctFit: AppTypes.HangingProtocol.DisplayArea = { type: 'FIT' };
 
 const ctAXIAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ctAXIAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'axial',
     toolGroupId: 'ctToolGroup',
+    displayArea: ctFit,
+    display: petCtPaneDisplay,
     initialImageOptions: {
-      // index: 5,
       preset: 'first', // 'first', 'last', 'middle'
     },
     syncGroups: [
@@ -37,7 +44,6 @@ const ctAXIAL: AppTypes.HangingProtocol.Viewport = {
           syncColormap: true,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -50,9 +56,11 @@ const ctAXIAL: AppTypes.HangingProtocol.Viewport = {
 const ctSAGITTAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ctSAGITTAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'sagittal',
     toolGroupId: 'ctToolGroup',
+    displayArea: ctFit,
+    display: petCtPaneDisplay,
     syncGroups: [
       cameraPositionSync('sagittalSync'),
       {
@@ -64,7 +72,6 @@ const ctSAGITTAL: AppTypes.HangingProtocol.Viewport = {
           syncColormap: true,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -77,9 +84,11 @@ const ctSAGITTAL: AppTypes.HangingProtocol.Viewport = {
 const ctCORONAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ctCORONAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'coronal',
     toolGroupId: 'ctToolGroup',
+    displayArea: ctFit,
+    display: petCtPaneDisplay,
     syncGroups: [
       cameraPositionSync('coronalSync'),
       {
@@ -91,7 +100,6 @@ const ctCORONAL: AppTypes.HangingProtocol.Viewport = {
           syncColormap: true,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -104,12 +112,12 @@ const ctCORONAL: AppTypes.HangingProtocol.Viewport = {
 const ptAXIAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ptAXIAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     background: [1, 1, 1],
     orientation: 'axial',
     toolGroupId: 'ptToolGroup',
+    display: petCtPaneDisplay,
     initialImageOptions: {
-      // index: 5,
       preset: 'first', // 'first', 'last', 'middle'
     },
     syncGroups: [
@@ -133,15 +141,11 @@ const ptAXIAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
     {
       options: {
-        voi: {
-          custom: 'getPTVOIRange',
-        },
         voiInverted: true,
       },
       id: 'ptDisplaySet',
@@ -152,10 +156,11 @@ const ptAXIAL: AppTypes.HangingProtocol.Viewport = {
 const ptSAGITTAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ptSAGITTAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'sagittal',
     background: [1, 1, 1],
     toolGroupId: 'ptToolGroup',
+    display: petCtPaneDisplay,
     syncGroups: [
       cameraPositionSync('sagittalSync'),
       {
@@ -177,15 +182,11 @@ const ptSAGITTAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
     {
       options: {
-        voi: {
-          custom: 'getPTVOIRange',
-        },
         voiInverted: true,
       },
       id: 'ptDisplaySet',
@@ -196,10 +197,11 @@ const ptSAGITTAL: AppTypes.HangingProtocol.Viewport = {
 const ptCORONAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'ptCORONAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'coronal',
     background: [1, 1, 1],
     toolGroupId: 'ptToolGroup',
+    display: petCtPaneDisplay,
     syncGroups: [
       cameraPositionSync('coronalSync'),
       {
@@ -221,15 +223,11 @@ const ptCORONAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
     {
       options: {
-        voi: {
-          custom: 'getPTVOIRange',
-        },
         voiInverted: true,
       },
       id: 'ptDisplaySet',
@@ -237,14 +235,30 @@ const ptCORONAL: AppTypes.HangingProtocol.Viewport = {
   ],
 };
 
+// PET signal controls the ramp. The opacity control scales the entire
+// layer without tinting the CT at zero activity. The effective alphas are
+// about 0.18 at 0.1 SUV and 0.25 from 1 SUV, as in the previous PET protocol.
+const fusionPET = {
+  colormap: {
+    name: 'hsv',
+    opacityMapping: [
+      { value: 0, opacity: 0 },
+      { value: 0.05, opacity: 0.25 },
+      { value: 0.1, opacity: 0.73 },
+      { value: 1, opacity: 1 },
+    ],
+  },
+  opacity: 0.25,
+};
+
 const fusionAXIAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'fusionAXIAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'axial',
     toolGroupId: 'fusionToolGroup',
+    display: petCtPaneDisplay,
     initialImageOptions: {
-      // index: 5,
       preset: 'first', // 'first', 'last', 'middle'
     },
     syncGroups: [
@@ -274,7 +288,6 @@ const fusionAXIAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -283,26 +296,7 @@ const fusionAXIAL: AppTypes.HangingProtocol.Viewport = {
     },
     {
       id: 'ptDisplaySet',
-      options: {
-        colormap: {
-          name: 'hsv',
-          // Legacy fusion PT opacity ramp (unchanged): low PT values stay mostly
-          // transparent so the CT shows through. Do NOT flatten this to a scalar —
-          // the legacy viewport renders this ramp and depends on it. The native
-          // ("next") viewport would apply the ramp literally (keeping the
-          // background transparent and preventing the 100% opacity slider from
-          // fully covering the CT), so the next path replaces this ramp with a
-          // flat scalar in getHangingProtocolModule instead of changing it here.
-          opacity: [
-            { value: 0, opacity: 0 },
-            { value: 0.1, opacity: 0.8 },
-            { value: 1, opacity: 0.9 },
-          ],
-        },
-        voi: {
-          custom: 'getPTVOIRange',
-        },
-      },
+      options: fusionPET,
     },
   ],
 };
@@ -310,9 +304,10 @@ const fusionAXIAL: AppTypes.HangingProtocol.Viewport = {
 const fusionSAGITTAL = {
   viewportOptions: {
     viewportId: 'fusionSAGITTAL',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'sagittal',
     toolGroupId: 'fusionToolGroup',
+    display: petCtPaneDisplay,
     // initialImageOptions: {
     //   index: 180,
     //   preset: 'middle', // 'first', 'last', 'middle'
@@ -344,7 +339,6 @@ const fusionSAGITTAL = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -353,26 +347,7 @@ const fusionSAGITTAL = {
     },
     {
       id: 'ptDisplaySet',
-      options: {
-        colormap: {
-          name: 'hsv',
-          // Legacy fusion PT opacity ramp (unchanged): low PT values stay mostly
-          // transparent so the CT shows through. Do NOT flatten this to a scalar —
-          // the legacy viewport renders this ramp and depends on it. The native
-          // ("next") viewport would apply the ramp literally (keeping the
-          // background transparent and preventing the 100% opacity slider from
-          // fully covering the CT), so the next path replaces this ramp with a
-          // flat scalar in getHangingProtocolModule instead of changing it here.
-          opacity: [
-            { value: 0, opacity: 0 },
-            { value: 0.1, opacity: 0.8 },
-            { value: 1, opacity: 0.9 },
-          ],
-        },
-        voi: {
-          custom: 'getPTVOIRange',
-        },
-      },
+      options: fusionPET,
     },
   ],
 };
@@ -380,9 +355,10 @@ const fusionSAGITTAL = {
 const fusionCORONAL = {
   viewportOptions: {
     viewportId: 'fusionCoronal',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'coronal',
     toolGroupId: 'fusionToolGroup',
+    display: petCtPaneDisplay,
     // initialImageOptions: {
     //   index: 180,
     //   preset: 'middle', // 'first', 'last', 'middle'
@@ -414,7 +390,6 @@ const fusionCORONAL = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
   },
   displaySets: [
@@ -423,26 +398,7 @@ const fusionCORONAL = {
     },
     {
       id: 'ptDisplaySet',
-      options: {
-        colormap: {
-          name: 'hsv',
-          // Legacy fusion PT opacity ramp (unchanged): low PT values stay mostly
-          // transparent so the CT shows through. Do NOT flatten this to a scalar —
-          // the legacy viewport renders this ramp and depends on it. The native
-          // ("next") viewport would apply the ramp literally (keeping the
-          // background transparent and preventing the 100% opacity slider from
-          // fully covering the CT), so the next path replaces this ramp with a
-          // flat scalar in getHangingProtocolModule instead of changing it here.
-          opacity: [
-            { value: 0, opacity: 0 },
-            { value: 0.1, opacity: 0.8 },
-            { value: 1, opacity: 0.9 },
-          ],
-        },
-        voi: {
-          custom: 'getPTVOIRange',
-        },
-      },
+      options: fusionPET,
     },
   ],
 };
@@ -450,7 +406,7 @@ const fusionCORONAL = {
 const mipSAGITTAL: AppTypes.HangingProtocol.Viewport = {
   viewportOptions: {
     viewportId: 'mipSagittal',
-    viewportType: 'volume',
+    viewportType: 'planar',
     orientation: 'sagittal',
     background: [1, 1, 1],
     toolGroupId: 'mipToolGroup',
@@ -474,7 +430,6 @@ const mipSAGITTAL: AppTypes.HangingProtocol.Viewport = {
           syncInvertState: false,
         },
       },
-      hydrateSegSync,
     ],
 
     // Custom props can be used to set custom properties which extensions
@@ -491,9 +446,6 @@ const mipSAGITTAL: AppTypes.HangingProtocol.Viewport = {
       options: {
         blendMode: 'MIP',
         slabThickness: 'fullVolume',
-        voi: {
-          custom: 'getPTVOIRange',
-        },
         voiInverted: true,
       },
       id: 'ptDisplaySet',

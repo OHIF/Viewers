@@ -22,7 +22,7 @@ async function getViewportsByType(viewportPageObject) {
   const types = await Promise.all(viewports.map(viewport => viewport.getViewportType()));
   return {
     volume3d: viewports[types.indexOf('volume3d')],
-    mpr: viewports[types.indexOf('orthographic')],
+    mpr: viewports[types.indexOf('planar')],
   };
 }
 

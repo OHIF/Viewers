@@ -32,7 +32,6 @@
 //
 // Load it with `?customization=split/usTimeClusters`.
 {
-  "requires": ["split/enableNewSplit"],
   "global": {
     "useMetadataDisplaySet": {
       "displaySetRules": {

@@ -1,5 +1,4 @@
-import 'isomorphic-base64';
-import {UserAccountInterface} from '../user';
+import { UserAccountInterface } from '../user';
 import { HeadersInterface, RequestOptions } from '../types/RequestHeaders';
 
 /**

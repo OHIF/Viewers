@@ -7,5 +7,7 @@
   "Lower & Upper Ranges": "Lower & Upper Ranges",
   "Run": "Run",
   "Threshold Tools": "Threshold Tools",
-  "ThresholdRange": "Threshold Range"
+  "ThresholdRange": "Threshold Range",
+  "Fraction of maximum PET value": "Fraction of maximum PET value",
+  "Raw": "Raw"
 }

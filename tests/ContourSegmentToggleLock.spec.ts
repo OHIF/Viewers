@@ -1,25 +1,25 @@
+import { openEditableContours } from './utils/contourStructureSet';
 import {
   contourShowOnlyNthSegment,
   expect,
   getSvgAttribute,
   simulateNormalizedDragOnElement,
   test,
-  visitStudyAndHydrate,
 } from './utils';
 import { expectRowLocked, expectRowUnlocked } from './utils/assertions';
 
-const studyInstanceUID = '1.2.840.113619.2.290.3.3767434740.226.1600859119.501';
 const defaultSegment0Name = 'Threshold';
 
-test.beforeEach(async ({ page, leftPanelPageObject, DOMOverlayPageObject }) => {
-  await visitStudyAndHydrate({
-    page,
-    leftPanelPageObject,
-    DOMOverlayPageObject,
-    studyInstanceUID,
-    modality: 'RTSTRUCT',
-  });
-});
+test.beforeEach(
+  async ({ page, leftPanelPageObject, DOMOverlayPageObject, rightPanelPageObject }) => {
+    await openEditableContours({
+      page,
+      leftPanelPageObject,
+      DOMOverlayPageObject,
+      rightPanelPageObject,
+    });
+  }
+);
 
 test('should show the lock indicator and flip the menu label between Lock and Unlock', async ({
   rightPanelPageObject,

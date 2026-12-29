@@ -1,104 +1,224 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import debounce from 'lodash.debounce';
-import { roundNumber } from '@ohif/core/src/utils';
-import {
+import { useSystem } from '@ohif/core';
+
+import type {
   SegmentationData,
+  SegmentationImport,
   SegmentationRepresentation,
 } from '../services/SegmentationService/SegmentationService';
-import { useSystem } from '@ohif/core';
+import { isRemovedFromPane } from '../utils/segmentationPanes';
+import { segmentDisplayText, type SegmentDisplayText } from '../utils/segmentDisplayText';
+
 const excludedModalities = ['SM', 'OT', 'DOC', 'ECG'];
 
-function mapSegmentationToDisplay(segmentation, customizationService) {
-  const { label, segments, fallbackLabel } = segmentation;
+const NUMERIC_STYLES = ['fillAlpha', 'fillAlphaInactive', 'outlineWidth'] as const;
+const BOOLEAN_STYLES = [
+  'renderFill',
+  'renderFillInactive',
+  'renderOutline',
+  'renderOutlineInactive',
+] as const;
 
-  // Get the readable text mapping once
-  const readableTextMap = customizationService.getCustomization('panelSegmentation.readableText');
+export type PanelSegment = SegmentationData['segments'][number] & {
+  /** The selected segment of its segmentation. */
+  active: boolean;
+  /** Effective user lock, the segmentation's included. */
+  locked: boolean;
+  displayText: SegmentDisplayText;
+};
 
-  // Helper function to recursively map cachedStats to readable display text
-  function mapStatsToDisplay(stats, indent = 0) {
-    const primary = [];
-    const indentation = '  '.repeat(indent);
+/** A segmentation as the panel lists it for one pane. */
+export type PanelSegmentation = Omit<SegmentationData, 'segments'> & {
+  segments: Record<number, PanelSegment>;
+  /** Origin and save status belong to the segmentation, even after a layout change. */
+  record?: SegmentationImport;
+  saveState?: ReturnType<AppTypes.SegmentationService['getSaveState']>;
+  canLoad: boolean;
+  /** Whether the pane edits it now. */
+  editable: boolean;
+  /** Why the pane does not edit it: Cornerstone's reason (`readOnly`, `view`, `locked`, ...). */
+  notEditableReason?: string;
+};
 
-    for (const key in stats) {
-      if (Object.prototype.hasOwnProperty.call(stats, key)) {
-        const value = stats[key];
-        const readableText = readableTextMap?.[key];
+export type PanelRepresentation = SegmentationRepresentation & {
+  /** The resolved style of the segmentation in this pane. */
+  styles: Partial<
+    Record<(typeof NUMERIC_STYLES)[number], number> &
+      Record<(typeof BOOLEAN_STYLES)[number], boolean>
+  >;
+};
 
-        if (!readableText) {
-          continue;
-        }
+export type ViewportSegmentationRepresentation = {
+  segmentationsWithRepresentations: {
+    representation: PanelRepresentation;
+    segmentation: PanelSegmentation;
+  }[];
+  /** The pane shows no images that segmentations apply to. */
+  disabled: boolean;
+  /** The segmentation the pane edits. */
+  activeSegmentationId?: string;
+  renderInactiveSegmentations: boolean;
+  /** The segmentations the pane's content leaves out, which Add to Viewport shows again. */
+  removedSegmentations: { segmentationId: string; label: string }[];
+};
 
-        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-          // Add empty row before category (except for the first category)
-          if (primary.length > 0) {
-            primary.push('');
-          }
-          // Add category title
-          primary.push(`${indentation}${readableText}`);
-          // Recursively handle nested objects
-          primary.push(...mapStatsToDisplay(value, indent + 1));
-        } else {
-          // For non-nested values, don't add empty rows
-          primary.push(`${indentation}${readableText}: ${roundNumber(value, 2)}`);
-        }
+const EMPTY: ViewportSegmentationRepresentation = {
+  segmentationsWithRepresentations: [],
+  disabled: false,
+  renderInactiveSegmentations: true,
+  removedSegmentations: [],
+};
+
+type Services = Pick<
+  AppTypes.Services,
+  | 'segmentationService'
+  | 'viewportGridService'
+  | 'customizationService'
+  | 'displaySetService'
+  | 'cornerstoneViewportService'
+>;
+
+/** Cornerstone's decision whether the pane can edit a segmentation now. */
+function editDecision(
+  services: Services,
+  viewportId: string,
+  segmentationId: string
+): { editable: boolean; reason?: string } {
+  const decision = services.segmentationService.checkAccess('edit', { segmentationId }, viewportId);
+  return 'reason' in decision
+    ? { editable: false, reason: decision.reason }
+    : { editable: decision.allowed };
+}
+
+function stylesOf(
+  services: Services,
+  viewportId: string,
+  representation: SegmentationRepresentation
+): PanelRepresentation['styles'] {
+  if (!representation.type) {
+    return {};
+  }
+  const style =
+    services.segmentationService.getStyle({
+      type: representation.type,
+      viewportId,
+      segmentationId: representation.segmentationId,
+    }) ?? {};
+  const styles: PanelRepresentation['styles'] = {};
+  for (const key of NUMERIC_STYLES) {
+    if (typeof style[key] === 'number') {
+      styles[key] = style[key];
+    }
+  }
+  for (const key of BOOLEAN_STYLES) {
+    if (typeof style[key] === 'boolean') {
+      styles[key] = style[key];
+    }
+  }
+  return styles;
+}
+
+/**
+ * The segmentations one pane lists, as the segmentation panel shows them:
+ * Cornerstone's display list of the pane (its collections, scope, eyes,
+ * locks and edit target), without what the pane's content leaves out,
+ * with the source and save status of each segmentation and whether the pane
+ * can edit each. Nothing here is stored.
+ */
+export function getViewportSegmentations(
+  services: Services,
+  viewportId: string | undefined
+): ViewportSegmentationRepresentation {
+  const { segmentationService, viewportGridService, customizationService, displaySetService } =
+    services;
+  const pane = viewportId ? viewportGridService.get(viewportId) : undefined;
+  if (!viewportId || !pane) {
+    return EMPTY;
+  }
+  const source = displaySetService.getDisplaySetByUID(pane.source);
+  if (!source || excludedModalities.includes(source.Modality)) {
+    return { ...EMPTY, disabled: !!source };
+  }
+  const readableText = customizationService.getCustomization('panelSegmentation.readableText') as
+    | Record<string, string>
+    | undefined;
+
+  const seen = new Set<string>();
+  const rows: ViewportSegmentationRepresentation['segmentationsWithRepresentations'] = [];
+  for (const representation of segmentationService.getSegmentationRepresentations(viewportId)) {
+    const { segmentationId } = representation;
+    const data = segmentationService.getSegmentation(segmentationId);
+    if (
+      !data ||
+      seen.has(segmentationId) ||
+      isRemovedFromPane(segmentationService, pane, segmentationId)
+    ) {
+      continue;
+    }
+    seen.add(segmentationId);
+
+    const segments: Record<number, PanelSegment> = {};
+    for (const [key, segment] of Object.entries(data.segments)) {
+      const segmentIndex = Number(key);
+      if (!segment || !segmentIndex) {
+        continue;
       }
+      const shown = representation.segments[segmentIndex];
+      segments[segmentIndex] = {
+        ...segment,
+        segmentIndex,
+        active: data.activeSegmentIndex === segmentIndex,
+        locked: shown?.locked ?? !!segment.locked,
+        displayText: segmentDisplayText(segment.cachedStats, readableText),
+      };
     }
 
-    return primary;
+    const { editable, reason } = editDecision(services, viewportId, segmentationId);
+    const record = segmentationService.getImport(segmentationId);
+
+    rows.push({
+      representation: {
+        ...representation,
+        styles: stylesOf(services, viewportId, representation),
+      },
+      segmentation: {
+        ...data,
+        segments,
+        record,
+        saveState: segmentationService.getSaveState(segmentationId),
+        canLoad:
+          !!record &&
+          (viewportGridService.isReviewed(viewportId, record.displaySetInstanceUID) ||
+            (representation.readOnly &&
+              !viewportGridService.isLocked(viewportId) &&
+              !customizationService.getCustomization('panelSegmentation.disableEditing'))),
+        editable,
+        ...(reason ? { notEditableReason: reason } : {}),
+      },
+    });
   }
 
-  // Get customization for display text mapping
-  const displayTextMapper = segment => {
-    const defaultDisplay = {
-      primary: [],
-      secondary: [],
-    };
+  const removedSegmentations = segmentationService
+    .getSegmentations()
+    .filter(item => isRemovedFromPane(segmentationService, pane, item.segmentationId))
+    .map(item => ({
+      segmentationId: item.segmentationId,
+      label: item.label || item.fallbackLabel || item.segmentationId,
+    }));
 
-    // If the segment has cachedStats, map it to readable text
-    if (segment.cachedStats) {
-      const primary = mapStatsToDisplay(segment.cachedStats);
-      defaultDisplay.primary = primary;
-    }
-
-    return defaultDisplay;
-  };
-
-  const updatedSegments = {};
-
-  Object.entries(segments).forEach(([segmentIndex, segment]) => {
-    updatedSegments[segmentIndex] = {
-      ...segment,
-      displayText: displayTextMapper(segment),
-    };
-  });
-
-  // Map the segments and apply the display text mapper
   return {
-    ...segmentation,
-    label,
-    fallbackLabel,
-    segments: updatedSegments,
+    segmentationsWithRepresentations: rows,
+    disabled: false,
+    activeSegmentationId: rows.find(row => row.representation.active)?.segmentation.segmentationId,
+    renderInactiveSegmentations: segmentationService.getRenderInactiveSegmentations(viewportId),
+    removedSegmentations,
   };
 }
 
 /**
- * Represents the combination of segmentation data and its representation in a viewport.
- */
-type ViewportSegmentationRepresentation = {
-  segmentationsWithRepresentations: {
-    representation: SegmentationRepresentation;
-    segmentation: SegmentationData;
-  }[];
-  disabled: boolean;
-};
-
-/**
- * Custom hook that provides segmentation data and their representations for the active viewport.
- * @param options - The options object.
- * @param options.servicesManager - The services manager object.
- * @param options.subscribeToDataModified - Whether to subscribe to segmentation data modifications.
- * @param options.debounceTime - Debounce time in milliseconds for updates.
- * @returns An array of segmentation data and their representations for the active viewport.
+ * The segmentations a pane lists, for the segmentation panel. Refreshes on
+ * segmentation, save, grid and viewport events.
  */
 export function useViewportSegmentations({
   viewportId,
@@ -110,136 +230,57 @@ export function useViewportSegmentations({
   debounceTime?: number;
 }): ViewportSegmentationRepresentation {
   const { servicesManager } = useSystem();
-  const { segmentationService, viewportGridService, customizationService, displaySetService } =
-    servicesManager.services;
+  const { services } = servicesManager;
+  const { segmentationService, viewportGridService, cornerstoneViewportService } = services;
 
-  const [segmentationsWithRepresentations, setSegmentationsWithRepresentations] =
-    useState<ViewportSegmentationRepresentation>({
-      segmentationsWithRepresentations: [],
-      disabled: false,
-    });
+  const [state, setState] = useState<ViewportSegmentationRepresentation>(EMPTY);
 
   useEffect(() => {
-    const update = () => {
-      const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
-
-      if (!displaySetUIDs?.length) {
-        return;
-      }
-
-      const displaySet = displaySetService.getDisplaySetByUID(displaySetUIDs[0]);
-
-      if (!displaySet) {
-        return;
-      }
-
-      if (excludedModalities.includes(displaySet.Modality)) {
-        setSegmentationsWithRepresentations(prev => ({
-          segmentationsWithRepresentations: [],
-          disabled: true,
-        }));
-        return;
-      }
-
-      const segmentations = segmentationService.getSegmentations();
-
-      if (!segmentations?.length) {
-        setSegmentationsWithRepresentations(prev => ({
-          segmentationsWithRepresentations: [],
-          disabled: false,
-        }));
-        return;
-      }
-
-      const representations = segmentationService.getSegmentationRepresentations(viewportId);
-
-      // Deduplicate representations by segmentationId to prevent showing
-      // the same segmentation multiple times in the panel when it has
-      // multiple representation types (e.g., labelmap and surface)
-      const uniqueSegmentationMap = new Map();
-      representations.forEach(representation => {
-        if (!uniqueSegmentationMap.has(representation.segmentationId)) {
-          uniqueSegmentationMap.set(representation.segmentationId, representation);
-        }
-      });
-
-      const newSegmentationsWithRepresentations = Array.from(uniqueSegmentationMap.values()).map(
-        representation => {
-          const segmentation = segmentationService.getSegmentation(representation.segmentationId);
-          const mappedSegmentation = mapSegmentationToDisplay(segmentation, customizationService);
-          return {
-            representation,
-            segmentation: mappedSegmentation,
-          };
-        }
-      );
-
-      setSegmentationsWithRepresentations({
-        segmentationsWithRepresentations: newSegmentationsWithRepresentations,
-        disabled: false,
-      });
-    };
-
+    const update = () => setState(getViewportSegmentations(services, viewportId));
     const debouncedUpdate =
       debounceTime > 0 ? debounce(update, debounceTime, { leading: true, trailing: true }) : update;
 
     update();
 
+    const { EVENTS } = segmentationService;
+    const segmentationEvents = [
+      EVENTS.SEGMENTATION_ADDED,
+      EVENTS.SEGMENTATION_MODIFIED,
+      EVENTS.SEGMENTATION_REMOVED,
+      EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
+      EVENTS.SEGMENTATION_REPRESENTATION_REMOVED,
+      EVENTS.SEGMENTATION_STYLE_MODIFIED,
+      EVENTS.SAVE_STATE_CHANGED,
+      ...(subscribeToDataModified ? [EVENTS.SEGMENTATION_DATA_MODIFIED] : []),
+    ];
     const subscriptions = [
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_MODIFIED,
-        debouncedUpdate
-      ),
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REMOVED,
-        debouncedUpdate
-      ),
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_MODIFIED,
-        debouncedUpdate
-      ),
-      // What this hook reads is `getSegmentationRepresentations(viewportId)`, so a
-      // representation leaving the viewport changes its answer and has to re-run it.
-      // Without this, "Remove from Viewport" cleared the overlay from the image but
-      // left the segmentation listed in the panel: the data was already correct, the
-      // panel simply never asked again. Nothing else covers it — a hydrated
-      // segmentation is not a display set in the viewport, so removing it moves no
-      // grid state and fires no grid event either.
-      segmentationService.subscribe(
-        segmentationService.EVENTS.SEGMENTATION_REPRESENTATION_REMOVED,
-        debouncedUpdate
-      ),
+      ...segmentationEvents.map(event => segmentationService.subscribe(event, debouncedUpdate)),
       viewportGridService.subscribe(
         viewportGridService.EVENTS.ACTIVE_VIEWPORT_ID_CHANGED,
         debouncedUpdate
       ),
       viewportGridService.subscribe(viewportGridService.EVENTS.GRID_STATE_CHANGED, debouncedUpdate),
     ];
-
-    if (subscribeToDataModified) {
-      subscriptions.push(
-        segmentationService.subscribe(
-          segmentationService.EVENTS.SEGMENTATION_DATA_MODIFIED,
-          debouncedUpdate
-        )
-      );
+    const dataChanged = cornerstoneViewportService?.EVENTS?.VIEWPORT_DATA_CHANGED;
+    if (dataChanged) {
+      subscriptions.push(cornerstoneViewportService.subscribe(dataChanged, debouncedUpdate));
     }
 
     return () => {
       subscriptions.forEach(subscription => subscription.unsubscribe());
       if (debounceTime > 0) {
-        debouncedUpdate.cancel();
+        (debouncedUpdate as ReturnType<typeof debounce>).cancel();
       }
     };
   }, [
+    services,
     segmentationService,
     viewportGridService,
-    customizationService,
-    displaySetService,
+    cornerstoneViewportService,
     debounceTime,
     subscribeToDataModified,
     viewportId,
   ]);
 
-  return segmentationsWithRepresentations;
+  return state;
 }

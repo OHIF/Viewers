@@ -88,7 +88,7 @@
   "Opacity": "Opacity",
   "Image opacity settings": "Image opacity settings",
   "Colorbar": "Colorbar",
-  "Enable position synchronization on stack viewports": "Enable position synchronization on stack viewports",
+  "Enable position synchronization on planar viewports": "Enable position synchronization on planar viewports",
   "Show Reference Lines": "Show Reference Lines",
   "Toggle Image Overlay": "Toggle Image Overlay",
   "Calibration Line": "Calibration Line",

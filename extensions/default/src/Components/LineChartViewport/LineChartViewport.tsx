@@ -1,18 +1,23 @@
 import { LineChart } from '@ohif/ui-next';
 
-const LineChartViewport = ({ displaySets }) => {
+type ChartData = {
+  axis: { x: { label: string }; y: { label: string } };
+  series: React.ComponentProps<typeof LineChart>['series'];
+};
+
+const LineChartViewport = ({ displaySets, onViewportReady }: AppTypes.ViewportGrid.HostProps) => {
   const displaySet = displaySets[0];
-  const { axis: chartAxis, series: chartSeries } = displaySet.instance.chartData;
+  const { axis: chartAxis, series: chartSeries } = displaySet.instance.chartData as ChartData;
 
   return (
     <LineChart
-      showLegend={true}
+      onReady={onViewportReady}
+      showLegend
       legendWidth={150}
       axis={{
         x: {
           label: chartAxis.x.label,
           indexRef: 0,
-          type: 'x',
           range: {
             min: 0,
           },
@@ -20,7 +25,6 @@ const LineChartViewport = ({ displaySets }) => {
         y: {
           label: chartAxis.y.label,
           indexRef: 1,
-          type: 'y',
         },
       }}
       series={chartSeries}

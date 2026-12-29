@@ -22,7 +22,7 @@ export const NON_IMAGE_MODALITIES = ['SEG', 'RTSTRUCT', 'RTPLAN', 'PR', 'SR'];
 
 export const ohif = {
   layout: '@ohif/extension-default.layoutTemplateModule.viewerLayout',
-  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.stack',
+  sopClassHandler: '@ohif/extension-default.sopClassHandlerModule.image',
   thumbnailList: '@ohif/extension-default.panelModule.seriesList',
   hangingProtocol: '@ohif/extension-default.hangingProtocolModule.default',
   wsiSopClassHandler:
@@ -60,22 +60,14 @@ export const dicompdf = {
 
 export const dicomSeg = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-seg.sopClassHandlerModule.dicom-seg',
-  viewport: '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg',
 };
 
 export const dicomPmap = {
   sopClassHandler: '@ohif/extension-cornerstone-dicom-pmap.sopClassHandlerModule.dicom-pmap',
-  viewport: '@ohif/extension-cornerstone-dicom-pmap.viewportModule.dicom-pmap',
 };
 
 export const dicomRT = {
-  viewport: '@ohif/extension-cornerstone-dicom-rt.viewportModule.dicom-rt',
   sopClassHandler: '@ohif/extension-cornerstone-dicom-rt.sopClassHandlerModule.dicom-rt',
-};
-
-export const segmentation = {
-  sopClassHandler: '@ohif/extension-cornerstone-dicom-seg.sopClassHandlerModule.dicom-seg',
-  viewport: '@ohif/extension-cornerstone-dicom-seg.viewportModule.dicom-seg',
 };
 
 export const extensionDependencies = {
@@ -183,10 +175,7 @@ export const defaultActivatePanelTriggers = [
 ];
 
 export function onModeEnter({ servicesManager, extensionManager, commandsManager }: withAppTypes) {
-  const { measurementService, toolbarService, toolGroupService, customizationService } =
-    servicesManager.services;
-
-  measurementService.clearMeasurements();
+  const { toolbarService, toolGroupService, customizationService } = servicesManager.services;
 
   // Subscriptions the mode creates are tracked as unsubscribe functions on the
   // instance; the shared onModeExit cleans them up.  Extending modes push
@@ -232,25 +221,9 @@ export function onModeEnter({ servicesManager, extensionManager, commandsManager
   );
 }
 
-export function onModeExit({ servicesManager }: withAppTypes) {
-  const {
-    toolGroupService,
-    syncGroupService,
-    segmentationService,
-    cornerstoneViewportService,
-    uiDialogService,
-    uiModalService,
-  } = servicesManager.services;
-
+export function onModeExit() {
   this._unsubscriptions?.forEach(unsubscribe => unsubscribe());
   this._unsubscriptions = [];
-
-  uiDialogService.hideAll();
-  uiModalService.hide();
-  toolGroupService.destroy();
-  syncGroupService.destroy();
-  segmentationService.destroy();
-  cornerstoneViewportService.destroy();
 }
 
 export const basicLayout = {
@@ -283,18 +256,6 @@ export const basicLayout = {
       {
         namespace: dicompdf.viewport,
         displaySetsToDisplay: [dicompdf.sopClassHandler],
-      },
-      {
-        namespace: dicomSeg.viewport,
-        displaySetsToDisplay: [dicomSeg.sopClassHandler],
-      },
-      {
-        namespace: dicomPmap.viewport,
-        displaySetsToDisplay: [dicomPmap.sopClassHandler],
-      },
-      {
-        namespace: dicomRT.viewport,
-        displaySetsToDisplay: [dicomRT.sopClassHandler],
       },
     ],
   },
@@ -330,7 +291,6 @@ export const modeInstance = {
   toolGroupAdditions: {
     default: [],
     mpr: [],
-    SRToolGroup: [],
     volume3d: [{ $reference: 'cornerstone.orientationControllerTools' }],
   },
   // Tool group setup used by onModeEnter; extending modes can replace it.

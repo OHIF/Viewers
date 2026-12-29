@@ -1,10 +1,12 @@
+import type { Types } from '@ohif/core';
 import { Enums } from '@cornerstonejs/tools';
 import i18n from '@ohif/i18n';
-import { getViewportAdapter, isVolumeRenderingViewport } from './services/ViewportService/adapter';
+import { PlanarViewport, VolumeViewport3D } from '@cornerstonejs/core';
 import { utils } from '@ohif/ui-next';
 import { ViewportDataOverlayMenuWrapper } from './components/ViewportDataOverlaySettingMenu/ViewportDataOverlayMenuWrapper';
 import { ViewportOrientationMenuWrapper } from './components/ViewportOrientationMenu/ViewportOrientationMenuWrapper';
 import VolumeCroppingMenu from './components/VolumeCroppingMenu/VolumeCroppingMenu';
+import { getCalibratedImageId } from './tools/CalibrationLineTool';
 import { toolNames } from './initCornerstoneTools';
 import getVolumeCroppingToolGroup, {
   getVolumeCroppingState,
@@ -13,7 +15,7 @@ import { WindowLevelActionMenuWrapper } from './components/WindowLevelActionMenu
 import { VOIManualControlMenuWrapper } from './components/VOIManualControlMenu';
 import { ThresholdMenuWrapper } from './components/ThresholdMenu/ThresholdMenuWrapper';
 import { OpacityMenuWrapper } from './components/OpacityMenu/OpacityMenuWrapper';
-import ModalityLoadBadge from './components/ModalityLoadBadge/ModalityLoadBadge';
+import OpenedBadge from './components/OpenedBadge/OpenedBadge';
 import NavigationComponent from './components/NavigationComponent/NavigationComponent';
 import TrackingStatus from './components/TrackingStatus/TrackingStatus';
 import ViewportColorbarsContainer from './components/ViewportColorbar';
@@ -24,7 +26,10 @@ const getDisabledState = (disabledText?: string) => ({
   disabledText: disabledText ?? i18n.t('Buttons:Not available on the current viewport'),
 });
 
-export default function getToolbarModule({ servicesManager, extensionManager }: withAppTypes) {
+export default function getToolbarModule({
+  servicesManager,
+  extensionManager,
+}: Types.Extensions.ExtensionParams) {
   const {
     toolGroupService,
     toolbarService,
@@ -82,43 +87,17 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
         };
       },
     },
-    // ModalityLoadBadge
+    // OpenedBadge
     {
-      name: 'ohif.modalityLoadBadge',
-      defaultComponent: ModalityLoadBadge,
+      name: 'ohif.openedBadge',
+      defaultComponent: OpenedBadge,
     },
     {
-      name: 'evaluate.modalityLoadBadge',
-      evaluate: ({ viewportId }) => {
-        // We can't use useViewportDisplaySets hook here since we're in a non-React context,
-        // but we'll follow the same pattern by getting only the display sets for this viewport
-        const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
-
-        if (!displaySetUIDs?.length) {
-          return {
-            disabled: true,
-          };
-        }
-
-        // Get the display sets that are specifically in this viewport
-        const viewportDisplaySets = displaySetUIDs.map(uid =>
-          displaySetService.getDisplaySetByUID(uid)
-        );
-
-        // Only show status for supported types like SR, SEG, RTSTRUCT
-        const isSupportedType = viewportDisplaySets.some(
-          displaySet =>
-            displaySet?.Modality === 'SR' ||
-            displaySet?.Modality === 'SEG' ||
-            displaySet?.Modality === 'RTSTRUCT'
-        );
-
-        return {
-          disabled: !isSupportedType,
-        };
-      },
+      name: 'evaluate.openedBadge',
+      // The toolbar evaluates the active pane alone. The badge of each pane, also
+      // of one that is only hovered, follows the review of its own pane.
+      evaluate: () => ({ disabled: false }),
     },
-    // NavigationComponent
     {
       name: 'ohif.navigationComponent',
       defaultComponent: NavigationComponent,
@@ -126,53 +105,24 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
     {
       name: 'evaluate.navigationComponent',
       evaluate: ({ viewportId }) => {
-        const { trackedMeasurementsService } = servicesManager.services;
-        // Same logic as statusComponent - only show for SR, SEG, RTSTRUCT
-        const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
-
-        if (!displaySetUIDs?.length) {
-          return {
-            disabled: true,
-          };
+        const pane = viewportGridService.get(viewportId);
+        if (!pane) {
+          return { disabled: true };
         }
-
-        // Get the display sets that are specifically in this viewport
-        const viewportDisplaySets = displaySetUIDs.map(uid =>
-          displaySetService.getDisplaySetByUID(uid)
-        );
-
-        // Check if there's a need for navigation:
-        // 1. Segmentations are present (for SEG/RTSTRUCT navigation)
-        // 2. There are tracked measurements in the viewport (for SR navigation)
-
-        // Check for SEG/RTSTRUCT navigation
-        const hasSegmentation =
-          segmentationService.getSegmentationRepresentations(viewportId).length > 0;
-
-        if (!trackedMeasurementsService) {
-          return {
-            disabled: !hasSegmentation,
-          };
-        }
-
-        // Check if any of the viewport's series are being tracked
-        const hasTrackedInViewport = viewportDisplaySets.some(
-          displaySet =>
-            displaySet?.SeriesInstanceUID &&
-            trackedMeasurementsService.isSeriesTracked(displaySet.SeriesInstanceUID)
-        );
-
-        const isSRDisplaySet = viewportDisplaySets.some(
-          displaySet => displaySet?.Modality === 'SR'
-        );
-
-        // Enable navigation if:
-        // - There's a segmentation to navigate (SEG/RTSTRUCT)
-        // - OR there are tracked measurements in the viewport (SR/etc.)
-        const needsNavigation = hasSegmentation || hasTrackedInViewport || isSRDisplaySet;
-
+        const series = displaySetService.getDisplaySetByUID(pane.source)?.SeriesInstanceUID;
+        const tracked =
+          series && servicesManager.services.trackedMeasurementsService?.isSeriesTracked(series);
+        const hasCollection =
+          (pane.opened && viewportGridService.getOpenRole(pane.opened) === 'collection') ||
+          Object.entries(pane.display?.collections ?? {}).some(
+            ([id, access]) =>
+              access !== 'hide' && displaySetService.getDisplaySetByUID(id)?.Modality === 'SR'
+          );
         return {
-          disabled: !needsNavigation,
+          disabled:
+            !hasCollection &&
+            !tracked &&
+            !segmentationService.getSegmentationRepresentations(viewportId).length,
         };
       },
     },
@@ -245,7 +195,7 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
           toolGroup?.hasTool(toolNames.VolumeCropping) &&
           getVolumeCroppingState(toolGroup) !== Enums.ToolModes.Disabled;
         return {
-          disabled: !viewport || !isOn || getViewportAdapter(viewport).getShape() !== 'volume3d',
+          disabled: !isOn || !(viewport instanceof VolumeViewport3D),
         };
       },
     },
@@ -345,31 +295,10 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
       evaluate: ({ viewportId }) => {
         const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
 
-        if (!viewport) {
-          return {
-            disabled: true,
-          };
-        }
-
-        // Recognize native "next" volume viewports too. A next MPR/volume viewport
-        // runs as PLANAR_NEXT (requestedType PLANAR_NEXT, not ORTHOGRAPHIC), so this
-        // checks volume content via getCurrentMode(). Without it the PT threshold
-        // control stayed disabled on the next backend (e.g. TMTV fusion/PT).
-        if (!isVolumeRenderingViewport(viewport)) {
-          return {
-            disabled: true,
-          };
-        }
-
-        const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
-        if (!displaySetUIDs.length) {
-          return {
-            disabled: true,
-          };
-        }
-
         return {
-          disabled: false,
+          disabled:
+            !(viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D) ||
+            !viewport.getDisplaySets({ includeSegmentations: false }).length,
         };
       },
     },
@@ -377,31 +306,30 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
       name: 'evaluate.opacityMenu',
       evaluate: ({ viewportId }) => {
         const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
-
-        if (!viewport || !isVolumeRenderingViewport(viewport)) {
-          return {
-            disabled: true,
-          };
-        }
-
-        const displaySetUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId);
-
-        if (displaySetUIDs.length <= 1) {
-          return {
-            disabled: true,
-          };
-        }
-
-        const displaySets = displaySetUIDs.map(displaySetService.getDisplaySetByUID);
-        const hasOverlayable = displaySets.some(displaySet => displaySet?.isOverlayDisplaySet);
-
         return {
-          disabled: hasOverlayable,
+          disabled:
+            !(viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D) ||
+            viewport.getDisplaySets({ includeSegmentations: false }).length < 2,
         };
       },
     },
     // functions/helpers to be used by the toolbar buttons to decide if they should
     // enabled or not
+    {
+      name: 'evaluate.calibration',
+      evaluate: ({ viewportId }) => {
+        const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+        if (
+          !(viewport instanceof PlanarViewport) ||
+          viewport.isDestroyed ||
+          !getCalibratedImageId(viewport.getViewReference())
+        ) {
+          return getDisabledState(
+            i18n.t('Buttons:Calibration requires an image shown as it was acquired')
+          );
+        }
+      },
+    },
     {
       name: 'evaluate.viewport.supported',
       evaluate: ({ viewportId, unsupportedViewportTypes, disabledText }) => {
@@ -543,38 +471,19 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
     {
       name: 'evaluate.cornerstone.synchronizer',
       evaluate: ({ viewportId, button }) => {
-        let synchronizers = syncGroupService.getSynchronizersForViewport(viewportId);
-
-        if (!synchronizers?.length || synchronizers.length <= 1) {
-          return {
-            className: utils.getToggledClassName(false),
-          };
-        }
-
-        const isArray = Array.isArray(button.props?.commands);
-
-        const synchronizerType = isArray
-          ? button.props?.commands?.[0].commandOptions.type
-          : button.props?.commands?.commandOptions.type;
-
-        synchronizers = syncGroupService.getSynchronizersOfType(synchronizerType);
-
-        if (!synchronizers?.length) {
-          return {
-            className: utils.getToggledClassName(false),
-          };
-        }
-
-        // Todo: we need a better way to find the synchronizers based on their
-        // type, but for now we just check the first one and see if it is
-        // enabled
-        const synchronizer = synchronizers[0];
-
-        const isEnabled = synchronizer?._enabled;
-
-        return {
-          className: utils.getToggledClassName(isEnabled),
-        };
+        const commands = button.props?.commands;
+        const { type, syncId } =
+          (Array.isArray(commands) ? commands[0] : commands)?.commandOptions ?? {};
+        const active = syncGroupService
+          .getSynchronizersForViewport(viewportId)
+          .some(
+            sync =>
+              !sync.isDisabled() &&
+              (syncId
+                ? sync.id === syncId || (type === 'voi' && sync.id.startsWith(`${syncId}_`))
+                : syncGroupService.getSynchronizerType(sync) === type?.toLowerCase())
+          );
+        return { className: utils.getToggledClassName(active) };
       },
     },
     {
@@ -582,17 +491,16 @@ export default function getToolbarModule({ servicesManager, extensionManager }: 
       evaluate: ({ viewportId, button }) => {
         const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
 
-        if (!viewport || viewport.isDisabled) {
+        if (
+          !(viewport instanceof PlanarViewport || viewport instanceof VolumeViewport3D) ||
+          viewport.isDestroyed
+        ) {
           return;
         }
 
         const propId = button.id;
-
-        const adapter = getViewportAdapter(viewport);
-        const properties = adapter.getPresentation();
-        const camera = adapter.getViewState();
-
-        const prop = camera?.[propId] || properties?.[propId];
+        const prop =
+          viewport.getViewState()[propId] ?? viewport.getEffectiveDisplaySetAppearance()?.[propId];
 
         if (!prop) {
           return {

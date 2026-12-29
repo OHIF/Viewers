@@ -9,7 +9,7 @@ window.config = {
   showCPUFallbackMessage: true,
   showLoadingIndicator: true,
   experimentalStudyBrowserSort: false,
-  strictZSpacingForVolumeViewport: true,
+  strictSliceSpacing: true,
   // Off by default; can lose the WebGL context on some devices. See configurationFiles.md.
   // lossyDownsampling: { final: true, interactive: true, interleavedLoading: true },
   studyPrefetcher: {

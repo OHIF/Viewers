@@ -12,7 +12,6 @@
 // covers the whole volume at a larger slice spacing.
 //
 // How it works:
-//  - `requires` loads split/enableNewSplit first, turning the splitter on.
 //  - `$merge` adds the rule to the registry under its id, and `$unshift` puts
 //    the id first in the rule order, so the rule runs before every default
 //    rule.
@@ -33,7 +32,6 @@
 //
 // Load it with `?customization=split/decimation`.
 {
-  "requires": ["split/enableNewSplit"],
   "global": {
     "useMetadataDisplaySet": {
       "displaySetRules": {

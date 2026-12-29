@@ -6,8 +6,13 @@ import {
   DropdownMenuItem,
 } from '../DropdownMenu/DropdownMenu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../Tooltip';
+import type { StudyBrowserViewOptionsProps } from '../StudyBrowser/types';
 
-export function StudyBrowserViewOptions({ tabs, onSelectTab, activeTabName }: withAppTypes) {
+export function StudyBrowserViewOptions({
+  tabs,
+  onSelectTab,
+  activeTabName,
+}: StudyBrowserViewOptionsProps) {
   const handleTabChange = (tabName: string) => {
     onSelectTab(tabName);
   };

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useSystem, hotkeys as hotkeysModule } from '@ohif/core';
+import React, { useState } from 'react';
+import { useSystem, hotkeys as hotkeysModule, type HotkeysManager } from '@ohif/core';
 import { UserPreferencesModal, FooterAction } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
 import i18n from '@ohif/i18n';
@@ -91,75 +91,69 @@ function resolveLocalizedLanguageName(
   return null;
 }
 
+function getDefaultHotkeys({ hotkeyDefaults }: HotkeysManager) {
+  return hotkeyDefaults.length ? hotkeyDefaults : hotkeysModule.defaults.hotkeyBindings;
+}
+
+/**
+ * The hotkeys of the active mode. Outside a mode, as in the worklist, none are
+ * bound: these are then the default bindings with the keys that the user stored.
+ */
+function getCurrentHotkeys(hotkeysManager: HotkeysManager) {
+  const { hotkeyDefinitions } = hotkeysManager;
+  if (Object.keys(hotkeyDefinitions).length) {
+    return hotkeyDefinitions as HotkeyDefinitions;
+  }
+  return hotkeysManager.getValidHotkeyDefinitions(
+    hotkeysManager.getUserDefinitions(getDefaultHotkeys(hotkeysManager))
+  ) as HotkeyDefinitions;
+}
+
 function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
   const { hotkeysManager, servicesManager } = useSystem();
   const { t, i18n: i18nextInstance } = useTranslation('UserPreferencesModal');
   const toolGroupService = (servicesManager as any)?.services?.toolGroupService;
 
-  const { hotkeyDefinitions = {}, hotkeyDefaults = {} } = hotkeysManager;
-
-  const fallbackHotkeyDefinitions = hotkeysManager.getValidHotkeyDefinitions(
-    hotkeysModule.defaults.hotkeyBindings
-  ) as HotkeyDefinitions;
-
-  useEffect(() => {
-    if (!Object.keys(hotkeyDefaults).length) {
-      hotkeysManager.setDefaultHotKeys(hotkeysModule.defaults.hotkeyBindings);
-    }
-
-    if (!Object.keys(hotkeyDefinitions).length) {
-      hotkeysManager.setHotkeys(fallbackHotkeyDefinitions);
-    }
-  }, [hotkeysManager, hotkeyDefaults, hotkeyDefinitions, fallbackHotkeyDefinitions]);
-
-  const resolvedHotkeyDefaults = Object.keys(hotkeyDefaults).length
-    ? (hotkeyDefaults as HotkeyDefinitions)
-    : fallbackHotkeyDefinitions;
-
-  const initialHotkeyDefinitions = Object.keys(hotkeyDefinitions).length
-    ? (hotkeyDefinitions as HotkeyDefinitions)
-    : resolvedHotkeyDefaults;
-
   const currentLanguage = currentLanguageFn();
 
   const initialCrosshairModifier = getToolModifier(toolGroupService, 'mpr', 'Crosshairs', 1);
-  const defaultCrosshairBindings = toolGroupService?.getDefaultToolBindings?.(
-    'mpr',
-    'Crosshairs'
-  );
+  const defaultCrosshairBindings = toolGroupService?.getDefaultToolBindings?.('mpr', 'Crosshairs');
 
-  const [state, setState] = useState({
-    hotkeyDefinitions: initialHotkeyDefinitions,
+  const [state, setState] = useState(() => ({
+    hotkeyDefinitions: getCurrentHotkeys(hotkeysManager),
+    editedHotkeys: {} as HotkeyDefinitions,
     languageValue: currentLanguage.value,
     crosshairModifier: initialCrosshairModifier,
-  });
+  }));
 
   const onLanguageChangeHandler = (value: string) => {
     setState(state => ({ ...state, languageValue: value }));
   };
 
   const onHotkeyChangeHandler = (id: string, newKeys: string) => {
-    setState(state => ({
-      ...state,
-      hotkeyDefinitions: {
-        ...state.hotkeyDefinitions,
-        [id]: {
-          ...state.hotkeyDefinitions[id],
-          keys: newKeys,
-        },
-      },
-    }));
+    setState(state => {
+      const edited = { ...state.hotkeyDefinitions[id], keys: newKeys };
+      return {
+        ...state,
+        hotkeyDefinitions: { ...state.hotkeyDefinitions, [id]: edited },
+        editedHotkeys: { ...state.editedHotkeys, [id]: edited },
+      };
+    });
   };
 
   const onResetHandler = () => {
+    const hotkeyDefaults = getDefaultHotkeys(hotkeysManager);
     setState(state => ({
       ...state,
       languageValue: defaultLanguage.value,
-      hotkeyDefinitions: resolvedHotkeyDefaults,
+      hotkeyDefinitions: hotkeysManager.getValidHotkeyDefinitions(
+        hotkeyDefaults
+      ) as HotkeyDefinitions,
+      editedHotkeys: {},
       crosshairModifier: getModifierFromBindings(defaultCrosshairBindings, 1),
     }));
 
-    hotkeysManager.restoreDefaultBindings();
+    hotkeysManager.restoreDefaultBindings(hotkeyDefaults);
     if (toolGroupService && defaultCrosshairBindings?.length) {
       toolGroupService.setToolBindings('mpr', 'Crosshairs', defaultCrosshairBindings);
       toolGroupService.applyToolBindings('mpr', 'Crosshairs', {
@@ -266,7 +260,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
                     value={state.crosshairModifier}
                     onValueChange={val => setState(s => ({ ...s, crosshairModifier: val }))}
                   >
-                    <SelectTrigger className="w-16">
+                    <SelectTrigger
+                      className="w-16"
+                      aria-label={t('CrosshairsModifier', { defaultValue: 'Crosshairs' })}
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -304,18 +301,10 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
           </FooterAction.Secondary>
           <FooterAction.Primary
             onClick={() => {
-              if (state.languageValue !== currentLanguage.value) {
-                i18n.changeLanguage(state.languageValue);
-                // Force page reload after language change to ensure all translations are applied
-                window.location.reload();
-                return; // Exit early since we're reloading
-              }
-              hotkeysManager.setHotkeys(state.hotkeyDefinitions);
+              hotkeysManager.setUserHotkeys(state.editedHotkeys);
 
               if (toolGroupService && state.crosshairModifier != null) {
-                const bindings = [
-                  { mouseButton: 1, modifierKey: Number(state.crosshairModifier) },
-                ];
+                const bindings = [{ mouseButton: 1, modifierKey: Number(state.crosshairModifier) }];
                 toolGroupService.setToolBindings('mpr', 'Crosshairs', bindings);
                 toolGroupService.applyToolBindings('mpr', 'Crosshairs', {
                   replaceExisting: true,
@@ -325,6 +314,13 @@ function UserPreferencesModalDefault({ hide }: { hide: () => void }) {
 
               hotkeysModule.stopRecord();
               hotkeysModule.unpause();
+
+              if (state.languageValue !== currentLanguage.value) {
+                i18n.changeLanguage(state.languageValue);
+                // Force page reload after language change to ensure all translations are applied
+                window.location.reload();
+                return; // Exit early since we're reloading
+              }
               hide();
             }}
           >

@@ -1,7 +1,7 @@
 import i18n from '@ohif/i18n';
 
 function waitForElement(selector, maxAttempts = 20, interval = 25) {
-  return new Promise(resolve => {
+  return new Promise<void>(resolve => {
     let attempts = 0;
 
     const checkForElement = setInterval(() => {

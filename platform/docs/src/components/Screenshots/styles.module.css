@@ -1,0 +1,47 @@
+.shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+  margin: 1.5rem 0;
+}
+
+.shots > p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.shots img {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 0.5rem;
+}
+
+.beforeAfter > p::before {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+  content: 'After';
+}
+
+.beforeAfter > p:first-child::before {
+  content: 'Before';
+}
+
+/* Diagrams, one below the other. They bring their own frame. */
+.wide {
+  grid-template-columns: 1fr;
+}
+
+.wide img {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Three steps share one row. */
+.shots:has(> p:nth-child(3):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}

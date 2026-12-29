@@ -2,7 +2,8 @@ import React from 'react';
 import { ActivatePanelTriggers } from '../../types';
 import { Subscription } from '../../types/IPubSub';
 import { PubSubService } from '../_shared/pubSubServiceInterface';
-import { ExtensionManager } from '../../extensions';
+import type { ExtensionManager } from '../../extensions';
+import MODULE_TYPES from '../../extensions/MODULE_TYPES';
 
 export const EVENTS = {
   PANELS_CHANGED: 'event::panelService:panelsChanged',
@@ -15,7 +16,7 @@ type PanelData = {
   iconLabel: string;
   label: string;
   name: string;
-  content: unknown;
+  content: React.ComponentType;
 };
 
 export enum PanelPosition {
@@ -23,6 +24,10 @@ export enum PanelPosition {
   Right = 'right',
   Bottom = 'bottom',
 }
+
+/** An array of ids shares one tab. A layout can omit any panel position. */
+type PanelDefinition = string | string[];
+export type PanelLayout = Partial<Record<PanelPosition, PanelDefinition[]>>;
 
 export default class PanelService extends PubSubService {
   private _extensionManager: ExtensionManager;
@@ -64,21 +69,21 @@ export default class PanelService extends PubSubService {
       }
     }
 
-    if (!entry?.component) {
+    if (typeof entry !== 'object' || !('component' in entry) || !entry.component) {
       throw new Error(
         `No component found from extension ${panelId}. Check the reference string to the extension in your Mode configuration`
       );
     }
 
-    const content = entry.component;
+    const content = entry.component as React.ComponentType;
 
     return { entry, content };
   }
 
   private _getSimilarPanels(panelId: string, threshold = 0.8): string[] {
-    const registeredPanels = Object.keys(this._extensionManager.modulesMap).filter(name =>
-      name.includes('panelModule')
-    );
+    const registeredPanels = this._extensionManager
+      .getModulesByType(MODULE_TYPES.PANEL)
+      .flatMap(({ module }) => module.map(({ id }) => id));
 
     const similarPanels = registeredPanels.filter(registeredPanelId => {
       const similarity = this._calculateSimilarity(panelId, registeredPanelId);
@@ -96,7 +101,7 @@ export default class PanelService extends PubSubService {
     return intersection.size / union.size;
   }
 
-  public getPanelData(panelId): PanelData {
+  public getPanelData(panelId: PanelDefinition): PanelData {
     let content, entry;
     if (Array.isArray(panelId)) {
       const panelsData = panelId.map(id => this._getPanelComponent(id));
@@ -129,7 +134,7 @@ export default class PanelService extends PubSubService {
     };
   }
 
-  public addPanel(position: PanelPosition, panelId: string, options): void {
+  public addPanel(position: PanelPosition, panelId: PanelDefinition, options): void {
     let panels = this._panelsGroups.get(position);
 
     if (!panels) {
@@ -143,7 +148,7 @@ export default class PanelService extends PubSubService {
     this._broadcastEvent(EVENTS.PANELS_CHANGED, { position, options });
   }
 
-  public addPanels(position: PanelPosition, panelsIds: string[], options): void {
+  public addPanels(position: PanelPosition, panelsIds: PanelDefinition[], options): void {
     if (!Array.isArray(panelsIds)) {
       throw new Error('Invalid "panelsIds" array');
     }
@@ -151,7 +156,7 @@ export default class PanelService extends PubSubService {
     panelsIds.forEach(panelId => this.addPanel(position, panelId, options));
   }
 
-  public setPanels(panels: { [key in PanelPosition]: string[] }, options): void {
+  public setPanels(panels: PanelLayout, options?): void {
     this.reset();
 
     Object.keys(panels).forEach((position: PanelPosition) => {
@@ -180,7 +185,7 @@ export default class PanelService extends PubSubService {
     this.reset();
   }
 
-  /**5
+  /**
    * Activates the panel with the given id. If the forceActive flag is false
    * then it is up to the component containing the panel whether to activate
    * it immediately or not. For instance, the panel might not be activated when

@@ -162,8 +162,8 @@ function getToolGroupToolsCustomization({ commandsManager }) {
 
     /**
      * The measurement/annotation tools, matching the `MeasurementTools`
-     * buttons in `cornerstone.toolbarButtons`. Useful for adding annotations
-     * to modes (such as segmentation) whose tool groups omit them.
+     * buttons in `cornerstone.toolbarButtons`. Segmentation mode uses this
+     * pack to render SR measurements even when the toolbar omits those buttons.
      */
     'cornerstone.annotationTools': {
       passive: [
@@ -202,7 +202,6 @@ function getToolGroupToolsCustomization({ commandsManager }) {
     /**
      * The orientation cube for the `volume3d` tool group. The basic, longitudinal,
      * segmentation, ultrasound pleura B-line and preclinical 4D modes add it by default.
-     * CS3D does not show it on generic ("next") viewports.
      */
     'cornerstone.orientationControllerTools': {
       enabled: [

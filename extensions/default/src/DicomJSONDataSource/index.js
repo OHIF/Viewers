@@ -1,30 +1,92 @@
-import { DicomMetadataStore, IWebApiDataSource } from '@ohif/core';
+import { DicomMetadataStore, IWebApiDataSource, derivedDisplaySets } from '@ohif/core';
 import OHIF from '@ohif/core';
 import qs from 'query-string';
 
 import getImageId from '../DicomWebDataSource/utils/getImageId';
-import getDirectURL from '../utils/getDirectURL';
+import getDirectURL, { getDirectResource, renderedResource } from '../utils/getDirectURL';
 import { resolveConfigFetchPolicy, fetchConfigJson } from '../utils/secureConfigFetch';
 
 const metadataProvider = OHIF.classes.MetadataProvider;
 
+/** The image loader schemes of a DICOM JSON `url` that name the URL of a Part 10 object. */
+const PART10_IMAGE_ID_SCHEMES = ['dicomweb:', 'wadouri:'];
+
+/**
+ * Drops the frame selector that a DICOM JSON image id adds to the URL of its file, as the
+ * image loader does before it requests the file. The rest of the URL stays as it is.
+ *
+ * @param {string} url
+ */
+const withoutFrameSelector = url =>
+  url.replace(/([?&])frame=\d+(&|$)/, (_match, separator, next) => (next ? separator : ''));
+
+/**
+ * @param {unknown} value
+ * @returns {value is string}
+ */
+const isNonEmptyString = value => typeof value === 'string' && value !== '';
+
+/**
+ * The URL of the Part 10 object of a DICOM JSON instance: its `wadoUri`, else its `url`.
+ * A `dicomweb:` or `wadouri:` image id names an HTTP(S) URL; a frame selector is dropped.
+ * A `blob:` URL is used as it is. Any other URL is not supported. An error never shows
+ * the URL: a signed URL carries its credentials.
+ *
+ * @param {Record<string, unknown> | undefined} instance
+ * @returns {string}
+ */
+function getPart10Url(instance) {
+  const source = [instance?.wadoUri, instance?.url].find(isNonEmptyString);
+  if (!source) {
+    throw new Error('This DICOM JSON instance has no URL of its Part 10 object.');
+  }
+  const scheme = PART10_IMAGE_ID_SCHEMES.find(prefix => source.toLowerCase().startsWith(prefix));
+  const address = scheme ? source.slice(scheme.length) : source;
+  if (/^blob:/i.test(address)) {
+    return address;
+  }
+  let url;
+  try {
+    url = new URL(withoutFrameSelector(address), window.location.href);
+  } catch {
+    throw new Error('The URL of the Part 10 object of this DICOM JSON instance is not valid.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`The DICOM JSON data source does not retrieve "${url.protocol}" URLs.`);
+  }
+  return url.href;
+}
+
+/**
+ * Fetches the Part 10 object of a DICOM JSON instance. The request carries no
+ * authorization of the viewer: the files of a manifest can be on any server.
+ *
+ * @param {{ instance?: Record<string, unknown>, signal?: AbortSignal }} [request]
+ * @returns {Promise<ArrayBuffer>} the bytes of the object; a rejection for an instance
+ *   without a supported URL, a failed or empty response, or an abort.
+ */
+async function retrieveJSONPart10({ instance, signal } = {}) {
+  derivedDisplaySets.throwIfAborted(signal);
+  const url = getPart10Url(instance);
+  const response = await derivedDisplaySets.raceAbort(
+    fetch(url, { method: 'GET', credentials: 'same-origin', signal }),
+    signal
+  );
+  if (!response.ok) {
+    throw new Error(
+      `The Part 10 object of this DICOM JSON instance could not be retrieved (${response.status}).`
+    );
+  }
+  const buffer = await derivedDisplaySets.raceAbort(response.arrayBuffer(), signal);
+  if (!buffer?.byteLength) {
+    throw new Error('The Part 10 object of this DICOM JSON instance is empty.');
+  }
+  return buffer;
+}
+
 const mappings = {
   studyInstanceUid: 'StudyInstanceUID',
   patientId: 'PatientID',
-};
-
-let _store = {
-  urls: [],
-  studyInstanceUIDMap: new Map(), // map of urls to array of study instance UIDs
-  // {
-  //   url: url1
-  //   studies: [Study1, Study2], // if multiple studies
-  // }
-  // {
-  //   url: url2
-  //   studies: [Study1],
-  // }
-  // }
 };
 
 function wrapSequences(obj) {
@@ -44,24 +106,14 @@ function wrapSequences(obj) {
     Array.isArray(obj) ? [] : {}
   );
 }
-const getMetaDataByURL = url => {
-  return _store.urls.find(metaData => metaData.url === url);
-};
-
-const findStudies = (key, value) => {
-  let studies = [];
-  _store.urls.map(metaData => {
-    metaData.studies.map(aStudy => {
-      if (aStudy[key] === value) {
-        studies.push(aStudy);
-      }
-    });
-  });
-  return studies;
-};
-
 function createDicomJSONApi(dicomJsonConfig, servicesManager) {
   const { userAuthenticationService } = servicesManager.services;
+  // A study UID can occur in more than one manifest. Select the manifest
+  // before fetching it so that a slower, older response cannot select it again.
+  const manifests = new Map();
+  let selectedUrl;
+  const findStudies = (key, value) =>
+    (manifests.get(selectedUrl) ?? []).filter(study => study[key] === value);
   const implementation = {
     initialize: async ({ query, url }) => {
       if (!url) {
@@ -71,15 +123,10 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
         allowedOrigins: dicomJsonConfig.dangerouslyAllowedOriginsForAuthenticatedEnvironments,
         userAuthenticationService,
       });
-      let metaData = getMetaDataByURL(evaluatedUrl.normalizedUrl);
-
-      // if we have already cached the data from this specific url
-      // We are only handling one StudyInstanceUID to run; however,
-      // all studies for patientID will be put in the correct tab
-      if (metaData) {
-        return metaData.studies.map(aStudy => {
-          return aStudy.StudyInstanceUID;
-        });
+      selectedUrl = evaluatedUrl.normalizedUrl;
+      const cached = manifests.get(selectedUrl);
+      if (cached) {
+        return cached.map(study => study.StudyInstanceUID);
       }
 
       const data = await fetchConfigJson(evaluatedUrl);
@@ -109,14 +156,7 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
         });
       });
 
-      _store.urls.push({
-        url: evaluatedUrl.normalizedUrl,
-        studies: [...data.studies],
-      });
-      _store.studyInstanceUIDMap.set(
-        evaluatedUrl.normalizedUrl,
-        data.studies.map(study => study.StudyInstanceUID)
-      );
+      manifests.set(evaluatedUrl.normalizedUrl, data.studies);
     },
     query: {
       studies: {
@@ -176,13 +216,43 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
       directURL: params => {
         return getDirectURL(dicomJsonConfig, params);
       },
+      renderedURL: async (params, options) =>
+        renderedResource(await getDirectResource(dicomJsonConfig, params), options),
+      part10: retrieveJSONPart10,
       series: {
-        metadata: async ({ filters, StudyInstanceUID, madeInClient = false, customSort } = {}) => {
+        /**
+         * Adds the series of the study to the `DicomMetadataStore`, then their instances.
+         *
+         * A merge sets `deferSeriesMetadata` so only the selected summaries are announced.
+         * With `returnPromises`, it gives a `{ metadata, start }` request for each series,
+         * and `start` adds the instances of the series once, as the DICOMweb data source
+         * with lazy load does. Otherwise it adds them before it returns.
+         *
+         * @param {{
+         *   StudyInstanceUID?: string,
+         *   filters?: Record<string, string[]>,
+         *   madeInClient?: boolean,
+         *   customSort?: (series: object[]) => object[],
+         *   returnPromises?: boolean,
+         *   deferSeriesMetadata?: boolean,
+         * }} [options]
+         */
+        metadata: async ({
+          filters = {},
+          StudyInstanceUID,
+          madeInClient = false,
+          customSort,
+          returnPromises = false,
+          deferSeriesMetadata = false,
+        } = {}) => {
           if (!StudyInstanceUID) {
             throw new Error('Unable to query for SeriesMetadata without StudyInstanceUID');
           }
 
           const study = findStudies('StudyInstanceUID', StudyInstanceUID)[0];
+          if (!study) {
+            return [];
+          }
           let series;
 
           if (customSort) {
@@ -217,16 +287,19 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
             DicomMetadataStore.addInstances(naturalizedInstances, madeInClient);
           }
 
-          DicomMetadataStore.addSeriesMetadata(seriesSummaryMetadata, madeInClient);
+          if (!returnPromises || !deferSeriesMetadata) {
+            DicomMetadataStore.addSeriesMetadata(seriesSummaryMetadata, madeInClient);
+          }
 
           function setSuccessFlag() {
-            const study = DicomMetadataStore.getStudy(StudyInstanceUID, madeInClient);
+            const study = DicomMetadataStore.getStudy(StudyInstanceUID);
             study.isLoaded = true;
           }
 
           const numberOfSeries = series.length;
-          series.forEach((series, index) => {
-            const instances = series.instances.map(instance => {
+          let numberOfDeliveredSeries = 0;
+          const deliver = async aSeries => {
+            const instances = aSeries.instances.map(instance => {
               // for instance.metadata if the key ends with sequence then
               // we need to add a proxy to the first item in the sequence
               // so that we can access the value of the sequence
@@ -237,7 +310,7 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
                 ...modifiedMetadata,
                 url: instance.url,
                 imageId: getImageId({ instance, config: dicomJsonConfig }),
-                ...series,
+                ...aSeries,
                 ...study,
               };
               delete obj.instances;
@@ -245,16 +318,35 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
               return obj;
             });
             storeInstances(instances);
-            if (index === numberOfSeries - 1) {
+            numberOfDeliveredSeries += 1;
+            if (numberOfDeliveredSeries === numberOfSeries) {
               setSuccessFlag();
             }
+          };
+
+          const requests = series.map((aSeries, index) => {
+            /** @type {Promise<void> | undefined} */
+            let delivery;
+            return {
+              metadata: seriesSummaryMetadata[index],
+              start: () => {
+                if (!delivery) {
+                  delivery = deliver(aSeries);
+                }
+                return delivery;
+              },
+            };
           });
+          if (returnPromises) {
+            return requests;
+          }
+          await Promise.all(requests.map(request => request.start()));
         },
       },
     },
     store: {
       dicom: () => {
-        console.warn(' DICOMJson store dicom not implemented');
+        throw new Error('This DICOM JSON data source does not support storing instances.');
       },
     },
     reject: {},
@@ -313,7 +405,7 @@ function createDicomJSONApi(dicomJsonConfig, servicesManager) {
           allowedOrigins: dicomJsonConfig.dangerouslyAllowedOriginsForAuthenticatedEnvironments,
           userAuthenticationService,
         });
-        return _store.studyInstanceUIDMap.get(evaluatedUrl.normalizedUrl);
+        return manifests.get(evaluatedUrl.normalizedUrl)?.map(study => study.StudyInstanceUID);
       } catch {
         return;
       }

@@ -10,10 +10,6 @@ const trackNewStudyMessage = i18n.t('MeasurementTable:Track measurements for thi
 const discardStudyMessage = i18n.t(
   'Measurements cannot span across multiple studies. Do you want to save your tracked measurements?'
 );
-const hydrateSRMessage = i18n.t('Do you want to continue tracking measurements for this study?');
-const hydrateRTMessage = i18n.t('Do you want to open this Segmentation?');
-const hydrateSEGMessage = i18n.t('Do you want to open this Segmentation?');
-const discardDirtyMessage = i18n.t('There are unsaved measurements. Do you want to save it?');
 
 export default {
   'ui.notificationComponent': ViewportDialog,
@@ -22,8 +18,4 @@ export default {
   'viewportNotification.discardSeriesMessage': discardSeriesMessage,
   'viewportNotification.trackNewStudyMessage': trackNewStudyMessage,
   'viewportNotification.discardStudyMessage': discardStudyMessage,
-  'viewportNotification.hydrateSRMessage': hydrateSRMessage,
-  'viewportNotification.hydrateRTMessage': hydrateRTMessage,
-  'viewportNotification.hydrateSEGMessage': hydrateSEGMessage,
-  'viewportNotification.discardDirtyMessage': discardDirtyMessage,
 };

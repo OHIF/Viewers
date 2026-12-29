@@ -137,7 +137,7 @@ flowchart TD
   E6 --> R{"7 · Reconcile with the display sets<br/>that the series already has"}
   R -- "other instances of the group<br/>already have a display set" --> X["extendInstances<br/>the display set grows"]
   R -- "a display set has the<br/>same splitKey" --> X
-  R -- "new group" --> F["createDisplaySetFromGroup<br/>ImageSet + splitKey, splitRuleId, handler<br/>+ attributes: label, SeriesDescription, …<br/>re-sort: OHIF default order + comparators"]
+  R -- "new group" --> F["createDisplaySetFromGroup<br/>Catalog record + splitKey, splitRuleId, handler<br/>+ attributes: label, SeriesDescription, …<br/>re-sort: OHIF default order + comparators"]
 
   X --> O["8 · DISPLAY_SETS_ADDED<br/>or display set metadata invalidated"]
   F --> O

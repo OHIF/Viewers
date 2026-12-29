@@ -5,9 +5,9 @@ module.exports = {
   ...base,
   displayName: pkg.name,
   setupFilesAfterEnv: ['<rootDir>/src/__tests__/globalSetup.js'],
-  // rootDir: "../.."
-  // testMatch: [
-  //   //`<rootDir>/platform/${pack.name}/**/*.spec.js`
-  //   "<rootDir>/platform/app/**/*.test.js"
-  // ]
+  // Exercise the same source graph before and after building the SDK packages.
+  moduleNameMapper: {
+    ...base.moduleNameMapper,
+    '^@ohif/core$': '<rootDir>/../core/src',
+  },
 };

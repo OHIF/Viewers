@@ -1,4 +1,4 @@
-import type { Button } from '@ohif/core/types';
+import type { Types } from '@ohif/core';
 import i18n from 'i18next';
 
 export const setToolActiveToolbar = {
@@ -9,7 +9,7 @@ export const setToolActiveToolbar = {
   context: 'MICROSCOPY',
 };
 
-const toolbarButtons: Button[] = [
+const toolbarButtons: Types.Button[] = [
   {
     id: 'MeasurementTools',
     uiType: 'ohif.toolButtonList',

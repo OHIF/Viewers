@@ -9,6 +9,7 @@
   "CauseDeviceLimit": "Reduced to fit this device",
   "CauseMemoryBudget": "Reduced to fit available memory",
   "CausePerformance": "Temporarily reduced during interaction",
+  "CausePerformanceLimit": "Detail is reduced to keep rendering responsive",
   "CauseIncompleteLoad": "Still loading higher detail",
   "CauseMissingFrames": "Some images are missing",
   "CauseLossyDecode": "Decoded at reduced quality",

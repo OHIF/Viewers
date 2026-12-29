@@ -85,6 +85,14 @@ module.exports = {
             from: '/development/ohif-cli',
             to: '/migration-guide/3p13-to-3p14/cli-removal',
           },
+          {
+            from: '/migration-guide/cli-era-extensions',
+            to: '/migration-guide/3p13-to-3p14/cli-era-extensions',
+          },
+          {
+            from: '/migration-guide/deforking',
+            to: '/migration-guide/3p13-to-3p14/deforking',
+          },
         ],
       },
     ],

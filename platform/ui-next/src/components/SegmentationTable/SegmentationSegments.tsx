@@ -91,24 +91,23 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
             if (!segment) {
               return null;
             }
-            const { segmentIndex, color, visible } = segment as {
-              segmentIndex: number;
-              color: number[];
-              visible: boolean;
-            };
+            const { segmentIndex, color = [], visible } = segment;
             const segmentFromSegmentation = segmentation.segments[segmentIndex];
 
             if (!segmentFromSegmentation) {
               return null;
             }
 
-            const { locked, active, label, displayText } = segmentFromSegmentation;
+            const { locked, active, label } = segmentFromSegmentation;
             const cssColor = `rgb(${color[0]},${color[1]},${color[2]})`;
 
             // Secondary selection: segment is active, but its parent segmentation is inactive
             const isSecondarySelected = active && !isActiveSegmentation;
 
-            const hasStats = segmentFromSegmentation.cachedStats?.namedStats;
+            // A segment can have a bidirectional and no statistics: an edit takes those away, and
+            // the site can turn them off. The card is where the reader measures the line again.
+            const { namedStats, bidirectional } = segmentFromSegmentation.cachedStats ?? {};
+            const hasCard = !!namedStats || !!bidirectional;
 
             const segmentRowRef = (element: HTMLElement) => {
               if (!active) {
@@ -128,8 +127,6 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
                 key={segmentIndex}
                 number={showSegmentIndex ? segmentIndex : null}
                 title={label}
-                // details={displayText}
-                description={displayText}
                 colorHex={cssColor}
                 // Primary selection only when part of the active segmentation
                 isSelected={active && isActiveSegmentation}
@@ -137,7 +134,7 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
                 isSecondarySelected={isSecondarySelected}
                 isVisible={visible}
                 isLocked={locked}
-                disableEditing={disableEditing}
+                disableEditing={disableEditing || segmentation.editable === false}
                 className={!isActiveSegmentation ? 'opacity-80' : ''}
                 onColor={() => onSegmentColorClick(segmentation.segmentationId, segmentIndex)}
                 onToggleVisibility={() =>
@@ -161,7 +158,7 @@ export const SegmentationSegments = ({ children = null }: { children?: React.Rea
               />
             );
 
-            return hasStats ? (
+            return hasCard ? (
               <HoverCard
                 key={`hover-${segmentation.segmentationId}-${segmentIndex}`}
                 openDelay={300}

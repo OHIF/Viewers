@@ -19,7 +19,7 @@ to be arranged.
 In `OHIF-v3` hanging protocols you can:
 
 - Define what layout the viewport should starts with (e.g., 2x2 layout)
-- Specify the type of the viewport and its orientation (e.g., stack, volume with Sagittal view)
+- Specify the type of the viewport and its orientation (e.g., a planar viewport with Sagittal view, or a 3D viewport)
 - Define which displaySets gets displayed in which viewport of the layout (e.g,. displaySet that has modality of 'CT' and 'SeriesDescription' of 'Coronary Arteries' gets displayed in the first viewport of the layout)
 - Apply certain initial viewport settings (e.g., inverting the contrast, jumping to a specific slice, etc.)
 - Add specific synchronization rules for the viewports (e.g., synchronize the zoom of the viewports of the index 1, 2 OR synchronize the VOI of the viewports of the index 2, 3)
@@ -43,7 +43,6 @@ const oneByThreeProtocol = {
   modifiedDate: '2022-10-04T19:22:08.894Z',
   availableTo: {},
   editableBy: {},
-  imageLoadStrategy: 'interleaveTopToBottom',
   protocolMatchingRules: [
     {
       attribute: 'ModalitiesInStudy',
@@ -120,7 +119,7 @@ const oneByThreeProtocol = {
         {
           viewportOptions: {
             viewportId: 'ctAXIAL',
-            viewportType: 'volume',
+            viewportType: 'planar',
             orientation: 'sagittal',
             initialImageOptions: {
               preset: 'middle',
@@ -143,7 +142,7 @@ const oneByThreeProtocol = {
         {
           viewportOptions: {
             viewportId: 'ptAXIAL',
-            viewportType: 'volume',
+            viewportType: 'planar',
             orientation: 'sagittal',
             initialImageOptions: {
               preset: 'middle',
@@ -158,7 +157,7 @@ const oneByThreeProtocol = {
         {
           viewportOptions: {
             viewportId: 'fusionSAGITTAL',
-            viewportType: 'volume',
+            viewportType: 'planar',
             orientation: 'sagittal',
             initialImageOptions: {
               preset: 'middle',
@@ -221,31 +220,25 @@ make the ProtocolEngine to choose the best matching protocol (based on
 protocolMatching rules, which is next section).
 
 ### imageLoadStrategy
-The image load strategy specifies a function (by name) containing logic to re-order
-the image load requests.  This allows loading images viewed earlier to be done
-sooner than those loaded later.  The available strategies are:
+The image load strategy named a function containing logic to re-order the image
+load requests. The Cornerstone extension of OHIF 3.15 runs no image load
+strategy: the `interleaveTopToBottom`, `interleaveCenter` and `nth` strategies
+are removed, and a protocol's `imageLoadStrategy` has no effect. Cornerstone 6
+loads the data of each viewport.
 
-* interleaveTopToBottom to start at the top and work towards the bottom, for all series being loaded
-* interleaveCenter is like top to bottom but starts at the center
-* nth is a strategy that loads every nth instance, starting with the center
-and end points, and then filling in progressively all along the image.  This results in partial
-image view very quickly.
+Each volume loads with the volume retrieve configuration that the cornerstone
+extension sets: the Cornerstone3D `coarseInterleavedRetrieveStages`. That
+configuration loads the middle image and the last image first. Then it loads
+every 64th image, at the offsets 0, 32, 16, 48 and so on. It copies each image
+to the empty frames around it. A reformat then shows no gray lines while the
+volume loads.
 
-A protocol without `imageLoadStrategy` loads each volume with `volume.load()`. The cornerstone
-extension sets the volume retrieve configuration to the Cornerstone3D
-`coarseInterleavedRetrieveStages`. That configuration loads the middle image and the last image
-first. Then it loads every 64th image, at the offsets 0, 32, 16, 48 and so on. It copies each
-image to the empty frames around it. A reformat then shows no gray lines while the volume
-loads. The `mpr`, `fourUp`, `main3D`, `mprAnd3DVolumeViewport`, `only3D`, `primary3D` and
-`primaryAxial` protocols set no strategy, so they use this configuration. A strategy above does
-not copy images to empty frames.
-
-In OHIF 3.13 and earlier versions, the `mpr` protocol used the `nth` strategy, and the other
-protocols above used the `interleaveCenter` strategy. The change applies to all users, also
-with lossy downsampling off: the load order changes, and the first images show at a coarse depth
-resolution before they refine. The data source `volumeRetrieveOptions` selects other volume
-stages. See the [3.13 to 3.14 migration guide](../../../migration-guide/3p13-to-3p14/multi-resolution-volumes.md)
-to get the 3.13 load back.
+In OHIF 3.13 and earlier versions, the `mpr` protocol used the `nth` strategy, and the
+`fourUp`, `main3D`, `mprAnd3DVolumeViewport`, `only3D`, `primary3D` and `primaryAxial`
+protocols used the `interleaveCenter` strategy. The data source `volumeRetrieveOptions`
+selects other volume stages, for example the 3.13 `interleavedRetrieveStages`. See the
+[3.13 to 3.14 migration guide](../../../migration-guide/3p13-to-3p14/multi-resolution-volumes.md);
+its `imageLoadStrategy` steps no longer apply.
 
 ### protocolMatchingRules
 A list of criteria for the protocol along with the provided points for ranking.
@@ -455,7 +448,7 @@ viewports: [
   {
     viewportOptions: {
       viewportId: 'ctAXIAL',
-      viewportType: 'volume',
+      viewportType: 'planar',
       orientation: 'sagittal',
       initialImageOptions: {
         preset: 'middle',
@@ -483,12 +476,13 @@ As you can see in the hanging protocol we defined three viewports (but only show
 
 1. `viewportOptions`: defines the viewport properties such as
    - `viewportId`: unique identifier for the viewport (optional)
-   - `viewportType`: type of the viewport (optional - options: stack, volume - default is stack
+   - `viewportType`: the viewport family (optional - options: `planar`, `volume3d`, `video`, `wholeSlide`, `ecg` - default is `planar`). A planar viewport shows acquired images, reformats, fusion and projections: Cornerstone decides how it draws its data, from the data and the orientation. A video, a whole slide or an ECG display set chooses its own family. Other values, such as the former `stack` and `volume`, are read as `planar`.
    - `background`: background color of the viewport (optional)
-   - `orientation`: orientation of the viewport (optional - if not defined for volume -> acquisition axis)
+   - `orientation`: orientation of the viewport (optional - if not defined -> acquisition plane, which shows the acquired images)
    - `toolGroupId`: tool group that will be used for the viewport (optional)
-   - `initialImageOptions`: initial image options (optional - can be specific imageIndex number or preset (first, middle, last))
+   - `initialImageOptions`: the first image of the viewport (optional). Use `{ index }`, counted from zero, or `{ preset }` with `'first'`, `'middle'` or `'last'`
    - `syncGroups`: sync groups for the viewport (optional)
+   - `display`: which segmentations and measurements the viewport shows and edits (optional). It takes `collections`, `editing`, `drawTo`, `activeSegmentationId` and `scope`. Set `editing: false` for a [view-only viewport](../../services/ui/viewport-grid-service.md#view-only-viewports)
    -The `displayArea` parameter refers to the designated area within the viewport where a specific portion of the image can be displayed. This parameter is optional and allows you to choose the location of the image within the viewport. For example, in mammography images, you can display the left breast on the left side of the viewport and the right breast on the right side, with the chest wall positioned in the middle. To understand how to define the display area, you can refer to the live example provided by CornerstoneJS [here](https://www.cornerstonejs.org/live-examples/programaticpanzoom).
 
 

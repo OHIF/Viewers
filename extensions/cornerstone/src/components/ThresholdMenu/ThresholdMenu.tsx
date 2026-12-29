@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Numeric,
   Select,
@@ -19,26 +19,18 @@ interface ThresholdMenuProps {
 
 function ThresholdMenu({ viewportId, className }: ThresholdMenuProps) {
   const { viewportDisplaySets, foregroundDisplaySets } = useViewportDisplaySets(viewportId);
-  const [selectedDisplaySetUID, setSelectedDisplaySetUID] = useState<string | undefined>(
-    foregroundDisplaySets.length > 0 ? foregroundDisplaySets[0].displaySetInstanceUID : undefined
-  );
-
+  const [requestedId, setSelectedDisplaySetUID] = useState<string>();
+  const selectedDisplaySet =
+    viewportDisplaySets.find(ds => ds.displaySetInstanceUID === requestedId) ??
+    foregroundDisplaySets.at(-1) ??
+    viewportDisplaySets[0];
+  const selectedDisplaySetUID = selectedDisplaySet?.displaySetInstanceUID;
   const { threshold, setThreshold, pixelValueRange } = useViewportRendering(viewportId, {
     displaySetInstanceUID: selectedDisplaySetUID,
   });
 
   const { min, max } = pixelValueRange;
   const thresholdValue = threshold ?? min;
-
-  useEffect(() => {
-    if (foregroundDisplaySets.length > 0 && !selectedDisplaySetUID) {
-      setSelectedDisplaySetUID(foregroundDisplaySets[0].displaySetInstanceUID);
-    }
-  }, [foregroundDisplaySets, selectedDisplaySetUID]);
-
-  const selectedDisplaySet = viewportDisplaySets.find(
-    ds => ds.displaySetInstanceUID === selectedDisplaySetUID
-  );
 
   return (
     <div className={className}>

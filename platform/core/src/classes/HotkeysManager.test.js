@@ -157,6 +157,13 @@ describe('HotkeysManager', () => {
       expect(hotkeys.unbind.mock.calls.length).toBe(1);
       expect(hotkeys.unbind.mock.calls[0][0]).toBe('alt+e');
     });
+    it('leaves a navigation key handled by a focused control alone', () => {
+      hotkeysManager.registerHotkeys({ commandName: 'lastImage', keys: 'end' });
+      const [, callback] = hotkeys.bind.mock.calls.at(-1);
+      callback({ defaultPrevented: true });
+      expect(commandsManager.runCommand).not.toHaveBeenCalled();
+    });
+
     it('keeps the context when the stored definitions are applied again with new keys', () => {
       hotkeysManager.registerHotkeys({ commandName: 'nextStage', context: 'DEFAULT', keys: '.' });
 
