@@ -1,5 +1,6 @@
 import React, { ReactNode } from 'react';
 import classNames from 'classnames';
+import { useTranslation } from 'react-i18next';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -49,6 +50,8 @@ function Header({
   Secondary,
   ...props
 }: HeaderProps): ReactNode {
+  const { t } = useTranslation('Header');
+
   const onClickReturn = () => {
     if (isReturnEnabled && onClickReturnButton) {
       onClickReturnButton();
@@ -103,6 +106,7 @@ function Header({
                     variant="ghost"
                     size="icon"
                     className="text-primary hover:bg-muted mt-2 h-full w-full"
+                    aria-label={t('Options')}
                   >
                     <Icons.GearSettings />
                   </Button>
