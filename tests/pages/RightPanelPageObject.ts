@@ -1,6 +1,7 @@
 import { Locator, Page } from '@playwright/test';
 
 import { DOMOverlayPageObject } from './DOMOverlayPageObject';
+import { ViewportPageObject } from './ViewportPageObject';
 
 /** The segmentation selector (dropdown) returned by the segmentation panels. */
 export type SegmentationSelect = {
@@ -388,10 +389,13 @@ export class RightPanelPageObject {
   }
 
   private get addSegmentationButton() {
-    const button = this.page.getByTestId('addSegmentation');
+    const page = this.page;
+    const button = page.getByTestId('addSegmentation');
     return {
       button,
       click: async () => {
+        // "Add segmentation" fails until the active viewport has loaded its display set.
+        await new ViewportPageObject(page).waitForActiveDisplaySet();
         await button.click();
       },
     };
@@ -519,6 +523,17 @@ export class RightPanelPageObject {
               await page.waitForSelector(
                 '[data-cy="PlanarFreehandContourSegmentationTool"][data-active="true"]'
               );
+            },
+          };
+        },
+        get sculptor() {
+          const button = page.getByTestId('SculptorTool-btn');
+          return {
+            button,
+            click: async () => {
+              await button.click();
+              // data-active is stamped on the tool's span wrapper, not the button.
+              await page.waitForSelector('[data-cy="SculptorTool"][data-active="true"]');
             },
           };
         },
@@ -760,6 +775,33 @@ export class RightPanelPageObject {
             },
           };
         },
+      },
+    };
+  }
+
+  /** The TMTV mode's PET SUV panel, where the patient data the SUV is computed from is edited. */
+  get petSUVPanel() {
+    const page = this.page;
+    const menuButton = page.getByTestId('petSUV-btn');
+    const panel = page.getByTestId('petSUV-panel');
+    const reloadDataButton = panel.getByRole('button', { name: 'Reload Data' });
+    // A field's label is not tied to its input, so the input is found through the row they share
+    const getInput = (label: string) =>
+      panel.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
+
+    return {
+      menuButton,
+      select: async () => {
+        await menuButton.click();
+      },
+      patientSexInput: getInput('Patient Sex'),
+      weightInput: getInput('Weight'),
+      totalDoseInput: getInput('Total Dose'),
+      injectionTimeInput: getInput('Injection Time'),
+      reloadDataButton,
+      /** Applies the edited patient data, which recomputes the SUV of the PT series. */
+      reloadData: async () => {
+        await reloadDataButton.click();
       },
     };
   }

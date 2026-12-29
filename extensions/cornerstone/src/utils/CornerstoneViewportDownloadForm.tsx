@@ -5,6 +5,7 @@ import { getEnabledElement } from '@cornerstonejs/core';
 import { ToolGroupManager, segmentation, Enums } from '@cornerstonejs/tools';
 import { getEnabledElement as OHIFgetEnabledElement } from '../state';
 import { getViewportAdapter } from '../services/ViewportService/adapter';
+import { toolNames } from '../initCornerstoneTools';
 import { useSystem } from '@ohif/core/src';
 
 const { downloadUrl } = utils;
@@ -130,6 +131,11 @@ const CornerstoneViewportDownloadForm = ({
       };
     }, {});
 
+    // A cube timer from an earlier close can still run before the first toggle.
+    if (toolGroup.hasTool(toolNames.OrientationController)) {
+      toolGroup.setToolDisabled(toolNames.OrientationController);
+    }
+
     return () => {
       Object.keys(toolModeAndBindings).forEach(toolName => {
         const { mode, bindings } = toolModeAndBindings[toolName];
@@ -214,7 +220,8 @@ const CornerstoneViewportDownloadForm = ({
 
     toolInstancesArray.forEach(toolInstance => {
       if (toolInstance.constructor.isAnnotation !== false) {
-        if (show) {
+        // The orientation cube is a control, so a captured image never shows it.
+        if (show && toolInstance.toolName !== toolNames.OrientationController) {
           toolGroup.setToolEnabled(toolInstance.toolName);
         } else {
           toolGroup.setToolDisabled(toolInstance.toolName);
