@@ -39,3 +39,4 @@ const dicomPDFExtension = {
 };
 
 export default dicomPDFExtension;
+export { extensionDicomPdfLog } from './log';

@@ -29,3 +29,4 @@ export default {
 };
 
 export { showPercentage, setShowPercentage };
+export { extensionUltrasoundPleuraBlineLog } from './log';

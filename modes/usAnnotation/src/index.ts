@@ -103,6 +103,10 @@ function modeFactory({ modeConfiguration }) {
 
       // Init Default and SR ToolGroups
       initToolGroups(extensionManager, toolGroupService, commandsManager);
+      toolGroupService.addToolsToToolGroup(
+        'volume3d',
+        customizationService.getCustomization('cornerstone.orientationControllerTools')
+      );
 
       toolbarService.register(toolbarButtons);
       toolbarService.updateSection(toolbarService.sections.primary, [

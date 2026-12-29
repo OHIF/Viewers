@@ -16,6 +16,7 @@ import { utils } from '@ohif/core';
 import { StackViewportData, VolumeViewportData } from '../../types/CornerstoneCacheService';
 import { getViewportAdapter } from '../../services/ViewportService/adapter';
 import { getViewportDataShapeType } from '../../utils/viewportDataShape';
+import { formatWindowLevel, getVOILUTLabel, getVOIStep } from '../../utils/voiLUTFunction';
 
 import './CustomizableViewportOverlay.css';
 import { useViewportRendering } from '../../hooks';
@@ -44,6 +45,12 @@ interface OverlayItemProps {
   voi: {
     windowWidth: number;
     windowCenter: number;
+    /** The VOI LUT Function in effect; undefined is LINEAR. */
+    VOILUTFunction?: string;
+    /** True when a VOI LUT Sequence maps the display. */
+    voiLUTSequenceApplied?: boolean;
+    /** The display set (layer) that the W/L values describe. */
+    displaySetInstanceUID?: string;
   };
   instanceNumber?: number;
   scale?: number;
@@ -76,7 +83,19 @@ function CustomizableViewportOverlay({
     servicesManager.services;
   const [scale, setScale] = useState(1);
   const [annotationState, setAnnotationState] = useState(0);
-  const { isViewportBackgroundLight: isLight, windowLevel: voi } = useViewportRendering(viewportId);
+  const {
+    isViewportBackgroundLight: isLight,
+    windowLevel,
+    VOILUTFunction,
+    voiLUTSequenceApplied,
+    activeDisplaySetInstanceUID,
+  } = useViewportRendering(viewportId);
+  const voi = {
+    ...windowLevel,
+    VOILUTFunction,
+    voiLUTSequenceApplied,
+    displaySetInstanceUID: activeDisplaySetInstanceUID,
+  };
   const { imageIndex } = imageSliceData;
 
   // Historical usage defined the overlays as separate items due to lack of
@@ -395,12 +414,18 @@ function OverlayItem(props) {
  * Window Level / Center Overlay item
  * //
  */
-function VOIOverlayItem({ voi, customization }: OverlayItemProps) {
-  const { windowWidth, windowCenter } = voi;
+function VOIOverlayItem({ voi, customization, viewportData }: OverlayItemProps) {
+  const { windowWidth, windowCenter, VOILUTFunction, voiLUTSequenceApplied, displaySetInstanceUID } =
+    voi;
   const { title } = customization;
   if (typeof windowCenter !== 'number' || typeof windowWidth !== 'number') {
     return null;
   }
+  const label = getVOILUTLabel(VOILUTFunction, voiLUTSequenceApplied);
+  const step = voiLUTSequenceApplied
+    ? undefined
+    : getVOIStep(viewportData?.data, displaySetInstanceUID);
+  const { width, center } = formatWindowLevel(windowWidth, windowCenter, step);
 
   return (
     <div
@@ -408,10 +433,11 @@ function VOIOverlayItem({ voi, customization }: OverlayItemProps) {
       style={{ color: customization?.color }}
       title={title}
     >
+      {label ? <span className="mr-1 shrink-0 opacity-[0.70]">{label}</span> : null}
       <span className="mr-0.5 shrink-0 opacity-[0.70]">W:</span>
-      <span className="mr-2.5 shrink-0">{windowWidth.toFixed(0)}</span>
+      <span className="mr-2.5 shrink-0">{width}</span>
       <span className="mr-0.5 shrink-0 opacity-[0.70]">L:</span>
-      <span className="shrink-0">{windowCenter.toFixed(0)}</span>
+      <span className="shrink-0">{center}</span>
     </div>
   );
 }
@@ -461,8 +487,6 @@ function InstanceNumberOverlayItem({
     </div>
   );
 }
-
-
 
 export default CustomizableViewportOverlay;
 

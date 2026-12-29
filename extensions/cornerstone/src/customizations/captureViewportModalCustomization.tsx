@@ -123,6 +123,7 @@ function ViewportDownloadFormNew({
             defaultChecked={showAnnotations}
             checked={showAnnotations}
             onCheckedChange={onAnnotationsChange}
+            dataCY="capture-include-annotations"
           >
             {t('Include annotations')}
           </ImageModal.SwitchOption>
@@ -137,7 +138,10 @@ function ViewportDownloadFormNew({
           )}
           <FooterAction className="mt-2">
             <FooterAction.Right>
-              <FooterAction.Secondary onClick={onClose}>
+              <FooterAction.Secondary
+                onClick={onClose}
+                dataCY="capture-cancel-btn"
+              >
                 {t('Common:Cancel')}
               </FooterAction.Secondary>
               <FooterAction.Secondary

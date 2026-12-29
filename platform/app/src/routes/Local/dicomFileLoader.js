@@ -17,8 +17,10 @@ const DICOMFileLoader = new (class extends FileLoader {
 
     dataset._meta = dcmjs.data.DicomMetaDictionary.namifyDataset(dicomData.meta);
 
-    dataset.AvailableTransferSyntaxUID =
-      dataset.AvailableTransferSyntaxUID || dataset._meta.TransferSyntaxUID?.Value?.[0];
+    // dcmjs 1.x gives [] for an empty element, and [] is truthy
+    if (!dataset.AvailableTransferSyntaxUID?.length) {
+      dataset.AvailableTransferSyntaxUID = dataset._meta.TransferSyntaxUID?.Value?.[0];
+    }
 
     return dataset;
   }
