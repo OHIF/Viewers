@@ -12,6 +12,12 @@ import promptHydrationDialog, {
 import { getCenterExtent } from './getCenterExtent';
 import { createSegmentationForViewport } from './createSegmentationForViewport';
 import { getSingleLayerExportSource } from './segmentationExportUtils';
+import {
+  applyViewportUpdateAndJumpToMeasurement,
+  getViewportUpdateKeepingDerivedOverlays,
+  getDisplaySetInstanceUIDsForStoredPosition,
+  shouldAddDerivedDisplaySetAsLayer,
+} from './hydrationUtils';
 
 const utils = {
   handleSegmentChange,
@@ -22,6 +28,10 @@ const utils = {
   getCenterExtent,
   createSegmentationForViewport,
   getSingleLayerExportSource,
+  shouldAddDerivedDisplaySetAsLayer,
+  applyViewportUpdateAndJumpToMeasurement,
+  getViewportUpdateKeepingDerivedOverlays,
+  getDisplaySetInstanceUIDsForStoredPosition,
 };
 
 export type { HydrationDialogProps, HydrationCallback, HydrationSRResult };

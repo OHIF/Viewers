@@ -379,6 +379,26 @@ describe('per-display-set appearance', () => {
 });
 
 describe('data addressing', () => {
+  it('next: isVolumeMounted only matches the volume that is bound as the source', () => {
+    const volume = getViewportAdapter(makeNextViewport({ getCurrentMode: () => 'volume' }));
+    expect(volume.isVolumeMounted('source-uid')).toBe(true);
+    expect(volume.isVolumeMounted('requested-uid')).toBe(false);
+
+    const stack = getViewportAdapter(makeNextViewport({ getCurrentMode: () => 'stack' }));
+    expect(stack.isVolumeMounted('source-uid')).toBe(false);
+  });
+
+  it('legacy: isVolumeMounted only matches a volume the viewport has', () => {
+    const volume = getViewportAdapter(
+      makeLegacyVolumeViewport({ getAllVolumeIds: () => ['loader:mounted-uid'] })
+    );
+    expect(volume.isVolumeMounted('mounted-uid')).toBe(true);
+    expect(volume.isVolumeMounted('requested-uid')).toBe(false);
+    expect(getViewportAdapter(makeLegacyStackViewport()).isVolumeMounted('mounted-uid')).toBe(
+      false
+    );
+  });
+
   it('getDataIdForDisplaySet: bare UID on native; matching volumeId on legacy volume; undefined on legacy stack', () => {
     expect(getViewportAdapter(makeNextViewport()).getDataIdForDisplaySet('ds-1')).toBe('ds-1');
     expect(getViewportAdapter(makeLegacyVolumeViewport()).getDataIdForDisplaySet('ds-1')).toBe(

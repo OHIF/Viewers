@@ -22,6 +22,34 @@ import { getViewportAdapter } from '../adapter';
 // value import that would create a backend -> service circular dependency).
 const WITH_ORIENTATION = { withNavigation: true, withOrientation: true };
 
+type DisableableStackViewport = Types.IStackViewport & {
+  isDisabled: boolean;
+  successCallback: (imageId: string, image: unknown) => void;
+};
+
+/**
+ * Stops a stack viewport from drawing an image that arrives after it was disabled.
+ *
+ * Cornerstone3D finds the renderer by viewport id, so a late image would replace the
+ * actors and move the camera of the viewport that now has the same id. This leaves,
+ * for example, a blank volume when an SR preview is hydrated before its image loaded.
+ */
+function ignoreImagesOnceDisabled(viewport: Types.IStackViewport): void {
+  const stackViewport = viewport as DisableableStackViewport;
+
+  // Already set by an earlier mount of the same viewport.
+  if (Object.prototype.hasOwnProperty.call(stackViewport, 'successCallback')) {
+    return;
+  }
+
+  const { successCallback } = stackViewport;
+  stackViewport.successCallback = (imageId, image) => {
+    if (!stackViewport.isDisabled) {
+      successCallback.call(stackViewport, imageId, image);
+    }
+  };
+}
+
 /**
  * Legacy (default) viewport backend. Selected when `appConfig.useNextViewports`
  * is off. Routing mirrors today's CornerstoneViewportService._setDisplaySets legacy
@@ -88,7 +116,15 @@ export class LegacyViewportBackend implements IViewportBackend {
       overlayProcessingResults,
     } = context;
 
+    ignoreImagesOnceDisabled(viewport);
     await viewport.setStack(imageIds, initialImageIndex);
+
+    // The viewport was replaced while its image loaded. The calls below go by
+    // viewport id, so they would change the viewport that took its place.
+    if ((viewport as DisableableStackViewport).isDisabled) {
+      return;
+    }
+
     viewport.setProperties({ ...properties });
     this.service.setPresentations(viewport.id, presentations);
 

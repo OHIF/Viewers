@@ -1,5 +1,6 @@
 import { utils } from '@ohif/core';
 import i18n from '@ohif/i18n';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 const { getDateTimeSortKey } = utils;
 
 /**
@@ -67,6 +68,24 @@ export default {
           const { hangingProtocolService, uiNotificationService } = servicesManager.services;
           let updatedViewports = [];
           const viewportId = activeViewportId;
+
+          /**
+           * A SEG or RTSTRUCT that fits the series already shown (same frame of reference) is
+           * drawn over it, so what is shown on that series, such as SR annotations, stays.
+           */
+          if (
+            cornerstoneUtils.shouldAddDerivedDisplaySetAsLayer({
+              viewportId,
+              displaySetInstanceUID,
+              servicesManager,
+            })
+          ) {
+            commandsManager.runCommand('addDisplaySetAsLayer', {
+              viewportId,
+              displaySetInstanceUID,
+            });
+            return;
+          }
 
           try {
             updatedViewports = hangingProtocolService.getViewportsRequireUpdate(

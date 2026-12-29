@@ -6,6 +6,7 @@ import { machineConfiguration, defaultOptions, RESPONSE } from './measurementTra
 import { measurementTrackingMode } from './promptBeginTracking';
 import hydrateStructuredReport from './hydrateStructuredReport';
 import { useAppConfig } from '@state';
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 import {
   promptBeginTrackingWrapper,
   promptHydrateStructuredReportWrapper,
@@ -89,20 +90,43 @@ function TrackedMeasurementsContextProvider(
         }
       }
 
-      viewportGridService.setDisplaySetsForViewport({
+      /**
+       * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
+       * tracked series (same frame of reference).
+       */
+      const viewportUpdate = cornerstoneUtils.getViewportUpdateKeepingDerivedOverlays({
         viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
-        viewportOptions: {
-          initialImageOptions: {
-            index: imageIndex,
-          },
-        },
+        backgroundDisplaySetInstanceUID: referencedDisplaySetUID,
+        servicesManager,
+      });
+
+      /** A volume does not take the stack image index, so it is moved to the measurement. */
+      cornerstoneUtils.applyViewportUpdateAndJumpToMeasurement({
+        viewportUpdate,
+        measurementUID: trackedMeasurements[0].uid,
+        applyUpdate: () =>
+          viewportGridService.setDisplaySetsForViewport({
+            ...viewportUpdate,
+            viewportOptions: {
+              ...viewportUpdate.viewportOptions,
+              initialImageOptions: {
+                index: imageIndex,
+              },
+            },
+          }),
+        servicesManager,
       });
     },
 
     jumpToSameImageInActiveViewport: (ctx, evt) => {
       const { trackedStudy, trackedSeries } = ctx;
       const { viewportId: activeViewportId } = evt.data;
+
+      /** The viewport can be gone if the layout changed while the hydration prompt was open. */
+      if (!viewportGridService.getState().viewports.has(activeViewportId)) {
+        return;
+      }
+
       const measurements = measurementService.getMeasurements();
       const trackedMeasurements = measurements.filter(
         m => trackedStudy === m.referenceStudyUID && trackedSeries.includes(m.referenceSeriesUID)
@@ -121,18 +145,32 @@ function TrackedMeasurementsContextProvider(
       const trackedMeasurement = trackedMeasurements[trackedMeasurements.length - 1];
       const referencedDisplaySetUID = trackedMeasurement.displaySetInstanceUID;
 
+      /**
+       * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
+       * tracked series (same frame of reference).
+       */
+      const viewportUpdate = cornerstoneUtils.getViewportUpdateKeepingDerivedOverlays({
+        viewportId: activeViewportId,
+        backgroundDisplaySetInstanceUID: referencedDisplaySetUID,
+        servicesManager,
+      });
+
       // update the previously stored positionPresentation with the new viewportId
       // presentation so that when we put the referencedDisplaySet back in the viewport
       // it will be in the correct position zoom and pan
       commandsManager.runCommand('updateStoredPositionPresentation', {
         viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
+        displaySetInstanceUIDs:
+          cornerstoneUtils.getDisplaySetInstanceUIDsForStoredPosition(viewportUpdate),
         referencedImageId: trackedMeasurement.referencedImageId,
+        viewportOptions: viewportUpdate.viewportOptions,
       });
 
-      viewportGridService.setDisplaySetsForViewport({
-        viewportId: activeViewportId,
-        displaySetInstanceUIDs: [referencedDisplaySetUID],
+      cornerstoneUtils.applyViewportUpdateAndJumpToMeasurement({
+        viewportUpdate,
+        measurementUID: trackedMeasurement.uid,
+        applyUpdate: () => viewportGridService.setDisplaySetsForViewport(viewportUpdate),
+        servicesManager,
       });
     },
     showStructuredReportDisplaySetInActiveViewport: (ctx, evt) => {
@@ -400,7 +438,5 @@ function TrackedMeasurementsContextProvider(
     </TrackedMeasurementsContext.Provider>
   );
 }
-
-
 
 export { TrackedMeasurementsContext, TrackedMeasurementsContextProvider, useTrackedMeasurements };

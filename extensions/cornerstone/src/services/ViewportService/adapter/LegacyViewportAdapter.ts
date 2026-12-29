@@ -200,6 +200,10 @@ export class LegacyViewportAdapter implements IViewportAdapter {
     return this.getVolumeIds().find(id => id.endsWith(`:${displaySetInstanceUID}`));
   }
 
+  isVolumeMounted(displaySetInstanceUID: string): boolean {
+    return this.isVolumeRendering() && !!this.getDataIdForDisplaySet(displaySetInstanceUID);
+  }
+
   getVolumeIds(): string[] {
     if (typeof this.viewport.getAllVolumeIds !== 'function') {
       return [];

@@ -1,4 +1,9 @@
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 import studyBrowserCustomization from './studyBrowserCustomization';
+
+jest.mock('@ohif/extension-cornerstone', () => ({
+  utils: { shouldAddDerivedDisplaySetAsLayer: jest.fn() },
+}));
 
 const sortFunction = label =>
   studyBrowserCustomization['studyBrowser.sortFunctions'].find(sort => sort.label === label)
@@ -65,5 +70,58 @@ describe('studyBrowser.sortFunctions', () => {
         { SeriesDate: '20260101', SeriesTime: '090000' }
       )
     ).toBe(0);
+  });
+});
+
+describe('studyBrowser.thumbnailDoubleClickCallback', () => {
+  const updatedViewports = [{ viewportId: 'default', displaySetInstanceUIDs: ['seg'] }];
+
+  function setup() {
+    const commandsManager = { run: jest.fn(), runCommand: jest.fn() };
+    const servicesManager = {
+      services: {
+        hangingProtocolService: {
+          getViewportsRequireUpdate: jest.fn(() => updatedViewports),
+        },
+        uiNotificationService: { show: jest.fn() },
+      },
+    };
+    const [makeHandler] =
+      studyBrowserCustomization['studyBrowser.thumbnailDoubleClickCallback'].callbacks;
+    const handler = makeHandler({
+      activeViewportId: 'default',
+      servicesManager,
+      commandsManager,
+      isHangingProtocolLayout: false,
+    });
+    return { handler, commandsManager, servicesManager };
+  }
+
+  it('adds a SEG that fits the series shown as a layer of the viewport', async () => {
+    jest.mocked(cornerstoneUtils.shouldAddDerivedDisplaySetAsLayer).mockReturnValue(true);
+    const { handler, commandsManager, servicesManager } = setup();
+
+    await handler('seg');
+
+    expect(commandsManager.runCommand).toHaveBeenCalledWith('addDisplaySetAsLayer', {
+      viewportId: 'default',
+      displaySetInstanceUID: 'seg',
+    });
+    expect(
+      servicesManager.services.hangingProtocolService.getViewportsRequireUpdate
+    ).not.toHaveBeenCalled();
+    expect(commandsManager.run).not.toHaveBeenCalled();
+  });
+
+  it('replaces the viewport display sets otherwise', async () => {
+    jest.mocked(cornerstoneUtils.shouldAddDerivedDisplaySetAsLayer).mockReturnValue(false);
+    const { handler, commandsManager } = setup();
+
+    await handler('seg');
+
+    expect(commandsManager.runCommand).not.toHaveBeenCalled();
+    expect(commandsManager.run).toHaveBeenCalledWith('setDisplaySetsForViewports', {
+      viewportsToUpdate: updatedViewports,
+    });
   });
 });

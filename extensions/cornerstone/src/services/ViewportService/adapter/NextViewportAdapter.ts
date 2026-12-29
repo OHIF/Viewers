@@ -76,7 +76,10 @@ export class NextViewportAdapter implements IViewportAdapter {
     const volume = reference?.volumeId ? cache.getVolume(reference.volumeId) : undefined;
 
     if (volume && reference.viewPlaneNormal) {
-      return csUtils.isAcquisitionPlaneNormal(volume, reference.viewPlaneNormal as CoreTypes.Point3);
+      return csUtils.isAcquisitionPlaneNormal(
+        volume,
+        reference.viewPlaneNormal as CoreTypes.Point3
+      );
     }
 
     // orientation defaults to ACQUISITION when unset on the native view state.
@@ -190,6 +193,11 @@ export class NextViewportAdapter implements IViewportAdapter {
     // directly keeps fusion layer reads on the intended binding instead of falling
     // back to the active source layer.
     return displaySetInstanceUID;
+  }
+
+  isVolumeMounted(displaySetInstanceUID: string): boolean {
+    // getDataIdForDisplaySet does not look at the viewport; the source binding does.
+    return this.isVolumeRendering() && this.viewport.getSourceDataId?.() === displaySetInstanceUID;
   }
 
   getVolumeIds(): string[] {

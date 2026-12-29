@@ -1,6 +1,7 @@
 import type { Types } from '@ohif/core';
-import { isDisplaySetOverlayable } from './isDisplaySetOverlayable';
+import { DERIVED_OVERLAY_MODALITIES, isDisplaySetOverlayable } from './isDisplaySetOverlayable';
 import { isAutoHydrateViewportType } from './autoHydrateViewportTypes';
+import { getViewportAdapter } from '../services/ViewportService/adapter';
 
 /**
  * After SEG hydration we must refresh every viewport that shows the referenced volume so
@@ -194,4 +195,300 @@ const getTargetViewport = ({ viewportId, viewportGridService }) => {
   return viewport;
 };
 
-export { getUpdatedViewportsForSegmentation };
+/**
+ * The display set a viewport draws its overlays on: the first one that is not an overlay itself.
+ */
+function getViewportBackgroundDisplaySet({
+  viewportId,
+  servicesManager,
+}: {
+  viewportId: string;
+  servicesManager: AppTypes.ServicesManager;
+}) {
+  const { displaySetService, viewportGridService } = servicesManager.services;
+  const uids = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
+
+  return uids
+    .map(uid => displaySetService.getDisplaySetByUID(uid))
+    .find(displaySet => displaySet && !displaySet.isOverlayDisplaySet);
+}
+
+/**
+ * Whether a SEG or RTSTRUCT should be added as a layer of a viewport instead of replacing what
+ * the viewport shows.
+ *
+ * That is the case when the viewport shows another series in the overlay's frame of reference
+ * that can carry it, for example a second reconstruction of the same CT, and measurements are
+ * drawn on that series, such as the annotations of a DICOM SR: replacing the series would hide
+ * them. Otherwise (no measurements on the series, the series the overlay was made on, or a
+ * series the overlay does not fit) the usual preview and hydration apply.
+ */
+function shouldAddDerivedDisplaySetAsLayer({
+  viewportId,
+  displaySetInstanceUID,
+  servicesManager,
+}: {
+  viewportId: string;
+  displaySetInstanceUID: string;
+  servicesManager: AppTypes.ServicesManager;
+}): boolean {
+  const { displaySetService, viewportGridService, customizationService, measurementService } =
+    servicesManager.services;
+
+  const displaySet = displaySetInstanceUID
+    ? displaySetService.getDisplaySetByUID(displaySetInstanceUID)
+    : undefined;
+
+  if (!viewportId || !DERIVED_OVERLAY_MODALITIES.includes(displaySet?.Modality)) {
+    return false;
+  }
+
+  const viewport = viewportGridService.getState().viewports.get(viewportId);
+  const uids = viewport?.displaySetInstanceUIDs || [];
+
+  if (
+    uids.includes(displaySetInstanceUID) ||
+    !isAutoHydrateViewportType({
+      viewportType: viewport?.viewportOptions?.viewportType,
+      customizationService,
+    })
+  ) {
+    return false;
+  }
+
+  const backgroundDisplaySet = getViewportBackgroundDisplaySet({ viewportId, servicesManager });
+
+  if (
+    !backgroundDisplaySet ||
+    backgroundDisplaySet.displaySetInstanceUID === displaySet.referencedDisplaySetInstanceUID
+  ) {
+    return false;
+  }
+
+  const hasMeasurementsOnBackground = measurementService
+    .getMeasurements()
+    .some(measurement => measurement.referenceSeriesUID === backgroundDisplaySet.SeriesInstanceUID);
+
+  return (
+    hasMeasurementsOnBackground && isDisplaySetOverlayable({ displaySet, backgroundDisplaySet })
+  );
+}
+
+/**
+ * The viewport update that shows `backgroundDisplaySetInstanceUID` in a viewport without losing
+ * the SEG and RTSTRUCT display sets that can be drawn over it:
+ *
+ *  - the ones the viewport shows as layers, which are kept as layers, and
+ *  - the hydrated ones, which the segmentation presentation store puts back on any series in
+ *    their frame of reference (see `getViewportPresentations`), unless the site turned that off
+ *    for volume viewports (`cornerstone.segmentation.autoHydrateViewportTypes`).
+ *
+ * A segmentation made on another series can only be drawn over this one in a volume viewport,
+ * so the viewport becomes a volume when one of them is made on another series, the way the
+ * "Add as Layer" action does it. Otherwise the update only sets the display set, as before.
+ */
+function getViewportUpdateKeepingDerivedOverlays({
+  viewportId,
+  backgroundDisplaySetInstanceUID,
+  servicesManager,
+}: {
+  viewportId: string;
+  backgroundDisplaySetInstanceUID: string;
+  servicesManager: AppTypes.ServicesManager;
+}) {
+  const {
+    displaySetService,
+    viewportGridService,
+    cornerstoneViewportService,
+    customizationService,
+  } = servicesManager.services;
+
+  const plainUpdate = {
+    viewportId,
+    displaySetInstanceUIDs: [backgroundDisplaySetInstanceUID],
+  };
+
+  const backgroundDisplaySet = displaySetService.getDisplaySetByUID(
+    backgroundDisplaySetInstanceUID
+  );
+
+  if (!backgroundDisplaySet) {
+    return plainUpdate;
+  }
+
+  const canBeDrawnOverBackground = displaySet =>
+    displaySet?.isOverlayDisplaySet &&
+    DERIVED_OVERLAY_MODALITIES.includes(displaySet.Modality) &&
+    isDisplaySetOverlayable({ displaySet, backgroundDisplaySet });
+
+  const layerUIDs = (viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || []).filter(
+    uid => canBeDrawnOverBackground(displaySetService.getDisplaySetByUID(uid))
+  );
+
+  const isMadeOnAnotherSeries = displaySet =>
+    displaySet.referencedDisplaySetInstanceUID !== backgroundDisplaySetInstanceUID;
+
+  const needsVolume =
+    layerUIDs.some(uid => isMadeOnAnotherSeries(displaySetService.getDisplaySetByUID(uid))) ||
+    (isAutoHydrateViewportType({ viewportType: 'volume', customizationService }) &&
+      displaySetService
+        .getActiveDisplaySets()
+        .some(
+          displaySet =>
+            displaySet.isHydrated &&
+            canBeDrawnOverBackground(displaySet) &&
+            isMadeOnAnotherSeries(displaySet)
+        ));
+
+  if (!layerUIDs.length && !needsVolume) {
+    return plainUpdate;
+  }
+
+  const displaySetInstanceUIDs = [backgroundDisplaySetInstanceUID, ...layerUIDs];
+  const viewportOptions = viewportGridService.getState().viewports.get(viewportId)?.viewportOptions;
+
+  /**
+   * The viewport may have no viewport info yet (an SR preview is shown in it while the SR
+   * hydrates), so the orientation is only read from one that has it.
+   */
+  const orientation =
+    viewportOptions?.orientation ??
+    cornerstoneViewportService.getViewportInfo(viewportId)?.getOrientation();
+
+  return {
+    viewportId,
+    displaySetInstanceUIDs,
+    viewportOptions: {
+      ...viewportOptions,
+      viewportType: needsVolume ? 'volume' : (viewportOptions?.viewportType ?? 'stack'),
+      ...(orientation ? { orientation } : {}),
+    },
+    displaySetOptions: displaySetInstanceUIDs.map(() => ({})),
+  };
+}
+
+/**
+ * The display sets to store a stack position under, so that the viewport reads it back after
+ * `viewportUpdate`. Positions are looked up by all the display sets a viewport shows, so a stack
+ * that keeps an overlay does not read the position stored for its background alone. A volume does
+ * not take a stack position; it keeps being stored for the background.
+ */
+function getDisplaySetInstanceUIDsForStoredPosition({
+  displaySetInstanceUIDs,
+  viewportOptions,
+}: {
+  displaySetInstanceUIDs: string[];
+  viewportOptions?: { viewportType?: string };
+}): string[] {
+  return viewportOptions?.viewportType === 'volume'
+    ? displaySetInstanceUIDs.slice(0, 1)
+    : displaySetInstanceUIDs;
+}
+
+/** The jumps waiting for a volume, by viewport: only the latest one of a viewport counts. */
+const pendingJumps = new Map<string, () => void>();
+
+/**
+ * Applies `viewportUpdate` and, when it shows a volume, moves the volume to a measurement.
+ *
+ * A volume does not take a stack position, so it has to be moved. The grid takes the update at
+ * once, but the viewport is replaced later, once the volume is mounted, and a jump before that only
+ * moves the outgoing viewport. So the jump waits for the volume, unless it is already mounted.
+ */
+function applyViewportUpdateAndJumpToMeasurement({
+  viewportUpdate,
+  measurementUID,
+  applyUpdate,
+  servicesManager,
+}: {
+  viewportUpdate: {
+    viewportId: string;
+    displaySetInstanceUIDs: string[];
+    viewportOptions?: { viewportType?: string };
+  };
+  measurementUID?: string;
+  applyUpdate: () => void;
+  servicesManager: AppTypes.ServicesManager;
+}) {
+  const { viewportGridService, cornerstoneViewportService, measurementService } =
+    servicesManager.services;
+  const { viewportId, displaySetInstanceUIDs, viewportOptions } = viewportUpdate;
+
+  const isWaiting = pendingJumps.has(viewportId);
+  pendingJumps.get(viewportId)?.();
+
+  if (viewportOptions?.viewportType !== 'volume' || !measurementUID) {
+    applyUpdate();
+    return;
+  }
+
+  const isInGrid = () => {
+    const uids = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
+    return (
+      uids.length === displaySetInstanceUIDs.length &&
+      displaySetInstanceUIDs.every((uid, index) => uids[index] === uid)
+    );
+  };
+
+  const isMounted = () => {
+    const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+    return !!viewport && getViewportAdapter(viewport).isVolumeMounted(displaySetInstanceUIDs[0]);
+  };
+
+  /** While another update is waiting for its volume, this one has to wait for it too. */
+  if (!isWaiting && isInGrid() && isMounted()) {
+    applyUpdate();
+    measurementService.jumpToMeasurement(viewportId, measurementUID);
+    return;
+  }
+
+  const volumesSubscription = cornerstoneViewportService.subscribe(
+    cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
+    ({ viewportInfo }) => {
+      if (viewportInfo.getViewportId() !== viewportId) {
+        return;
+      }
+
+      /** Something else was put in the viewport before the volume was mounted. */
+      if (!isInGrid()) {
+        cancel();
+        return;
+      }
+
+      /** An earlier volume can finish mounting after this update was applied. */
+      if (!isMounted()) {
+        return;
+      }
+
+      cancel();
+      measurementService.jumpToMeasurement(viewportId, measurementUID);
+    }
+  );
+
+  /** A removed viewport never mounts the volume. */
+  const gridSubscription = viewportGridService.subscribe(
+    viewportGridService.EVENTS.GRID_STATE_CHANGED,
+    () => {
+      if (!viewportGridService.getState().viewports.has(viewportId)) {
+        cancel();
+      }
+    }
+  );
+
+  const cancel = () => {
+    volumesSubscription.unsubscribe();
+    gridSubscription.unsubscribe();
+    pendingJumps.delete(viewportId);
+  };
+  pendingJumps.set(viewportId, cancel);
+
+  applyUpdate();
+}
+
+export {
+  applyViewportUpdateAndJumpToMeasurement,
+  getUpdatedViewportsForSegmentation,
+  shouldAddDerivedDisplaySetAsLayer,
+  getViewportUpdateKeepingDerivedOverlays,
+  getDisplaySetInstanceUIDsForStoredPosition,
+};

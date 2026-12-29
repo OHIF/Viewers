@@ -1,3 +1,4 @@
+import { utils as cornerstoneUtils } from '@ohif/extension-cornerstone';
 import { measurementTrackingMode } from '../contexts/TrackedMeasurementsContext/promptBeginTracking';
 
 type CheckHasDirtyAndSimplifiedModeProps = {
@@ -8,7 +9,7 @@ type CheckHasDirtyAndSimplifiedModeProps = {
 
 const onDoubleClickHandler = {
   callbacks: [
-    ({ activeViewportId, servicesManager, isHangingProtocolLayout, appConfig }) =>
+    ({ activeViewportId, servicesManager, commandsManager, isHangingProtocolLayout, appConfig }) =>
       async displaySetInstanceUID => {
         const { hangingProtocolService, viewportGridService, uiNotificationService } =
           servicesManager.services;
@@ -19,6 +20,24 @@ const onDoubleClickHandler = {
           appConfig,
           displaySetInstanceUID,
         });
+
+        /**
+         * A SEG or RTSTRUCT that fits the series already shown (same frame of reference) is
+         * drawn over it, so what is shown on that series, such as SR annotations, stays.
+         */
+        if (
+          cornerstoneUtils.shouldAddDerivedDisplaySetAsLayer({
+            viewportId,
+            displaySetInstanceUID,
+            servicesManager,
+          })
+        ) {
+          commandsManager.runCommand('addDisplaySetAsLayer', {
+            viewportId,
+            displaySetInstanceUID,
+          });
+          return;
+        }
 
         try {
           if (!haveDirtyMeasurementsInSimplifiedMode) {
