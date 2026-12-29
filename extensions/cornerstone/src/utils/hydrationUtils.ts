@@ -384,7 +384,76 @@ function getDisplaySetInstanceUIDsForStoredPosition({
     : displaySetInstanceUIDs;
 }
 
+/**
+ * Applies `viewportUpdate` and, when it shows a volume, moves the volume to a measurement.
+ *
+ * A volume does not take a stack position, so it has to be moved. The update replaces the viewport
+ * later, once the volume is mounted, and a jump before that only moves the outgoing viewport. So
+ * the jump waits for the volume, unless the viewport already shows it.
+ */
+function applyViewportUpdateAndJumpToMeasurement({
+  viewportUpdate,
+  measurementUID,
+  applyUpdate,
+  servicesManager,
+}: {
+  viewportUpdate: {
+    viewportId: string;
+    displaySetInstanceUIDs: string[];
+    viewportOptions?: { viewportType?: string };
+  };
+  measurementUID?: string;
+  applyUpdate: () => void;
+  servicesManager: AppTypes.ServicesManager;
+}) {
+  const { viewportGridService, cornerstoneViewportService, measurementService } =
+    servicesManager.services;
+  const { viewportId, displaySetInstanceUIDs, viewportOptions } = viewportUpdate;
+
+  if (viewportOptions?.viewportType !== 'volume' || !measurementUID) {
+    applyUpdate();
+    return;
+  }
+
+  const showsUpdatedDisplaySets = () => {
+    const shownUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
+    return (
+      shownUIDs.length === displaySetInstanceUIDs.length &&
+      displaySetInstanceUIDs.every((uid, index) => shownUIDs[index] === uid)
+    );
+  };
+
+  const isAlreadyShown =
+    viewportGridService.getState().viewports.get(viewportId)?.viewportOptions?.viewportType ===
+      'volume' && showsUpdatedDisplaySets();
+
+  if (isAlreadyShown) {
+    applyUpdate();
+    measurementService.jumpToMeasurement(viewportId, measurementUID);
+    return;
+  }
+
+  const { unsubscribe } = cornerstoneViewportService.subscribe(
+    cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
+    ({ viewportInfo }) => {
+      if (viewportInfo.getViewportId() !== viewportId) {
+        return;
+      }
+
+      unsubscribe();
+
+      /** Something else may have been put in the viewport before the volume was mounted. */
+      if (showsUpdatedDisplaySets()) {
+        measurementService.jumpToMeasurement(viewportId, measurementUID);
+      }
+    }
+  );
+
+  applyUpdate();
+}
+
 export {
+  applyViewportUpdateAndJumpToMeasurement,
   getUpdatedViewportsForSegmentation,
   shouldAddDerivedDisplaySetAsLayer,
   getViewportUpdateKeepingDerivedOverlays,

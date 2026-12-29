@@ -13,6 +13,7 @@ import { getCenterExtent } from './getCenterExtent';
 import { createSegmentationForViewport } from './createSegmentationForViewport';
 import { getSingleLayerExportSource } from './segmentationExportUtils';
 import {
+  applyViewportUpdateAndJumpToMeasurement,
   getViewportUpdateKeepingDerivedOverlays,
   getDisplaySetInstanceUIDsForStoredPosition,
   shouldAddDerivedDisplaySetAsLayer,
@@ -28,6 +29,7 @@ const utils = {
   createSegmentationForViewport,
   getSingleLayerExportSource,
   shouldAddDerivedDisplaySetAsLayer,
+  applyViewportUpdateAndJumpToMeasurement,
   getViewportUpdateKeepingDerivedOverlays,
   getDisplaySetInstanceUIDsForStoredPosition,
 };

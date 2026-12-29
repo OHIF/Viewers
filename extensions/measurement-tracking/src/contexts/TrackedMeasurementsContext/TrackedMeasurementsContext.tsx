@@ -100,20 +100,22 @@ function TrackedMeasurementsContextProvider(
         servicesManager,
       });
 
-      viewportGridService.setDisplaySetsForViewport({
-        ...viewportUpdate,
-        viewportOptions: {
-          ...viewportUpdate.viewportOptions,
-          initialImageOptions: {
-            index: imageIndex,
-          },
-        },
-      });
-
       /** A volume does not take the stack image index, so it is moved to the measurement. */
-      if (viewportUpdate.viewportOptions?.viewportType === 'volume') {
-        measurementService.jumpToMeasurement(activeViewportId, trackedMeasurements[0].uid);
-      }
+      cornerstoneUtils.applyViewportUpdateAndJumpToMeasurement({
+        viewportUpdate,
+        measurementUID: trackedMeasurements[0].uid,
+        applyUpdate: () =>
+          viewportGridService.setDisplaySetsForViewport({
+            ...viewportUpdate,
+            viewportOptions: {
+              ...viewportUpdate.viewportOptions,
+              initialImageOptions: {
+                index: imageIndex,
+              },
+            },
+          }),
+        servicesManager,
+      });
     },
 
     jumpToSameImageInActiveViewport: (ctx, evt) => {
@@ -158,12 +160,12 @@ function TrackedMeasurementsContextProvider(
         viewportOptions: viewportUpdate.viewportOptions,
       });
 
-      viewportGridService.setDisplaySetsForViewport(viewportUpdate);
-
-      /** A volume does not take the stored stack position, so it is moved to the measurement. */
-      if (viewportUpdate.viewportOptions?.viewportType === 'volume') {
-        measurementService.jumpToMeasurement(activeViewportId, trackedMeasurement.uid);
-      }
+      cornerstoneUtils.applyViewportUpdateAndJumpToMeasurement({
+        viewportUpdate,
+        measurementUID: trackedMeasurement.uid,
+        applyUpdate: () => viewportGridService.setDisplaySetsForViewport(viewportUpdate),
+        servicesManager,
+      });
     },
     showStructuredReportDisplaySetInActiveViewport: (ctx, evt) => {
       const uids = evt.data?.createdDisplaySetInstanceUIDs;

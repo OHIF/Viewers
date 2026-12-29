@@ -1,4 +1,5 @@
 import {
+  applyViewportUpdateAndJumpToMeasurement,
   getDisplaySetInstanceUIDsForStoredPosition,
   getViewportUpdateKeepingDerivedOverlays,
   shouldAddDerivedDisplaySetAsLayer,
@@ -262,5 +263,108 @@ describe('getDisplaySetInstanceUIDsForStoredPosition', () => {
   it('is the background alone for a plain update and for a volume', () => {
     expect(positionUIDs(['sr'], 'bone')).toEqual(['bone']);
     expect(positionUIDs(['standard', 'seg'], 'bone')).toEqual(['bone']);
+  });
+});
+
+describe('applyViewportUpdateAndJumpToMeasurement', () => {
+  const VOLUMES_CHANGED = 'volumesChanged';
+
+  function setup({ shownUIDs, shownType, updateType = 'volume' }) {
+    const grid = { uids: shownUIDs, type: shownType };
+    const listeners = new Set<(evt) => void>();
+    const jumpToMeasurement = jest.fn();
+    const servicesManager = {
+      services: {
+        viewportGridService: {
+          getState: () => ({
+            viewports: new Map([['default', { viewportOptions: { viewportType: grid.type } }]]),
+          }),
+          getDisplaySetsUIDsForViewport: () => grid.uids,
+        },
+        cornerstoneViewportService: {
+          EVENTS: { VIEWPORT_VOLUMES_CHANGED: VOLUMES_CHANGED },
+          subscribe: (_event, listener) => {
+            listeners.add(listener);
+            return { unsubscribe: () => listeners.delete(listener) };
+          },
+        },
+        measurementService: { jumpToMeasurement },
+      },
+    } as unknown as AppTypes.ServicesManager;
+
+    const applyUpdate = jest.fn(() => {
+      grid.uids = ['bone', 'seg'];
+      grid.type = updateType;
+    });
+
+    applyViewportUpdateAndJumpToMeasurement({
+      viewportUpdate: {
+        viewportId: 'default',
+        displaySetInstanceUIDs: ['bone', 'seg'],
+        viewportOptions: { viewportType: updateType },
+      },
+      measurementUID: 'measurement',
+      applyUpdate,
+      servicesManager,
+    });
+
+    const mountVolume = (viewportId = 'default') =>
+      [...listeners].forEach(listener =>
+        listener({ viewportInfo: { getViewportId: () => viewportId } })
+      );
+
+    return { grid, applyUpdate, jumpToMeasurement, listeners, mountVolume };
+  }
+
+  it('waits for the volume that replaces a stack, and jumps once', () => {
+    const { applyUpdate, jumpToMeasurement, mountVolume } = setup({
+      shownUIDs: ['sr'],
+      shownType: 'stack',
+    });
+
+    expect(applyUpdate).toHaveBeenCalledTimes(1);
+    expect(jumpToMeasurement).not.toHaveBeenCalled();
+
+    mountVolume('another');
+    expect(jumpToMeasurement).not.toHaveBeenCalled();
+
+    mountVolume();
+    mountVolume();
+    expect(jumpToMeasurement).toHaveBeenCalledTimes(1);
+    expect(jumpToMeasurement).toHaveBeenCalledWith('default', 'measurement');
+  });
+
+  it('does not jump when something else was put in the viewport meanwhile', () => {
+    const { grid, jumpToMeasurement, listeners, mountVolume } = setup({
+      shownUIDs: ['sr'],
+      shownType: 'stack',
+    });
+
+    grid.uids = ['other'];
+    mountVolume();
+    expect(jumpToMeasurement).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('jumps right away in a volume that is already shown', () => {
+    const { jumpToMeasurement, listeners } = setup({
+      shownUIDs: ['bone', 'seg'],
+      shownType: 'volume',
+    });
+
+    expect(jumpToMeasurement).toHaveBeenCalledTimes(1);
+    expect(listeners.size).toBe(0);
+  });
+
+  it('only applies the update of a stack', () => {
+    const { applyUpdate, jumpToMeasurement, listeners } = setup({
+      shownUIDs: ['sr'],
+      shownType: 'stack',
+      updateType: 'stack',
+    });
+
+    expect(applyUpdate).toHaveBeenCalledTimes(1);
+    expect(jumpToMeasurement).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
   });
 });

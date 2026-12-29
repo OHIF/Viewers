@@ -66,6 +66,7 @@ import CornerstoneViewportDownloadForm from './utils/CornerstoneViewportDownload
 import { updateSegmentBidirectionalStats } from './utils/updateSegmentationStats';
 import { generateSegmentationCSVReport } from './utils/generateSegmentationCSVReport';
 import {
+  applyViewportUpdateAndJumpToMeasurement,
   getDisplaySetInstanceUIDsForStoredPosition,
   getUpdatedViewportsForSegmentation,
   getViewportUpdateKeepingDerivedOverlays,
@@ -490,23 +491,23 @@ function commandsModule({
             });
           }
 
-          actions.setDisplaySetsForViewports({ viewportsToUpdate: [viewportUpdate] });
-
           /**
-           * A volume does not take the stored stack position, so it is moved to the first
-           * measurement this hydration added. The series can have older ones, e.g. from another SR.
+           * A volume is moved to the first measurement this hydration added. The series can have
+           * older ones, e.g. from another SR.
            */
-          const firstMeasurement =
-            viewportUpdate.viewportOptions?.viewportType === 'volume' &&
-            measurementService
-              .getMeasurements()
-              .find(
-                ({ uid, referenceSeriesUID }) =>
-                  referenceSeriesUID === SeriesInstanceUIDs[0] && !measurementUIDsBefore.has(uid)
-              );
-          if (firstMeasurement) {
-            measurementService.jumpToMeasurement(targetViewportId, firstMeasurement.uid);
-          }
+          const firstMeasurement = measurementService
+            .getMeasurements()
+            .find(
+              ({ uid, referenceSeriesUID }) =>
+                referenceSeriesUID === SeriesInstanceUIDs[0] && !measurementUIDsBefore.has(uid)
+            );
+          applyViewportUpdateAndJumpToMeasurement({
+            viewportUpdate,
+            measurementUID: firstMeasurement?.uid,
+            applyUpdate: () =>
+              actions.setDisplaySetsForViewports({ viewportsToUpdate: [viewportUpdate] }),
+            servicesManager,
+          });
         }
         return results;
       }
