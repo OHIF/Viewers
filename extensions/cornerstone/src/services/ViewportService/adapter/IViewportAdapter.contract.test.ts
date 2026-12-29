@@ -205,6 +205,20 @@ describe('view geometry', () => {
     expect(getViewportAdapter(makeNextViewport()).getViewPlaneNormal()).toEqual([0, 0, 1]);
     expect(getViewportAdapter(makeNextViewport()).getFocalPoint()).toEqual([1, 2, 3]);
   });
+
+  it('getCurrentImageId passes through on both lanes, undefined when unsupported', () => {
+    const getCurrentImageId = () => 'imageId-1';
+    [makeLegacyVolumeViewport, makeNextViewport].forEach(makeViewport => {
+      expect(
+        getViewportAdapter(Object.assign(makeViewport(), { getCurrentImageId })).getCurrentImageId()
+      ).toBe('imageId-1');
+      expect(
+        getViewportAdapter(
+          Object.assign(makeViewport(), { getCurrentImageId: undefined })
+        ).getCurrentImageId()
+      ).toBeUndefined();
+    });
+  });
 });
 
 describe('per-display-set appearance', () => {

@@ -27,6 +27,7 @@ type NativeViewport = CoreTypes.IViewport & {
   getViewReference?: () => CoreTypes.ViewReference | undefined;
   setViewReference?: (ref: CoreTypes.ViewReference) => void;
   getCurrentMode?: () => string;
+  getCurrentImageId?: () => string | undefined;
   setDisplaySets?: (args: {
     displaySetId: string;
     options?: Record<string, unknown>;
@@ -99,6 +100,10 @@ export class NextViewportAdapter implements IViewportAdapter {
   getFocalPoint(): CoreTypes.Point3 | undefined {
     // The native view state carries no focalPoint; it comes from the view reference.
     return this.viewport.getViewReference?.()?.cameraFocalPoint as CoreTypes.Point3 | undefined;
+  }
+
+  getCurrentImageId(): string | undefined {
+    return this.viewport.getCurrentImageId?.();
   }
 
   // ---- per-display-set appearance ----

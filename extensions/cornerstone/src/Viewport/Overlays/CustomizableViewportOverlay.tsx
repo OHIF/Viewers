@@ -337,7 +337,8 @@ function _getInstanceNumberFromVolume(viewportData, viewportId, cornerstoneViewp
     return;
   }
 
-  const viewPlaneNormal = getViewportAdapter(cornerstoneViewport).getViewPlaneNormal();
+  const viewportAdapter = getViewportAdapter(cornerstoneViewport);
+  const viewPlaneNormal = viewportAdapter.getViewPlaneNormal();
 
   if (!viewPlaneNormal) {
     return;
@@ -357,7 +358,7 @@ function _getInstanceNumberFromVolume(viewportData, viewportId, cornerstoneViewp
      * MPR axial view of a series stored the other way), so indexing imageIds
      * with it showed the instance number of the mirrored slice.
      */
-    const imageId = cornerstoneViewport.getCurrentImageId();
+    const imageId = viewportAdapter.getCurrentImageId();
 
     if (!imageId) {
       // No image at this index (e.g. a single-image volume scrolled out of
@@ -461,8 +462,6 @@ function InstanceNumberOverlayItem({
     </div>
   );
 }
-
-
 
 export default CustomizableViewportOverlay;
 
