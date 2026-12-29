@@ -269,7 +269,7 @@ export function useSeriesFetch({
   const seriesStudyInstanceUID =
     seriesLoadedFor?.studyInstanceUID === studyInstanceUID &&
     seriesLoadedFor?.refreshKey === refreshKey
-      ? seriesLoadedFor.studyInstanceUID
+      ? studyInstanceUID
       : undefined;
 
   return { series, seriesStudyInstanceUID, onThumbnailImageError };
