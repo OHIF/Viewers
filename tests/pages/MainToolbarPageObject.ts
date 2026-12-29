@@ -7,6 +7,16 @@ export class MainToolbarPageObject {
     this.page = page;
   }
 
+  get capture() {
+    const button = this.page.getByTestId('Capture');
+    return {
+      button,
+      async click() {
+        await button.click();
+      },
+    };
+  }
+
   get crosshairs() {
     const button = this.page.getByTestId('Crosshairs');
     return {

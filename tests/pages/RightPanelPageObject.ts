@@ -779,6 +779,33 @@ export class RightPanelPageObject {
     };
   }
 
+  /** The TMTV mode's PET SUV panel, where the patient data the SUV is computed from is edited. */
+  get petSUVPanel() {
+    const page = this.page;
+    const menuButton = page.getByTestId('petSUV-btn');
+    const panel = page.getByTestId('petSUV-panel');
+    const reloadDataButton = panel.getByRole('button', { name: 'Reload Data' });
+    // A field's label is not tied to its input, so the input is found through the row they share
+    const getInput = (label: string) =>
+      panel.locator('label').filter({ hasText: label }).locator('..').getByRole('textbox');
+
+    return {
+      menuButton,
+      select: async () => {
+        await menuButton.click();
+      },
+      patientSexInput: getInput('Patient Sex'),
+      weightInput: getInput('Weight'),
+      totalDoseInput: getInput('Total Dose'),
+      injectionTimeInput: getInput('Injection Time'),
+      reloadDataButton,
+      /** Applies the edited patient data, which recomputes the SUV of the PT series. */
+      reloadData: async () => {
+        await reloadDataButton.click();
+      },
+    };
+  }
+
   get microscopyPanel() {
     const page = this.page;
     const getMeasurementByIdx = (index: number) => this.getPanelRowByIdx(index);

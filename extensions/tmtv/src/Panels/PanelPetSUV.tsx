@@ -162,7 +162,10 @@ export default function PanelPetSUV() {
   }
   return (
     <>
-      <div className="ohif-scrollbar flex min-h-0 flex-auto select-none flex-col justify-between overflow-auto">
+      <div
+        className="ohif-scrollbar flex min-h-0 flex-auto select-none flex-col justify-between overflow-auto"
+        data-cy="petSUV-panel"
+      >
         <div className="flex min-h-0 flex-1 flex-col bg-background text-base">
           <PanelSection defaultOpen={true}>
             <PanelSection.Header>{t('Patient Information')}</PanelSection.Header>

@@ -238,8 +238,8 @@ function getReleaseOwners() {
 async function openReviewIssue(draftUrl, makeLatest) {
   const owners = getReleaseOwners();
   const latestStep = makeLatest
-    ? '2. Under **Release label**, keep **Latest** selected.'
-    : '2. Under **Release label**, choose **None**, not Latest: a higher stable version exists.';
+    ? '4. Under **Release label**, keep **Latest** selected.'
+    : '4. Under **Release label**, choose **None**, not Latest: a higher stable version exists.';
   const issue = {
     title: `Review and publish the ${tag} release`,
     body: [
@@ -247,9 +247,11 @@ async function openReviewIssue(draftUrl, makeLatest) {
       '',
       'Minor releases usually get hand-written notes, so it is not public yet. To publish it:',
       '',
-      '1. Open the draft and review the generated notes. Add a summary or a link to the release notes on ohif.org if needed.',
+      '1. Open the draft and review the generated notes.',
+      '2. To edit the draft, click the `Edit`/pencil button. The button to publish appears in edit mode.',
+      '3. Add a summary or a link to the release notes on ohif.org if needed.',
       latestStep,
-      '3. Click **Publish release**, then close this issue.',
+      '5. When you are ready to publish, click **Publish release**, then close this issue.',
       '',
       owners.map(owner => `@${owner}`).join(' '),
     ].join('\n'),

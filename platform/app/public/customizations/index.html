@@ -242,10 +242,16 @@
               desc: 'Adds a "Smooth Rotate" button to the More Tools menu that activates the PlanarRotate tool — drag to rotate the image freely (unlike the fixed 90° Rotate Right).',
             },
             {
-              value: 'orientationController',
-              name: '3D orientation cube',
-              scope: 'basic / longitudinal',
-              desc: 'Shows the orientation cube (OrientationControllerTool) in the 3D viewport. The 3D compass replaces the cube by default. Do not use with the generic ("next") viewports.',
+              value: 'tools/volume3dCompass',
+              name: '3D orientation compass',
+              scope: 'global',
+              desc: 'Shows the orientation compass (view directions and spin) in the top-left corner of a 3D viewport. It is off by default. Does not change the orientation menu of a 2D viewport.',
+            },
+            {
+              value: 'tools/hideOrientationCube',
+              name: 'Hide the 3D orientation cube',
+              scope: 'global',
+              desc: 'Removes the orientation cube from the bottom-right corner of a 3D viewport. Every mode that uses the shipped cube loses it.',
             },
             {
               value: 'tools/measurementLabels',

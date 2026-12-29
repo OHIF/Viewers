@@ -142,6 +142,53 @@ export function readPublishablePackages(rootDir = process.cwd()) {
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
+ * One question to npm, asked again while the answer says nothing.
+ *
+ * A status in `answers` is an answer, and its response is returned. Any other
+ * status (a 5xx, a rate limit), a timeout or a network fault says nothing, so
+ * the question is asked again after a pause, and after the last attempt an
+ * error is thrown whose message starts with `question`.
+ *
+ * @param {string} url
+ * @param {object} options
+ * @param {number[]} options.answers The statuses that are an answer.
+ * @param {string} options.question What was asked, for the error message.
+ * @param {string} [options.method]
+ * @param {typeof fetch} [options.fetch]
+ * @param {number} [options.retries]
+ * @param {number} [options.retryDelayMs]
+ */
+async function askNpm(url, options) {
+  const {
+    answers,
+    question,
+    method = 'GET',
+    fetch: fetchImpl = fetch,
+    retries = 3,
+    retryDelayMs = 5000,
+  } = options;
+  let lastProblem;
+
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      // A time limit, so one stuck request cannot hold up the release.
+      const response = await fetchImpl(url, { method, signal: AbortSignal.timeout(30_000) });
+      if (answers.includes(response.status)) {
+        return response;
+      }
+      lastProblem = `npm answered ${response.status}`;
+    } catch (error) {
+      lastProblem = error.message;
+    }
+    if (attempt < retries) {
+      await wait(retryDelayMs);
+    }
+  }
+
+  throw new Error(`${question}: ${lastProblem}.`);
+}
+
+/**
  * True when npm holds exactly this version of the package, false when it does
  * not.
  *
@@ -155,33 +202,14 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  * @param {{ fetch?: typeof fetch, retries?: number, retryDelayMs?: number }} [options]
  */
 export async function isPublished(name, version, options = {}) {
-  const { fetch: fetchImpl = fetch, retries = 3, retryDelayMs = 5000 } = options;
   const url = `${REGISTRY}/${name.replaceAll('/', '%2F')}/${version}`;
-  let lastProblem;
-
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      // A time limit, so one stuck request cannot hold up the release.
-      const response = await fetchImpl(url, {
-        method: 'HEAD',
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (response.status === 200) {
-        return true;
-      }
-      if (response.status === 404) {
-        return false;
-      }
-      lastProblem = `npm answered ${response.status}`;
-    } catch (error) {
-      lastProblem = error.message;
-    }
-    if (attempt < retries) {
-      await wait(retryDelayMs);
-    }
-  }
-
-  throw new Error(`Cannot tell whether npm holds ${name}@${version}: ${lastProblem}.`);
+  const response = await askNpm(url, {
+    ...options,
+    method: 'HEAD',
+    answers: [200, 404],
+    question: `Cannot tell whether npm holds ${name}@${version}`,
+  });
+  return response.status === 200;
 }
 
 /**
@@ -200,17 +228,22 @@ export async function isPublished(name, version, options = {}) {
  *   to be missing, and tags it does not know, such as `canary` above.
  * - Two tags can point at the same version, as with create-ohif above.
  *
- * Any answer but 200 is thrown. For a name npm does not hold, it answers 401
- * when the name has a scope (`@ohif/...`), and 404 when it has none.
+ * For a name npm does not hold, it answers 401 when the name has a scope
+ * (`@ohif/...`), and 404 when it has none; both are thrown at once. Any other
+ * answer but 200 says nothing, so it is retried as in `isPublished`, and then
+ * thrown.
  *
  * @param {string} name
- * @param {{ fetch?: typeof fetch }} [options]
+ * @param {{ fetch?: typeof fetch, retries?: number, retryDelayMs?: number }} [options]
  * @returns {Promise<Record<string, string>>} Each tag and its version.
  */
 export async function getDistTags(name, options = {}) {
-  const { fetch: fetchImpl = fetch } = options;
   const url = `${REGISTRY}/-/package/${name.replaceAll('/', '%2F')}/dist-tags`;
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+  const response = await askNpm(url, {
+    ...options,
+    answers: [200, 401, 404],
+    question: `Cannot read the dist-tags of ${name}`,
+  });
   if (response.status !== 200) {
     throw new Error(`Cannot read the dist-tags of ${name}: npm answered ${response.status}.`);
   }

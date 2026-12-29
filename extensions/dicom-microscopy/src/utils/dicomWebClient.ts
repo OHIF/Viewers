@@ -1,5 +1,7 @@
-import { errorHandler, DicomMetadataStore } from '@ohif/core';
+import { errorHandler, DicomMetadataStore, ohifLog } from '@ohif/core';
 import { StaticWadoClient } from '@ohif/extension-default';
+
+const log = ohifLog.getLogger('extensionDicomMicroscopy', 'dicomWebClient');
 
 /**
  * create a DICOMwebClient object to be used by Dicom Microscopy Viewer
@@ -57,7 +59,7 @@ export default function getDicomWebClient({ extensionManager, servicesManager }:
       if (!('frameNumbers' in options)) {
         throw new Error('frame numbers are required for retrieval of instance frames');
       }
-      console.log(
+      log.debug(
         `retrieve frames ${options.frameNumbers.toString()} of instance ${options.sopInstanceUID}`
       );
 
@@ -71,8 +73,14 @@ export default function getDicomWebClient({ extensionManager, servicesManager }:
         ? options.frameNumbers
         : options.frameNumbers.split(',');
 
+      // Return a copy: the viewer transfers the frame to its decode worker, which
+      // detaches the ArrayBuffer. When PixelData is not an array, each requested
+      // frame gets a copy of all of it.
       return frameNumbers.map(fr =>
-        Array.isArray(instance.PixelData) ? instance.PixelData[+fr - 1] : instance.PixelData
+        (Array.isArray(instance.PixelData)
+          ? instance.PixelData[+fr - 1]
+          : instance.PixelData
+        ).slice(0)
       );
     };
   }

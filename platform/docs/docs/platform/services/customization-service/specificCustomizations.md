@@ -311,6 +311,11 @@ Capability packs exported by the cornerstone extension:
   contour tools) as a `{ passive: [...] }` block for `toolGroupAdditions`.
 - `cornerstone.annotationTools` — the measurement/annotation tools as a
   `{ passive: [...] }` block for `toolGroupAdditions`.
+- `cornerstone.orientationControllerTools` — the 3D orientation cube as an
+  `{ enabled: [...] }` block for the `volume3d` tool group. The basic, longitudinal,
+  segmentation, ultrasound pleura B-line and preclinical 4D modes use it by default. A mode
+  can use it in the `volume3d` entry of `toolGroupAdditions`. To remove the cube from all modes,
+  see [Change the 3D orientation controls](#6-change-the-3d-orientation-controls).
 
 The tmtv extension exports its TMTV-specific `tmtv.toolbarButtons` / `tmtv.toolbarSections` packs the
 same way.
@@ -393,6 +398,37 @@ from the limit and not from a defect: a series renders with no reduction under
 `gpu/high-texture-4096` and with a reduction under `gpu/medium`. Do not select the preset in
 production. When the automatic mode is re-implemented, use this preset to test the path of a device
 that reports a large texture edge.
+
+#### 6. Change the 3D orientation controls
+
+In the basic, longitudinal, segmentation, ultrasound pleura B-line and preclinical 4D modes, a 3D
+(volume3d) viewport shows an orientation cube in the bottom-right corner. In all modes, a 3D viewport
+does not show an orientation menu in the top-left corner. Two shipped modules change these controls:
+
+| Module | Key | Effect |
+| ------ | --- | ------ |
+| [`tools/volume3dCompass.jsonc`](https://github.com/OHIF/Viewers/blob/master/platform/app/public/customizations/tools/volume3dCompass.jsonc) | `cornerstone.showVolume3DCompass` (default `false`) | Shows a compass in the top-left corner. |
+| [`tools/hideOrientationCube.jsonc`](https://github.com/OHIF/Viewers/blob/master/platform/app/public/customizations/tools/hideOrientationCube.jsonc) | `cornerstone.orientationControllerTools` | Removes the cube from all modes. |
+
+```jsonc
+// platform/app/public/customizations/tools/volume3dCompass.jsonc  ->  ?customization=tools/volume3dCompass
+{
+  "global": {
+    "cornerstone.showVolume3DCompass": { "$set": true }
+  }
+}
+```
+
+```jsonc
+// platform/app/public/customizations/tools/hideOrientationCube.jsonc  ->  ?customization=tools/hideOrientationCube
+{
+  "global": {
+    "cornerstone.orientationControllerTools": { "enabled": { "$set": [] } }
+  }
+}
+```
+
+You can use the two modules together. They do not change the orientation menu of a 2D viewport.
 
 ### URL modules, bootstrap, and client-side navigation (intended behavior)
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   PUBLISH_DIRS,
   findUnpublished,
+  getDistTags,
   isPublished,
   readPublishablePackages,
   readWorkspacePackages,
@@ -13,8 +14,8 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// A fetch that answers each call with the next entry: a status code, or an
-// Error to throw.
+// A fetch that answers each call with the next entry: a status code, an
+// Error to throw, or an object to answer 200 with as JSON.
 function fakeFetch(...answers) {
   const calls = [];
   const fetchImpl = async (url, init) => {
@@ -23,7 +24,10 @@ function fakeFetch(...answers) {
     if (answer instanceof Error) {
       throw answer;
     }
-    return { status: answer };
+    if (typeof answer === 'number') {
+      return { status: answer };
+    }
+    return { status: 200, json: async () => answer };
   };
   return { fetchImpl, calls };
 }
@@ -90,6 +94,39 @@ test('isPublished throws on a network fault', async () => {
     isPublished('@ohif/core', '1.0.0', quick(fetchImpl)),
     /Cannot tell whether npm holds .*ENOTFOUND/
   );
+});
+
+test('getDistTags reads the tags, and asks npm for the package', async () => {
+  const tags = { latest: '3.13.19', beta: '3.14.0-beta.142' };
+  const { fetchImpl, calls } = fakeFetch(tags);
+  assert.deepEqual(await getDistTags('@ohif/core', quick(fetchImpl)), tags);
+  assert.deepEqual(calls, [
+    { url: 'https://registry.npmjs.org/-/package/@ohif%2Fcore/dist-tags', method: 'GET' },
+  ]);
+});
+
+test('getDistTags retries a server error and then answers', async () => {
+  const { fetchImpl, calls } = fakeFetch(503, { latest: '3.13.19' });
+  assert.deepEqual(await getDistTags('@ohif/core', quick(fetchImpl)), { latest: '3.13.19' });
+  assert.equal(calls.length, 2);
+});
+
+test('getDistTags throws when npm keeps failing', async () => {
+  const { fetchImpl, calls } = fakeFetch(503);
+  await assert.rejects(
+    getDistTags('@ohif/core', quick(fetchImpl)),
+    /Cannot read the dist-tags of @ohif\/core: npm answered 503/
+  );
+  assert.equal(calls.length, 3);
+});
+
+test('getDistTags throws at once for a name npm does not hold', async () => {
+  const { fetchImpl, calls } = fakeFetch(401);
+  await assert.rejects(
+    getDistTags('@ohif/nope', quick(fetchImpl)),
+    /Cannot read the dist-tags of @ohif\/nope: npm answered 401/
+  );
+  assert.equal(calls.length, 1);
 });
 
 test('findUnpublished lists only the versions npm lacks', async () => {

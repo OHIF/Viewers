@@ -3,9 +3,11 @@
 # TOML Reference:
 # https://www.netlify.com/docs/netlify-toml-reference/
 #
-# We use Netlify for deploy previews and for publishing docs (gh-pages branch).
-# https://viewer.ohif.org is created using a different process that is
-# managed by CircleCI and deployed to our Google Hosting
+# Netlify builds the viewer from this repository with this file: the deploy
+# previews of pull requests, the development site from master, and
+# https://viewer.ohif.org from the release/* branch that the Netlify site names
+# as its production branch. The docs are deployed another way, by
+# .github/workflows/build-docs.yml.
 
 [build]
   base = ""
