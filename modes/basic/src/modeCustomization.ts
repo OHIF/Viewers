@@ -38,7 +38,7 @@ function addToSection(section: string[], additions: ToolbarSectionAddition[]): s
     }
     const afterIndex = after ? buttonIds.indexOf(lastInserted.get(after) ?? after) : -1;
     const insertAt = afterIndex === -1 ? buttonIds.length : afterIndex + 1;
-    if (after) {
+    if (after && afterIndex !== -1) {
       lastInserted.set(after, id);
     }
     return [...buttonIds.slice(0, insertAt), id, ...buttonIds.slice(insertAt)];

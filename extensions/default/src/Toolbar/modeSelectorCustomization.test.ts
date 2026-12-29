@@ -69,7 +69,8 @@ describe('tools/modeSelector customization', () => {
     expect(primary).toEqual(['Zoom', 'Capture', 'Layout']);
   });
 
-  it('keeps the listed order of additions that share an anchor', () => {
+  /** Returns the primary section after adding A and B after Capture, with X between them. */
+  const addAroundCapture = (primary: string[]) => {
     const sections: Record<string, string[]> = {};
     registerModeToolbar(
       {
@@ -82,17 +83,28 @@ describe('tools/modeSelector customization', () => {
       },
       {
         toolbarButtons: [],
-        toolbarSections: { primary: ['Zoom', 'Capture', 'Layout'] },
+        toolbarSections: { primary },
         toolbarSectionAdditions: {
-          primary: [
-            { id: 'A', after: 'Capture' },
-            { id: 'B', after: 'Capture' },
-          ],
+          primary: [{ id: 'A', after: 'Capture' }, { id: 'X' }, { id: 'B', after: 'Capture' }],
         },
       } as any
     );
+    return sections.primary;
+  };
 
-    expect(sections.primary).toEqual(['Zoom', 'Capture', 'A', 'B', 'Layout']);
+  it('keeps the listed order of additions that share an anchor', () => {
+    expect(addAroundCapture(['Zoom', 'Capture', 'Layout'])).toEqual([
+      'Zoom',
+      'Capture',
+      'A',
+      'B',
+      'Layout',
+      'X',
+    ]);
+  });
+
+  it('adds each button last when the section lacks its anchor', () => {
+    expect(addAroundCapture(['Zoom'])).toEqual(['Zoom', 'A', 'X', 'B']);
   });
 
   it('adds it last in a mode without a Capture button', () => {
