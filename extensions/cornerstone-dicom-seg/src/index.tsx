@@ -56,3 +56,4 @@ const extension = {
 };
 
 export default extension;
+export { extensionCornerstoneDicomSegLog } from './log';

@@ -11,7 +11,6 @@ export const primaryAxial = {
   availableTo: {},
   editableBy: {},
   protocolMatchingRules: [],
-  imageLoadStrategy: 'interleaveCenter',
   displaySetSelectors: {
     activeDisplaySet: {
       seriesMatchingRules: [

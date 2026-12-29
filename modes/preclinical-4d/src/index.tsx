@@ -53,6 +53,10 @@ function modeFactory({ modeConfiguration }) {
 
       measurementService.clearMeasurements();
       initToolGroups({ toolNames, Enums, toolGroupService, commandsManager, servicesManager });
+      toolGroupService.createToolGroupAndAddTools(
+        'volume3d',
+        customizationService.getCustomization('cornerstone.orientationControllerTools')
+      );
 
       toolbarService.register(toolbarButtons);
 

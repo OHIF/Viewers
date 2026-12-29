@@ -5,3 +5,4 @@ export * from './contextProviders';
 export * as Types from './types';
 export { utils, cn, formatDICOMDate, formatDICOMTime, parseStudyDateTimestamp };
 export { useSessionStorage, useDynamicMaxHeight } from './hooks';
+export { uiNextLog } from './utils/log';

@@ -55,3 +55,4 @@ const dynamicVolumeExtension = {
 };
 
 export { dynamicVolumeExtension as default };
+export { extensionCornerstoneDynamicVolumeLog } from './log';
