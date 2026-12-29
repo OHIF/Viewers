@@ -1,4 +1,4 @@
-import { Enums, cache, Types as CoreTypes } from '@cornerstonejs/core';
+import { Enums, cache, Types as CoreTypes, utilities as csUtils } from '@cornerstonejs/core';
 import { isVolume3DViewportType } from '../../../utils/getLegacyViewportType';
 import type {
   IViewportAdapter,
@@ -18,6 +18,7 @@ type NativeViewport = CoreTypes.IViewport & {
   getSourceDataId?: () => string | undefined;
   getDisplaySetPresentation?: (dataId: string) => ViewportPresentation | undefined;
   getDefaultVOIRange?: (dataId?: string) => VOIRange | undefined;
+  getVOILUTState?: (dataId: string) => { VOILUTFunction: string; voiLUTSequenceApplied: boolean };
   setDisplaySetPresentation?: {
     (props: ViewportPresentation): void;
     (dataId: string, props: ViewportPresentation): void;
@@ -70,6 +71,14 @@ export class NextViewportAdapter implements IViewportAdapter {
   }
 
   isInAcquisitionPlane(): boolean {
+    // A named orientation (axial on an axial CT) can be the acquisition plane, so test the geometry.
+    const reference = this.viewport.getViewReference?.();
+    const volume = reference?.volumeId ? cache.getVolume(reference.volumeId) : undefined;
+
+    if (volume && reference.viewPlaneNormal) {
+      return csUtils.isAcquisitionPlaneNormal(volume, reference.viewPlaneNormal as CoreTypes.Point3);
+    }
+
     // orientation defaults to ACQUISITION when unset on the native view state.
     const orientation = this.viewport.getViewState?.()?.orientation;
     return orientation === Enums.OrientationAxis.ACQUISITION || orientation == null;
@@ -138,6 +147,11 @@ export class NextViewportAdapter implements IViewportAdapter {
 
   getDefaultVOIRange(dataId?: string): VOIRange | undefined {
     return this.viewport.getDefaultVOIRange?.(dataId);
+  }
+
+  getVOILUTState(dataId?: string): { VOILUTFunction?: string; voiLUTSequenceApplied?: boolean } {
+    const id = dataId ?? this.viewport.getSourceDataId?.();
+    return (id && this.viewport.getVOILUTState?.(id)) || {};
   }
 
   getColormap(displaySetInstanceUID: string): ViewportColormap | undefined {

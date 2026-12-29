@@ -61,19 +61,19 @@ function makeLegacyStackViewport(overrides: Record<string, unknown> = {}): any {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makeLegacyVolumeViewport(overrides: Record<string, unknown> = {}): any {
   const propertiesByVolumeId = {
-    'volumeId-ds-1': { colormap: { name: 'hsv', opacity: 0.9 } },
+    'volumeId:ds-1': { colormap: { name: 'hsv', opacity: 0.9 } },
   };
   return {
     id: 'legacy-volume',
     type: ViewportType.ORTHOGRAPHIC,
-    getAllVolumeIds: jest.fn().mockReturnValue(['volumeId-ds-1', 'volumeId-ds-2']),
+    getAllVolumeIds: jest.fn().mockReturnValue(['volumeId:ds-1', 'volumeId:ds-2']),
     getProperties: jest.fn((volumeId?: string) =>
       volumeId ? (propertiesByVolumeId[volumeId] ?? {}) : { voiRange: { lower: 5, upper: 50 } }
     ),
     setProperties: jest.fn(),
     getCamera: jest.fn().mockReturnValue({ viewPlaneNormal: [1, 0, 0], focalPoint: [4, 5, 6] }),
     setCamera: jest.fn(),
-    getActors: jest.fn().mockReturnValue([{ referencedId: 'volumeId-ds-1' }]),
+    getActors: jest.fn().mockReturnValue([{ referencedId: 'volumeId:ds-1' }]),
     isInAcquisitionPlane: jest.fn().mockReturnValue(true),
     getImageData: jest.fn(),
     ...overrides,
@@ -165,6 +165,30 @@ describe('classification', () => {
     ).toBe(false);
   });
 
+  describe('isInAcquisitionPlane on a native volume', () => {
+    const axialCt = {
+      direction: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      dimensions: [512, 512, 100],
+      spacing: [0.7, 0.7, 2],
+    } as unknown as ReturnType<typeof cache.getVolume>;
+
+    beforeEach(() => jest.spyOn(cache, 'getVolume').mockReturnValue(axialCt));
+    afterEach(() => jest.restoreAllMocks());
+
+    it('tests the geometry, so axial on an axial CT counts', () => {
+      const axialOn = (viewPlaneNormal: number[]) =>
+        getViewportAdapter(
+          makeNextViewport({
+            getViewState: jest.fn().mockReturnValue({ orientation: OrientationAxis.AXIAL }),
+            getViewReference: jest.fn().mockReturnValue({ volumeId: 'ct', viewPlaneNormal }),
+          })
+        ).isInAcquisitionPlane();
+
+      expect(axialOn([0, 0, 1])).toBe(true);
+      expect(axialOn([1, 0, 0])).toBe(false);
+    });
+  });
+
   it('hasContent: legacy via actors, native via content mode', () => {
     expect(getViewportAdapter(makeLegacyStackViewport()).hasContent()).toBe(true);
     expect(
@@ -212,7 +236,7 @@ describe('per-display-set appearance', () => {
     const viewport = makeLegacyVolumeViewport();
     const adapter = getViewportAdapter(viewport);
     expect(adapter.getPresentation()).toEqual({ voiRange: { lower: 5, upper: 50 } });
-    expect(adapter.getPresentation('volumeId-ds-1').colormap).toEqual({
+    expect(adapter.getPresentation('volumeId:ds-1').colormap).toEqual({
       name: 'hsv',
       opacity: 0.9,
     });
@@ -250,8 +274,8 @@ describe('per-display-set appearance', () => {
 
   it('setPresentation targets setProperties (legacy) / setDisplaySetPresentation (native)', () => {
     const legacy = makeLegacyVolumeViewport();
-    getViewportAdapter(legacy).setPresentation({ invert: true }, 'volumeId-ds-1');
-    expect(legacy.setProperties).toHaveBeenCalledWith({ invert: true }, 'volumeId-ds-1');
+    getViewportAdapter(legacy).setPresentation({ invert: true }, 'volumeId:ds-1');
+    expect(legacy.setProperties).toHaveBeenCalledWith({ invert: true }, 'volumeId:ds-1');
 
     const next = makeNextViewport();
     getViewportAdapter(next).setPresentation({ invert: true }, 'ds-1');
@@ -269,6 +293,25 @@ describe('per-display-set appearance', () => {
         makeNextViewport({ getDefaultVOIRange: jest.fn().mockReturnValue({ lower: 1, upper: 2 }) })
       ).getDefaultVOIRange('ds-1')
     ).toEqual({ lower: 1, upper: 2 });
+  });
+
+  it('getVOILUTState: legacy reads getProperties; native reads the source binding state', () => {
+    const legacy = makeLegacyStackViewport({
+      getProperties: jest.fn().mockReturnValue({ VOILUTFunction: 'LINEAR_EXACT' }),
+    });
+    expect(getViewportAdapter(legacy).getVOILUTState()).toEqual({ VOILUTFunction: 'LINEAR_EXACT' });
+
+    const state = { VOILUTFunction: 'LINEAR_EXACT', voiLUTSequenceApplied: true };
+    // Cornerstone3D with a legacy getVOILUTState: the sequence state comes before any event.
+    const legacyWithGetter = makeLegacyStackViewport({
+      getVOILUTState: jest.fn().mockReturnValue(state),
+    });
+    expect(getViewportAdapter(legacyWithGetter).getVOILUTState('ds-uid')).toEqual(state);
+    expect(legacyWithGetter.getVOILUTState).toHaveBeenCalledWith(undefined);
+
+    const next = makeNextViewport({ getVOILUTState: jest.fn().mockReturnValue(state) });
+    expect(getViewportAdapter(next).getVOILUTState()).toEqual(state);
+    expect(next.getVOILUTState).toHaveBeenCalledWith('source-uid');
   });
 
   it('getColormap: legacy stack properties / legacy volume actor lookup / native presentation', () => {
@@ -292,7 +335,7 @@ describe('per-display-set appearance', () => {
     expect(getViewportAdapter(volume).setLayerOpacity('ds-1', 0.5)).toBe(true);
     expect(volume.setProperties).toHaveBeenCalledWith(
       { colormap: { name: 'hsv', opacity: 0.5 } },
-      'volumeId-ds-1'
+      'volumeId:ds-1'
     );
 
     const next = makeNextViewport({
@@ -315,7 +358,7 @@ describe('per-display-set appearance', () => {
     expect(getViewportAdapter(volume).setLayerThreshold('ds-1', 42)).toBe(true);
     expect(volume.setProperties).toHaveBeenCalledWith(
       { colormap: { threshold: 42 } },
-      'volumeId-ds-1'
+      'volumeId:ds-1'
     );
 
     const next = makeNextViewport({
@@ -339,7 +382,7 @@ describe('data addressing', () => {
   it('getDataIdForDisplaySet: bare UID on native; matching volumeId on legacy volume; undefined on legacy stack', () => {
     expect(getViewportAdapter(makeNextViewport()).getDataIdForDisplaySet('ds-1')).toBe('ds-1');
     expect(getViewportAdapter(makeLegacyVolumeViewport()).getDataIdForDisplaySet('ds-1')).toBe(
-      'volumeId-ds-1'
+      'volumeId:ds-1'
     );
     expect(
       getViewportAdapter(makeLegacyVolumeViewport()).getDataIdForDisplaySet('nope')
@@ -351,8 +394,8 @@ describe('data addressing', () => {
 
   it('getVolumeIds: legacy volume list; empty on native and legacy stack', () => {
     expect(getViewportAdapter(makeLegacyVolumeViewport()).getVolumeIds()).toEqual([
-      'volumeId-ds-1',
-      'volumeId-ds-2',
+      'volumeId:ds-1',
+      'volumeId:ds-2',
     ]);
     expect(getViewportAdapter(makeLegacyStackViewport()).getVolumeIds()).toEqual([]);
     expect(getViewportAdapter(makeNextViewport()).getVolumeIds()).toEqual([]);
@@ -389,7 +432,7 @@ describe('data addressing', () => {
       }),
     });
     expect(getViewportAdapter(viewport).getVoxelManagerForDisplaySet('ds-1')).toBe(voxelManager);
-    expect(viewport.getImageData).toHaveBeenCalledWith('volumeId-ds-1');
+    expect(viewport.getImageData).toHaveBeenCalledWith('volumeId:ds-1');
     expect(
       getViewportAdapter(makeLegacyStackViewport()).getVoxelManagerForDisplaySet('ds-1')
     ).toBeUndefined();

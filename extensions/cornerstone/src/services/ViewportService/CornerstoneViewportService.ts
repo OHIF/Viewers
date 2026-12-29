@@ -36,12 +36,13 @@ import { useSynchronizersStore } from '../../stores/useSynchronizersStore';
 import { useSegmentationPresentationStore } from '../../stores/useSegmentationPresentationStore';
 import getClosestOrientationFromIOP from '../../utils/isReferenceViewable';
 import { getViewportAdapter } from './adapter';
+import type { ViewportPresentation } from './adapter/IViewportAdapter';
 import { viewportOperations } from './backends/viewportOperations';
+import { getLegacyViewportType, isVolume3DViewportType } from '../../utils/getLegacyViewportType';
 import {
-  getLegacyViewportType,
-  isVolume3DViewportType,
-  isVolumeViewportType,
-} from '../../utils/getLegacyViewportType';
+  captureLutProperties,
+  toStackLutProperties,
+} from '../../utils/presentations/lutPresentationProperties';
 import { BlendModes } from '@cornerstonejs/core/enums';
 import { isNextViewportsEnabled } from '../../utils/nextViewports';
 import { isAutoHydrateViewportType } from '../../utils/autoHydrateViewportTypes';
@@ -441,37 +442,28 @@ class CornerstoneViewportService
       return;
     }
 
-    const cleanProperties = properties => {
-      if (properties?.isComputedVOI) {
-        delete properties?.voiRange;
-        delete properties?.VOILUTFunction;
-      }
-      if (properties?.colormap) {
-        if (properties.colormap?.opacity?.length === 0) {
-          delete properties.colormap.opacity;
-        }
-      }
-      return properties;
-    };
-
-    const properties = isVolumeViewportType(csViewport)
-      ? new Map()
-      : cleanProperties(getViewportAdapter(csViewport).getPresentation());
-
-    if (properties instanceof Map) {
-      const volumeIds = (csViewport as Types.IBaseVolumeViewport).getAllVolumeIds();
-      volumeIds?.forEach(volumeId => {
-        const csProps = cleanProperties(csViewport.getProperties(volumeId));
-        properties.set(volumeId, csProps);
-      });
-    }
-
     const viewportInfo = this.viewportsById.get(viewportId);
 
     return {
       viewportType: viewportInfo.getViewportType(),
-      properties,
+      properties: captureLutProperties(
+        getViewportAdapter(csViewport),
+        this._getLutDisplaySetUIDs(viewportId)
+      ),
     };
+  }
+
+  /**
+   * The display sets a viewport's LUT presentation covers: the viewport's display sets
+   * without overlays (SEG, RTSTRUCT), whose appearance the segmentation presentation keeps.
+   * For a stack, the first one is the display set it shows.
+   */
+  private _getLutDisplaySetUIDs(viewportId: string): string[] {
+    const { displaySetService } = this.servicesManager.services;
+    return (this.viewportsDisplaySets.get(viewportId) ?? []).filter(
+      displaySetInstanceUID =>
+        !displaySetService.getDisplaySetByUID(displaySetInstanceUID)?.isOverlayDisplaySet
+    );
   }
 
   private _getSegmentationPresentation(viewportId: string): SegmentationPresentation {
@@ -607,12 +599,15 @@ class CornerstoneViewportService
     // The broadcast event here ensures that listeners have a valid, up to date
     // viewport to access.  Doing it too early can result in exceptions or
     // invalid data.
-    displaySetPromise.then(() => {
-      this._broadcastEvent(this.EVENTS.VIEWPORT_DATA_CHANGED, {
-        viewportData,
-        viewportId,
-      });
-    });
+    displaySetPromise.then(
+      () => {
+        this._broadcastEvent(this.EVENTS.VIEWPORT_DATA_CHANGED, {
+          viewportData,
+          viewportId,
+        });
+      },
+      error => console.error('[CornerstoneViewportService] Failed to set the viewport data', error)
+    );
   }
 
   public getViewportOptions(viewportId: string): ViewportOptions {
@@ -910,7 +905,17 @@ class CornerstoneViewportService
       return;
     }
 
-    return this.backend.mountEcg(viewport, displaySet, imageId);
+    try {
+      await this.backend.mountEcg(viewport, displaySet, imageId);
+    } catch (error) {
+      // Tell the user, then reject so that setViewportData does not report a successful mount.
+      this.servicesManager.services.uiNotificationService?.show({
+        title: 'ECG',
+        message: 'The ECG waveform could not be loaded.',
+        type: 'error',
+      });
+      throw error;
+    }
   }
 
   // Public so the viewport backends (IViewportServiceInternals) can dispatch to it.
@@ -956,13 +961,17 @@ class CornerstoneViewportService
 
     const { rotation, flipHorizontal, displayArea } = viewportInfo.getViewportOptions();
 
-    const properties = { ...presentations.lutPresentation?.properties };
-    if (!presentations.lutPresentation?.properties) {
+    /** The saved appearance of the display set the stack shows */
+    const savedProperties =
+      presentations.lutPresentation?.properties?.[this._getLutDisplaySetUIDs(viewport.id)[0]];
+    const properties: ViewportPresentation = { ...toStackLutProperties(savedProperties) };
+    if (!savedProperties) {
       const { voi, voiInverted, colormap } = displaySetOptions[0];
       if (voi && (voi.windowWidth || voi.windowCenter)) {
         const { lower, upper } = csUtils.windowLevel.toLowHighRange(
           voi.windowWidth,
-          voi.windowCenter
+          voi.windowCenter,
+          metaData.get('voiLutModule', imageIds[0])?.voiLUTFunction
         );
         properties.voiRange = { lower, upper };
       }
@@ -1184,9 +1193,12 @@ class CornerstoneViewportService
       const properties = {} as ViewportProperties;
 
       if (voi && (voi.windowWidth || voi.windowCenter)) {
+        const imageId = displaySetService.getDisplaySetByUID(volumeInput.displaySetInstanceUID)
+          ?.imageIds?.[0];
         const { lower, upper } = csUtils.windowLevel.toLowHighRange(
           voi.windowWidth,
-          voi.windowCenter
+          voi.windowCenter,
+          metaData.get('voiLutModule', imageId)?.voiLUTFunction
         );
         properties.voiRange = { lower, upper };
       }
@@ -1528,12 +1540,15 @@ class CornerstoneViewportService
       return;
     }
 
-    displaySetPromise.then(() => {
-      this._broadcastEvent(this.EVENTS.VIEWPORT_DATA_CHANGED, {
-        viewportData,
-        viewportId,
-      });
-    });
+    displaySetPromise.then(
+      () => {
+        this._broadcastEvent(this.EVENTS.VIEWPORT_DATA_CHANGED, {
+          viewportData,
+          viewportId,
+        });
+      },
+      error => console.error('[CornerstoneViewportService] Failed to update the viewport', error)
+    );
   }
 
   _setDisplaySets(
@@ -1684,7 +1699,11 @@ class CornerstoneViewportService
     // Forked per backend (§4.3 presentation write): legacy applies via setProperties;
     // native via setDisplaySetPresentation (a PLANAR_NEXT viewport has no setProperties),
     // so setPresentations no longer throws on the native path.
-    this.backend.setLutPresentation(viewport, lutPresentation);
+    this.backend.setLutPresentation(
+      viewport,
+      lutPresentation,
+      this._getLutDisplaySetUIDs(viewport.id)
+    );
   }
 
   private _setPositionPresentation(

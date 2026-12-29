@@ -1,6 +1,8 @@
 import {
   attemptAction,
-  checkForScreenshot,
+  checkForViewportScreenshot,
+  expect,
+  getOrientationCubeViewportIds,
   reduce3DViewportSize,
   screenShotPaths,
   test,
@@ -24,11 +26,16 @@ test.describe('3D only Test', async () => {
     await attemptAction(() => reduce3DViewportSize(page), 10, 100);
     await waitForViewportsRendered(page);
     // Use a 4 percent diff pixel ratio to account for slight color differences in the 3D viewport
-    await checkForScreenshot({
+    const activeViewport = await viewportPageObject.active;
+
+    await checkForViewportScreenshot({
       page,
-      locator: viewportPageObject.grid,
+      viewport: activeViewport,
       screenshotPath: screenShotPaths.threeDOnly.threeDOnlyDisplayedCorrectly,
       maxDiffPixelRatio: 0.04,
     });
+
+    // The screenshot tolerance is larger than the orientation cube, so check the cube itself.
+    await expect.poll(() => getOrientationCubeViewportIds(page)).toHaveLength(1);
   });
 });

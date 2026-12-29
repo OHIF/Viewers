@@ -3,6 +3,7 @@ import type { Button } from '@ohif/core/types';
 import { EVENTS } from '@cornerstonejs/core';
 import { ViewportGridService, ToolbarService } from '@ohif/core';
 import i18n from 'i18next';
+import { UNSUPPORTED_WINDOW_LEVEL_VIEWPORT_TYPES } from '../constants';
 
 const { TOOLBAR_SECTIONS } = ToolbarService;
 
@@ -109,6 +110,19 @@ const toolbarButtons: Button[] = [
       evaluate: {
         name: 'evaluate.orientationMenu',
         // hideWhenDisabled: true,
+      },
+    },
+  },
+  {
+    id: 'volumeCroppingMenu',
+    uiType: 'ohif.volumeCroppingMenu',
+    props: {
+      icon: 'Crop',
+      label: i18n.t('Buttons:Volume Cropping'),
+      tooltip: i18n.t('Buttons:Crop the 3D volume'),
+      evaluate: {
+        name: 'evaluate.volumeCroppingMenu',
+        hideWhenDisabled: true,
       },
     },
   },
@@ -273,6 +287,22 @@ const toolbarButtons: Button[] = [
           unsupportedViewportTypes: ['video'],
         },
       ],
+    },
+  },
+  {
+    id: 'VolumeCropping',
+    uiType: 'ohif.toolButton',
+    props: {
+      icon: 'Crop',
+      label: i18n.t('Buttons:Volume Cropping'),
+      tooltip: i18n.t(
+        'Buttons:Crop the 3D volume. Click to activate, again to keep the crop box only, again to remove it'
+      ),
+      commands: 'cycleVolumeCropping',
+      evaluate: {
+        name: 'evaluate.volumeCropping',
+        disabledText: i18n.t('Buttons:Select a 3D viewport to enable this tool'),
+      },
     },
   },
   {
@@ -443,7 +473,7 @@ const toolbarButtons: Button[] = [
         'evaluate.cornerstoneTool',
         {
           name: 'evaluate.modality.supported',
-          supportedModalities: ['US'],
+          supportedModalities: ['US', 'ECG'],
         },
       ],
     },
@@ -576,7 +606,7 @@ const toolbarButtons: Button[] = [
         'evaluate.cornerstoneTool',
         {
           name: 'evaluate.viewport.supported',
-          unsupportedViewportTypes: ['wholeSlide'],
+          unsupportedViewportTypes: ['wholeSlide', ...UNSUPPORTED_WINDOW_LEVEL_VIEWPORT_TYPES],
         },
       ],
     },
@@ -744,6 +774,7 @@ export const toolbarSections = {
     'modalityLoadBadge',
     'trackingStatus',
     'navigationComponent',
+    'volumeCroppingMenu',
   ],
 
   [TOOLBAR_SECTIONS.viewportActionMenu.bottomLeft]: ['windowLevelMenu'],
@@ -780,6 +811,7 @@ export const toolbarSections = {
     'UltrasoundDirectionalTool',
     'WindowLevelRegion',
     'SegmentLabelTool',
+    'VolumeCropping',
   ],
 };
 

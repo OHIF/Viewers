@@ -20,3 +20,4 @@ export {
   formatJalaliDicomDate,
 };
 export { useSessionStorage, useDynamicMaxHeight } from './hooks';
+export { uiNextLog } from './utils/log';

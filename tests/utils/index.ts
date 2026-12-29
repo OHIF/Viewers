@@ -1,6 +1,7 @@
 import { visitStudy, visitStudyOptions } from './visitStudy';
 import { addOHIFConfiguration, addOHIFGlobalCustomizations } from './OHIFConfiguration';
 import { checkForScreenshot } from './checkForScreenshot';
+import { checkForGridScreenshot } from './checkForGridScreenshot';
 import { checkForViewportScreenshot } from './checkForViewportScreenshot';
 import { screenShotPaths } from './screenShotPaths';
 import {
@@ -15,10 +16,10 @@ import {
   simulateNormalizedPathDragOnElement,
 } from './simulateDragOnElement';
 import { reduce3DViewportSize } from './reduce3DviewportSize';
-import { getMousePosition, initializeMousePositionTracker } from './mouseUtils';
-import { getSUV } from './getSUV';
-import { getTMTVModalityUnit } from './getTMTVModalityUnit';
+import { getMousePosition, initializeMousePositionTracker, type MouseButton } from './mouseUtils';
 import { getAnnotationStats } from './getAnnotationStats';
+import { getSegmentStats } from './getSegmentStats';
+import { roundNumbers } from './roundNumbers';
 import {
   expectAnnotationLabelText,
   expectAnnotationStatsText,
@@ -30,10 +31,16 @@ import { scrollVolumeViewport } from './scrollVolumeViewport';
 import { attemptAction } from './attemptAction';
 import { addLengthMeasurement } from './addLengthMeasurement';
 import { getSvgAttribute } from './getSvgAttribute';
+import { countSvgPathPoints } from './countSvgPathPoints';
+import {
+  getOrientationCubeViewportIds,
+  waitPastOrientationCubeDelay,
+} from './getOrientationCubeViewportIds';
 import { getViewportCanvasStats } from './getViewportCanvasStats';
 import { navigateWithViewportArrow } from './navigateWithViewportArrow';
 import { contourShowOnlyNthSegment } from './contourShowOnlyNthSegment';
 import { visitStudyAndHydrate } from './visitStudyAndHydrate';
+import { forceViewportFidelity } from './forceViewportFidelity';
 import { test, expect } from './fixture';
 import { press, withKeyHeld } from './keyboardUtils';
 import { subscribeToMeasurementAdded } from './subscribeToMeasurement';
@@ -41,8 +48,12 @@ import {
   waitForAnyViewportNeedsRender,
   waitForViewportsRendered,
   waitForViewportRenderCycle,
+  waitForRenderCycleForAction,
   waitForPaintToSettle,
 } from './waitForViewportsRendered';
+import { waitForViewportNotBlank } from './waitForViewportNotBlank';
+import { waitForAnnotationCompleted } from './waitForAnnotationCompleted';
+import { readWhenSettled } from './readWhenSettled';
 
 export {
   visitStudy,
@@ -50,6 +61,7 @@ export {
   addOHIFConfiguration,
   addOHIFGlobalCustomizations,
   checkForScreenshot,
+  checkForGridScreenshot,
   checkForViewportScreenshot,
   screenShotPaths,
   simulateClicksOnElement,
@@ -62,9 +74,10 @@ export {
   reduce3DViewportSize,
   getMousePosition,
   initializeMousePositionTracker,
-  getSUV,
-  getTMTVModalityUnit,
+  type MouseButton,
   getAnnotationStats,
+  getSegmentStats,
+  roundNumbers,
   expectAnnotationLabelText,
   expectAnnotationStatsText,
   measurementTextFormatters,
@@ -75,14 +88,22 @@ export {
   addLengthMeasurement,
   subscribeToMeasurementAdded,
   getSvgAttribute,
+  countSvgPathPoints,
+  getOrientationCubeViewportIds,
+  waitPastOrientationCubeDelay,
   getViewportCanvasStats,
   navigateWithViewportArrow,
   contourShowOnlyNthSegment,
   visitStudyAndHydrate,
+  forceViewportFidelity,
   waitForAnyViewportNeedsRender,
   waitForViewportsRendered,
   waitForViewportRenderCycle,
+  waitForRenderCycleForAction,
   waitForPaintToSettle,
+  waitForViewportNotBlank,
+  waitForAnnotationCompleted,
+  readWhenSettled,
   press,
   withKeyHeld,
   test,

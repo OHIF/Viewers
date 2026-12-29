@@ -1,0 +1,124 @@
+name: GitHub Release
+
+# The run's title in the Actions list, for a run by hand. A run that
+# release.yml calls is listed under that workflow.
+run-name: ${{ format('{0} {1}', inputs.dry_run && 'Dry run' || 'Release', inputs.tag) }}
+
+# Creates the GitHub Release for a version tag. The logic lives in
+# .scripts/create-github-release.mjs.
+#
+# Two things start it:
+#
+# - release.yml calls it. In a release, as its last job, once the packages are
+#   on npm. In a rehearsal, as a dry run: that is how a pull request that
+#   changes this file or the script is tested.
+# - A run by hand, for a tag that has no release: one that was missed, or
+#   whose release was deleted.
+#
+# A new tag no longer starts it. On a release/* branch that has no release.yml
+# yet, that branch's own copy of this file still runs for each new tag.
+on:
+  # Lets release.yml use this file as one of its jobs.
+  workflow_call:
+    inputs:
+      # A release names its tag. A rehearsal names none, because its new tag
+      # is never pushed, and gets a dry run for the newest tag of its branch.
+      tag:
+        description: 'Version tag, e.g. v3.14.0-beta.37'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Only report what would be created'
+        required: false
+        type: boolean
+        default: false
+  # Manual runs, for testing and for a tag that has no release.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag, e.g. v3.14.0-beta.37'
+        required: true
+        type: string
+      dry_run:
+        description: 'Only report what would be created'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One run at a time per tag, whether release.yml or the button started it. A
+# rehearsal names no tag, so its group takes the name of the ref it runs for,
+# such as `6498/merge` for a pull request.
+# The name of the group is spelled out: inside a call, `github.workflow` is
+# the name of the workflow that calls.
+concurrency:
+  group: github-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # In a run of release.yml this job is listed after the job that calls it:
+  # "GitHub Release / Create the GitHub Release".
+  create-github-release:
+    name: Create the GitHub Release
+    runs-on: ubuntu-latest
+    # The script waits up to 30 minutes for npm to list the packages: npm can
+    # take minutes to list a version it has received.
+    timeout-minutes: 40
+    # A workflow that calls this one must give its calling job the same two
+    # rights. A called workflow gets no more than its caller holds.
+    permissions:
+      contents: write # create the release and generate its notes
+      issues: write # open the review issue for a minor release draft
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          # All history and tags, to find the previous tag and decide Latest.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.2
+          # No package cache, as in release.yml: see `build` there.
+          package-manager-cache: false
+
+      # A release and the button both name a tag. A rehearsal names none,
+      # and gets a dry run for the newest tag. So a run without a tag is
+      # always a dry run, whatever `dry_run` says.
+      - name: Choose the tag
+        id: choose
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+            dry_run="$INPUT_DRY_RUN"
+          else
+            # The newest tag of the branch the run is for, in the format the
+            # script accepts: the base branch of a pull request, or the branch
+            # of a run by hand. Without --merged, a pull request against a
+            # release branch would get the newest beta of master. `sed -n 1p`
+            # reads to the end, unlike `head`, so grep never hits a closed pipe.
+            branch="$RELEASE_BRANCH"
+            tag=$(git tag --list 'v[0-9]*' --merged "origin/$branch" --sort=-creatordate |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' | sed -n 1p)
+            dry_run=true
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$dry_run" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.choose.outputs.tag }}
+          DRY_RUN: ${{ steps.choose.outputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node .scripts/create-github-release.mjs "$TAG" --dry-run
+          else
+            node .scripts/create-github-release.mjs "$TAG"
+          fi

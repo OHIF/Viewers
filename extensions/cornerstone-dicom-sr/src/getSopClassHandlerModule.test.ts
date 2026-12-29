@@ -8,13 +8,18 @@ jest.mock('@ohif/core', () => ({
       EnhancedSR: 'enhanced-sr',
       ComprehensiveSR: 'comprehensive-sr',
       Comprehensive3DSR: 'comprehensive-3d-sr',
+      XRayRadiationDoseSR: 'xray-radiation-dose-sr',
     },
+    sortStudyInstances: jest.fn(),
+    getLatestInstanceDateTime: () => ({}),
+    guid: () => 'display-set-1',
   },
   classes: {
     MetadataProvider: {
       getUIDsFromImageID: (...args: unknown[]) => mockGetUIDsFromImageID(...args),
     },
   },
+  DisplaySetMessageList: class {},
   Types: {},
 }));
 
@@ -33,7 +38,11 @@ jest.mock('./utils/addSRAnnotation', () => ({
 
 jest.mock('./utils/isRehydratable', () => ({ __esModule: true, default: jest.fn() }));
 
-import { _checkIfCanAddMeasurementsToDisplaySet } from './getSopClassHandlerModule';
+import getSopClassHandlerModule, {
+  _checkIfCanAddMeasurementsToDisplaySet,
+  _processNonGeometricallyDefinedMeasurement,
+} from './getSopClassHandlerModule';
+import { SOPClassHandlerId } from './id';
 
 const servicesManager = {
   services: { customizationService: { getCustomization: () => undefined } },
@@ -155,5 +164,85 @@ describe('_checkIfCanAddMeasurementsToDisplaySet', () => {
       imageId,
       displaySetInstanceUID: 'nm',
     });
+  });
+
+  // An empty ReferencedFrameNumber is invalid DICOM, but some writers emit it;
+  // dcmjs 1.0 naturalizes it as [], and 0.52 gave null. Both mean frame 1.
+  it('places a measurement with an empty ReferencedFrameNumber on frame 1', () => {
+    const srDisplaySet = srWithOneMeasurementOn('sop-1');
+    srDisplaySet.measurements[0].coords[0].ReferencedSOPSequence.ReferencedFrameNumber = [];
+    const imageId = 'wadors:https://host/studies/st/series/se/instances/sop-1/frames/1';
+    const dataSource = { getImageIdsForDisplaySet: jest.fn(() => [imageId]) };
+    mockGetUIDsFromImageID.mockReturnValue({ SOPInstanceUID: 'sop-1', frameNumber: '1' });
+
+    _checkIfCanAddMeasurementsToDisplaySet(
+      srDisplaySet as never,
+      { displaySetInstanceUID: 'ct', Modality: 'CT' } as never,
+      dataSource,
+      servicesManager as never
+    );
+
+    expect(srDisplaySet.measurements[0]).toMatchObject({ loaded: true, imageId, frameNumber: 1 });
+  });
+});
+
+describe('_processNonGeometricallyDefinedMeasurement', () => {
+  // Cornerstone3D adds a HAS CONCEPT MOD calibration item to each NUM of a
+  // calibrated SR. Only the first NUM also has the SCOORD.
+  it('keeps the labels of a calibrated SR with several NUM items', () => {
+    const calibration = { ValueType: 'CODE', RelationshipType: 'HAS CONCEPT MOD' };
+    const num = (CodeMeaning, NumericValue, ContentSequence) => ({
+      ValueType: 'NUM',
+      ConceptNameCodeSequence: { CodeMeaning },
+      MeasuredValueSequence: { NumericValue, MeasurementUnitsCodeSequence: { CodeValue: 'mm' } },
+      ContentSequence,
+    });
+    const scoord = { ValueType: 'SCOORD', GraphicType: 'CIRCLE', GraphicData: [0, 0, 1, 1] };
+    const measurement = _processNonGeometricallyDefinedMeasurement([
+      { ValueType: 'UIDREF', UID: 'uid-1', ConceptNameCodeSequence: {} },
+      {
+        ValueType: 'TEXT',
+        TextValue: 'tracking',
+        ConceptNameCodeSequence: { CodeValue: '112039' },
+      },
+      num('Perimeter', [6.28], [scoord, calibration]),
+      num('Area', [3.14], calibration),
+      num('Radius', [], calibration),
+      num('Mean', [1, 2, 3]),
+      { ...num('Max', [], calibration), MeasuredValueSequence: [] },
+    ]);
+
+    expect(measurement.coords).toHaveLength(1);
+    expect(measurement.labels).toEqual([
+      { label: 'Perimeter', value: '6.28 mm' },
+      { label: 'Area', value: '3.14 mm' },
+      { label: 'Radius', value: ' mm' },
+      { label: 'Mean', value: '1.00, 2.00, 3.00 mm' },
+    ]);
+  });
+});
+
+describe('getSopClassHandlerModule', () => {
+  // No handler listed the X-Ray Radiation Dose SR SOP class, so the viewer showed
+  // a dose report as an unsupported series. The report holds no TID 1500
+  // measurements, so it belongs in the SR text viewport.
+  it('makes a text SR display set of an X-Ray Radiation Dose SR', () => {
+    const doseReport = {
+      StudyInstanceUID: 'study-1',
+      SeriesInstanceUID: 'series-1',
+      SOPInstanceUID: 'sop-dose-1',
+      SOPClassUID: 'xray-radiation-dose-sr',
+      // (113701, DCM, "X-Ray Radiation Dose Report"), the root of TID 10001 and TID 10011
+      ConceptNameCodeSequence: { CodeValue: '113701', CodingSchemeDesignator: 'DCM' },
+      ContentSequence: [{ ValueType: 'CONTAINER' }],
+    };
+    const handlers = getSopClassHandlerModule({ servicesManager, extensionManager: {} } as never);
+    // The display set service takes the first handler that lists the SOP class.
+    const handler = handlers.find(h => h.sopClassUids.includes(doseReport.SOPClassUID));
+
+    expect(handler?.name).toBe('dicom-sr');
+    expect(handler.getDisplaySetsFromSeries([doseReport])).toMatchObject([
+      { SOPClassHandlerId, isImagingMeasurementReport: false },
+    ]);
   });
 });
