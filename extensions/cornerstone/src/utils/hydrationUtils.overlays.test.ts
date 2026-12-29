@@ -276,12 +276,21 @@ describe('applyViewportUpdateAndJumpToMeasurement', () => {
   const REQUESTED = ['bone', 'seg'];
 
   function setup({ gridUIDs, mountedUID }: { gridUIDs: string[]; mountedUID?: string }) {
-    const state = { gridUIDs, mountedUID };
+    const state = { gridUIDs, mountedUID, isInLayout: true };
     const listeners = new Set<(evt) => void>();
+    const gridListeners = new Set<() => void>();
     const jumpToMeasurement = jest.fn();
     const servicesManager = {
       services: {
-        viewportGridService: { getDisplaySetsUIDsForViewport: () => state.gridUIDs },
+        viewportGridService: {
+          EVENTS: { GRID_STATE_CHANGED: 'gridStateChanged' },
+          getDisplaySetsUIDsForViewport: () => state.gridUIDs,
+          getState: () => ({ viewports: new Map(state.isInLayout ? [['default', {}]] : []) }),
+          subscribe: (_event, listener) => {
+            gridListeners.add(listener);
+            return { unsubscribe: () => gridListeners.delete(listener) };
+          },
+        },
         cornerstoneViewportService: {
           EVENTS: { VIEWPORT_VOLUMES_CHANGED: 'volumesChanged' },
           subscribe: (_event, listener) => {
@@ -317,7 +326,17 @@ describe('applyViewportUpdateAndJumpToMeasurement', () => {
       );
     };
 
-    return { state, update, jumpToMeasurement, listeners, finishMount };
+    const changeGrid = () => [...gridListeners].forEach(listener => listener());
+
+    return {
+      state,
+      update,
+      jumpToMeasurement,
+      listeners,
+      gridListeners,
+      finishMount,
+      changeGrid,
+    };
   }
 
   it('waits for the volume that replaces a stack, and jumps once', () => {
@@ -366,6 +385,19 @@ describe('applyViewportUpdateAndJumpToMeasurement', () => {
     finishMount('other');
     expect(jumpToMeasurement).not.toHaveBeenCalled();
     expect(listeners.size).toBe(0);
+  });
+
+  it('stops waiting when the viewport is removed, not on other grid changes', () => {
+    const { state, update, listeners, gridListeners, changeGrid } = setup({ gridUIDs: ['sr'] });
+
+    update('first');
+    changeGrid();
+    expect(listeners.size).toBe(1);
+
+    state.isInLayout = false;
+    changeGrid();
+    expect(listeners.size).toBe(0);
+    expect(gridListeners.size).toBe(0);
   });
 
   it('jumps right away in a volume that is already mounted', () => {

@@ -121,6 +121,12 @@ function TrackedMeasurementsContextProvider(
     jumpToSameImageInActiveViewport: (ctx, evt) => {
       const { trackedStudy, trackedSeries } = ctx;
       const { viewportId: activeViewportId } = evt.data;
+
+      /** The viewport can be gone if the layout changed while the hydration prompt was open. */
+      if (!viewportGridService.getState().viewports.has(activeViewportId)) {
+        return;
+      }
+
       const measurements = measurementService.getMeasurements();
       const trackedMeasurements = measurements.filter(
         m => trackedStudy === m.referenceStudyUID && trackedSeries.includes(m.referenceSeriesUID)

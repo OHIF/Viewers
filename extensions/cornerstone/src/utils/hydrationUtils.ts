@@ -442,7 +442,7 @@ function applyViewportUpdateAndJumpToMeasurement({
     return;
   }
 
-  const { unsubscribe } = cornerstoneViewportService.subscribe(
+  const volumesSubscription = cornerstoneViewportService.subscribe(
     cornerstoneViewportService.EVENTS.VIEWPORT_VOLUMES_CHANGED,
     ({ viewportInfo }) => {
       if (viewportInfo.getViewportId() !== viewportId) {
@@ -465,8 +465,19 @@ function applyViewportUpdateAndJumpToMeasurement({
     }
   );
 
+  /** A removed viewport never mounts the volume. */
+  const gridSubscription = viewportGridService.subscribe(
+    viewportGridService.EVENTS.GRID_STATE_CHANGED,
+    () => {
+      if (!viewportGridService.getState().viewports.has(viewportId)) {
+        cancel();
+      }
+    }
+  );
+
   const cancel = () => {
-    unsubscribe();
+    volumesSubscription.unsubscribe();
+    gridSubscription.unsubscribe();
     pendingJumps.delete(viewportId);
   };
   pendingJumps.set(viewportId, cancel);
