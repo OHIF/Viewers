@@ -11,7 +11,6 @@ export const fourUp = {
   availableTo: {},
   editableBy: {},
   protocolMatchingRules: [],
-  imageLoadStrategy: 'interleaveCenter',
   displaySetSelectors: {
     activeDisplaySet: {
       seriesMatchingRules: [

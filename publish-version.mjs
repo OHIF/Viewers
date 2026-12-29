@@ -1,97 +1,141 @@
-import { execa } from 'execa';
-import fs from 'fs/promises';
-import glob from 'glob';
-import path from 'path';
+/**
+ * Gives every workspace package the version of this release, then makes the
+ * version commit and its tag.
+ *
+ *   node publish-version.mjs                 Set the versions, commit and tag.
+ *   node publish-version.mjs --no-commit     Set the versions only.
+ *   node publish-version.mjs --version 3.14.0-beta.119
+ *                                            Use this version, not version.txt.
+ *
+ * The version comes from version.txt, which version.mjs writes, unless
+ * --version names one.
+ *
+ * This script does not push. The release workflow pushes the commit and the tag
+ * together, in one atomic push, so the branch never carries a version commit
+ * that no tag names.
+ *
+ * It uses only what Node ships with, so the job that pushes can run it without
+ * installing the workspace's dependencies.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
-async function run() {
-  const { stdout: branchName } = await execa('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
-  console.log('Current branch:', branchName);
+import { VERSION_COMMIT_SUBJECT } from './scripts/release-mode.mjs';
+import { isVersion } from './scripts/version-utils.mjs';
+import { readWorkspacePackages } from './scripts/workspace-packages.mjs';
 
-  // read the current version from ./version.txt
-  const nextVersion = (await fs.readFile('./version.txt', 'utf-8')).trim();
-  const packages = ['extensions/*', 'platform/*', 'modes/*'];
-
-  // Track only the release's version files (the ones this script writes, plus
-  // version.txt), so the release commit stages exactly the version bump and
-  // never sweeps in unrelated local edits or generated artifacts via
-  // `git add -A`.
-  const updatedFiles = [];
-
-  // For each package's package.json file, update:
-  // 1. The package version
-  // 2. Any @ohif/* peerDependencies to the next version
-  // 3. Any @ohif/* dependencies to the next version
-
-  for (const packagePathPattern of packages) {
-    const matchingDirectories = glob.sync(packagePathPattern);
-
-    for (const packageDirectory of matchingDirectories) {
-      const packageJsonPath = path.join(packageDirectory, 'package.json');
-
-      try {
-        const packageJson = JSON.parse(await fs.readFile(packageJsonPath, 'utf-8'));
-
-        // Bump only the package's own version. Internal @ohif/* references stay
-        // as workspace:* in the committed manifests (and therefore the lockfile,
-        // which records them as links), so pnpm-lock.yaml never drifts on a
-        // version bump and frozen installs keep working. pnpm publish rewrites
-        // workspace:* to the exact version in the published tarball only.
-        packageJson.version = nextVersion;
-
-        await fs.writeFile(packageJsonPath, JSON.stringify(packageJson, null, 2) + '\n');
-        updatedFiles.push(packageJsonPath);
-
-        console.log(`Updated ${packageJsonPath}`);
-      } catch (err) {
-        console.log("ERROR: Couldn't find package.json in", packageDirectory);
-        continue;
-      }
-    }
-  }
-
-  // Update root package.json version
-  const rootPackageJson = JSON.parse(await fs.readFile('package.json', 'utf-8'));
-  rootPackageJson.version = nextVersion;
-  await fs.writeFile('package.json', JSON.stringify(rootPackageJson, null, 2) + '\n');
-  updatedFiles.push('package.json');
-  console.log('Updated root package.json');
-
-  // version.txt holds the version version.mjs computed for this release. The
-  // viewer build reads it as its version (process.env.VERSION_NUMBER, shown in
-  // the About dialog), so commit it with the package.json files: a build from
-  // the release tag, or from a checkout, then reports the version it was
-  // tagged with.
-  updatedFiles.push('version.txt');
-
-  // NOTE: Do not delete .npmrc here. It is tracked and holds pnpm workspace
-  // config (node-linker, workspace linking) with no npm credentials, so
-  // removing it would commit the loss of needed install config. This script
-  // does not publish, so there is no accidental-publish risk to guard against.
-
-  console.log('Setting the version...');
-
-  // Stage only the version files tracked above, so the release commit is
-  // deterministic and doesn't pick up unrelated worktree changes.
-  await execa('git', ['add', '--', ...updatedFiles]);
-
-  // Create the version commit
-  const commitMessage = `chore(version): Update package versions to ${nextVersion} [skip ci]`;
-  await execa('git', ['commit', '-m', commitMessage]);
-
-  // Create the version tag
-  const tagName = `v${nextVersion}`;
-  await execa('git', ['tag', '-f', tagName]);
-
-  console.log('Pushing changes...');
-  await execa('git', ['push', 'origin', branchName]);
-
-  console.log('Pushing tag...');
-  await execa('git', ['push', 'origin', tagName]);
-
-  console.log('Version set successfully');
+/** The message of the version commit. release-mode.mjs recognizes it by its start. */
+export function versionCommitMessage(version) {
+  return `${VERSION_COMMIT_SUBJECT} to ${version} [skip ci]`;
 }
 
-run().catch(err => {
-  console.error('Error encountered during version bump:', err);
-  process.exit(1);
-});
+function writeManifestVersion(manifestPath, version) {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  // Only the package's own version moves. Internal @ohif/* references stay as
+  // workspace:* in the committed manifests (and therefore in the lockfile,
+  // which records them as links), so pnpm-lock.yaml never drifts on a version
+  // bump and frozen installs keep working. pnpm rewrites workspace:* to the
+  // exact version in the published tarball only.
+  manifest.version = version;
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+/**
+ * Writes the version into every workspace package, private ones included, so
+ * all versions stay in lockstep, and into the root package.json.
+ *
+ * version.txt is written only when it does not name this version already. In
+ * the usual run the version was read from version.txt, so the file is left
+ * alone. With --version it is brought into line. Either way it is one of the
+ * files of the version commit.
+ *
+ * @returns {string[]} The files of the version commit, relative to `rootDir`.
+ */
+export function setVersions(version, rootDir = process.cwd()) {
+  if (!isVersion(version)) {
+    throw new Error(`"${version}" is not a version.`);
+  }
+
+  const files = [];
+  for (const { dir } of readWorkspacePackages(rootDir)) {
+    const file = `${dir}/package.json`;
+    writeManifestVersion(path.join(rootDir, file), version);
+    files.push(file);
+  }
+
+  writeManifestVersion(path.join(rootDir, 'package.json'), version);
+  files.push('package.json');
+
+  // version.txt holds the version of this release. The viewer build reads it as
+  // its version (process.env.VERSION_NUMBER, shown in the About dialog), so it
+  // is committed with the package.json files: a build from the release tag, or
+  // from a checkout, then reports the version it was tagged with. It is
+  // rewritten only when it names another version.
+  const versionTxt = path.join(rootDir, 'version.txt');
+  const current = fs.existsSync(versionTxt) ? fs.readFileSync(versionTxt, 'utf8') : '';
+  if (current.trim() !== version) {
+    fs.writeFileSync(versionTxt, version);
+  }
+  files.push('version.txt');
+
+  return files;
+}
+
+/**
+ * Commits the given files as the version commit, and tags it `v<version>`.
+ *
+ * Only those files are committed, so the commit holds exactly the version bump
+ * and never sweeps in other changes or generated files of the worktree. A file
+ * that was staged before stays staged.
+ *
+ * @returns {string} The name of the tag.
+ */
+export function commitAndTag(version, files, rootDir = process.cwd()) {
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  const tag = `v${version}`;
+
+  // An existing tag means this version was released before. Moving the tag
+  // would point it at a commit that npm's packages were not built from.
+  if (git('tag', '--list', tag).trim()) {
+    throw new Error(`The tag ${tag} exists already. A release never moves a tag.`);
+  }
+
+  git('add', '--', ...files);
+  git('commit', '--only', '-m', versionCommitMessage(version), '--', ...files);
+  git('tag', tag);
+  return tag;
+}
+
+// Runs only when this file is the script, not when a test imports it.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const { values } = parseArgs({
+      options: {
+        'no-commit': { type: 'boolean', default: false },
+        version: { type: 'string' },
+      },
+    });
+    const version = (values.version ?? fs.readFileSync('version.txt', 'utf8')).trim();
+
+    const files = setVersions(version);
+    console.log(`Set ${files.length - 2} packages, package.json and version.txt to ${version}.`);
+
+    if (values['no-commit']) {
+      console.log('Left uncommitted (--no-commit).');
+    } else {
+      const tag = commitAndTag(version, files);
+      console.log(`Committed and tagged ${tag}. Nothing is pushed.`);
+    }
+  } catch (error) {
+    console.error(`Error encountered during version bump: ${error.message}`);
+    process.exit(1);
+  }
+}

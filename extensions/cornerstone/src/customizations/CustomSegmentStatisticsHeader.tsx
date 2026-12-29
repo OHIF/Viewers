@@ -1,17 +1,41 @@
 import * as cornerstoneTools from '@cornerstonejs/tools';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Separator, Button, Tooltip, TooltipTrigger, TooltipContent, Icons } from '@ohif/ui-next';
 import { useTranslation } from 'react-i18next';
-import { roundNumber } from '@ohif/core/src/utils';
-import { useSystem } from '@ohif/core/src';
+import { useSystem, utils } from '@ohif/core';
+
+const { roundNumber } = utils;
 
 interface CustomSegmentStatisticsHeaderProps {
   segmentationId: string;
   segmentIndex: number;
 }
 
+/** Reads the stats and the bidirectional visibility that the header shows. */
+function getHeaderStats(segmentationService, segmentationId: string, segmentIndex: number) {
+  const segment = segmentationService.getSegmentation(segmentationId)?.segments[segmentIndex];
+  const namedStats = segment?.cachedStats?.namedStats;
+  const bidirectional = namedStats?.bidirectional;
+
+  return {
+    namedStats,
+    bidirectional,
+    isVisible: bidirectional
+      ? cornerstoneTools.annotation.visibility.isAnnotationVisible(bidirectional.annotationUID)
+      : false,
+  };
+}
+
 /**
- * Custom header component for segment statistics
+ * Custom header component for segment statistics.
+ *
+ * The stats and the annotation visibility live in the segmentation service and
+ * in cornerstone, outside React, and the props stay the same while the hover
+ * card is open. A read during render would keep the values from the moment the
+ * card opened. So the header keeps a copy in state and refreshes it on
+ * SEGMENTATION_MODIFIED for its segmentation (for example after "Compute Largest
+ * Bidirectional" or a visibility toggle). The state is read once per mount: a
+ * host that changes the props must remount the header (give it a new key).
  */
 export const CustomSegmentStatisticsHeader = ({
   segmentationId,
@@ -21,16 +45,27 @@ export const CustomSegmentStatisticsHeader = ({
   const { segmentationService } = servicesManager.services;
   const { t } = useTranslation('SegmentationPanel');
 
-  const segmentation = segmentationService.getSegmentation(segmentationId);
-  const segment = segmentation.segments[segmentIndex];
-  const cachedStats = segment.cachedStats;
-  const namedStats = cachedStats.namedStats;
+  const [headerStats, setHeaderStats] = useState(() =>
+    getHeaderStats(segmentationService, segmentationId, segmentIndex)
+  );
+
+  useEffect(() => {
+    const { unsubscribe } = segmentationService.subscribe(
+      segmentationService.EVENTS.SEGMENTATION_MODIFIED,
+      ({ segmentationId: modifiedSegmentationId }) => {
+        if (modifiedSegmentationId === segmentationId) {
+          setHeaderStats(getHeaderStats(segmentationService, segmentationId, segmentIndex));
+        }
+      }
+    );
+    return unsubscribe;
+  }, [segmentationService, segmentationId, segmentIndex]);
+
+  const { namedStats, bidirectional, isVisible } = headerStats;
 
   if (!namedStats) {
     return null;
   }
-
-  const bidirectional = namedStats.bidirectional;
 
   if (!bidirectional) {
     return (
@@ -69,10 +104,6 @@ export const CustomSegmentStatisticsHeader = ({
   const max = Math.max(maxMajor, maxMinor);
   const min = Math.min(maxMajor, maxMinor);
 
-  const isVisible = cornerstoneTools.annotation.visibility.isAnnotationVisible(
-    bidirectional.annotationUID
-  );
-
   return (
     <div className="-mt-2 space-y-2">
       <div className="flex items-center justify-between">
@@ -98,10 +129,8 @@ export const CustomSegmentStatisticsHeader = ({
                     !isVisible
                   );
 
-                  segmentationService.addOrUpdateSegmentation({
-                    segmentationId,
-                    segmentIndex,
-                  });
+                  // Broadcasts SEGMENTATION_MODIFIED, which refreshes this header and the panel.
+                  segmentationService.addOrUpdateSegmentation({ segmentationId });
                 }}
               >
                 {isVisible ? (

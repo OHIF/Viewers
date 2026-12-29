@@ -34,7 +34,11 @@ describe('formatValue', () => {
     expect(formatValue({ Alphabetic: 123 })).toBeNull();
   });
 
-  it('returns null for arrays', () => {
+  it('unwraps a list of one value, and returns null for 0 or 2+ values', () => {
+    expect(formatValue(['B30f'])).toBe('B30f');
+    expect(formatValue([40])).toBe('40');
+    expect(formatValue([{ Alphabetic: 'Doe^John' }])).toBe('Doe^John');
     expect(formatValue(['a', 'b'])).toBeNull();
+    expect(formatValue([])).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { utils } from '@ohif/core';
+import { asArray, asArrayFirst } from '@cornerstonejs/utils';
 
 /**
  * Formatters used to format each of the content items (SR "nodes") which can be
@@ -10,10 +11,11 @@ import { utils } from '@ohif/core';
  */
 const contentItemFormatters = {
   TEXT: contentItem => contentItem.TextValue,
-  CODE: contentItem => contentItem.ConceptCodeSequence?.[0]?.CodeMeaning,
+  // asArrayFirst: a copied one-item sequence is the item, without the [0] accessor.
+  CODE: contentItem => asArrayFirst(contentItem.ConceptCodeSequence)?.CodeMeaning,
   UIDREF: contentItem => contentItem.UID,
   NUM: contentItem => {
-    const measuredValue = contentItem.MeasuredValueSequence?.[0];
+    const measuredValue = asArrayFirst(contentItem.MeasuredValueSequence);
 
     if (!measuredValue) {
       return;
@@ -25,7 +27,8 @@ const contentItemFormatters = {
     return `${NumericValue} ${CodeValue}`;
   },
   PNAME: contentItem => {
-    const personName = contentItem.PersonName?.[0];
+    // dcmjs 1.0 gives a VM 1 name as one object; 0.x gave a list
+    const personName = asArray(contentItem.PersonName ?? [])[0];
     return personName ? utils.formatPN(personName) : undefined;
   },
   DATE: contentItem => {

@@ -29,6 +29,8 @@ dataset. Let's have a look at the JSON file:
 
 JSON file stores the metadata for the study level, series level and instance
 level. A JSON launch file should follow the same structure as the one below.
+If you remove metadata to reduce payload size, keep the tags that OHIF needs for
+display set creation, rendering, sorting, and modality-specific tools.
 
 :::tip
 You can use our script to generate the JSON file from a hosted endpoint. See
@@ -40,9 +42,48 @@ You could run it like this:
 node .scripts/dicom-json-generator.js '/path/to/study/folder' 'url/to/dicom/server/folder' 'json/output/file.json'
 ```
 
-Some modalities require additional metadata to be added to the JSON file. You can read more about the minimum amount of metadata required for the viewer to work [here](../../faq/technical#what-are-the-list-of-required-metadata-for-the-ohif-viewer-to-work). We will handle this in the script. For example, the script will add the CodeSequences for SR in order to display the measurements in the viewer.
+Some modalities require additional metadata to be added to the JSON file. You
+can read more about the
+[minimum and recommended metadata required for the viewer](../../faq/technical#what-are-the-list-of-required-metadata-for-the-ohif-viewer-to-work).
+The script preserves SR CodeSequences such as `ConceptNameCodeSequence` when
+they are present in the source metadata so measurements can be displayed in the
+viewer.
+
+The script uses `dcmjs` 1.0, and writes the naturalized shapes of dcmjs 1.0:
+
+- A sequence with one item is the item object, not a list with one item.
+- A value with a VM of `1-n` is a list, also for one value, for example `"ImageType": ["ORIGINAL"]`.
+- A person name with a VM of 1 is a name object, for example `"PatientName": { "Alphabetic": "Doe^John" }`.
+
+The script copies only a fixed list of standard attributes, so it writes no private elements at the
+top level. The script copies a sequence, for example `ContentSequence`, with all of its items. A private
+block in a sequence item stays in the output.
+
+A JSON file that `JSON.stringify` makes from a dcmjs 1.0 naturalized dataset can contain private
+elements. dcmjs 1.0 puts the private elements of one reserved block in one key, `gggg:creator`. The
+key holds `creator`, `reservedBlock` (the block number of the source file) and one `xEE` key for each
+element. `_vrMap` holds the VRs under the same key. The file has no hex tag keys, such as `70531009`,
+for these elements:
+
+```json
+{
+  "_vrMap": { "7053:Philips PET Private Group": { "x09": "DS" } },
+  "7053:Philips PET Private Group": { "creator": "Philips PET Private Group", "reservedBlock": 16, "x09": [1.88] }
+}
+```
+
+OHIF reads the files that the earlier script (dcmjs 0.x) wrote, and the files that this script writes.
+The DICOM JSON data source wraps each sequence. OHIF reads a private tag with `getPrivateTagValue`
+of `@cornerstonejs/utils`, by its group, its private creator and its element number. The reader reads
+the `gggg:creator` block, and it also reads the hex-key form of dcmjs 0.x (`70530010`, `70531009`).
+A different reader of these files must accept both shapes.
 :::
 
+:::note
+For a multi-frame instance, copy `NumberOfFrames` from the source object. If a
+URL points to a specific frame, the `frame` query parameter is the DICOM frame
+number. The first frame is `frame=1`, as in WADO-RS `/frames/1`.
+:::
 
 Note that at the instance level metadata we are storing both the `metadata` and
 also the `url` for the dicom file on the dicom server. In this case we are
