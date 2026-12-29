@@ -606,7 +606,7 @@ class CornerstoneViewportService
           viewportId,
         });
       },
-      error => console.error('[CornerstoneViewportService] Failed to set the viewport data', error)
+      error => OHIF.log.error('[CornerstoneViewportService] Failed to set the viewport data', error)
     );
   }
 
@@ -1457,7 +1457,7 @@ class CornerstoneViewportService
             try {
               await applyRepresentation();
             } catch (error) {
-              console.warn(
+              OHIF.log.warn(
                 `Failed to apply segmentation representation for "${segmentationId}":`,
                 error
               );
@@ -1475,7 +1475,7 @@ class CornerstoneViewportService
             return;
           }
 
-          console.warn(
+          OHIF.log.warn(
             `Segmentation "${segmentationId}" failed to load; skipping representation setup.`,
             error
           );
@@ -1548,7 +1548,7 @@ class CornerstoneViewportService
           viewportId,
         });
       },
-      error => console.error('[CornerstoneViewportService] Failed to update the viewport', error)
+      error => OHIF.log.error('[CornerstoneViewportService] Failed to update the viewport', error)
     );
   }
 
