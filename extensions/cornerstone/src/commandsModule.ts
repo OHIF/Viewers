@@ -454,6 +454,9 @@ function commandsModule({
         }
         return results;
       } else if (displaySet.Modality === 'SR') {
+        const measurementUIDsBefore = new Set(
+          measurementService.getMeasurements().map(({ uid }) => uid)
+        );
         const results = commandsManager.runCommand('hydrateStructuredReport', {
           displaySetInstanceUID: displaySet.displaySetInstanceUID,
         });
@@ -479,13 +482,16 @@ function commandsModule({
 
           /**
            * A volume does not take the stored stack position, so it is moved to the first
-           * measurement of the SR.
+           * measurement this hydration added. The series can have older ones, e.g. from another SR.
            */
           const firstMeasurement =
             viewportUpdate.viewportOptions?.viewportType === 'volume' &&
             measurementService
               .getMeasurements()
-              .find(measurement => measurement.referenceSeriesUID === SeriesInstanceUIDs[0]);
+              .find(
+                ({ uid, referenceSeriesUID }) =>
+                  referenceSeriesUID === SeriesInstanceUIDs[0] && !measurementUIDsBefore.has(uid)
+              );
           if (firstMeasurement) {
             measurementService.jumpToMeasurement(activeViewportId, firstMeasurement.uid);
           }

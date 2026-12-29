@@ -48,11 +48,13 @@ function makeServicesManager({
   viewportType = 'stack',
   hydrated = [] as string[],
   measuredSeriesUIDs = ['bone-series'],
+  autoHydrateViewportTypes = null as string[] | null,
 }: {
   viewportDisplaySetUIDs: string[];
   viewportType?: string;
   hydrated?: string[];
   measuredSeriesUIDs?: string[];
+  autoHydrateViewportTypes?: string[] | null;
 }) {
   const all = Object.values(displaySets).map(displaySet => ({
     ...displaySet,
@@ -75,7 +77,7 @@ function makeServicesManager({
         getState: jest.fn(() => ({ viewports: new Map([['default', viewport]]) })),
         getDisplaySetsUIDsForViewport: jest.fn(() => viewportDisplaySetUIDs),
       },
-      customizationService: { getCustomization: jest.fn(() => null) },
+      customizationService: { getCustomization: jest.fn(() => autoHydrateViewportTypes) },
       measurementService: {
         getMeasurements: jest.fn(() =>
           measuredSeriesUIDs.map(referenceSeriesUID => ({ referenceSeriesUID }))
@@ -204,6 +206,23 @@ describe('getViewportUpdateKeepingDerivedOverlays', () => {
 
     expect(update.displaySetInstanceUIDs).toEqual(['bone']);
     expect(update.viewportOptions?.viewportType).toBe('volume');
+  });
+
+  it('keeps the viewport type when hydrated SEGs are not shown in volumes automatically', () => {
+    const update = (viewportDisplaySetUIDs: string[]) =>
+      getViewportUpdateKeepingDerivedOverlays({
+        viewportId: 'default',
+        backgroundDisplaySetInstanceUID: 'bone',
+        servicesManager: makeServicesManager({
+          viewportDisplaySetUIDs,
+          hydrated: ['seg'],
+          autoHydrateViewportTypes: ['stack'],
+        }),
+      });
+
+    expect(update(['sr'])).toEqual({ viewportId: 'default', displaySetInstanceUIDs: ['bone'] });
+    /** A SEG the viewport shows as a layer is explicit, so it still gets its volume. */
+    expect(update(['standard', 'seg']).viewportOptions?.viewportType).toBe('volume');
   });
 
   it('leaves the viewport type alone for a SEG hydrated on the same series', () => {

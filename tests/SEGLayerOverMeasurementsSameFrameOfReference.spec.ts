@@ -4,6 +4,7 @@ import {
   addLengthMeasurement,
   addOHIFConfiguration,
   expect,
+  getViewportCanvasStats,
   test,
   visitStudy,
   waitForViewportsRendered,
@@ -43,6 +44,51 @@ async function getActiveViewportState(page: Page) {
   });
 }
 
+/**
+ * Checks that the SEG is painted: hiding it must change the pixels of the viewport canvas. The
+ * labelmap is drawn on the same canvas as the image, so there is no element to look for.
+ */
+async function expectSegmentationIsPainted(page: Page) {
+  await waitForViewportsRendered(page);
+  const viewportId = await page.evaluate(() =>
+    (window as any).services.viewportGridService.getActiveViewportId()
+  );
+  /** The SEG may not reach the slice shown, so go to its first segment, without the highlight. */
+  await page.evaluate(viewportId => {
+    const { segmentationService } = (window as any).services;
+    const [{ segmentationId, segments }] =
+      segmentationService.getSegmentationRepresentations(viewportId);
+    const segmentIndex = Number(Object.keys(segments)[0]);
+    segmentationService.jumpToSegmentCenter(
+      segmentationId,
+      segmentIndex,
+      viewportId,
+      undefined,
+      false
+    );
+  }, viewportId);
+  await waitForViewportsRendered(page);
+
+  const canvasDigest = async () => (await getViewportCanvasStats({ page, viewportId })).digest;
+  const digestWithSegmentation = await canvasDigest();
+
+  await page.evaluate(viewportId => {
+    const { segmentationService } = (window as any).services;
+    segmentationService
+      .getSegmentationRepresentations(viewportId)
+      .forEach(({ segmentationId, type }) =>
+        segmentationService.toggleSegmentationRepresentationVisibility(viewportId, {
+          segmentationId,
+          type,
+        })
+      );
+  }, viewportId);
+
+  await expect
+    .poll(canvasDigest, { message: 'Expected hiding the SEG to change the viewport' })
+    .not.toBe(digestWithSegmentation);
+}
+
 test.beforeEach(async ({ page }) => {
   await addOHIFConfiguration(page, { disableConfirmationPrompts: true });
   await visitStudy(page, STUDY_INSTANCE_UID, 'viewer', 2000);
@@ -51,6 +97,7 @@ test.beforeEach(async ({ page }) => {
 test('adds a SEG made on another series of the frame of reference as a layer over measurements', async ({
   page,
   leftPanelPageObject,
+  viewportPageObject,
 }) => {
   await leftPanelPageObject.loadSeriesBySeriesNumber(4);
   await waitForViewportsRendered(page);
@@ -77,6 +124,10 @@ test('adds a SEG made on another series of the frame of reference as a layer ove
       segmentationCount: 1,
       measurementSeriesNumbers: ['4'],
     });
+
+  const activeViewport = await viewportPageObject.active;
+  await expect(activeViewport.nthAnnotation(0).locator).toBeVisible();
+  await expectSegmentationIsPainted(page);
 });
 
 test('hydrates a SEG on its own series when no measurement is drawn on the series shown', async ({
@@ -95,4 +146,6 @@ test('hydrates a SEG on its own series when no measurement is drawn on the serie
       segmentationCount: 1,
       measurementSeriesNumbers: [],
     });
+
+  await expectSegmentationIsPainted(page);
 });

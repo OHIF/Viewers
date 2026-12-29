@@ -279,7 +279,8 @@ function shouldAddDerivedDisplaySetAsLayer({
  *
  *  - the ones the viewport shows as layers, which are kept as layers, and
  *  - the hydrated ones, which the segmentation presentation store puts back on any series in
- *    their frame of reference (see `getViewportPresentations`).
+ *    their frame of reference (see `getViewportPresentations`), unless the site turned that off
+ *    for volume viewports (`cornerstone.segmentation.autoHydrateViewportTypes`).
  *
  * A segmentation made on another series can only be drawn over this one in a volume viewport,
  * so the viewport becomes a volume when one of them is made on another series, the way the
@@ -294,8 +295,12 @@ function getViewportUpdateKeepingDerivedOverlays({
   backgroundDisplaySetInstanceUID: string;
   servicesManager: AppTypes.ServicesManager;
 }) {
-  const { displaySetService, viewportGridService, cornerstoneViewportService } =
-    servicesManager.services;
+  const {
+    displaySetService,
+    viewportGridService,
+    cornerstoneViewportService,
+    customizationService,
+  } = servicesManager.services;
 
   const plainUpdate = {
     viewportId,
@@ -324,14 +329,15 @@ function getViewportUpdateKeepingDerivedOverlays({
 
   const needsVolume =
     layerUIDs.some(uid => isMadeOnAnotherSeries(displaySetService.getDisplaySetByUID(uid))) ||
-    displaySetService
-      .getActiveDisplaySets()
-      .some(
-        displaySet =>
-          displaySet.isHydrated &&
-          canBeDrawnOverBackground(displaySet) &&
-          isMadeOnAnotherSeries(displaySet)
-      );
+    (isAutoHydrateViewportType({ viewportType: 'volume', customizationService }) &&
+      displaySetService
+        .getActiveDisplaySets()
+        .some(
+          displaySet =>
+            displaySet.isHydrated &&
+            canBeDrawnOverBackground(displaySet) &&
+            isMadeOnAnotherSeries(displaySet)
+        ));
 
   if (!layerUIDs.length && !needsVolume) {
     return plainUpdate;
