@@ -1,6 +1,7 @@
 import type { Types } from '@ohif/core';
 import { DERIVED_OVERLAY_MODALITIES, isDisplaySetOverlayable } from './isDisplaySetOverlayable';
 import { isAutoHydrateViewportType } from './autoHydrateViewportTypes';
+import { getViewportAdapter } from '../services/ViewportService/adapter';
 
 /**
  * After SEG hydration we must refresh every viewport that shows the referenced volume so
@@ -384,12 +385,15 @@ function getDisplaySetInstanceUIDsForStoredPosition({
     : displaySetInstanceUIDs;
 }
 
+/** The jumps waiting for a volume, by viewport: only the latest one of a viewport counts. */
+const pendingJumps = new Map<string, () => void>();
+
 /**
  * Applies `viewportUpdate` and, when it shows a volume, moves the volume to a measurement.
  *
- * A volume does not take a stack position, so it has to be moved. The update replaces the viewport
- * later, once the volume is mounted, and a jump before that only moves the outgoing viewport. So
- * the jump waits for the volume, unless the viewport already shows it.
+ * A volume does not take a stack position, so it has to be moved. The grid takes the update at
+ * once, but the viewport is replaced later, once the volume is mounted, and a jump before that only
+ * moves the outgoing viewport. So the jump waits for the volume, unless it is already mounted.
  */
 function applyViewportUpdateAndJumpToMeasurement({
   viewportUpdate,
@@ -410,24 +414,35 @@ function applyViewportUpdateAndJumpToMeasurement({
     servicesManager.services;
   const { viewportId, displaySetInstanceUIDs, viewportOptions } = viewportUpdate;
 
+  const isWaiting = pendingJumps.has(viewportId);
+  pendingJumps.get(viewportId)?.();
+
   if (viewportOptions?.viewportType !== 'volume' || !measurementUID) {
     applyUpdate();
     return;
   }
 
-  const showsUpdatedDisplaySets = () => {
-    const shownUIDs = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
+  const isInGrid = () => {
+    const uids = viewportGridService.getDisplaySetsUIDsForViewport(viewportId) || [];
     return (
-      shownUIDs.length === displaySetInstanceUIDs.length &&
-      displaySetInstanceUIDs.every((uid, index) => shownUIDs[index] === uid)
+      uids.length === displaySetInstanceUIDs.length &&
+      displaySetInstanceUIDs.every((uid, index) => uids[index] === uid)
     );
   };
 
-  const isAlreadyShown =
-    viewportGridService.getState().viewports.get(viewportId)?.viewportOptions?.viewportType ===
-      'volume' && showsUpdatedDisplaySets();
+  const isMounted = () => {
+    const viewport = cornerstoneViewportService.getCornerstoneViewport(viewportId);
+    if (!viewport) {
+      return false;
+    }
+    const adapter = getViewportAdapter(viewport);
+    return (
+      adapter.isVolumeRendering() && !!adapter.getDataIdForDisplaySet(displaySetInstanceUIDs[0])
+    );
+  };
 
-  if (isAlreadyShown) {
+  /** While another update is waiting for its volume, this one has to wait for it too. */
+  if (!isWaiting && isInGrid() && isMounted()) {
     applyUpdate();
     measurementService.jumpToMeasurement(viewportId, measurementUID);
     return;
@@ -440,14 +455,27 @@ function applyViewportUpdateAndJumpToMeasurement({
         return;
       }
 
-      unsubscribe();
-
-      /** Something else may have been put in the viewport before the volume was mounted. */
-      if (showsUpdatedDisplaySets()) {
-        measurementService.jumpToMeasurement(viewportId, measurementUID);
+      /** Something else was put in the viewport before the volume was mounted. */
+      if (!isInGrid()) {
+        cancel();
+        return;
       }
+
+      /** An earlier volume can finish mounting after this update was applied. */
+      if (!isMounted()) {
+        return;
+      }
+
+      cancel();
+      measurementService.jumpToMeasurement(viewportId, measurementUID);
     }
   );
+
+  const cancel = () => {
+    unsubscribe();
+    pendingJumps.delete(viewportId);
+  };
+  pendingJumps.set(viewportId, cancel);
 
   applyUpdate();
 }

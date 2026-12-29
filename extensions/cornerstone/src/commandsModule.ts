@@ -273,15 +273,16 @@ function commandsModule({
   };
 
   const actions = {
-    jumpToMeasurementViewport: ({ annotationUID, measurement }) => {
+    jumpToMeasurementViewport: ({ annotationUID, measurement, evt }) => {
       cornerstoneTools.annotation.selection.setAnnotationSelected(annotationUID, true);
       const { metadata } = measurement;
 
-      const activeViewportId = viewportGridService.getActiveViewportId();
+      // The jump starts from the viewport it was requested for, if any
+      const requestedViewportId = evt?.viewportId ?? viewportGridService.getActiveViewportId();
       // Finds the best viewport to jump to for showing the annotation view reference
-      // This may be different from active if there is a viewport already showing the display set.
+      // This may be different from the requested one if there is a viewport already showing the display set.
       const viewportId = cornerstoneViewportService.findNavigationCompatibleViewportId(
-        activeViewportId,
+        requestedViewportId,
         metadata
       );
       if (viewportId) {
@@ -308,9 +309,9 @@ function commandsModule({
 
       // Finds the viewport to update to show the given displayset/orientation.
       // This will choose a view already containing the measurement display set
-      // if possible, otherwise will fallback to the active.
+      // if possible, otherwise will fallback to the requested one.
       const viewportToUpdate = cornerstoneViewportService.findUpdateableViewportConfiguration(
-        activeViewportId,
+        requestedViewportId,
         measurement
       );
 
@@ -468,13 +469,18 @@ function commandsModule({
         );
         referencedDisplaySets.forEach(storePositionPresentation);
 
-        if (referencedDisplaySets.length) {
+        const targetViewportId = viewportId ?? viewportGridService.getActiveViewportId();
+
+        /** The viewport can be gone if the layout changed while the prompt was open. */
+        if (
+          referencedDisplaySets.length &&
+          viewportGridService.getState().viewports.has(targetViewportId)
+        ) {
           /**
            * A SEG or RTSTRUCT already shown in the viewport stays when it can be drawn over the
            * series the SR refers to (same frame of reference). The viewport is the one the SR was
            * hydrated from, whose position is stored, even if another became active meanwhile.
            */
-          const targetViewportId = viewportId ?? viewportGridService.getActiveViewportId();
           const viewportUpdate = getViewportUpdateKeepingDerivedOverlays({
             viewportId: targetViewportId,
             backgroundDisplaySetInstanceUID: referencedDisplaySets[0].displaySetInstanceUID,

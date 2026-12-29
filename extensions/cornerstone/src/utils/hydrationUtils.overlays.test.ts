@@ -5,6 +5,13 @@ import {
   shouldAddDerivedDisplaySetAsLayer,
 } from './hydrationUtils';
 
+jest.mock('../services/ViewportService/adapter', () => ({
+  getViewportAdapter: ({ mountedUID }) => ({
+    isVolumeRendering: () => !!mountedUID,
+    getDataIdForDisplaySet: uid => (uid === mountedUID ? `volume:${uid}` : undefined),
+  }),
+}));
+
 /**
  * Two reconstructions of one CT in the same frame of reference (BONE and STANDARD), a SEG made
  * on the STANDARD one and an SR made on the BONE one.
@@ -267,103 +274,117 @@ describe('getDisplaySetInstanceUIDsForStoredPosition', () => {
 });
 
 describe('applyViewportUpdateAndJumpToMeasurement', () => {
-  const VOLUMES_CHANGED = 'volumesChanged';
+  const REQUESTED = ['bone', 'seg'];
 
-  function setup({ shownUIDs, shownType, updateType = 'volume' }) {
-    const grid = { uids: shownUIDs, type: shownType };
+  function setup({ gridUIDs, mountedUID }: { gridUIDs: string[]; mountedUID?: string }) {
+    const state = { gridUIDs, mountedUID };
     const listeners = new Set<(evt) => void>();
     const jumpToMeasurement = jest.fn();
     const servicesManager = {
       services: {
-        viewportGridService: {
-          getState: () => ({
-            viewports: new Map([['default', { viewportOptions: { viewportType: grid.type } }]]),
-          }),
-          getDisplaySetsUIDsForViewport: () => grid.uids,
-        },
+        viewportGridService: { getDisplaySetsUIDsForViewport: () => state.gridUIDs },
         cornerstoneViewportService: {
-          EVENTS: { VIEWPORT_VOLUMES_CHANGED: VOLUMES_CHANGED },
+          EVENTS: { VIEWPORT_VOLUMES_CHANGED: 'volumesChanged' },
           subscribe: (_event, listener) => {
             listeners.add(listener);
             return { unsubscribe: () => listeners.delete(listener) };
           },
+          getCornerstoneViewport: () => ({ mountedUID: state.mountedUID }),
         },
         measurementService: { jumpToMeasurement },
       },
     } as unknown as AppTypes.ServicesManager;
 
-    const applyUpdate = jest.fn(() => {
-      grid.uids = ['bone', 'seg'];
-      grid.type = updateType;
-    });
+    const update = (measurementUID: string, viewportType = 'volume') =>
+      applyViewportUpdateAndJumpToMeasurement({
+        viewportUpdate: {
+          viewportId: 'default',
+          displaySetInstanceUIDs: REQUESTED,
+          viewportOptions: { viewportType },
+        },
+        measurementUID,
+        applyUpdate: () => {
+          state.gridUIDs = REQUESTED;
+        },
+        servicesManager,
+      });
 
-    applyViewportUpdateAndJumpToMeasurement({
-      viewportUpdate: {
-        viewportId: 'default',
-        displaySetInstanceUIDs: ['bone', 'seg'],
-        viewportOptions: { viewportType: updateType },
-      },
-      measurementUID: 'measurement',
-      applyUpdate,
-      servicesManager,
-    });
-
-    const mountVolume = (viewportId = 'default') =>
+    const finishMount = (mounted: string, viewportId = 'default') => {
+      if (viewportId === 'default') {
+        state.mountedUID = mounted;
+      }
       [...listeners].forEach(listener =>
         listener({ viewportInfo: { getViewportId: () => viewportId } })
       );
+    };
 
-    return { grid, applyUpdate, jumpToMeasurement, listeners, mountVolume };
+    return { state, update, jumpToMeasurement, listeners, finishMount };
   }
 
   it('waits for the volume that replaces a stack, and jumps once', () => {
-    const { applyUpdate, jumpToMeasurement, mountVolume } = setup({
-      shownUIDs: ['sr'],
-      shownType: 'stack',
-    });
+    const { state, update, jumpToMeasurement, finishMount } = setup({ gridUIDs: ['sr'] });
 
-    expect(applyUpdate).toHaveBeenCalledTimes(1);
+    update('first');
+    expect(state.gridUIDs).toEqual(REQUESTED);
+    finishMount('bone', 'another');
     expect(jumpToMeasurement).not.toHaveBeenCalled();
 
-    mountVolume('another');
+    finishMount('bone');
+    finishMount('bone');
+    expect(jumpToMeasurement.mock.calls).toEqual([['default', 'first']]);
+  });
+
+  it('keeps waiting when an earlier volume finishes mounting first', () => {
+    const { update, jumpToMeasurement, finishMount } = setup({ gridUIDs: ['standard'] });
+
+    update('first');
+    finishMount('standard');
     expect(jumpToMeasurement).not.toHaveBeenCalled();
 
-    mountVolume();
-    mountVolume();
+    finishMount('bone');
     expect(jumpToMeasurement).toHaveBeenCalledTimes(1);
-    expect(jumpToMeasurement).toHaveBeenCalledWith('default', 'measurement');
+  });
+
+  it('only makes the latest jump when two are requested before the volume is mounted', () => {
+    const { update, jumpToMeasurement, listeners, finishMount } = setup({ gridUIDs: ['sr'] });
+
+    update('first');
+    update('second');
+    expect(jumpToMeasurement).not.toHaveBeenCalled();
+
+    finishMount('bone');
+    expect(jumpToMeasurement.mock.calls).toEqual([['default', 'second']]);
+    expect(listeners.size).toBe(0);
   });
 
   it('does not jump when something else was put in the viewport meanwhile', () => {
-    const { grid, jumpToMeasurement, listeners, mountVolume } = setup({
-      shownUIDs: ['sr'],
-      shownType: 'stack',
+    const { state, update, jumpToMeasurement, listeners, finishMount } = setup({
+      gridUIDs: ['sr'],
     });
 
-    grid.uids = ['other'];
-    mountVolume();
+    update('first');
+    state.gridUIDs = ['other'];
+    finishMount('other');
     expect(jumpToMeasurement).not.toHaveBeenCalled();
     expect(listeners.size).toBe(0);
   });
 
-  it('jumps right away in a volume that is already shown', () => {
-    const { jumpToMeasurement, listeners } = setup({
-      shownUIDs: ['bone', 'seg'],
-      shownType: 'volume',
+  it('jumps right away in a volume that is already mounted', () => {
+    const { update, jumpToMeasurement, listeners } = setup({
+      gridUIDs: REQUESTED,
+      mountedUID: 'bone',
     });
 
+    update('first');
     expect(jumpToMeasurement).toHaveBeenCalledTimes(1);
     expect(listeners.size).toBe(0);
   });
 
-  it('only applies the update of a stack', () => {
-    const { applyUpdate, jumpToMeasurement, listeners } = setup({
-      shownUIDs: ['sr'],
-      shownType: 'stack',
-      updateType: 'stack',
-    });
+  it('only applies the update of a stack, and drops a jump that was waiting', () => {
+    const { update, jumpToMeasurement, listeners } = setup({ gridUIDs: ['sr'] });
 
-    expect(applyUpdate).toHaveBeenCalledTimes(1);
+    update('first');
+    update('second', 'stack');
     expect(jumpToMeasurement).not.toHaveBeenCalled();
     expect(listeners.size).toBe(0);
   });
