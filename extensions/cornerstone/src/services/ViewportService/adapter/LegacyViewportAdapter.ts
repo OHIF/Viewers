@@ -111,6 +111,10 @@ export class LegacyViewportAdapter implements IViewportAdapter {
     return this.viewport.getCamera?.()?.focalPoint as CoreTypes.Point3 | undefined;
   }
 
+  getCurrentImageId(): string | undefined {
+    return this.viewport.getCurrentImageId?.();
+  }
+
   // ---- per-display-set appearance ----
 
   getPresentation(dataId?: string): ViewportPresentation {

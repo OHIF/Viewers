@@ -105,6 +105,12 @@ export interface IViewportAdapter {
   /** World-space focal point / slice center (legacy camera; native view reference). */
   getFocalPoint(): CoreTypes.Point3 | undefined;
 
+  /**
+   * Image id at the current position. Undefined when no single source image
+   * matches the view, e.g. a volume resliced off its acquisition plane.
+   */
+  getCurrentImageId(): string | undefined;
+
   // ---- per-display-set appearance ----
 
   /**
