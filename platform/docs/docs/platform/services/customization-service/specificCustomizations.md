@@ -277,6 +277,38 @@ instead of restating its contents:
 }
 ```
 
+A later object in `toolbarSections` replaces the whole section, so to add one button, name it in
+`toolbarSectionAdditions` instead of restating the section. Each entry is `{ id, after? }`: the
+button goes after `after`, or last when the section has no such button. This works in every mode that
+builds its toolbar with `registerModeToolbar` (basic, longitudinal, segmentation and tmtv). The
+shipped [`tools/modeSelector.jsonc`](https://github.com/OHIF/Viewers/blob/master/platform/app/public/customizations/tools/modeSelector.jsonc)
+uses it, in the `*` block, to add the mode selector to all of them:
+
+```jsonc
+// platform/app/public/customizations/tools/modeSelector.jsonc  ->  ?customization=tools/modeSelector
+{
+  "mode": {
+    "*": {
+      "toolbarButtons": {
+        "$push": [
+          {
+            "id": "Mode",
+            "uiType": "ohif.modeSelector",
+            "props": { "icon": "icon-list-view", "evaluate": "evaluate.action" }
+          }
+        ]
+      },
+      "toolbarSectionAdditions": {
+        "primary": { "$push": [{ "id": "Mode", "after": "Capture" }] }
+      }
+    }
+  }
+}
+```
+
+The mode selector opens the current study in another mode. It does not carry over measurements or
+segmentations, so turn it on for read-only use, or where users save first.
+
 There are no `basic.*` / `segmentation.*` / `tmtv.*` keys — `mode.basic` / `mode.viewer` /
 `mode.segmentation` already select the mode, and the key is the concept (`toolbarButtons`), the same
 way `rightPanels` works for the sidebars. Reserve the `global` phase for values that truly apply

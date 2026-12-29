@@ -243,6 +243,12 @@ export default mode;
     </tr>
     <tr>
       <td align="left">
+          toolbarSectionAdditions
+      </td>
+      <td align="left">Single buttons to insert in toolbar sections: a map of section key to a list of <code>&#123; id, after? &#125;</code>, applied after <code>toolbarSections</code> are merged; seeded onto the Mode scope on enter</td>
+    </tr>
+    <tr>
+      <td align="left">
           toolbarButtons
       </td>
       <td align="left">Toolbar button composition: a list of button packs (as <code>$reference</code> markers) and/or literal button definitions; seeded onto the Mode scope on enter</td>

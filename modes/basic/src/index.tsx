@@ -207,6 +207,7 @@ export function onModeEnter({ servicesManager, extensionManager, commandsManager
     {
       toolbarButtons: customizationService.getCustomization('toolbarButtons'),
       toolbarSections: customizationService.getCustomization('toolbarSections'),
+      toolbarSectionAdditions: customizationService.getCustomization('toolbarSectionAdditions'),
     }
   );
 

@@ -1,0 +1,34 @@
+// URL-loaded customization: modeSelector
+//
+// Adds a button to the main toolbar that lists the viewer modes and opens the
+// current study in another one. Modes that do not apply to the study are shown
+// as disabled. It is off by default.
+//
+// Changing the mode does not carry over measurements or segmentations, so work
+// that is not saved is lost. Use it for read-only viewing, or where users save
+// first.
+//
+// The `*` block applies to every mode. The button shows in the modes that build
+// their toolbar from `toolbarSections` (basic, longitudinal, segmentation and
+// tmtv). It goes after `Capture`, or last where there is no such button.
+// Change `icon` to use another icon.
+//
+// Load it with `?customization=tools/modeSelector`.
+{
+  "mode": {
+    "*": {
+      "toolbarButtons": {
+        "$push": [
+          {
+            "id": "Mode",
+            "uiType": "ohif.modeSelector",
+            "props": { "icon": "icon-list-view", "evaluate": "evaluate.action" }
+          }
+        ]
+      },
+      "toolbarSectionAdditions": {
+        "primary": { "$push": [{ "id": "Mode", "after": "Capture" }] }
+      }
+    }
+  }
+}
