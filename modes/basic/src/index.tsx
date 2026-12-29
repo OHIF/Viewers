@@ -331,7 +331,7 @@ export const modeInstance = {
     default: [],
     mpr: [],
     SRToolGroup: [],
-    volume3d: [],
+    volume3d: [{ $reference: 'cornerstone.orientationControllerTools' }],
   },
   // Tool group setup used by onModeEnter; extending modes can replace it.
   initToolGroups,

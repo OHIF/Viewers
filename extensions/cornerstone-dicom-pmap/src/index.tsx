@@ -37,3 +37,4 @@ const extension = {
 };
 
 export default extension;
+export { extensionCornerstoneDicomPmapLog } from './log';

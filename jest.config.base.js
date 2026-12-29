@@ -3,12 +3,15 @@
 // '<rootDir>' warning:
 // Strings should avoid referencing the node_modules directory (prefer require.resolve)
 
+const path = require('path');
+
 module.exports = {
   verbose: true,
   // roots: ['<rootDir>/src'],
   testMatch: ['<rootDir>/src/**/*.test.js', '<rootDir>/src/**/*.test.ts'],
   testPathIgnorePatterns: ['<rootDir>/node_modules/'],
-  testEnvironment: 'jsdom',
+  // jsdom with TextEncoder and TextDecoder, which dcmjs 1.0 needs when it loads.
+  testEnvironment: path.join(__dirname, 'jest.environment.js'),
   moduleFileExtensions: ['js', 'jsx', 'ts', 'tsx'],
   transform: {
     '^.+\\.[jt]sx?$': 'babel-jest',
@@ -18,6 +21,9 @@ module.exports = {
     '\\.(jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|mp4|webm|wav|mp3|m4a|aac|oga)$':
       '<rootDir>/src/__mocks__/fileMock.js',
     '\\.(css|less)$': 'identity-obj-proxy',
+    // One loglevel for OHIF, Cornerstone3D and dcmjs, as in .rspack/resolveConfig.js.
+    '^loglevel$': '<rootDir>/../../node_modules/loglevel',
+    '^@dcmjs-org/core$': '<rootDir>/../../node_modules/@dcmjs-org/core',
     // calculate-suv publishes under dist/ (not dist/esm), so map it explicitly
     // before package-specific catch-all @cornerstonejs mappings.
     '^@cornerstonejs/calculate-suv$': '<rootDir>/../../node_modules/@cornerstonejs/calculate-suv',

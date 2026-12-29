@@ -170,3 +170,4 @@ const extension: Types.Extensions.Extension = {
 };
 
 export default extension;
+export { extensionDicomMicroscopyLog } from './log';
