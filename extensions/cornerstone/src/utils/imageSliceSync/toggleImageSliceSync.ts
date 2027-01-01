@@ -1,4 +1,6 @@
+import { Types } from '@cornerstonejs/core';
 import { DisplaySetService, ViewportGridService } from '@ohif/core';
+import calculateViewportRegistrations from './calculateViewportRegistrations';
 
 const IMAGE_SLICE_SYNC_NAME = 'IMAGE_SLICE_SYNC';
 
@@ -32,6 +34,8 @@ export default function toggleImageSliceSync({
     return disableSync(syncId, servicesManager);
   }
 
+  const syncedViewports: Types.IViewportId[] = [];
+
   // create synchronization group and add the viewports to it.
   viewports.forEach(gridViewport => {
     const { viewportId } = gridViewport.viewportOptions;
@@ -39,13 +43,20 @@ export default function toggleImageSliceSync({
     if (!viewport) {
       return;
     }
-    syncGroupService.addViewportToSyncGroup(viewportId, viewport.getRenderingEngine().id, {
+    const renderingEngineId = viewport.getRenderingEngine().id;
+    syncedViewports.push({
+      viewportId,
+      renderingEngineId,
+    });
+    syncGroupService.addViewportToSyncGroup(viewportId, renderingEngineId, {
       type: 'imageSlice',
       id: syncId,
       source: true,
       target: true,
     });
   });
+
+  calculateViewportRegistrations(syncedViewports);
 }
 
 function disableSync(syncName, servicesManager: AppTypes.ServicesManager) {
