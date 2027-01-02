@@ -52,7 +52,9 @@ COPY --link --exclude=pnpm-lock.yaml --exclude=package.json --exclude=Dockerfile
 
 # Build here
 # After install it should hopefully be stable until the local directory changes
-ENV QUICK_BUILD true
+# Release images are minified. Pass --build-arg QUICK_BUILD=true for a faster, unminified build.
+ARG QUICK_BUILD=false
+ENV QUICK_BUILD=${QUICK_BUILD}
 ARG APP_CONFIG=config/default.js
 ARG PUBLIC_URL=/
 ENV PUBLIC_URL=${PUBLIC_URL}
